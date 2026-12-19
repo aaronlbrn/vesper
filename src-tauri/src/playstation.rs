@@ -5,9 +5,16 @@
 //! Devices are opened read-only and shared, and never reconfigured: games keep seeing them as usual.
 
 use crate::gamepad::PadButtons;
+use serde::Serialize;
 
 const VENDOR_SONY: u16 = 0x054C;
 const USB_REPORT_LEN: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PadBattery {
+    pub percent: u8,
+    pub charging: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Model {
@@ -60,13 +67,89 @@ fn parse_report(model: Model, report: &[u8], max_len: usize) -> Option<PadButton
     })
 }
 
+/// Decodes battery level and charging state from full HID input reports.
+/// Offsets and bitfields follow Linux `drivers/hid/hid-playstation.c`.
+/// Compact Bluetooth `0x01` reports carry no battery byte and return `None`.
+fn parse_battery(model: Model, report: &[u8], max_len: usize) -> Option<PadBattery> {
+    match (model, *report.first()?) {
+        // DualSense USB (0x01, 64 B): status[0] is at 1 + 52 = 53
+        (Model::DualSense, 0x01) if max_len == USB_REPORT_LEN => {
+            decode_dualsense_battery(*report.get(53)?)
+        }
+        // DualSense BT full (0x31): status[0] is at 2 + 52 = 54
+        (Model::DualSense, 0x31) => decode_dualsense_battery(*report.get(54)?),
+        // DualShock 4 USB (0x01, 64 B): status[0] is at 1 + 29 = 30
+        (Model::DualShock4, 0x01) if max_len == USB_REPORT_LEN => {
+            decode_dualshock4_battery(*report.get(30)?)
+        }
+        // DualShock 4 BT full (0x11): status[0] is at 3 + 29 = 32
+        (Model::DualShock4, 0x11) => decode_dualshock4_battery(*report.get(32)?),
+        _ => None,
+    }
+}
+
+fn decode_dualsense_battery(status0: u8) -> Option<PadBattery> {
+    let level = status0 & 0x0F;
+    match status0 >> 4 {
+        0x0 => Some(PadBattery {
+            percent: (level * 10 + 5).min(100),
+            charging: false,
+        }),
+        0x1 => Some(PadBattery {
+            percent: (level * 10 + 5).min(100),
+            charging: true,
+        }),
+        0x2 => Some(PadBattery {
+            percent: 100,
+            charging: false,
+        }),
+        _ => None,
+    }
+}
+
+fn decode_dualshock4_battery(status0: u8) -> Option<PadBattery> {
+    let cable = status0 & 0x10 != 0;
+    let level = status0 & 0x0F;
+    match (cable, level) {
+        (false, 0..=10) => Some(PadBattery {
+            percent: (level * 10 + 5).min(100),
+            charging: false,
+        }),
+        (true, 0..=10) => Some(PadBattery {
+            percent: (level * 10 + 5).min(100),
+            charging: true,
+        }),
+        (true, 11) => Some(PadBattery {
+            percent: 100,
+            charging: false,
+        }),
+        _ => None,
+    }
+}
+
+fn select_active_battery(
+    pads: impl IntoIterator<Item = (u64, Option<PadBattery>)>,
+) -> Option<PadBattery> {
+    pads.into_iter()
+        .max_by_key(|&(last_input, battery)| (last_input, battery.is_some()))
+        .and_then(|(_, battery)| battery)
+}
+
 #[cfg(windows)]
 pub(crate) use reader::{poll, start};
+#[cfg(windows)]
+pub use reader::battery;
+
+#[cfg(not(windows))]
+pub fn battery() -> Option<PadBattery> {
+    None
+}
 
 #[cfg(windows)]
 mod reader {
     use super::*;
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Mutex, MutexGuard, OnceLock};
     use std::thread;
     use std::time::Duration;
@@ -85,11 +168,18 @@ mod reader {
         OPEN_EXISTING,
     };
 
-    /// Last known buttons of each open controller, by HID path. Over Bluetooth a report may be sent only
-    /// when something changes, so a state stays valid until the next one or the disconnection.
-    static PADS: OnceLock<Mutex<HashMap<String, PadButtons>>> = OnceLock::new();
+    struct PadState {
+        buttons: PadButtons,
+        battery: Option<PadBattery>,
+        last_input: u64,
+    }
 
-    fn pads() -> MutexGuard<'static, HashMap<String, PadButtons>> {
+    /// Last known state of each open controller, by HID path. Over Bluetooth a report may be sent only
+    /// when something changes, so a state stays valid until the next one or the disconnection.
+    static PADS: OnceLock<Mutex<HashMap<String, PadState>>> = OnceLock::new();
+    static INPUT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn pads() -> MutexGuard<'static, HashMap<String, PadState>> {
         PADS.get_or_init(Default::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -99,9 +189,14 @@ mod reader {
     pub(crate) fn poll() -> PadButtons {
         let mut out = PadButtons::default();
         for pad in pads().values() {
-            out.merge(pad);
+            out.merge(&pad.buttons);
         }
         out
+    }
+
+    /// Last known battery state of the active PlayStation controller, or `None` if disconnected or unknown.
+    pub fn battery() -> Option<PadBattery> {
+        select_active_battery(pads().values().map(|p| (p.last_input, p.battery)))
     }
 
     /// Looks for controllers in the background, with one blocking reader thread per controller.
@@ -112,13 +207,28 @@ mod reader {
                     continue;
                 }
                 if let Some(device) = Device::open(&path) {
-                    pads().insert(path.clone(), device.idle());
+                    let idle = PadState {
+                        buttons: device.idle(),
+                        battery: None,
+                        last_input: 0,
+                    };
+                    pads().insert(path.clone(), idle);
                     thread::spawn(move || {
                         while let Some(report) = device.read() {
-                            if let Some(state) =
+                            if let Some(buttons) =
                                 parse_report(device.model, &report, device.report_len)
                             {
-                                pads().insert(path.clone(), state);
+                                let bat = parse_battery(device.model, &report, device.report_len);
+                                let pressed = buttons.any_pressed();
+                                let mut guard = pads();
+                                if let Some(entry) = guard.get_mut(&path) {
+                                    entry.buttons = buttons;
+                                    entry.battery = bat;
+                                    if pressed {
+                                        entry.last_input =
+                                            INPUT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+                                    }
+                                }
                             }
                         }
                         // Unplugged or switched off
@@ -278,6 +388,183 @@ mod tests {
         assert!(parse_report(Model::DualSense, &[], 64).is_none());
         assert!(parse_report(Model::DualSense, &[0x01, 1, 2], 64).is_none());
         assert!(parse_report(Model::DualSense, &[0x05; 64], 64).is_none());
+    }
+
+    #[test]
+    fn decodes_dualsense_usb_and_bt_full_battery() {
+        // DualSense USB (0x01, 64 B): status[0] at offset 53
+        let mut usb = vec![0u8; 64];
+        usb[0] = 0x01;
+        usb[53] = 0x05; // discharging, level 5 -> 55%
+        assert_eq!(
+            parse_battery(Model::DualSense, &usb, 64),
+            Some(PadBattery {
+                percent: 55,
+                charging: false
+            })
+        );
+        usb[53] = 0x10; // charging, level 0 -> 5%
+        assert_eq!(
+            parse_battery(Model::DualSense, &usb, 64),
+            Some(PadBattery {
+                percent: 5,
+                charging: true
+            })
+        );
+        usb[53] = 0x1A; // charging, level 10 -> 100%
+        assert_eq!(
+            parse_battery(Model::DualSense, &usb, 64),
+            Some(PadBattery {
+                percent: 100,
+                charging: true
+            })
+        );
+        usb[53] = 0x20; // full -> 100%, not charging
+        assert_eq!(
+            parse_battery(Model::DualSense, &usb, 64),
+            Some(PadBattery {
+                percent: 100,
+                charging: false
+            })
+        );
+        for err in [0xA0, 0xB0, 0xF0] {
+            usb[53] = err;
+            assert_eq!(parse_battery(Model::DualSense, &usb, 64), None);
+        }
+
+        // DualSense BT full (0x31, 78 B): status[0] at offset 54
+        let mut bt = vec![0u8; 78];
+        bt[0] = 0x31;
+        bt[54] = 0x08; // discharging, level 8 -> 85%
+        assert_eq!(
+            parse_battery(Model::DualSense, &bt, 78),
+            Some(PadBattery {
+                percent: 85,
+                charging: false
+            })
+        );
+        bt[54] = 0x13; // charging, level 3 -> 35%
+        assert_eq!(
+            parse_battery(Model::DualSense, &bt, 78),
+            Some(PadBattery {
+                percent: 35,
+                charging: true
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_dualshock4_usb_and_bt_full_battery() {
+        // DualShock 4 USB (0x01, 64 B): status[0] at offset 30
+        let mut usb = vec![0u8; 64];
+        usb[0] = 0x01;
+        usb[30] = 0x00; // no cable, level 0 -> 5%
+        assert_eq!(
+            parse_battery(Model::DualShock4, &usb, 64),
+            Some(PadBattery {
+                percent: 5,
+                charging: false
+            })
+        );
+        usb[30] = 0x0A; // no cable, level 10 -> 100%
+        assert_eq!(
+            parse_battery(Model::DualShock4, &usb, 64),
+            Some(PadBattery {
+                percent: 100,
+                charging: false
+            })
+        );
+        usb[30] = 0x14; // cable connected (bit 4), level 4 -> 45% charging
+        assert_eq!(
+            parse_battery(Model::DualShock4, &usb, 64),
+            Some(PadBattery {
+                percent: 45,
+                charging: true
+            })
+        );
+        usb[30] = 0x1B; // cable connected, level 11 -> full
+        assert_eq!(
+            parse_battery(Model::DualShock4, &usb, 64),
+            Some(PadBattery {
+                percent: 100,
+                charging: false
+            })
+        );
+        // Errors (14, 15 with cable) and invalid unplugged level (11 without cable)
+        for bad in [0x0B, 0x1E, 0x1F] {
+            usb[30] = bad;
+            assert_eq!(parse_battery(Model::DualShock4, &usb, 64), None);
+        }
+
+        // DualShock 4 BT full (0x11, 78 B, max_len 547): status[0] at offset 32
+        let mut bt = vec![0u8; 78];
+        bt[0] = 0x11;
+        bt[32] = 0x07; // no cable, level 7 -> 75%
+        assert_eq!(
+            parse_battery(Model::DualShock4, &bt, 547),
+            Some(PadBattery {
+                percent: 75,
+                charging: false
+            })
+        );
+        bt[32] = 0x12; // cable connected, level 2 -> 25% charging
+        assert_eq!(
+            parse_battery(Model::DualShock4, &bt, 547),
+            Some(PadBattery {
+                percent: 25,
+                charging: true
+            })
+        );
+    }
+
+    #[test]
+    fn compact_bt_and_truncated_reports_return_no_battery() {
+        // DualSense BT compact (0x01 with max_len 78)
+        let mut ds_compact = vec![0xFFu8; 78];
+        ds_compact[0] = 0x01;
+        assert_eq!(parse_battery(Model::DualSense, &ds_compact, 78), None);
+        assert_eq!(parse_battery(Model::DualSense, &ds_compact[..10], 78), None);
+
+        // DualShock 4 BT compact (0x01 with max_len 547)
+        let mut ds4_compact = vec![0xFFu8; 64];
+        ds4_compact[0] = 0x01;
+        assert_eq!(parse_battery(Model::DualShock4, &ds4_compact, 547), None);
+
+        // Truncated full reports (1 byte short of the status byte)
+        assert_eq!(parse_battery(Model::DualSense, &[], 64), None);
+        let mut short_ds_usb = vec![0u8; 53];
+        short_ds_usb[0] = 0x01;
+        assert_eq!(parse_battery(Model::DualSense, &short_ds_usb, 64), None);
+
+        let mut short_ds_bt = vec![0u8; 54];
+        short_ds_bt[0] = 0x31;
+        assert_eq!(parse_battery(Model::DualSense, &short_ds_bt, 78), None);
+
+        let mut short_ds4_usb = vec![0u8; 30];
+        short_ds4_usb[0] = 0x01;
+        assert_eq!(parse_battery(Model::DualShock4, &short_ds4_usb, 64), None);
+
+        let mut short_ds4_bt = vec![0u8; 32];
+        short_ds4_bt[0] = 0x11;
+        assert_eq!(parse_battery(Model::DualShock4, &short_ds4_bt, 547), None);
+    }
+
+    #[test]
+    fn picks_battery_from_the_active_controller() {
+        let a = PadBattery {
+            percent: 85,
+            charging: false,
+        };
+        let b = PadBattery {
+            percent: 25,
+            charging: true,
+        };
+        assert_eq!(select_active_battery([]), None);
+        assert_eq!(select_active_battery([(0, Some(a))]), Some(a));
+        assert_eq!(select_active_battery([(0, None), (0, Some(a))]), Some(a));
+        assert_eq!(select_active_battery([(1, Some(a)), (2, Some(b))]), Some(b));
+        assert_eq!(select_active_battery([(2, Some(a)), (1, Some(b))]), Some(a));
+        assert_eq!(select_active_battery([(1, Some(a)), (2, None)]), None);
     }
 
     #[cfg(windows)]

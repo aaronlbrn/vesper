@@ -8,10 +8,12 @@ pub mod hardware;
 pub mod hotkeys;
 pub mod official;
 pub mod playstation;
+pub mod power;
 pub mod settings;
 pub mod stores;
 pub mod switcher;
 pub mod tray;
+pub mod volume;
 
 use covers::{
     apply_chosen_artwork, list_sgdb_artworks_for_game, ArtKind, CoverReadyEvent, SgdbChoicesPayload,
