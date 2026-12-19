@@ -208,10 +208,28 @@ const LAUNCHERS: &[&str] = &[
     "start_protected_game", "beservice", "consent", "conhost", "cmd",
 ];
 
-fn is_launcher(path: &str) -> bool {
+/// Where launchers ask to sign in
+const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+/// Never given a mouse: they guard a game
+const GUARDS: &[&str] = &[
+    "easyanticheat", "easyanticheat_eos", "start_protected_game", "beservice", "consent",
+];
+
+fn stem(path: &str) -> String {
     let file = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
-    let stem = file.strip_suffix(".exe").unwrap_or(&file);
-    LAUNCHERS.contains(&stem)
+    file.strip_suffix(".exe").map(str::to_string).unwrap_or(file)
+}
+
+fn is_launcher(path: &str) -> bool {
+    LAUNCHERS.contains(&stem(path).as_str())
+}
+
+/// Windows the controller may act on as a mouse: known ones only, so that a game, even one started
+/// without Vesper, never receives anything.
+pub fn accepts_pointer(path: &str) -> bool {
+    let name = stem(path);
+    let name = name.as_str();
+    (LAUNCHERS.contains(&name) && !GUARDS.contains(&name)) || BROWSERS.contains(&name)
 }
 
 fn who_is_in_front(game_pids: &[u32]) -> InFront {
@@ -439,6 +457,9 @@ mod tests {
         assert!(is_launcher(r"C:\Program Files (x86)\Steam\steam.exe"));
         assert!(is_launcher(r"A:\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
         assert!(!is_launcher(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert!(accepts_pointer(r"C:\Program Files (x86)\Steam\steamwebhelper.exe"));
+        assert!(!accepts_pointer(r"A:\Jeux\EasyAntiCheat\EasyAntiCheat_EOS.exe"));
+        assert!(!accepts_pointer(r"A:\Epic Games\Fortnite\FortniteClient-Win64-Shipping.exe"));
         assert!(is_shell(r"C:\Windows\explorer.exe"));
     }
 }

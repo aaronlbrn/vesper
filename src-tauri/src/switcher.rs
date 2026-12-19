@@ -469,6 +469,15 @@ impl WatchdogState {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).lowered_hz = hz;
     }
 
+    /// Target being waited on or actively watched (both `Waiting` and `Running`).
+    pub(crate) fn watched_target(&self) -> Option<WatchTarget> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .target
+            .clone()
+            .filter(|_| guard.phase != WatchdogPhase::Idle)
+    }
+
     pub fn set_closing(&self, closing: bool) {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).closing = closing;
     }

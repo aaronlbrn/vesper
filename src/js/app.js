@@ -201,6 +201,7 @@
       lyricsLoading: false,
       activeLyricIndex: -1
     },
+    pointer: false, // la manette sert de souris dans les boutiques
     updates: [], // téléchargements et mises à jour des boutiques
     activeFilter: 'all',
     searchQuery: '',
@@ -1798,6 +1799,7 @@
     if (page === 'music') return getMusicItems();
     if (page === 'sound') return getSoundItems();
     if (page === 'output') return getOutputItems();
+    if (page === 'pad') return getPadItems();
     const items = [];
     if (state.tvStatus && state.tvStatus.pending_crash_recovery) {
       items.push({ label: 'Restaurer', sub: 'Remettre le Bureau en place', run: recoverDesktop });
@@ -1851,7 +1853,8 @@
         sub: state.padBattery
           ? `Batterie ${batteryText(state.padBattery)}`
           : BUTTON_STYLE_LABELS[gp.button_style] || 'Auto',
-        run: () => openSettings('global', 'buttons')
+        keepOpen: true,
+        run: () => showQuickPage('pad')
       },
       {
         label: 'Arrêt',
@@ -1861,6 +1864,32 @@
       }
     );
     return items;
+  }
+
+  function getPadItems() {
+    return [
+      {
+        label: state.pointer ? 'Arrêter la souris' : 'Souris à la manette',
+        sub: 'Pour les fenêtres des boutiques',
+        run: () => setPointer(!state.pointer)
+      },
+      { label: 'Réglages de la manette', sub: 'Boutons, sons, vibrations', run: () => openSettings('global', 'buttons') }
+    ];
+  }
+
+  const POINTER_HELP = 'Stick gauche : souris. Croix : clic. Stick droit : défiler. Bouton PS : revenir à Vesper.';
+
+  // Jamais dans un jeu : le mode s'arrête de lui-même quand un jeu ou Vesper passe devant
+  async function setPointer(on) {
+    try {
+      const active = await invokeBackend('set_pointer', { on });
+      if (active) {
+        await invokeBackend('show_launcher');
+        showToast(POINTER_HELP);
+      }
+    } catch (err) {
+      showToast(String(err), true);
+    }
   }
 
   /* Son : volume général, sortie, puis chaque application */
@@ -2060,7 +2089,8 @@
     const store = state.stores.find((s) => s.id === update.store);
     try {
       await invokeBackend('open_store_downloads', { store: update.store });
-      showToast(`Ouverture de ${store ? store.name : 'la boutique'}…`);
+      if (state.usingPad) await invokeBackend('set_pointer', { on: true });
+      showToast(`Ouverture de ${store ? store.name : 'la boutique'}… ${state.usingPad ? POINTER_HELP : ''}`);
     } catch (err) {
       showToast(String(err), true);
     }
@@ -2470,6 +2500,7 @@
   async function showLauncher() {
     try {
       await invokeBackend('show_launcher');
+      showToast(POINTER_HELP);
     } catch (err) {
       showToast(String(err), true);
     }
@@ -5214,6 +5245,11 @@
         if (ev && ev.payload) {
           dispatchControllerAction(ev.payload.action, ev.payload.brand);
         }
+      });
+
+      window.__TAURI__.event.listen('vesper://pointer', (ev) => {
+        state.pointer = Boolean(ev && ev.payload && ev.payload.active);
+        if (state.quickMenu.open) renderQuickMenu();
       });
 
       window.__TAURI__.event.listen('vesper://updates', (ev) => {

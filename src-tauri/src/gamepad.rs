@@ -1,8 +1,17 @@
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+
+pub(crate) const TRIGGER_PRESS: f32 = 0.55;
+pub(crate) const TRIGGER_RELEASE: f32 = 0.30;
+
+const REPEAT_INITIAL_DELAY: Duration = Duration::from_millis(330);
+const REPEAT_START_MS: f32 = 125.0;
+const REPEAT_MIN_VERTICAL_MS: f32 = 45.0;
+const REPEAT_MIN_HORIZONTAL_MS: f32 = 80.0;
+const REPEAT_FULL_SPEED_HOLD_MS: f32 = 1500.0;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PadEventPayload {
@@ -18,14 +27,37 @@ pub(crate) struct PadButtons {
     pub(crate) down: bool,
     pub(crate) left: bool,
     pub(crate) right: bool,
+    pub(crate) dpad_up: bool,
+    pub(crate) dpad_down: bool,
+    pub(crate) dpad_left: bool,
+    pub(crate) dpad_right: bool,
     pub(crate) confirm: bool,
     pub(crate) cancel: bool,
     pub(crate) west: bool,
     pub(crate) north: bool,
     pub(crate) lb: bool,
     pub(crate) rb: bool,
+    pub(crate) create: bool,
     pub(crate) menu: bool,
     pub(crate) guide: bool,
+    /// Analog sticks in -1.0..=1.0: X right is positive, Y up is positive.
+    pub(crate) lx: f32,
+    pub(crate) ly: f32,
+    pub(crate) rx: f32,
+    pub(crate) ry: f32,
+    /// Analog triggers in 0.0..=1.0.
+    pub(crate) lt: f32,
+    pub(crate) rt: f32,
+}
+
+fn pick_stronger_stick(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
+    let mag_a = a.0 * a.0 + a.1 * a.1;
+    let mag_b = b.0 * b.0 + b.1 * b.1;
+    if mag_b > mag_a {
+        b
+    } else {
+        a
+    }
 }
 
 impl PadButtons {
@@ -42,14 +74,23 @@ impl PadButtons {
         self.down |= other.down;
         self.left |= other.left;
         self.right |= other.right;
+        self.dpad_up |= other.dpad_up;
+        self.dpad_down |= other.dpad_down;
+        self.dpad_left |= other.dpad_left;
+        self.dpad_right |= other.dpad_right;
         self.confirm |= other.confirm;
         self.cancel |= other.cancel;
         self.west |= other.west;
         self.north |= other.north;
         self.lb |= other.lb;
         self.rb |= other.rb;
+        self.create |= other.create;
         self.menu |= other.menu;
         self.guide |= other.guide;
+        (self.lx, self.ly) = pick_stronger_stick((self.lx, self.ly), (other.lx, other.ly));
+        (self.rx, self.ry) = pick_stronger_stick((self.rx, self.ry), (other.rx, other.ry));
+        self.lt = self.lt.max(other.lt);
+        self.rt = self.rt.max(other.rt);
     }
 
     pub(crate) fn any_pressed(&self) -> bool {
@@ -57,14 +98,21 @@ impl PadButtons {
             || self.down
             || self.left
             || self.right
+            || self.dpad_up
+            || self.dpad_down
+            || self.dpad_left
+            || self.dpad_right
             || self.confirm
             || self.cancel
             || self.west
             || self.north
             || self.lb
             || self.rb
+            || self.create
             || self.menu
             || self.guide
+            || self.lt >= TRIGGER_PRESS
+            || self.rt >= TRIGGER_PRESS
     }
 
     /// Stands in for the Guide / PS button on controllers that do not report it
@@ -78,6 +126,89 @@ impl PadButtons {
             ..self.clone()
         }
         .any_pressed()
+    }
+}
+
+/// Schmitt-trigger hysteresis for analog triggers so resting fingers never double-fire.
+#[derive(Debug, Default, Clone, Copy)]
+struct TriggerHysteresis {
+    pressed: bool,
+}
+
+impl TriggerHysteresis {
+    fn update(&mut self, value: f32, connected: bool) -> bool {
+        if !connected {
+            self.pressed = false;
+        } else if !self.pressed && value >= TRIGGER_PRESS {
+            self.pressed = true;
+        } else if self.pressed && value <= TRIGGER_RELEASE {
+            self.pressed = false;
+        }
+        self.pressed
+    }
+}
+
+/// Computes the repeat interval for a held direction or trigger.
+/// Starts at 125 ms after the initial 330 ms delay and ramps down to ~45 ms at ~1.5 s
+/// (capped at 80 ms for horizontal left/right navigation).
+pub(crate) fn repeat_interval(action: &str, held: Duration) -> Duration {
+    let held_ms = held.as_secs_f32() * 1000.0;
+    let start_ms = REPEAT_INITIAL_DELAY.as_secs_f32() * 1000.0;
+    let span = (REPEAT_FULL_SPEED_HOLD_MS - start_ms).max(1.0);
+    let t = ((held_ms - start_ms) / span).clamp(0.0, 1.0);
+    let raw = REPEAT_START_MS - t * (REPEAT_START_MS - REPEAT_MIN_VERTICAL_MS);
+    let floor = match action {
+        "left" | "right" => REPEAT_MIN_HORIZONTAL_MS,
+        _ => REPEAT_MIN_VERTICAL_MS,
+    };
+    Duration::from_millis(raw.max(floor).round() as u64)
+}
+
+/// Emits once on press and repeats with acceleration while held.
+#[derive(Debug, Default)]
+struct HoldRepeat {
+    held: Option<(&'static str, Instant, Instant)>,
+    /// Action already held when Vesper returned to the foreground; ignored until released.
+    suppressed: Option<&'static str>,
+}
+
+impl HoldRepeat {
+    fn suspend(&mut self, active: Option<&'static str>) {
+        self.held = None;
+        self.suppressed = active;
+    }
+
+    fn update(&mut self, active: Option<&'static str>, now: Instant) -> Option<&'static str> {
+        if let Some(sup) = self.suppressed {
+            if active == Some(sup) {
+                return None;
+            }
+            self.suppressed = None;
+        }
+        match active {
+            None => {
+                self.held = None;
+                None
+            }
+            Some(action) => match self.held {
+                Some((cur, started, last_emit)) if cur == action => {
+                    let held_for = now.saturating_duration_since(started);
+                    if held_for >= REPEAT_INITIAL_DELAY
+                        && now.saturating_duration_since(last_emit)
+                            >= repeat_interval(action, held_for)
+                    {
+                        self.held = Some((action, started, now));
+                        Some(action)
+                    } else {
+                        None
+                    }
+                }
+                _ => {
+                    self.held = Some((action, now, now));
+                    Some(action)
+                }
+            },
+        }
     }
 }
 
@@ -123,9 +254,25 @@ pub fn current_brand() -> Option<&'static str> {
 }
 
 static SEEN: AtomicBool = AtomicBool::new(false);
+static XINPUT_CONNECTED_MASK: AtomicU8 = AtomicU8::new(0);
+static LAST_XINPUT_SLOT: AtomicU8 = AtomicU8::new(u8::MAX);
+
+/// Most recently used connected XInput slot (0..4), if any.
+pub(crate) fn last_active_xinput_slot() -> Option<u32> {
+    let mask = XINPUT_CONNECTED_MASK.load(Ordering::Relaxed);
+    if mask == 0 {
+        return None;
+    }
+    let last = LAST_XINPUT_SLOT.load(Ordering::Relaxed);
+    if last < 4 && (mask & (1 << last)) != 0 {
+        Some(u32::from(last))
+    } else {
+        Some(mask.trailing_zeros())
+    }
+}
 
 /// Windows ignores controllers when it decides to turn the screen off.
-fn keep_screen_awake() {
+pub(crate) fn keep_screen_awake() {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Power::{
@@ -148,8 +295,11 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
 
         let mut prev = PadButtons::default();
         let mut last_brand = "";
-        let mut dir_hold_start: Option<(&'static str, Instant)> = None;
-        let mut last_repeat = Instant::now();
+        let mut dir_repeat = HoldRepeat::default();
+        let mut lt_hyst = TriggerHysteresis::default();
+        let mut rt_hyst = TriggerHysteresis::default();
+        let mut lt_repeat = HoldRepeat::default();
+        let mut rt_repeat = HoldRepeat::default();
         let mut last_wake: Option<Instant> = None;
         let mut last_awake: Option<Instant> = None;
         let mut guide_tap = GuideTap::default();
@@ -160,9 +310,29 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
             thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
 
             let cur = poll_all_controllers();
-            let brand = if cur.brand.is_empty() { "xbox" } else { cur.brand };
+            let brand = if cur.brand.is_empty() {
+                "xbox"
+            } else {
+                cur.brand
+            };
+            let now = Instant::now();
 
-            let guide_tapped = guide_tap.update(&cur, Instant::now());
+            let guide_tapped = guide_tap.update(&cur, now);
+            let lt_on = lt_hyst.update(cur.lt, cur.connected);
+            let rt_on = rt_hyst.update(cur.rt, cur.connected);
+
+            let active_dir = if cur.left {
+                Some("left")
+            } else if cur.right {
+                Some("right")
+            } else if cur.up {
+                Some("up")
+            } else if cur.down {
+                Some("down")
+            } else {
+                None
+            };
+
             if cur.connected && (cur.any_pressed() || !prev.connected) {
                 PLAYSTATION_LAST.store(brand == "playstation", Ordering::Relaxed);
                 SEEN.store(true, Ordering::Relaxed);
@@ -174,7 +344,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 && cur.any_pressed()
                 && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
             {
-                last_awake = Some(Instant::now());
+                last_awake = Some(now);
                 keep_screen_awake();
             }
 
@@ -187,7 +357,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 if (guide_tapped || combo)
                     && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
                 {
-                    last_wake = Some(Instant::now());
+                    last_wake = Some(now);
                     if tv_active {
                         crate::open_quick_menu(&app);
                     } else if state
@@ -204,7 +374,9 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                     }
                 }
                 prev = cur;
-                dir_hold_start = None;
+                dir_repeat.suspend(active_dir);
+                lt_repeat.suspend(lt_on.then_some("lt"));
+                rt_repeat.suspend(rt_on.then_some("rt"));
                 continue;
             }
 
@@ -219,13 +391,14 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 );
             }
 
-            let actions: [(&str, bool, bool); 8] = [
+            let actions: [(&str, bool, bool); 9] = [
                 ("confirm", cur.confirm, prev.confirm),
                 ("cancel", cur.cancel, prev.cancel),
                 ("west", cur.west, prev.west),
                 ("north", cur.north, prev.north),
                 ("lb", cur.lb, prev.lb),
                 ("rb", cur.rb, prev.rb),
+                ("create", cur.create, prev.create),
                 ("menu", cur.menu, prev.menu),
                 ("guide", guide_tapped, false),
             ];
@@ -243,64 +416,22 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 }
             }
 
-            let active_dir = if cur.left {
-                Some("left")
-            } else if cur.right {
-                Some("right")
-            } else if cur.up {
-                Some("up")
-            } else if cur.down {
-                Some("down")
-            } else {
-                None
-            };
-
-            let prev_dir = if prev.left {
-                Some("left")
-            } else if prev.right {
-                Some("right")
-            } else if prev.up {
-                Some("up")
-            } else if prev.down {
-                Some("down")
-            } else {
-                None
-            };
-
-            let now = Instant::now();
-            match active_dir {
-                Some(dir) if Some(dir) != prev_dir => {
-                    dir_hold_start = Some((dir, now));
-                    last_repeat = now;
-                    last_brand = brand;
-                    let _ = app.emit(
-                        "vesper://pad",
-                        PadEventPayload {
-                            action: dir.to_string(),
-                            brand: brand.to_string(),
-                        },
-                    );
-                }
-                Some(dir) => {
-                    if let Some((held_dir, started)) = dir_hold_start {
-                        if held_dir == dir
-                            && now.duration_since(started) >= Duration::from_millis(330)
-                            && now.duration_since(last_repeat) >= Duration::from_millis(125)
-                        {
-                            last_repeat = now;
-                            let _ = app.emit(
-                                "vesper://pad",
-                                PadEventPayload {
-                                    action: dir.to_string(),
-                                    brand: brand.to_string(),
-                                },
-                            );
-                        }
-                    }
-                }
-                None => {
-                    dir_hold_start = None;
-                }
+            for action in [
+                dir_repeat.update(active_dir, now),
+                lt_repeat.update(lt_on.then_some("lt"), now),
+                rt_repeat.update(rt_on.then_some("rt"), now),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                last_brand = brand;
+                let _ = app.emit(
+                    "vesper://pad",
+                    PadEventPayload {
+                        action: action.to_string(),
+                        brand: brand.to_string(),
+                    },
+                );
             }
 
             prev = cur;
@@ -328,7 +459,7 @@ pub(crate) fn is_vesper_foreground() -> bool {
 }
 
 #[cfg(windows)]
-fn poll_all_controllers() -> PadButtons {
+pub(crate) fn poll_all_controllers() -> PadButtons {
     let mut combined = PadButtons::default();
 
     let xinput = poll_xinput();
@@ -353,13 +484,16 @@ fn poll_all_controllers() -> PadButtons {
 }
 
 #[cfg(not(windows))]
-fn poll_all_controllers() -> PadButtons {
+pub(crate) fn poll_all_controllers() -> PadButtons {
     PadButtons::default()
 }
 
 /// Calls XInputGetStateEx (ordinal 100 in xinput1_4.dll) when available to read the real Xbox Guide button (0x0400).
 #[cfg(windows)]
-fn xinput_get_state_ex(slot: u32, st: &mut windows::Win32::UI::Input::XboxController::XINPUT_STATE) -> u32 {
+fn xinput_get_state_ex(
+    slot: u32,
+    st: &mut windows::Win32::UI::Input::XboxController::XINPUT_STATE,
+) -> u32 {
     use std::sync::OnceLock;
     use windows::core::{PCSTR, PCWSTR};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -372,7 +506,10 @@ fn xinput_get_state_ex(slot: u32, st: &mut windows::Win32::UI::Input::XboxContro
         let dll: Vec<u16> = "xinput1_4.dll\0".encode_utf16().collect();
         let hmod = LoadLibraryW(PCWSTR(dll.as_ptr())).ok()?;
         let proc = GetProcAddress(hmod, PCSTR(100 as *const u8))?;
-        Some(std::mem::transmute::<_, XInputGetStateExFn>(proc))
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            XInputGetStateExFn,
+        >(proc))
     });
 
     unsafe {
@@ -381,6 +518,15 @@ fn xinput_get_state_ex(slot: u32, st: &mut windows::Win32::UI::Input::XboxContro
         } else {
             XInputGetState(slot, st)
         }
+    }
+}
+
+#[cfg(windows)]
+fn normalize_i16_axis(v: i16) -> f32 {
+    if v >= 0 {
+        f32::from(v) / 32767.0
+    } else {
+        f32::from(v) / 32768.0
     }
 }
 
@@ -397,30 +543,58 @@ fn poll_xinput() -> PadButtons {
     const XINPUT_GAMEPAD_GUIDE: u16 = 0x0400;
     const DEADZONE: i16 = 16500;
     let mut out = PadButtons::default();
+    let mut mask: u8 = 0;
 
-    for slot in 0..4 {
+    for slot in 0..4u32 {
         let mut st = XINPUT_STATE::default();
         if xinput_get_state_ex(slot, &mut st) != ERROR_SUCCESS.0 {
             continue;
         }
-        out.connected = true;
-        out.brand = "xbox";
+        mask |= 1 << slot;
         let b = st.Gamepad.wButtons;
         let lx = st.Gamepad.sThumbLX;
         let ly = st.Gamepad.sThumbLY;
+        let dpad_up = (b & XINPUT_GAMEPAD_DPAD_UP).0 != 0;
+        let dpad_down = (b & XINPUT_GAMEPAD_DPAD_DOWN).0 != 0;
+        let dpad_left = (b & XINPUT_GAMEPAD_DPAD_LEFT).0 != 0;
+        let dpad_right = (b & XINPUT_GAMEPAD_DPAD_RIGHT).0 != 0;
 
-        out.confirm |= (b & XINPUT_GAMEPAD_A).0 != 0;
-        out.cancel |= (b & XINPUT_GAMEPAD_B).0 != 0;
-        out.west |= (b & XINPUT_GAMEPAD_X).0 != 0;
-        out.north |= (b & XINPUT_GAMEPAD_Y).0 != 0;
-        out.lb |= (b & XINPUT_GAMEPAD_LEFT_SHOULDER).0 != 0;
-        out.rb |= (b & XINPUT_GAMEPAD_RIGHT_SHOULDER).0 != 0;
-        out.menu |= (b & XINPUT_GAMEPAD_START).0 != 0 || (b & XINPUT_GAMEPAD_BACK).0 != 0;
-        out.guide |= (b.0 & XINPUT_GAMEPAD_GUIDE) != 0;
-        out.up |= (b & XINPUT_GAMEPAD_DPAD_UP).0 != 0 || ly > DEADZONE;
-        out.down |= (b & XINPUT_GAMEPAD_DPAD_DOWN).0 != 0 || ly < -DEADZONE;
-        out.left |= (b & XINPUT_GAMEPAD_DPAD_LEFT).0 != 0 || lx < -DEADZONE;
-        out.right |= (b & XINPUT_GAMEPAD_DPAD_RIGHT).0 != 0 || lx > DEADZONE;
+        let slot_pad = PadButtons {
+            connected: true,
+            brand: "xbox",
+            confirm: (b & XINPUT_GAMEPAD_A).0 != 0,
+            cancel: (b & XINPUT_GAMEPAD_B).0 != 0,
+            west: (b & XINPUT_GAMEPAD_X).0 != 0,
+            north: (b & XINPUT_GAMEPAD_Y).0 != 0,
+            lb: (b & XINPUT_GAMEPAD_LEFT_SHOULDER).0 != 0,
+            rb: (b & XINPUT_GAMEPAD_RIGHT_SHOULDER).0 != 0,
+            create: (b & XINPUT_GAMEPAD_BACK).0 != 0,
+            menu: (b & XINPUT_GAMEPAD_START).0 != 0,
+            guide: (b.0 & XINPUT_GAMEPAD_GUIDE) != 0,
+            dpad_up,
+            dpad_down,
+            dpad_left,
+            dpad_right,
+            up: dpad_up || ly > DEADZONE,
+            down: dpad_down || ly < -DEADZONE,
+            left: dpad_left || lx < -DEADZONE,
+            right: dpad_right || lx > DEADZONE,
+            lx: normalize_i16_axis(lx),
+            ly: normalize_i16_axis(ly),
+            rx: normalize_i16_axis(st.Gamepad.sThumbRX),
+            ry: normalize_i16_axis(st.Gamepad.sThumbRY),
+            lt: f32::from(st.Gamepad.bLeftTrigger) / 255.0,
+            rt: f32::from(st.Gamepad.bRightTrigger) / 255.0,
+        };
+        if slot_pad.any_pressed() {
+            LAST_XINPUT_SLOT.store(slot as u8, Ordering::Relaxed);
+        }
+        out.merge(&slot_pad);
+    }
+
+    XINPUT_CONNECTED_MASK.store(mask, Ordering::Relaxed);
+    if mask == 0 {
+        LAST_XINPUT_SLOT.store(u8::MAX, Ordering::Relaxed);
     }
     out
 }
@@ -441,25 +615,39 @@ fn poll_wgi_gamepad() -> PadButtons {
         let Ok(reading) = pad.GetCurrentReading() else {
             continue;
         };
-        out.connected = true;
-        out.brand = "xbox";
         let b = reading.Buttons;
-        out.confirm |= (b & GamepadButtons::A) != GamepadButtons::None;
-        out.cancel |= (b & GamepadButtons::B) != GamepadButtons::None;
-        out.west |= (b & GamepadButtons::X) != GamepadButtons::None;
-        out.north |= (b & GamepadButtons::Y) != GamepadButtons::None;
-        out.lb |= (b & GamepadButtons::LeftShoulder) != GamepadButtons::None;
-        out.rb |= (b & GamepadButtons::RightShoulder) != GamepadButtons::None;
-        out.menu |= (b & GamepadButtons::Menu) != GamepadButtons::None
-            || (b & GamepadButtons::View) != GamepadButtons::None;
-        out.up |= (b & GamepadButtons::DPadUp) != GamepadButtons::None
-            || reading.LeftThumbstickY > 0.52;
-        out.down |= (b & GamepadButtons::DPadDown) != GamepadButtons::None
-            || reading.LeftThumbstickY < -0.52;
-        out.left |= (b & GamepadButtons::DPadLeft) != GamepadButtons::None
-            || reading.LeftThumbstickX < -0.52;
-        out.right |= (b & GamepadButtons::DPadRight) != GamepadButtons::None
-            || reading.LeftThumbstickX > 0.52;
+        let dpad_up = (b & GamepadButtons::DPadUp) != GamepadButtons::None;
+        let dpad_down = (b & GamepadButtons::DPadDown) != GamepadButtons::None;
+        let dpad_left = (b & GamepadButtons::DPadLeft) != GamepadButtons::None;
+        let dpad_right = (b & GamepadButtons::DPadRight) != GamepadButtons::None;
+        let gp = PadButtons {
+            connected: true,
+            brand: "xbox",
+            confirm: (b & GamepadButtons::A) != GamepadButtons::None,
+            cancel: (b & GamepadButtons::B) != GamepadButtons::None,
+            west: (b & GamepadButtons::X) != GamepadButtons::None,
+            north: (b & GamepadButtons::Y) != GamepadButtons::None,
+            lb: (b & GamepadButtons::LeftShoulder) != GamepadButtons::None,
+            rb: (b & GamepadButtons::RightShoulder) != GamepadButtons::None,
+            create: (b & GamepadButtons::View) != GamepadButtons::None,
+            menu: (b & GamepadButtons::Menu) != GamepadButtons::None,
+            guide: false,
+            dpad_up,
+            dpad_down,
+            dpad_left,
+            dpad_right,
+            up: dpad_up || reading.LeftThumbstickY > 0.52,
+            down: dpad_down || reading.LeftThumbstickY < -0.52,
+            left: dpad_left || reading.LeftThumbstickX < -0.52,
+            right: dpad_right || reading.LeftThumbstickX > 0.52,
+            lx: (reading.LeftThumbstickX as f32).clamp(-1.0, 1.0),
+            ly: (reading.LeftThumbstickY as f32).clamp(-1.0, 1.0),
+            rx: (reading.RightThumbstickX as f32).clamp(-1.0, 1.0),
+            ry: (reading.RightThumbstickY as f32).clamp(-1.0, 1.0),
+            lt: (reading.LeftTrigger as f32).clamp(0.0, 1.0),
+            rt: (reading.RightTrigger as f32).clamp(0.0, 1.0),
+        };
+        out.merge(&gp);
     }
     out
 }
@@ -507,84 +695,117 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
             continue;
         }
 
-        out.connected = true;
+        let mut pad = PadButtons {
+            connected: true,
+            ..Default::default()
+        };
         if vid == 0x054C {
-            out.brand = "playstation";
-            out.west |= *btns.get(0).unwrap_or(&false);
-            out.confirm |= *btns.get(1).unwrap_or(&false);
-            out.cancel |= *btns.get(2).unwrap_or(&false);
-            out.north |= *btns.get(3).unwrap_or(&false);
-            out.lb |= *btns.get(4).unwrap_or(&false);
-            out.rb |= *btns.get(5).unwrap_or(&false);
-            out.menu |= *btns.get(9).unwrap_or(&false) || *btns.get(8).unwrap_or(&false);
-            out.guide |= *btns.get(12).unwrap_or(&false);
+            pad.brand = "playstation";
+            pad.west = *btns.first().unwrap_or(&false);
+            pad.confirm = *btns.get(1).unwrap_or(&false);
+            pad.cancel = *btns.get(2).unwrap_or(&false);
+            pad.north = *btns.get(3).unwrap_or(&false);
+            pad.lb = *btns.get(4).unwrap_or(&false);
+            pad.rb = *btns.get(5).unwrap_or(&false);
+            pad.lt = if *btns.get(6).unwrap_or(&false) {
+                1.0
+            } else {
+                0.0
+            };
+            pad.rt = if *btns.get(7).unwrap_or(&false) {
+                1.0
+            } else {
+                0.0
+            };
+            pad.create = *btns.get(8).unwrap_or(&false);
+            pad.menu = *btns.get(9).unwrap_or(&false);
+            pad.guide = *btns.get(12).unwrap_or(&false);
         } else if vid == 0x057E {
-            out.brand = "xbox";
-            out.cancel |= *btns.get(0).unwrap_or(&false);
-            out.confirm |= *btns.get(1).unwrap_or(&false);
-            out.west |= *btns.get(2).unwrap_or(&false);
-            out.north |= *btns.get(3).unwrap_or(&false);
-            out.lb |= *btns.get(4).unwrap_or(&false);
-            out.rb |= *btns.get(5).unwrap_or(&false);
-            out.menu |= *btns.get(9).unwrap_or(&false) || *btns.get(8).unwrap_or(&false);
-            out.guide |= *btns.get(12).unwrap_or(&false);
+            pad.brand = "xbox";
+            pad.cancel = *btns.first().unwrap_or(&false);
+            pad.confirm = *btns.get(1).unwrap_or(&false);
+            pad.west = *btns.get(2).unwrap_or(&false);
+            pad.north = *btns.get(3).unwrap_or(&false);
+            pad.lb = *btns.get(4).unwrap_or(&false);
+            pad.rb = *btns.get(5).unwrap_or(&false);
+            pad.lt = if *btns.get(6).unwrap_or(&false) {
+                1.0
+            } else {
+                0.0
+            };
+            pad.rt = if *btns.get(7).unwrap_or(&false) {
+                1.0
+            } else {
+                0.0
+            };
+            pad.create = *btns.get(8).unwrap_or(&false);
+            pad.menu = *btns.get(9).unwrap_or(&false);
+            pad.guide = *btns.get(12).unwrap_or(&false);
         } else {
-            if out.brand.is_empty() {
-                out.brand = "xbox";
-            }
-            out.confirm |= *btns.get(0).unwrap_or(&false);
-            out.cancel |= *btns.get(1).unwrap_or(&false);
-            out.west |= *btns.get(2).unwrap_or(&false);
-            out.north |= *btns.get(3).unwrap_or(&false);
-            out.lb |= *btns.get(4).unwrap_or(&false);
-            out.rb |= *btns.get(5).unwrap_or(&false);
-            out.menu |= *btns.get(7).unwrap_or(&false) || *btns.get(6).unwrap_or(&false);
+            pad.brand = "xbox";
+            pad.confirm = *btns.first().unwrap_or(&false);
+            pad.cancel = *btns.get(1).unwrap_or(&false);
+            pad.west = *btns.get(2).unwrap_or(&false);
+            pad.north = *btns.get(3).unwrap_or(&false);
+            pad.lb = *btns.get(4).unwrap_or(&false);
+            pad.rb = *btns.get(5).unwrap_or(&false);
+            pad.create = *btns.get(6).unwrap_or(&false);
+            pad.menu = *btns.get(7).unwrap_or(&false);
         }
 
         if let Some(&hat) = sws.first() {
-            out.up |= matches!(
+            pad.dpad_up = matches!(
                 hat,
                 GameControllerSwitchPosition::Up
                     | GameControllerSwitchPosition::UpLeft
                     | GameControllerSwitchPosition::UpRight
             );
-            out.down |= matches!(
+            pad.dpad_down = matches!(
                 hat,
                 GameControllerSwitchPosition::Down
                     | GameControllerSwitchPosition::DownLeft
                     | GameControllerSwitchPosition::DownRight
             );
-            out.left |= matches!(
+            pad.dpad_left = matches!(
                 hat,
                 GameControllerSwitchPosition::Left
                     | GameControllerSwitchPosition::UpLeft
                     | GameControllerSwitchPosition::DownLeft
             );
-            out.right |= matches!(
+            pad.dpad_right = matches!(
                 hat,
                 GameControllerSwitchPosition::Right
                     | GameControllerSwitchPosition::UpRight
                     | GameControllerSwitchPosition::DownRight
             );
+            pad.up = pad.dpad_up;
+            pad.down = pad.dpad_down;
+            pad.left = pad.dpad_left;
+            pad.right = pad.dpad_right;
         }
 
         if axes.len() >= 2 {
             let ax_x = axes[0];
             let ax_y = axes[1];
-            out.left |= ax_x < 0.23;
-            out.right |= ax_x > 0.77;
-            out.up |= ax_y < 0.23;
-            out.down |= ax_y > 0.77;
+            pad.lx = ((ax_x - 0.5) * 2.0).clamp(-1.0, 1.0) as f32;
+            pad.ly = -(((ax_y - 0.5) * 2.0).clamp(-1.0, 1.0) as f32);
+            pad.left |= ax_x < 0.23;
+            pad.right |= ax_x > 0.77;
+            pad.up |= ax_y < 0.23;
+            pad.down |= ax_y > 0.77;
         }
+        if axes.len() >= 4 {
+            pad.rx = ((axes[2] - 0.5) * 2.0).clamp(-1.0, 1.0) as f32;
+            pad.ry = -(((axes[3] - 0.5) * 2.0).clamp(-1.0, 1.0) as f32);
+        }
+        out.merge(&pad);
     }
     out
 }
 
 #[cfg(windows)]
 fn poll_winmm() -> PadButtons {
-    use windows::Win32::Media::Multimedia::{
-        joyGetDevCapsW, joyGetPosEx, JOYCAPSW, JOYINFOEX,
-    };
+    use windows::Win32::Media::Multimedia::{joyGetDevCapsW, joyGetPosEx, JOYCAPSW, JOYINFOEX};
     const JOY_RETURNALL_FLAGS: u32 = 0x0000_00FF;
 
     let mut out = PadButtons::default();
@@ -600,7 +821,11 @@ fn poll_winmm() -> PadButtons {
 
         let mut caps = JOYCAPSW::default();
         let vid = if unsafe {
-            joyGetDevCapsW(id as usize, &mut caps, std::mem::size_of::<JOYCAPSW>() as u32)
+            joyGetDevCapsW(
+                id as usize,
+                &mut caps,
+                std::mem::size_of::<JOYCAPSW>() as u32,
+            )
         } == 0
         {
             caps.wMid
@@ -608,43 +833,57 @@ fn poll_winmm() -> PadButtons {
             0
         };
 
-        out.connected = true;
+        let mut pad = PadButtons {
+            connected: true,
+            ..Default::default()
+        };
         let b = info.dwButtons;
         if vid == 0x054C {
-            out.brand = "playstation";
-            out.west |= (b & (1 << 0)) != 0;
-            out.confirm |= (b & (1 << 1)) != 0;
-            out.cancel |= (b & (1 << 2)) != 0;
-            out.north |= (b & (1 << 3)) != 0;
-            out.lb |= (b & (1 << 4)) != 0;
-            out.rb |= (b & (1 << 5)) != 0;
-            out.menu |= (b & (1 << 9)) != 0 || (b & (1 << 8)) != 0;
-            out.guide |= (b & (1 << 12)) != 0;
+            pad.brand = "playstation";
+            pad.west = (b & (1 << 0)) != 0;
+            pad.confirm = (b & (1 << 1)) != 0;
+            pad.cancel = (b & (1 << 2)) != 0;
+            pad.north = (b & (1 << 3)) != 0;
+            pad.lb = (b & (1 << 4)) != 0;
+            pad.rb = (b & (1 << 5)) != 0;
+            pad.lt = if (b & (1 << 6)) != 0 { 1.0 } else { 0.0 };
+            pad.rt = if (b & (1 << 7)) != 0 { 1.0 } else { 0.0 };
+            pad.create = (b & (1 << 8)) != 0;
+            pad.menu = (b & (1 << 9)) != 0;
+            pad.guide = (b & (1 << 12)) != 0;
         } else {
-            if out.brand.is_empty() {
-                out.brand = "xbox";
-            }
-            out.confirm |= (b & (1 << 0)) != 0;
-            out.cancel |= (b & (1 << 1)) != 0;
-            out.west |= (b & (1 << 2)) != 0;
-            out.north |= (b & (1 << 3)) != 0;
-            out.lb |= (b & (1 << 4)) != 0;
-            out.rb |= (b & (1 << 5)) != 0;
-            out.menu |= (b & (1 << 7)) != 0 || (b & (1 << 6)) != 0;
+            pad.brand = "xbox";
+            pad.confirm = (b & (1 << 0)) != 0;
+            pad.cancel = (b & (1 << 1)) != 0;
+            pad.west = (b & (1 << 2)) != 0;
+            pad.north = (b & (1 << 3)) != 0;
+            pad.lb = (b & (1 << 4)) != 0;
+            pad.rb = (b & (1 << 5)) != 0;
+            pad.create = (b & (1 << 6)) != 0;
+            pad.menu = (b & (1 << 7)) != 0;
         }
 
         let pov = info.dwPOV;
         if pov < 36000 {
-            out.up |= pov <= 4500 || pov >= 31500;
-            out.right |= (4500..=13500).contains(&pov);
-            out.down |= (13500..=22500).contains(&pov);
-            out.left |= (22500..=31500).contains(&pov);
+            pad.dpad_up = pov <= 4500 || pov >= 31500;
+            pad.dpad_right = (4500..=13500).contains(&pov);
+            pad.dpad_down = (13500..=22500).contains(&pov);
+            pad.dpad_left = (22500..=31500).contains(&pov);
+            pad.up = pad.dpad_up;
+            pad.right = pad.dpad_right;
+            pad.down = pad.dpad_down;
+            pad.left = pad.dpad_left;
         }
 
-        out.left |= info.dwXpos < 16000;
-        out.right |= info.dwXpos > 49500;
-        out.up |= info.dwYpos < 16000;
-        out.down |= info.dwYpos > 49500;
+        pad.lx = ((info.dwXpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0);
+        pad.ly = -(((info.dwYpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0));
+        pad.rx = ((info.dwZpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0);
+        pad.ry = -(((info.dwRpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0));
+        pad.left |= info.dwXpos < 16000;
+        pad.right |= info.dwXpos > 49500;
+        pad.up |= info.dwYpos < 16000;
+        pad.down |= info.dwYpos > 49500;
+        out.merge(&pad);
     }
     out
 }
@@ -686,5 +925,157 @@ mod tests {
         tap.update(&pad(true, true), at(6000));
         tap.update(&pad(true, false), at(6100));
         assert!(!tap.update(&pad(false, false), at(6200)));
+
+        // Slight analog drift does not prevent a PS tap
+        let drifty = PadButtons {
+            connected: true,
+            guide: true,
+            lx: 0.08,
+            ly: -0.06,
+            lt: 0.1,
+            ..Default::default()
+        };
+        tap.update(&drifty, at(7000));
+        assert!(tap.update(&pad(false, false), at(7150)));
+    }
+
+    #[test]
+    fn trigger_hysteresis_fires_once_and_ignores_jitter() {
+        let mut h = TriggerHysteresis::default();
+        assert!(!h.update(0.0, true));
+        assert!(!h.update(0.54, true));
+        assert!(h.update(0.55, true));
+        // Stays pressed through the deadband above 0.30
+        assert!(h.update(0.45, true));
+        assert!(h.update(0.31, true));
+        // Releases at or below 0.30
+        assert!(!h.update(0.30, true));
+        // Must cross 0.55 again to re-engage
+        assert!(!h.update(0.50, true));
+        assert!(h.update(0.60, true));
+        // Disconnect resets state
+        assert!(!h.update(0.90, false));
+    }
+
+    #[test]
+    fn repeat_interval_accelerates_and_caps_horizontal_speed() {
+        // Before and at the initial delay: 125 ms
+        assert_eq!(
+            repeat_interval("down", Duration::from_millis(0)),
+            Duration::from_millis(125)
+        );
+        assert_eq!(
+            repeat_interval("down", Duration::from_millis(330)),
+            Duration::from_millis(125)
+        );
+        // Mid-ramp: strictly between 125 and 45 ms
+        let mid = repeat_interval("down", Duration::from_millis(915));
+        assert!(mid < Duration::from_millis(125) && mid > Duration::from_millis(45));
+        // At and past ~1.5 s: ~45 ms for vertical and triggers
+        for action in ["up", "down", "lt", "rt"] {
+            assert_eq!(
+                repeat_interval(action, Duration::from_millis(1500)),
+                Duration::from_millis(45),
+                "{action}"
+            );
+            assert_eq!(
+                repeat_interval(action, Duration::from_millis(4000)),
+                Duration::from_millis(45),
+                "{action}"
+            );
+        }
+        // Horizontal left/right never accelerates past 80 ms
+        for action in ["left", "right"] {
+            assert_eq!(
+                repeat_interval(action, Duration::from_millis(330)),
+                Duration::from_millis(125),
+                "{action}"
+            );
+            assert_eq!(
+                repeat_interval(action, Duration::from_millis(1500)),
+                Duration::from_millis(80),
+                "{action}"
+            );
+            assert_eq!(
+                repeat_interval(action, Duration::from_millis(4000)),
+                Duration::from_millis(80),
+                "{action}"
+            );
+        }
+    }
+
+    #[test]
+    fn hold_repeat_respects_initial_delay_acceleration_and_suspend() {
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+
+        let mut rep = HoldRepeat::default();
+        // Immediate emit on press
+        assert_eq!(rep.update(Some("rt"), at(0)), Some("rt"));
+        // Nothing before 330 ms
+        assert_eq!(rep.update(Some("rt"), at(329)), None);
+        // First repeat at 330 ms
+        assert_eq!(rep.update(Some("rt"), at(330)), Some("rt"));
+        // Next repeat needs ~125 ms right after 330 ms
+        assert_eq!(rep.update(Some("rt"), at(420)), None);
+        assert_eq!(rep.update(Some("rt"), at(460)), Some("rt"));
+        // At 1600 ms held, interval is 45 ms
+        assert_eq!(rep.update(Some("rt"), at(1600)), Some("rt"));
+        assert_eq!(rep.update(Some("rt"), at(1640)), None);
+        assert_eq!(rep.update(Some("rt"), at(1645)), Some("rt"));
+
+        // Suspended while still held: ignored until released and pressed again
+        rep.suspend(Some("rt"));
+        assert_eq!(rep.update(Some("rt"), at(1700)), None);
+        assert_eq!(rep.update(None, at(1750)), None);
+        assert_eq!(rep.update(Some("rt"), at(1800)), Some("rt"));
+    }
+
+    #[test]
+    fn wake_combo_requires_lb_rb_and_menu_not_create() {
+        let with_menu = PadButtons {
+            connected: true,
+            lb: true,
+            rb: true,
+            menu: true,
+            ..Default::default()
+        };
+        assert!(with_menu.wake_combo());
+
+        let with_create = PadButtons {
+            connected: true,
+            lb: true,
+            rb: true,
+            create: true,
+            ..Default::default()
+        };
+        assert!(!with_create.wake_combo());
+    }
+
+    #[test]
+    fn merge_keeps_stronger_stick_and_max_triggers() {
+        let mut a = PadButtons {
+            connected: true,
+            brand: "xbox",
+            lx: 0.05,
+            ly: 0.0,
+            lt: 0.2,
+            ..Default::default()
+        };
+        let b = PadButtons {
+            connected: true,
+            brand: "playstation",
+            lx: -0.8,
+            ly: 0.4,
+            lt: 0.7,
+            rt: 0.9,
+            ..Default::default()
+        };
+        a.merge(&b);
+        assert_eq!(a.brand, "playstation");
+        assert_eq!(a.lx, -0.8);
+        assert_eq!(a.ly, 0.4);
+        assert_eq!(a.lt, 0.7);
+        assert_eq!(a.rt, 0.9);
     }
 }

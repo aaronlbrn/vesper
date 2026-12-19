@@ -6,6 +6,7 @@ pub mod covers;
 pub mod displays;
 pub mod emulation;
 pub mod gamepad;
+pub mod haptics;
 pub mod hardware;
 pub mod hotkeys;
 pub mod launch;
@@ -14,6 +15,7 @@ pub mod media;
 pub mod mixer;
 pub mod official;
 pub mod playstation;
+pub mod pointer;
 pub mod power;
 pub mod running_game;
 pub mod settings;
@@ -476,9 +478,11 @@ fn leave_launch() {
 
 /// Shows the game or the launcher that waits for an answer.
 #[tauri::command(async)]
-fn show_launcher(state: State<'_, AppState>) -> Result<(), String> {
+fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let target = state.launch_target.lock().ok().and_then(|t| t.clone());
     if launch::show_what_waits(target) {
+        // Refused when it is the game itself
+        let _ = pointer::set_active(&app, true);
         Ok(())
     } else {
         Err("Aucune fenêtre à afficher pour le moment.".to_string())
@@ -511,6 +515,21 @@ async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 fn pad_battery() -> Option<playstation::PadBattery> {
     playstation::battery()
+}
+
+/// Small vibration of the menus.
+#[tauri::command]
+fn pad_haptic(kind: String) {
+    if let Some(kind) = haptics::Haptic::from_name(&kind) {
+        haptics::play(kind);
+    }
+}
+
+/// The controller moves the mouse in the windows of the launchers, until Vesper or a game is back.
+#[tauri::command(async)]
+fn set_pointer(on: bool, app: AppHandle) -> Result<bool, String> {
+    pointer::set_active(&app, on)?;
+    Ok(pointer::is_active())
 }
 
 #[derive(Serialize)]
@@ -1085,6 +1104,7 @@ fn save_global_profile(
     }
     guard.global_profile = profile;
     save_state(&guard)?;
+    haptics::set_enabled(guard.global_profile.menu_vibrations);
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
     schedule_tv_change(&app, change);
     Ok(guard.clone())
@@ -2184,6 +2204,7 @@ pub fn run() {
     persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
 
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
+    haptics::set_enabled(persisted.global_profile.menu_vibrations);
     let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
 
     let app = tauri::Builder::default()
@@ -2268,6 +2289,8 @@ pub fn run() {
             show_launcher,
             close_game,
             pad_battery,
+            pad_haptic,
+            set_pointer,
             get_volume,
             change_volume,
             toggle_mute,
