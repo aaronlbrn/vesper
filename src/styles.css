@@ -884,6 +884,69 @@ button:focus-visible {
   color: var(--ink-soft);
 }
 
+/* Succès : image du succès ou jaquette du jeu, et avancement */
+.set-thumb {
+  flex-shrink: 0;
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  /* Coupe : visible quand il n'y a pas d'image */
+  background: rgba(255, 255, 255, 0.1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b94a5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4h8v6a4 4 0 0 1-8 0zM8 6H5c0 3 1 4.500 3.500 5M16 6h3c0 3-1 4.500-3.500 5M12 14v4M8.500 20h7'/%3E%3C/svg%3E") center / 60% no-repeat;
+}
+
+.set-thumb.poster {
+  height: 5.1rem;
+}
+
+.set-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.set-progress {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-row .set-count {
+  min-width: 6.5rem;
+  text-align: right;
+}
+
+.set-row .set-progress {
+  color: var(--ink-soft);
+}
+
+.set-bar {
+  width: 9rem;
+  height: 0.4rem;
+  border-radius: 0.2rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.set-bar > span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+
+.set-row.focused-row .set-progress {
+  color: #3a4250;
+}
+
+.focused-row .set-bar,
+.focused-row > .set-thumb {
+  background-color: rgba(11, 13, 17, 0.18);
+}
+
 .set-row.danger .set-label {
   color: #f39a9a;
 }

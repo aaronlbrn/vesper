@@ -62,10 +62,11 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 - L'interface garde les mêmes proportions sur tous les écrans (`html { font-size }` suit la taille de l'écran).
 - Images officielles (`official.rs`) : boutique Microsoft et Steam, vérifiées toutes les 6 heures et avec « Actualiser ». SteamGridDB fournit les titres dessinés et les images manquantes. Une image choisie à la main n'est plus remplacée.
 - Détails : PEGI, genres, studio, année, description.
+- Profil et succès (`achievements.rs`) : fichiers de Steam lus sur le PC, base de l'extension Playnite Achievements (Epic, EA, Xbox, GOG), API RetroAchievements avec le nom et la clé. Dernière version reçue gardée dans `achievements.json`.
 
 À tester en vrai : bouton PS pendant un jeu (retour à Vesper, puis « Reprendre »), lisibilité sur la télé.
 
 ## Idées suivantes
 
 - **Émulateurs** (3DS, etc.) : un connecteur par émulateur, à partir des dossiers de jeux choisis.
-- **RetroAchievements** : succès affichés dans le profil local.
+- **Succès de plus** : Epic, EA, Xbox et GOG sans passer par Playnite (demande une connexion à chaque compte).

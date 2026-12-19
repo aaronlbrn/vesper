@@ -1,3 +1,4 @@
+pub mod achievements;
 pub mod audio;
 pub mod autostart;
 pub mod covers;
@@ -1302,6 +1303,75 @@ fn set_game_favorite(
     Ok(guard.clone())
 }
 
+fn retro_account(state: &AppState) -> Result<settings::RetroAccount, String> {
+    let guard = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?;
+    Ok(guard.retro_account.clone())
+}
+
+#[tauri::command]
+async fn achievements_overview(
+    online: bool,
+    app: AppHandle,
+) -> Result<achievements::Overview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let retro = retro_account(&state)?;
+        let games = state
+            .library
+            .lock()
+            .map_err(|_| "Library lock poisoned".to_string())?
+            .games
+            .clone();
+        Ok(achievements::overview(&games, &retro, online))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn game_achievements(
+    key: String,
+    app: AppHandle,
+) -> Result<Vec<achievements::Achievement>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let retro = retro_account(&app.state::<AppState>())?;
+        achievements::game_achievements(&key, &retro)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Saved only once RetroAchievements accepts the pair. An incomplete account is kept as is.
+#[tauri::command]
+async fn save_retro_account(
+    user: String,
+    api_key: String,
+    app: AppHandle,
+) -> Result<settings::RetroAccount, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut account = settings::RetroAccount {
+            user: user.trim().to_string(),
+            api_key: api_key.trim().to_string(),
+        };
+        if account.is_complete() {
+            account.user = achievements::check_retro_account(&account)?;
+        }
+        let state = app.state::<AppState>();
+        let mut guard = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        guard.retro_account = account.clone();
+        save_state(&guard)?;
+        Ok(account)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 #[tauri::command]
 async fn unhide_all_games(app: AppHandle) -> Result<LibrarySettingsUpdate, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1513,6 +1583,9 @@ pub fn run() {
             remove_manual_game,
             set_game_hidden,
             set_game_favorite,
+            achievements_overview,
+            game_achievements,
+            save_retro_account,
             unhide_all_games,
             add_watched_folder,
             remove_watched_folder,

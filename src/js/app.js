@@ -161,12 +161,14 @@
     headerIndex: 0,
     quickMenu: { open: false, index: 0, resumeTitle: null },
     profile: loadProfile(),
+    achievements: null, // { games, recent, retro_user… }, voir achievements.rs
+    retroAccount: { user: '', api_key: '' },
     activeFilter: 'all',
     searchQuery: '',
     selectedIndex: 0,
     bgSlotA: true,
     settings: {
-      mode: null, // 'global' | 'game' | 'profile' | null
+      mode: null, // 'global' | 'game' | 'profile' | 'achievements' | null
       gameId: null,
       category: 0,
       row: 0,
@@ -578,12 +580,22 @@
       !isGame || !effectivePresetForGame(current.game.id).hasCustom;
     document.getElementById('btnPlayLabel').textContent = isGame ? 'Jouer' : 'Ouvrir';
     document.getElementById('btnGameOptions').style.display = isGame ? '' : 'none';
-    document.getElementById('heroDetails').innerHTML = isGame ? detailsHtml(current.game) : '';
+    renderHeroDetails();
+  }
+
+  function renderHeroDetails() {
+    const current = getVisibleItems()[state.selectedIndex];
+    document.getElementById('heroDetails').innerHTML =
+      current && current.kind === 'game' ? detailsHtml(current.game) : '';
   }
 
   function detailsHtml(game) {
+    const progress = achievementsOfGame(game.id);
+    const achievements = progress
+      ? `<p class="details-sub">${progress.unlocked} succès sur ${progress.total}</p>`
+      : '';
     const d = game.details;
-    if (!d) return '';
+    if (!d) return achievements;
     const line = [...(d.genres || []), d.year].filter(Boolean).join(' · ');
     const notices = [
       d.online_interactions && 'Interactions en ligne',
@@ -604,6 +616,7 @@
       </div>
       ${d.description ? `<p class="details-text">${escapeHtml(d.description)}</p>` : ''}
       ${notices.length ? `<p class="details-sub">${notices.join(' · ')}</p>` : ''}
+      ${achievements}
     `;
   }
 
@@ -1268,6 +1281,7 @@
   function getGameSettings(game) {
     const gp = state.globalProfile;
     const ov = state.gameOverrides[game.id] || {};
+    const progress = achievementsOfGame(game.id);
     const setting = (key, label, options, byDefault) => ({
       label,
       value: ov[key] == null ? null : ov[key],
@@ -1358,7 +1372,10 @@
         rows: display
       },
       { label: 'Images du jeu', rows: images },
-      { label: 'Bibliothèque', rows: library }
+      { label: 'Bibliothèque', rows: library },
+      ...(progress
+        ? [{ label: 'Succès', rows: [{ label: 'Voir les succès', progress, run: () => openAchievements(progress) }] }]
+        : [])
     ];
   }
 
@@ -1371,10 +1388,78 @@
     }
   }
 
+  /* Profil et succès */
+
+  const plural = (n, word) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
+
+  function formatUnlockDate(unix) {
+    if (!unix) return 'Débloqué';
+    return new Date(unix * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  let achievementsRequest = 0;
+
+  // D'abord ce qui est sur le PC, puis ce qui vient d'internet
+  async function loadAchievements() {
+    if (!hasTauri) return;
+    const request = ++achievementsRequest;
+    try {
+      for (const online of [false, true]) {
+        const overview = await invokeBackend('achievements_overview', { online });
+        if (request !== achievementsRequest) return;
+        state.achievements = overview;
+        renderHeroDetails();
+        if (state.settings.mode === 'profile') refreshSettings();
+      }
+    } catch (err) {
+      if (state.settings.mode === 'profile') showToast(String(err), true);
+    }
+  }
+
+  function achievementsOfGame(gameId) {
+    const list = (state.achievements && state.achievements.games) || [];
+    return list.find((g) => g.library_id === gameId) || null;
+  }
+
+  function achievementGameRow(progress) {
+    const game = state.games.find((g) => g.id === progress.library_id);
+    return {
+      label: progress.title,
+      hint: progress.source,
+      poster: (game && game.cover_data_url) || progress.image || '',
+      progress,
+      run: () => openAchievements(progress)
+    };
+  }
+
   function getProfileSettings() {
+    const data = state.achievements;
+    const games = data ? data.games : [];
+    const loading = data ? '' : 'Recherche des succès…';
     return [
       {
-        label: 'Profil',
+        label: 'Derniers succès',
+        note: loading || (data.recent.length ? '' : 'Vos prochains succès apparaîtront ici.'),
+        rows: (data ? data.recent : []).map((a) => ({
+          label: a.title,
+          hint: [a.game_title, a.description].filter(Boolean).join(' · '),
+          icon: a.icon || '',
+          text: formatUnlockDate(a.unlocked_at),
+          run: () => {
+            const progress = games.find((g) => g.key === a.game_key);
+            if (progress) openAchievements(progress);
+          }
+        }))
+      },
+      {
+        label: 'Succès par jeu',
+        note: loading || (games.length ? '' : 'Aucun succès trouvé. Les comptes pris en charge sont dans Comptes.'),
+        rows: games.map(achievementGameRow)
+      },
+      { label: 'Comptes', rows: getAccountRows() },
+      {
+        label: 'Nom et couleur',
+        note: 'Ce profil reste sur ce PC.',
         rows: [
           {
             label: 'Nom',
@@ -1382,7 +1467,7 @@
             input: {
               current: state.profile.name,
               maxLength: 24,
-              note: 'Le profil reste sur ce PC.',
+              note: '24 caractères au plus.',
               save: (name) => {
                 state.profile.name = name || 'Joueur';
                 saveProfile();
@@ -1402,6 +1487,136 @@
     ];
   }
 
+  function getAccountRows() {
+    const data = state.achievements || {};
+    const { user, api_key: key } = state.retroAccount;
+    const rows = [
+      {
+        label: 'RetroAchievements',
+        hint: data.retro_error || 'Succès des jeux rétro joués dans un émulateur compatible',
+        text: user || 'Ajouter un nom',
+        input: {
+          current: user,
+          note: 'Votre nom sur retroachievements.org.',
+          save: (value) => saveRetroAccount(value, key)
+        }
+      },
+      {
+        label: 'Clé RetroAchievements',
+        hint: 'Sur retroachievements.org, dans les réglages du compte, partie Keys',
+        text: key ? 'Enregistrée' : 'Aucune',
+        input: {
+          secret: true,
+          current: key,
+          note: 'Clé « Web API ». Elle permet seulement de lire vos succès et reste sur ce PC.',
+          save: (value) => saveRetroAccount(user, value)
+        }
+      }
+    ];
+    if (user || key) {
+      rows.push({ label: 'Déconnecter RetroAchievements', danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) });
+    }
+    rows.push(
+      {
+        label: 'Steam',
+        hint: 'Lu directement dans les fichiers de Steam',
+        text: data.steam_found ? 'Connecté' : 'Non trouvé'
+      },
+      {
+        label: 'Epic, EA, Xbox et GOG',
+        hint: 'Repris de l’extension Playnite Achievements, après son actualisation dans Playnite',
+        text: data.playnite_found ? 'Connecté' : 'Extension non trouvée'
+      }
+    );
+    return rows;
+  }
+
+  async function saveRetroAccount(user, apiKey) {
+    if (user && apiKey) showToast('Vérification auprès de RetroAchievements…');
+    const account = await invokeBackend('save_retro_account', { user, apiKey });
+    state.retroAccount = account || { user, api_key: apiKey };
+    if (user && apiKey) showToast('RetroAchievements est connecté.');
+    else if (user || apiKey) showToast(user ? 'Nom enregistré. Ajoutez maintenant la clé.' : 'Clé enregistrée. Ajoutez maintenant le nom.');
+    loadAchievements();
+  }
+
+  // Tous les succès d'un jeu ; Retour ramène à l'écran d'où l'on vient
+  async function openAchievements(progress) {
+    const view = {
+      mode: 'achievements',
+      progress,
+      list: null,
+      category: 0,
+      row: 0,
+      zone: 'rows',
+      picker: null,
+      back: state.settings
+    };
+    state.settings = view;
+    renderSettings();
+    document.getElementById('settingsRows').scrollTop = 0;
+    try {
+      view.list = (await invokeBackend('game_achievements', { key: progress.key })) || [];
+    } catch (err) {
+      view.list = [];
+      view.error = String(err);
+    }
+    if (state.settings === view) renderSettings();
+  }
+
+  function achievementRow(a) {
+    const secret = a.hidden && !a.unlocked;
+    const rarity = a.rarity ? `${a.rarity.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % des joueurs` : '';
+    return {
+      label: secret ? 'Succès caché' : a.title,
+      hint: [secret ? 'Continuez à jouer pour le découvrir' : a.description, a.points && plural(a.points, 'point')]
+        .filter(Boolean)
+        .join(' · '),
+      icon: a.icon || '',
+      text: a.unlocked ? formatUnlockDate(a.unlocked_at) : rarity
+    };
+  }
+
+  function getAchievementCategories() {
+    const { list, error } = state.settings;
+    if (!list) return [{ label: 'Succès', note: 'Recherche des succès…', rows: [] }];
+    const part = (label, unlocked) => {
+      const found = list.filter((a) => a.unlocked === unlocked);
+      return { label: `${label} (${found.length})`, rows: found.map(achievementRow) };
+    };
+    const parts = [part('Débloqués', true), part('À débloquer', false)].filter((c) => c.rows.length);
+    return parts.length ? parts : [{ label: 'Succès', note: error || 'Aucun succès pour ce jeu.', rows: [] }];
+  }
+
+  function gameTitleHtml(title, logo) {
+    const text = escapeHtml(title);
+    return logo ? `<h2><img src="${escapeHtml(logo)}" alt="${text}" /></h2>` : `<h2>${text}</h2>`;
+  }
+
+  function profileHeadHtml() {
+    const { name, color } = state.profile;
+    const data = state.achievements;
+    let lines = '';
+    if (data) {
+      const unlocked = data.games.reduce((sum, g) => sum + g.unlocked, 0);
+      const complete = data.games.filter((g) => g.total && g.unlocked >= g.total).length;
+      const played = data.games.filter((g) => g.unlocked).length;
+      lines = `<p>${unlocked.toLocaleString('fr-FR')} succès dans ${played} jeu${played > 1 ? 'x' : ''}</p>`;
+      if (complete) lines += `<p>${complete} jeu${complete > 1 ? 'x terminés' : ' terminé'} à 100 %</p>`;
+      if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
+    }
+    return `
+      <span class="settings-avatar" style="background:${color}">${escapeHtml((name.trim()[0] || 'J').toUpperCase())}</span>
+      <h2>${escapeHtml(name)}</h2>
+      ${lines}
+    `;
+  }
+
+  function progressHtml({ unlocked, total }) {
+    const share = total ? Math.min(100, (unlocked * 100) / total) : 0;
+    return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${unlocked} / ${total}</span></span>`;
+  }
+
   function settingsGame() {
     return state.games.find((g) => g.id === state.settings.gameId) || null;
   }
@@ -1410,6 +1625,7 @@
     const st = state.settings;
     if (st.mode === 'global') return getGlobalSettings();
     if (st.mode === 'profile') return getProfileSettings();
+    if (st.mode === 'achievements') return getAchievementCategories();
     const game = settingsGame();
     return game ? getGameSettings(game) : [];
   }
@@ -1432,7 +1648,7 @@
       gameId,
       category: 0,
       row: 0,
-      zone: mode === 'profile' ? 'rows' : 'categories',
+      zone: 'categories',
       picker: null
     };
     if (rowId) {
@@ -1445,6 +1661,7 @@
     renderSettingsPicker();
     document.body.classList.add('settings-open');
     if (mode === 'global') refreshHardware();
+    if (mode === 'profile') loadAchievements();
   }
 
   function closeSettings() {
@@ -1455,39 +1672,47 @@
     if (document.activeElement) document.activeElement.blur();
   }
 
-  function settingsHeadHtml() {
-    const { mode } = state.settings;
-    if (mode === 'global') return '<h2>Réglages</h2>';
-    if (mode === 'profile') {
-      const games = getVisibleGames();
-      const favorites = games.filter((g) => isFavorite(g.id)).length;
-      const s = games.length > 1 ? 's' : '';
-      return `
-        <span class="settings-avatar" style="background:${state.profile.color}">${escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase())}</span>
-        <h2>${escapeHtml(state.profile.name)}</h2>
-        <p>${games.length} jeu${s && 'x'} installé${s}, ${favorites} en favori</p>
-      `;
+  // Un cran en arrière : l'écran d'où viennent les succès d'un jeu, sinon la fin des réglages
+  function leaveSettings() {
+    const { back } = state.settings;
+    if (!back) {
+      closeSettings();
+      return;
     }
-    const game = settingsGame();
-    const title = escapeHtml(game.title);
-    return game.logo_data_url
-      ? `<h2><img src="${escapeHtml(game.logo_data_url)}" alt="${title}" /></h2>`
-      : `<h2>${title}</h2>`;
+    state.settings = back;
+    renderSettings();
+  }
+
+  function settingsHeadHtml() {
+    const { mode, progress } = state.settings;
+    if (mode === 'global') return '<h2>Réglages</h2>';
+    if (mode === 'profile') return profileHeadHtml();
+    const game = mode === 'game' ? settingsGame() : state.games.find((g) => g.id === progress.library_id);
+    const title = gameTitleHtml(game ? game.title : progress.title, game && game.logo_data_url);
+    return mode === 'game' ? title : `${title}<p>${escapeHtml(progress.source)}</p><p>${progressHtml(progress)}</p>`;
   }
 
   function settingsRowHtml(row, idx) {
     let end = '';
     if (row.toggle) {
       end = '<span class="switch" aria-hidden="true"></span>';
+    } else if (row.progress) {
+      end = progressHtml(row.progress);
     } else {
       const option = row.options && row.options.find((o) => o.value === row.value);
       const text = row.options ? (option ? option.label : 'Non défini') : row.text;
       if (text) end = `<span class="set-value">${escapeHtml(text)}</span>`;
     }
+    const shape = row.poster != null ? 'poster' : row.icon != null ? 'icon' : '';
+    const image = row.poster || row.icon;
+    const thumb = shape
+      ? `<span class="set-thumb ${shape}">${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" />` : ''}</span>`
+      : '';
     return `
       <button type="button" class="set-row ${row.danger ? 'danger' : ''}" data-row="${idx}" ${
         row.toggle ? `role="switch" aria-checked="${Boolean(row.value)}"` : ''
       }>
+        ${thumb}
         <span class="set-label">${escapeHtml(row.label)}${row.hint ? `<small>${escapeHtml(row.hint)}</small>` : ''}</span>
         ${end}
       </button>`;
@@ -1500,8 +1725,9 @@
       closeSettings(); // le jeu n'est plus dans la bibliothèque
       return;
     }
+    st.category = Math.min(st.category, categories.length - 1);
     const category = categories[st.category];
-    st.row = Math.min(st.row, category.rows.length - 1);
+    st.row = Math.max(0, Math.min(st.row, category.rows.length - 1));
 
     document.getElementById('settingsHead').innerHTML = settingsHeadHtml();
     document.getElementById('settingsCategories').innerHTML =
@@ -1579,9 +1805,14 @@
     st.zone = 'rows';
     st.row = index;
     focusSettings();
-    if (row.run) await row.run();
-    else if (row.toggle) await changeSetting(() => row.set(!row.value));
-    else openSettingsPicker(row);
+    if (row.run) {
+      try {
+        await row.run();
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    } else if (row.toggle) await changeSetting(() => row.set(!row.value));
+    else if (row.options || row.artwork || row.input) openSettingsPicker(row);
   }
 
   /* Panneau de choix : liste, images ou saisie */
@@ -1756,22 +1987,23 @@
     } else if (st.zone === 'categories') {
       if (action === 'up') showSettingsCategory(st.category - 1, 'categories');
       else if (action === 'down') showSettingsCategory(st.category + 1, 'categories');
-      else if (action === 'cancel') closeSettings();
-      else if (action === 'right' || action === 'confirm') {
+      else if (action === 'cancel') leaveSettings();
+      else if ((action === 'right' || action === 'confirm') && getSettingsRows().length) {
         st.zone = 'rows';
         focusSettings();
       }
     } else if (action === 'up' || action === 'down') {
       const count = getSettingsRows().length;
+      if (!count) return;
       st.row = (st.row + (action === 'down' ? 1 : -1) + count) % count;
       focusSettings();
     } else if (action === 'confirm') {
       activateSettingsRow(st.row);
-    } else if (hasCategories && (action === 'left' || action === 'cancel')) {
+    } else if (hasCategories && (action === 'left' || (action === 'cancel' && !st.back))) {
       st.zone = 'categories';
       focusSettings();
     } else if (action === 'cancel') {
-      closeSettings();
+      leaveSettings();
     }
   }
 
@@ -2987,6 +3219,8 @@
       else closeQuickMenu();
     };
 
+    // Image introuvable ou hors ligne : garder la case vide
+    document.getElementById('settingsRows').addEventListener('error', (e) => e.target.remove(), true);
     document.getElementById('settingsView').onclick = (e) => {
       const btn = e.target.closest('button');
       if (btn) btn.blur();
@@ -2998,7 +3232,7 @@
       } else if (!btn) {
         return;
       } else if (btn.id === 'btnSettingsBack') {
-        closeSettings();
+        leaveSettings();
       } else if (btn.hasAttribute('data-category')) {
         showSettingsCategory(Number(btn.getAttribute('data-category')), 'categories');
       } else {
@@ -3329,12 +3563,14 @@
       state.hiddenGameIds = payload.settings.hidden_game_ids || [];
       state.favoriteGameIds = payload.settings.favorite_game_ids || [];
       state.watchedFolders = payload.settings.watched_folders || [];
+      state.retroAccount = payload.settings.retro_account || state.retroAccount;
     }
     if (payload.tv_status) {
       state.tvStatus = payload.tv_status;
     }
     refreshGlyphs();
     renderStage();
+    loadAchievements();
     if (!state.globalProfile.setup_completed && !state.setupOpen) {
       openSetupWizard();
     }

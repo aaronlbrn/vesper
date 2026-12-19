@@ -131,6 +131,20 @@ pub struct ManualGameEntry {
     pub install_dir: Option<String>,
 }
 
+/// RetroAchievements account. The key only allows reading, and stays on this PC.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RetroAccount {
+    pub user: String,
+    pub api_key: String,
+}
+
+impl RetroAccount {
+    pub fn is_complete(&self) -> bool {
+        !self.user.is_empty() && !self.api_key.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedState {
     pub global_profile: GlobalTvProfile,
@@ -146,6 +160,8 @@ pub struct PersistedState {
     pub favorite_game_ids: Vec<String>,
     #[serde(default)]
     pub watched_folders: Vec<String>,
+    #[serde(default)]
+    pub retro_account: RetroAccount,
 }
 
 impl PersistedState {

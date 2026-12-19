@@ -176,7 +176,7 @@ fn is_excluded_steam_tool(appid: &str, name: &str) -> bool {
         || lower.contains("steamworks common redistributables")
 }
 
-fn locate_steam_root() -> Option<PathBuf> {
+pub fn locate_steam_root() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         use super::win_reg::read_string;
