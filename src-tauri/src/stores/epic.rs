@@ -137,7 +137,7 @@ pub fn build_epic_launch_uri(namespace: &str, item_id: &str, app_name: &str) -> 
     }
 }
 
-fn locate_epic_manifest_dirs() -> Vec<PathBuf> {
+pub(crate) fn locate_epic_manifest_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(windows)]
     {
