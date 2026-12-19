@@ -15,6 +15,37 @@ pub fn window(target: &WatchTarget) -> isize {
     largest(&native::windows_of(&pids))
 }
 
+/// Window of a game that is starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameWindow {
+    pub handle: isize,
+    pub fills_screen: bool,
+}
+
+/// Window to show for these processes: one that fills its screen first, then the largest.
+pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
+    if pids.is_empty() {
+        return None;
+    }
+    let mut windows = native::windows_of(pids);
+    windows.retain(|(_, area)| *area > 0);
+    if let Some(&(handle, _)) = windows.iter().find(|(h, _)| native::fills_screen(*h)) {
+        return Some(GameWindow {
+            handle,
+            fills_screen: true,
+        });
+    }
+    Some(largest(&windows))
+        .filter(|handle| *handle != 0)
+        .map(|handle| GameWindow {
+            handle,
+            fills_screen: false,
+        })
+}
+
+pub(crate) use crate::switcher::pids_where;
+pub use native::{front_pid, process_path, put_in_front};
+
 /// Splash screens and tool windows are smaller than the game itself.
 fn largest(windows: &[(isize, i64)]) -> isize {
     windows
@@ -59,13 +90,82 @@ fn wait_for_exit(target: &WatchTarget) -> bool {
 
 #[cfg(windows)]
 mod native {
-    use windows::core::BOOL;
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
-    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindow, GetWindowPlacement, GetWindowThreadProcessId, IsWindowVisible,
-        PostMessageW, GW_OWNER, WINDOWPLACEMENT, WM_CLOSE,
+    use windows::core::{BOOL, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowPlacement,
+        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, ShowWindowAsync, GW_OWNER, SW_RESTORE, WINDOWPLACEMENT, WM_CLOSE,
+    };
+
+    /// Process of the window in front, 0 when there is none.
+    pub fn front_pid() -> u32 {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+        pid
+    }
+
+    pub fn process_path(pid: u32) -> Option<String> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 512];
+            let mut len = buf.len() as u32;
+            let found = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_FORMAT(0),
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(process);
+            found.ok()?;
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
+        }
+    }
+
+    /// Nearly the whole screen. A game that lost its exclusive fullscreen is minimised by Windows.
+    pub fn fills_screen(handle: isize) -> bool {
+        let hwnd = HWND(handle as *mut _);
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                return true;
+            }
+            let mut window = RECT::default();
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if GetWindowRect(hwnd, &mut window).is_err()
+                || !GetMonitorInfoW(monitor, &mut info).as_bool()
+            {
+                return false;
+            }
+            let area = |r: &RECT| i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+            area(&window) * 10 >= area(&info.rcMonitor) * 8
+        }
+    }
+
+    /// Asks Windows, then looks at what is really in front.
+    pub fn put_in_front(handle: isize) -> bool {
+        let hwnd = HWND(handle as *mut _);
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                // Without waiting for the game, which may be busy loading
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            }
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            GetForegroundWindow() == hwnd
+        }
+    }
 
     struct Search<'a> {
         pids: &'a [u32],
@@ -122,6 +222,18 @@ mod native {
 mod native {
     pub fn windows_of(_pids: &[u32]) -> Vec<(isize, i64)> {
         Vec::new()
+    }
+    pub fn front_pid() -> u32 {
+        0
+    }
+    pub fn process_path(_pid: u32) -> Option<String> {
+        None
+    }
+    pub fn fills_screen(_handle: isize) -> bool {
+        false
+    }
+    pub fn put_in_front(_handle: isize) -> bool {
+        false
     }
     pub fn ask_to_close(_handle: isize) {}
     pub fn terminate(_pid: u32) {}

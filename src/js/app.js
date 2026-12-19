@@ -166,7 +166,7 @@
     detectedPadBrand: null, // 'xbox' | 'playstation' | null
     padBattery: null, // { percent, charging }, inconnue sur beaucoup de manettes
     usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
-    launching: null, // { id, pending } : jeu en cours de démarrage
+    launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
     screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
     zone: 'cards', // 'cards' | 'header'
     headerIndex: 0,
@@ -281,7 +281,8 @@
       [st.mode, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
       [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
       [library.open, library.tab, library.focusIndex],
-      [state.setupOpen, state.setupStep, state.setupFocusIndex]
+      [state.setupOpen, state.setupStep, state.setupFocusIndex],
+      state.launching && state.launching.focus
     ]);
   }
 
@@ -2146,37 +2147,111 @@
     }
     // Un appui de trop ne relance pas le jeu pendant qu'il démarre
     if (state.launching && (state.launching.pending || state.launching.id === g.id)) return;
-    const launching = { id: g.id, pending: true };
+    const launching = { id: g.id, pending: true, message: null, focus: 0 };
     state.launching = launching;
-    const endLaunch = () => {
-      if (state.launching !== launching) return;
-      state.launching = null;
-      renderStage();
-    };
+    renderLaunchScreen();
     renderStage();
 
     try {
-      if (targetMode !== 'tv') {
-        showToast(`Démarrage de ${g.title} via ${g.store_name}…`);
-      }
       const updatedLib = await invokeBackend('launch_installed_game', {
         gameId: g.id,
         targetMode: targetMode || null
       });
       launching.pending = false;
-      setTimeout(endLaunch, 8000);
       if (updatedLib && Array.isArray(updatedLib.games)) {
         state.games = updatedLib.games;
         state.selectedIndex = 0;
         state.homeRowId = null;
         renderStage();
       }
-      if (targetMode === 'tv') {
-        showToast(`Démarrage de ${g.title} sur la Télé…`);
-      }
     } catch (err) {
-      endLaunch();
+      if (state.launching === launching) closeLaunchScreen();
       showToast(String(err), true);
+    }
+  }
+
+  /* Écran de lancement : du bouton Jouer jusqu'au jeu affiché */
+
+  const LAUNCH_CHOICES = [
+    { label: 'Afficher ce qui attend', run: showLauncher },
+    { label: 'Revenir à Vesper', run: leaveLaunch }
+  ];
+
+  function renderLaunchScreen() {
+    const { launching } = state;
+    const screen = document.getElementById('launchScreen');
+    const game = launching && state.games.find((g) => g.id === launching.id);
+    screen.classList.toggle('open', Boolean(game));
+    screen.setAttribute('aria-hidden', String(!game));
+    if (!game) return;
+    const image = game.hero_data_url || game.cover_data_url;
+    const choices = launching.message
+      ? `<div class="launch-choices">${LAUNCH_CHOICES.map(
+          ({ label }, idx) =>
+            `<button type="button" class="btn-secondary ${idx === launching.focus ? 'focused-row' : ''}" data-launch="${idx}">${label}</button>`
+        ).join('')}</div>`
+      : '';
+    screen.innerHTML = `
+      ${image ? `<img class="launch-image" src="${escapeHtml(image)}" alt="" />` : ''}
+      <div class="launch-content">
+        ${
+          game.logo_data_url
+            ? `<img class="launch-logo" src="${escapeHtml(game.logo_data_url)}" alt="${escapeHtml(game.title)}" />`
+            : `<h2>${escapeHtml(game.title)}</h2>`
+        }
+        <p class="launch-state"><span class="busy-spinner" aria-hidden="true"></span>Démarrage…</p>
+        ${launching.message ? `<p class="launch-message">${escapeHtml(launching.message)}</p>` : ''}
+        ${choices}
+      </div>
+      <div class="launch-hints">${padHintsHtml(
+        launching.message ? [['confirm', 'Choisir'], ['cancel', 'Revenir à Vesper']] : [['cancel', 'Revenir à Vesper']]
+      )}</div>`;
+    refreshGlyphs();
+  }
+
+  function closeLaunchScreen() {
+    if (!state.launching) return;
+    state.launching = null;
+    renderLaunchScreen();
+    renderStage();
+  }
+
+  // Le jeu continue de démarrer, mais ne passera plus devant tout seul
+  function leaveLaunch() {
+    if (!state.launching) return;
+    invokeBackend('leave_launch').catch(() => {});
+    closeLaunchScreen();
+  }
+
+  async function showLauncher() {
+    try {
+      await invokeBackend('show_launcher');
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  function launchScreenAction(action) {
+    const { launching } = state;
+    if (action === 'cancel') leaveLaunch();
+    else if (!launching.message) return;
+    else if (action === 'confirm') LAUNCH_CHOICES[launching.focus].run();
+    else if (['left', 'right', 'up', 'down'].includes(action)) {
+      launching.focus = 1 - launching.focus;
+      renderLaunchScreen();
+    }
+  }
+
+  function applyLaunchState({ game_id: id, state: step, message }) {
+    const { launching } = state;
+    if (!launching || launching.id !== id) return;
+    if (step === 'front' || step === 'ended' || step === 'failed') {
+      closeLaunchScreen();
+      if (message) showToast(message, true);
+    } else if (step !== 'starting') {
+      if (!launching.message) launching.focus = 0;
+      launching.message = message;
+      renderLaunchScreen();
     }
   }
 
@@ -4478,7 +4553,12 @@
 
   function runPadAction(action) {
     if (action === 'guide') {
+      leaveLaunch();
       toggleQuickMenu();
+      return;
+    }
+    if (state.launching) {
+      launchScreenAction(action);
       return;
     }
     if (window.VesperKeyboard.handle(action)) {
@@ -4611,6 +4691,10 @@
       const btn = e.target.closest('button');
       if (btn) btn.blur();
     });
+    document.getElementById('launchScreen').onclick = (e) => {
+      const choice = e.target.closest('[data-launch]');
+      if (choice) LAUNCH_CHOICES[Number(choice.getAttribute('data-launch'))].run();
+    };
     document.getElementById('quickMenu').onclick = (e) => {
       const item = e.target.closest('[data-quick]');
       if (item) runQuickItem(Number(item.getAttribute('data-quick')));
@@ -4750,6 +4834,13 @@
         return;
       }
 
+      if (state.launching) {
+        e.preventDefault();
+        const action = SETTINGS_KEYS[e.key];
+        if (action) withFeedback(action, () => launchScreenAction(action));
+        return;
+      }
+
       if (state.launchModeModal.open) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -4876,7 +4967,12 @@
         }
       });
 
+      window.__TAURI__.event.listen('vesper://launch', (ev) => {
+        if (ev && ev.payload) applyLaunchState(ev.payload);
+      });
+
       window.__TAURI__.event.listen('vesper://guide-over-game', () => {
+        closeLaunchScreen();
         if (!state.quickMenu.open) toggleQuickMenu();
       });
 

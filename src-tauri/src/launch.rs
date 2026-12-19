@@ -1,0 +1,444 @@
+//! From « Jouer » to the game on screen: follows the start of a game, then puts its window in front.
+//! Only public window functions are used, the game itself is never touched.
+
+use crate::running_game::{self, GameWindow};
+use crate::switcher::{find_game_pids, WatchTarget};
+use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+
+const POLL: Duration = Duration::from_millis(400);
+/// A window that does not fill the screen may be a loading picture: it has to stay that long.
+const SMALL_WINDOW_DELAY: Duration = Duration::from_secs(5);
+/// In front for that long, a window was not only passing by.
+const SETTLED: Duration = Duration::from_millis(1200);
+/// Games replace their first window: they are still followed for a moment once in front.
+const FOLLOW_UP: Duration = Duration::from_secs(12);
+const SLOW_AFTER: Duration = Duration::from_secs(25);
+const REFUSED_AFTER: Duration = Duration::from_secs(8);
+/// Games restart themselves: gone for that long, it has closed.
+const GONE_AFTER: Duration = Duration::from_secs(15);
+const GIVE_UP_AFTER: Duration = Duration::from_secs(600);
+/// Nothing tells what the game is: the screen only stays a moment.
+const BLIND_DELAY: Duration = Duration::from_secs(8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchState {
+    /// The shop was asked to start the game
+    Starting,
+    /// Nothing on screen after a while: the launcher may be waiting for something
+    Slow,
+    /// The game is open, but Windows keeps it behind
+    Behind,
+    /// The game is in front, the launch screen can go
+    Front,
+    Failed,
+    /// Followed no more: the user went elsewhere, or nothing more will be known
+    Ended,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct LaunchEvent {
+    game_id: String,
+    state: LaunchState,
+    message: Option<String>,
+}
+
+/// Launch being followed. Anything that changes it stops the previous one.
+static CURRENT: AtomicU64 = AtomicU64::new(0);
+
+/// The user went somewhere else: the game must not come in front by itself any more.
+pub fn cancel() {
+    CURRENT.fetch_add(1, Ordering::SeqCst);
+}
+
+fn emit(app: &AppHandle, game_id: &str, state: LaunchState, message: Option<String>) {
+    let _ = app.emit(
+        "vesper://launch",
+        LaunchEvent {
+            game_id: game_id.to_string(),
+            state,
+            message,
+        },
+    );
+}
+
+/// For a game that was already running and has just been brought back.
+pub fn already_in_front(app: &AppHandle, game_id: &str) {
+    cancel();
+    emit(app, game_id, LaunchState::Front, None);
+}
+
+/// What is on screen at one moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InFront {
+    Game,
+    Vesper,
+    /// Launchers, the Windows desktop, or nothing
+    Launcher,
+    /// Something the user opened
+    Other,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    running: bool,
+    window: Option<GameWindow>,
+    in_front: InFront,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Wait,
+    /// Put this window in front
+    Show(isize),
+    Tell(LaunchState),
+    Stop(LaunchState),
+}
+
+/// Decides what to do, from what is seen at each moment.
+#[derive(Debug, Default)]
+struct Follower {
+    told: Option<LaunchState>,
+    was_running: bool,
+    gone_since: Option<Duration>,
+    /// Window seen and since when
+    window: Option<(isize, Duration)>,
+    front_since: Option<Duration>,
+    behind_since: Option<Duration>,
+    /// Window that was put in front, and when
+    shown: Option<(isize, Duration)>,
+}
+
+impl Follower {
+    fn step(&mut self, now: Duration, seen: Seen) -> Step {
+        if now >= GIVE_UP_AFTER {
+            return Step::Stop(LaunchState::Ended);
+        }
+        if let Some(shown) = self.shown {
+            return self.follow_up(now, shown, seen);
+        }
+        if seen.running {
+            self.was_running = true;
+            self.gone_since = None;
+        } else if self.was_running {
+            let since = *self.gone_since.get_or_insert(now);
+            if now - since >= GONE_AFTER {
+                return Step::Stop(LaunchState::Failed);
+            }
+        }
+
+        let Some(window) = self.ready_window(now, seen.window) else {
+            self.front_since = None;
+            self.behind_since = None;
+            if now >= SLOW_AFTER {
+                return self.tell(LaunchState::Slow);
+            }
+            return Step::Wait;
+        };
+
+        match seen.in_front {
+            InFront::Game => {
+                self.behind_since = None;
+                let since = *self.front_since.get_or_insert(now);
+                if now - since < SETTLED {
+                    return Step::Wait;
+                }
+                self.shown = Some((window, now));
+                self.tell(LaunchState::Front)
+            }
+            // Never in front of what the user chose to look at
+            InFront::Other => Step::Stop(LaunchState::Ended),
+            InFront::Vesper | InFront::Launcher => {
+                self.front_since = None;
+                let since = *self.behind_since.get_or_insert(now);
+                // Fighting any longer would only disturb: the user is told, and can ask for it
+                if now - since >= REFUSED_AFTER {
+                    return self.tell(LaunchState::Behind);
+                }
+                Step::Show(window)
+            }
+        }
+    }
+
+    /// The first window is often replaced by the real one, which opens behind Vesper.
+    /// Going back to Vesper from the same window is a choice of the user.
+    fn follow_up(&mut self, now: Duration, (shown, at): (isize, Duration), seen: Seen) -> Step {
+        if now - at >= FOLLOW_UP {
+            return Step::Stop(LaunchState::Ended);
+        }
+        match (seen.in_front, seen.window) {
+            (InFront::Vesper, Some(window)) if window.handle != shown => Step::Show(window.handle),
+            (InFront::Other, _) => Step::Stop(LaunchState::Ended),
+            _ => Step::Wait,
+        }
+    }
+
+    fn ready_window(&mut self, now: Duration, window: Option<GameWindow>) -> Option<isize> {
+        let Some(window) = window else {
+            self.window = None;
+            return None;
+        };
+        let since = match self.window {
+            Some((handle, since)) if handle == window.handle => since,
+            _ => now,
+        };
+        self.window = Some((window.handle, since));
+        (window.fills_screen || now - since >= SMALL_WINDOW_DELAY).then_some(window.handle)
+    }
+
+    fn tell(&mut self, state: LaunchState) -> Step {
+        if self.told == Some(state) {
+            return Step::Wait;
+        }
+        self.told = Some(state);
+        Step::Tell(state)
+    }
+}
+
+/// Programs that open on the way to a game, with the Windows desktop.
+const LAUNCHERS: &[&str] = &[
+    "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "eadesktop", "ealauncher", "origin",
+    "ubisoftconnect", "upc", "uplay", "uplaywebcore", "battle.net", "riotclientservices", "riotclientux",
+    "riotclient", "galaxyclient", "galaxyclient helper", "launcher", "rockstargameslauncher", "socialclubhelper",
+    "xboxpcapp", "gamingservicesui", "applicationframehost", "explorer", "easyanticheat", "easyanticheat_eos",
+    "start_protected_game", "beservice", "consent", "conhost", "cmd",
+];
+
+fn is_launcher(path: &str) -> bool {
+    let file = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
+    let stem = file.strip_suffix(".exe").unwrap_or(&file);
+    LAUNCHERS.contains(&stem)
+}
+
+fn who_is_in_front(game_pids: &[u32]) -> InFront {
+    let pid = running_game::front_pid();
+    if pid == 0 {
+        InFront::Launcher
+    } else if pid == std::process::id() {
+        InFront::Vesper
+    } else if game_pids.contains(&pid) {
+        InFront::Game
+    } else if running_game::process_path(pid).is_none_or(|path| is_launcher(&path)) {
+        InFront::Launcher
+    } else {
+        InFront::Other
+    }
+}
+
+/// Follows the game just started until it is in front.
+pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget) {
+    let turn = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    emit(&app, &game_id, LaunchState::Starting, None);
+    thread::spawn(move || {
+        let is_current = || CURRENT.load(Ordering::SeqCst) == turn;
+        let unknown = match &target {
+            WatchTarget::Folder(path) | WatchTarget::ExactExe(path) => path.trim().is_empty(),
+        };
+        if unknown {
+            thread::sleep(BLIND_DELAY);
+            if is_current() {
+                emit(&app, &game_id, LaunchState::Ended, None);
+            }
+            return;
+        }
+
+        let start = Instant::now();
+        let mut follower = Follower::default();
+        loop {
+            thread::sleep(POLL);
+            if !is_current() {
+                return;
+            }
+            // Windows are being moved around by Vesper itself
+            let state = app.state::<crate::AppState>();
+            if state.transition_in_progress.load(Ordering::SeqCst) {
+                continue;
+            }
+            let pids = find_game_pids(&target);
+            let seen = Seen {
+                running: !pids.is_empty(),
+                window: running_game::main_window(&pids),
+                in_front: who_is_in_front(&pids),
+            };
+            let step = follower.step(start.elapsed(), seen);
+            if !is_current() {
+                return;
+            }
+            match step {
+                Step::Wait => {}
+                Step::Show(window) => show(&app, window),
+                Step::Tell(state) => emit(&app, &game_id, state, message(state, &title, seen.running)),
+                Step::Stop(state) => {
+                    emit(&app, &game_id, state, message(state, &title, seen.running));
+                    return;
+                }
+            }
+        }
+    });
+}
+
+fn message(state: LaunchState, title: &str, running: bool) -> Option<String> {
+    match state {
+        LaunchState::Slow if running => Some(format!(
+            "{title} est ouvert, mais n’affiche encore rien. Il se prépare peut-être."
+        )),
+        LaunchState::Slow => Some(
+            "Le lanceur attend peut-être quelque chose : une mise à jour ou une connexion."
+                .to_string(),
+        ),
+        LaunchState::Behind => Some(format!(
+            "{title} est ouvert, mais Windows le garde derrière Vesper."
+        )),
+        LaunchState::Failed => Some(format!("{title} s’est fermé avant de s’afficher.")),
+        _ => None,
+    }
+}
+
+/// Windows only lets the application in front give its place: Vesper takes it first when needed.
+fn show(app: &AppHandle, window: isize) {
+    if running_game::put_in_front(window) {
+        return;
+    }
+    if let Some(vesper) = app.get_webview_window("tv") {
+        if vesper.is_visible().unwrap_or(false) {
+            let _ = vesper.set_focus();
+            thread::sleep(Duration::from_millis(60));
+            running_game::put_in_front(window);
+        }
+    }
+}
+
+/// Brings what the user may have to answer in front: the game itself, or its launcher.
+pub fn show_what_waits(target: Option<WatchTarget>) -> bool {
+    if let Some(window) = target.and_then(|t| running_game::main_window(&find_game_pids(&t))) {
+        return running_game::put_in_front(window.handle);
+    }
+    let pids = running_game::pids_where(|path| is_launcher(path) && !is_shell(path));
+    running_game::main_window(&pids).is_some_and(|w| running_game::put_in_front(w.handle))
+}
+
+/// Windows's own programs never wait for an answer about a game.
+fn is_shell(path: &str) -> bool {
+    path.to_ascii_lowercase().contains(r"\windows\")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GAME: GameWindow = GameWindow {
+        handle: 7,
+        fills_screen: true,
+    };
+    const SPLASH: GameWindow = GameWindow {
+        handle: 3,
+        fills_screen: false,
+    };
+
+    fn seen(window: Option<GameWindow>, in_front: InFront) -> Seen {
+        Seen {
+            running: window.is_some(),
+            window,
+            in_front,
+        }
+    }
+
+    fn at(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn shows_the_game_then_closes_once_it_stays_in_front() {
+        let mut f = Follower::default();
+        assert_eq!(f.step(at(400), seen(None, InFront::Vesper)), Step::Wait);
+        assert_eq!(f.step(at(800), seen(Some(GAME), InFront::Vesper)), Step::Show(7));
+        assert_eq!(f.step(at(1200), seen(Some(GAME), InFront::Game)), Step::Wait);
+        assert_eq!(
+            f.step(at(2600), seen(Some(GAME), InFront::Game)),
+            Step::Tell(LaunchState::Front)
+        );
+        assert_eq!(f.step(at(3000), seen(Some(GAME), InFront::Vesper)), Step::Wait);
+        // Its window is replaced, and Vesper is back for a moment
+        let other = GameWindow { handle: 9, ..GAME };
+        assert_eq!(f.step(at(5000), seen(Some(other), InFront::Vesper)), Step::Show(9));
+        assert_eq!(
+            f.step(at(15_000), seen(Some(other), InFront::Game)),
+            Step::Stop(LaunchState::Ended)
+        );
+    }
+
+    #[test]
+    fn a_loading_picture_is_not_the_game() {
+        let mut f = Follower::default();
+        assert_eq!(f.step(at(400), seen(Some(SPLASH), InFront::Vesper)), Step::Wait);
+        assert_eq!(f.step(at(3000), seen(Some(SPLASH), InFront::Vesper)), Step::Wait);
+        assert_eq!(f.step(at(3400), seen(Some(GAME), InFront::Vesper)), Step::Show(7));
+        // A game that really runs in a small window is shown too
+        let mut f = Follower::default();
+        f.step(at(400), seen(Some(SPLASH), InFront::Vesper));
+        assert_eq!(f.step(at(5500), seen(Some(SPLASH), InFront::Vesper)), Step::Show(3));
+    }
+
+    #[test]
+    fn never_covers_what_the_user_opened() {
+        let mut f = Follower::default();
+        assert_eq!(f.step(at(400), seen(None, InFront::Other)), Step::Wait);
+        assert_eq!(
+            f.step(at(800), seen(Some(GAME), InFront::Other)),
+            Step::Stop(LaunchState::Ended)
+        );
+    }
+
+    #[test]
+    fn says_when_it_is_slow_or_kept_behind() {
+        let mut f = Follower::default();
+        assert_eq!(
+            f.step(at(25_000), seen(None, InFront::Launcher)),
+            Step::Tell(LaunchState::Slow)
+        );
+        assert_eq!(f.step(at(26_000), seen(None, InFront::Launcher)), Step::Wait);
+        assert_eq!(f.step(at(30_000), seen(Some(GAME), InFront::Vesper)), Step::Show(7));
+        assert_eq!(
+            f.step(at(38_500), seen(Some(GAME), InFront::Vesper)),
+            Step::Tell(LaunchState::Behind)
+        );
+        assert_eq!(f.step(at(39_000), seen(Some(GAME), InFront::Vesper)), Step::Wait);
+        // Shown at last, on demand
+        f.step(at(40_000), seen(Some(GAME), InFront::Game));
+        assert_eq!(
+            f.step(at(41_500), seen(Some(GAME), InFront::Game)),
+            Step::Tell(LaunchState::Front)
+        );
+    }
+
+    #[test]
+    fn a_game_that_closes_at_once_has_failed() {
+        let mut f = Follower::default();
+        let running = Seen {
+            running: true,
+            ..seen(None, InFront::Vesper)
+        };
+        f.step(at(400), running);
+        assert_eq!(f.step(at(1000), seen(None, InFront::Vesper)), Step::Wait);
+        // It was only restarting itself
+        f.step(at(9000), running);
+        assert_eq!(f.step(at(10_000), seen(None, InFront::Vesper)), Step::Wait);
+        assert_eq!(
+            f.step(at(25_500), seen(None, InFront::Vesper)),
+            Step::Stop(LaunchState::Failed)
+        );
+    }
+
+    #[test]
+    fn knows_the_launchers() {
+        assert!(is_launcher(r"C:\Program Files (x86)\Steam\steam.exe"));
+        assert!(is_launcher(r"A:\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
+        assert!(!is_launcher(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert!(is_shell(r"C:\Windows\explorer.exe"));
+    }
+}

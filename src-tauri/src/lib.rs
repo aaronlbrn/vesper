@@ -8,6 +8,7 @@ pub mod emulation;
 pub mod gamepad;
 pub mod hardware;
 pub mod hotkeys;
+pub mod launch;
 pub mod lyrics;
 pub mod media;
 pub mod official;
@@ -65,6 +66,8 @@ pub struct AppState {
     /// Held while a game is being started
     pub launching: AtomicBool,
     pub last_launch: Mutex<Option<(String, Instant)>>,
+    /// What identifies the last game started
+    pub launch_target: Mutex<Option<WatchTarget>>,
     pub watchdog: Arc<WatchdogState>,
 }
 
@@ -282,6 +285,7 @@ pub fn restore_desktop_internal(
         TransitionGuard::try_acquire(&state.transition_in_progress, app, "Retour au Bureau…")?;
 
     state.watchdog.cancel();
+    launch::cancel();
     clear_active_game_title(app);
 
     let notes = match restore_desktop_snapshot() {
@@ -370,6 +374,8 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
     if state.transition_in_progress.load(Ordering::SeqCst) {
         return;
     }
+    // The user wants Vesper: a game still starting stays behind
+    launch::cancel();
     if !gamepad::is_vesper_foreground() {
         state
             .game_window
@@ -447,6 +453,23 @@ fn resume_game(app: AppHandle) -> Result<(), String> {
         Ok(())
     } else {
         Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string())
+    }
+}
+
+/// The launch screen was left: the game goes on starting, without coming in front by itself.
+#[tauri::command]
+fn leave_launch() {
+    launch::cancel();
+}
+
+/// Shows the game or the launcher that waits for an answer.
+#[tauri::command(async)]
+fn show_launcher(state: State<'_, AppState>) -> Result<(), String> {
+    let target = state.launch_target.lock().ok().and_then(|t| t.clone());
+    if launch::show_what_waits(target) {
+        Ok(())
+    } else {
+        Err("Aucune fenêtre à afficher pour le moment.".to_string())
     }
 }
 
@@ -1263,6 +1286,7 @@ async fn launch_installed_game(
             .lock()
             .is_ok_and(|active| active.as_deref() == Some(title.as_str()));
         if is_active && bring_game_back(&app) {
+            launch::already_in_front(&app, &game_id);
             return state
                 .library
                 .lock()
@@ -1336,17 +1360,22 @@ async fn launch_installed_game(
             *last = Some((game_id.clone(), Instant::now()));
         }
 
+        let watch_target = match resolved_exe {
+            // The game is a file of another folder: only the emulator can be followed
+            Some(exe_path) if is_emulated => WatchTarget::ExactExe(exe_path),
+            Some(ref exe_path) => choose_watch_target(
+                exe_path,
+                explicit_manual_install_dir.as_deref(),
+                &watched_folders,
+            ),
+            None => WatchTarget::Folder(install_dir),
+        };
+        if let Ok(mut last) = state.launch_target.lock() {
+            *last = Some(watch_target.clone());
+        }
+        launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
+
         if state.tv_mode_active.load(Ordering::SeqCst) {
-            let watch_target = match resolved_exe {
-                // The game is a file of another folder: only the emulator can be followed
-                Some(exe_path) if is_emulated => WatchTarget::ExactExe(exe_path),
-                Some(ref exe_path) => choose_watch_target(
-                    exe_path,
-                    explicit_manual_install_dir.as_deref(),
-                    &watched_folders,
-                ),
-                None => WatchTarget::Folder(install_dir),
-            };
             if let Ok(mut guard) = state.active_game_title.lock() {
                 *guard = Some(title.clone());
             }
@@ -2125,6 +2154,7 @@ pub fn run() {
             game_window: AtomicIsize::new(0),
             launching: AtomicBool::new(false),
             last_launch: Mutex::new(None),
+            launch_target: Mutex::new(None),
             watchdog: Arc::new(WatchdogState::new()),
         })
         .setup(move |app| {
@@ -2171,6 +2201,8 @@ pub fn run() {
             reset_game_artwork,
             resumable_game,
             resume_game,
+            leave_launch,
+            show_launcher,
             close_game,
             pad_battery,
             get_volume,

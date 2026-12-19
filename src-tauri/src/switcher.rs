@@ -693,8 +693,21 @@ fn is_companion_process(process_path: &str) -> bool {
         && crate::stores::manual::is_obvious_non_game_exe(file)
 }
 
-#[cfg(windows)]
+/// Processes of the game, which may be several.
 pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
+    let (WatchTarget::Folder(path) | WatchTarget::ExactExe(path)) = target;
+    if path.trim().is_empty() {
+        return Vec::new();
+    }
+    pids_where(|path| {
+        let companion = matches!(target, WatchTarget::Folder(_)) && is_companion_process(path);
+        !companion && process_path_matches_target(path, target)
+    })
+}
+
+/// Processes whose executable path is accepted, Vesper excepted.
+#[cfg(windows)]
+pub(crate) fn pids_where(accept: impl Fn(&str) -> bool) -> Vec<u32> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -705,13 +718,6 @@ pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-
-    let empty = match target {
-        WatchTarget::Folder(s) | WatchTarget::ExactExe(s) => s.trim().is_empty(),
-    };
-    if empty {
-        return Vec::new();
-    }
 
     let mut pids = Vec::new();
     unsafe {
@@ -739,9 +745,7 @@ pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
                         .is_ok()
                         {
                             let proc_path = String::from_utf16_lossy(&buf[..len as usize]);
-                            let companion = matches!(target, WatchTarget::Folder(_))
-                                && is_companion_process(&proc_path);
-                            if !companion && process_path_matches_target(&proc_path, target) {
+                            if accept(&proc_path) {
                                 pids.push(pid);
                             }
                         }
@@ -759,7 +763,7 @@ pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn find_game_pids(_target: &WatchTarget) -> Vec<u32> {
+pub(crate) fn pids_where(_accept: impl Fn(&str) -> bool) -> Vec<u32> {
     Vec::new()
 }
 
