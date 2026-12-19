@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vesper — Mode Télé</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="keyboard.css" />
 </head>
 <body>
   <!-- Fond plein écran 16:9 du jeu sélectionné -->
@@ -18,8 +19,10 @@
   <div class="tv-stage">
     <header class="tv-header" id="tvHeader">
       <nav class="screen-tabs" aria-label="Écrans">
+        <span class="bumper-hint home-only" data-pad-btn="lb"></span>
         <button type="button" class="screen-tab" data-nav data-screen="home">Jeux</button>
         <button type="button" class="screen-tab" data-nav data-screen="library">Bibliothèque</button>
+        <span class="bumper-hint home-only" data-pad-btn="rb"></span>
       </nav>
       <div class="tv-header-right">
         <button type="button" class="header-btn tv-switch-btn" data-nav id="btnToggleTvMode" title="Basculer l’image et le son entre le Bureau et la Télé">
@@ -32,6 +35,9 @@
         </button>
         <button type="button" class="header-btn" data-nav id="btnOpenSettings" title="Télé, son, manette et images">Réglages</button>
         <button type="button" class="avatar-btn" data-nav id="btnProfile"></button>
+        <span id="padBattery" class="pad-battery" title="Batterie de la manette" hidden>
+          <b aria-hidden="true"><i></i></b><span></span>
+        </span>
         <span id="clock" class="clock mono">16:08</span>
       </div>
     </header>
@@ -39,7 +45,7 @@
     <!-- Bandeau de récupération automatique si un plantage précédent a laissé snapshot_desktop.json -->
     <div id="recoveryBanner" class="recovery-banner" role="alert">
       <span>Une session précédente s’est fermée brutalement. Votre état de bureau sauvegardé est prêt à être restauré.</span>
-      <button type="button" class="btn-secondary btn-compact" id="btnRecoverDesktop">Restaurer le Bureau</button>
+      <button type="button" class="btn-secondary btn-compact" data-nav id="btnRecoverDesktop">Restaurer le Bureau</button>
     </div>
 
     <!-- Bibliothèque seulement -->
@@ -82,7 +88,10 @@
 
   <!-- Menu rapide (bouton PS / Guide) -->
   <div id="quickMenu" class="quick-menu" role="dialog" aria-modal="true" aria-label="Menu rapide">
-    <div id="quickMenuItems" class="quick-items"></div>
+    <div class="quick-panel">
+      <div id="quickMenuItems" class="quick-items"></div>
+      <div id="quickMenuHints" class="quick-hints"></div>
+    </div>
   </div>
 
   <!-- Réglages, options d'un jeu et profil : catégories à gauche, réglages à droite -->
@@ -148,6 +157,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="js/glyphs.js"></script>
+  <script src="js/keyboard.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

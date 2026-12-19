@@ -89,7 +89,7 @@
       xinput_controllers: 0
     },
     globalProfile: {
-      button_style: 'xbox',
+      button_style: 'auto',
       target_display: 'primary',
       target_display_name: null,
       multi_monitor_mode: 'tv_only',
@@ -156,10 +156,13 @@
       focusIndex: 0
     },
     detectedPadBrand: null, // 'xbox' | 'playstation' | null
+    padBattery: null, // { percent, charging }, inconnue sur beaucoup de manettes
+    usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
+    launching: null, // { id, pending } : jeu en cours de démarrage
     screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
     zone: 'cards', // 'cards' | 'header'
     headerIndex: 0,
-    quickMenu: { open: false, index: 0, resumeTitle: null },
+    quickMenu: { open: false, page: 'main', index: 0, resumeTitle: null, volume: null },
     profile: loadProfile(),
     achievements: null, // { games, recent, retro_user… }, voir achievements.rs
     retroAccount: { user: '', api_key: '' },
@@ -461,7 +464,76 @@
   }
 
   function getHeaderButtons() {
-    return Array.from(document.querySelectorAll('#tvHeader [data-nav]'));
+    const recovery = document.querySelector('.recovery-banner.visible [data-nav]');
+    return Array.from(document.querySelectorAll('#tvHeader [data-nav]')).concat(recovery || []);
+  }
+
+  // Batterie de la manette, quand elle la donne
+  const LOW_BATTERY = 15;
+
+  async function refreshBattery() {
+    if (!hasTauri) return;
+    let battery = null;
+    try {
+      battery = await invokeBackend('pad_battery');
+    } catch (_) {}
+    const isLow = (b) => Boolean(b && !b.charging && b.percent <= LOW_BATTERY);
+    if (isLow(battery) && !isLow(state.padBattery)) {
+      showToast(`Batterie de la manette faible (${battery.percent} %) : branchez-la.`, true);
+    }
+    state.padBattery = battery;
+    const el = document.getElementById('padBattery');
+    el.hidden = !battery;
+    if (!battery) return;
+    el.classList.toggle('low', isLow(battery));
+    el.querySelector('i').style.width = `${battery.percent}%`;
+    el.querySelector('span').textContent = batteryText(battery);
+  }
+
+  function batteryText(battery) {
+    return `${battery.percent} %${battery.charging ? ', en charge' : ''}`;
+  }
+
+  // Aide des boutons en bas d'une fenêtre, avec les icônes de la manette utilisée
+  function padHintsHtml(hints) {
+    return `<span class="pad-hints">${hints
+      .map(
+        ([buttons, label]) =>
+          `<span>${buttons
+            .split(' ')
+            .map((b) => `<span class="pad-glyph" data-pad-btn="${b}"></span>`)
+            .join('')}${label}</span>`
+      )
+      .join('')}</span>`;
+  }
+
+  // Clavier à l'écran pour remplir un champ avec la manette
+  function openKeyboardFor(input, { onConfirm, onClose } = {}) {
+    document.body.classList.add('keyboard-open');
+    input.classList.add('typing');
+    const done = (next) => () => {
+      document.body.classList.remove('keyboard-open');
+      input.classList.remove('typing');
+      if (next) next();
+    };
+    window.VesperKeyboard.open({
+      value: input.value,
+      maxLength: input.maxLength > 0 ? input.maxLength : null,
+      secret: input.type === 'password',
+      onInput: (value) => {
+        input.value = value;
+        input.scrollLeft = input.scrollWidth;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+      onConfirm: done(onConfirm),
+      onClose: done(onClose)
+    });
+    refreshGlyphs();
+    input.scrollIntoView({ block: 'center' });
+  }
+
+  function closeKeyboard() {
+    if (window.VesperKeyboard.isOpen()) window.VesperKeyboard.handle('cancel');
   }
 
   function showScreen(screen) {
@@ -481,6 +553,12 @@
       showScreen('library');
     }
     const search = document.getElementById('librarySearch');
+    if (state.usingPad) {
+      state.zone = 'cards';
+      renderHeader();
+      openKeyboardFor(search);
+      return;
+    }
     search.focus();
     search.select();
   }
@@ -540,7 +618,7 @@
     rail.innerHTML = `
       <div class="empty-box">
         <span>${escapeHtml(text)}</span>
-        <button type="button" class="btn-secondary btn-compact" id="btnEmptyAction">${
+        <button type="button" class="btn-secondary btn-compact" id="btnEmptyAction"><span class="pad-glyph" data-pad-btn="confirm"></span>${
           state.searchQuery ? 'Effacer la recherche' : 'Ajouter un jeu'
         }</button>
       </div>
@@ -578,7 +656,9 @@
         : 'Playnite n’est pas installé sur ce PC';
     document.getElementById('heroOverrideTag').hidden =
       !isGame || !effectivePresetForGame(current.game.id).hasCustom;
-    document.getElementById('btnPlayLabel').textContent = isGame ? 'Jouer' : 'Ouvrir';
+    const starting = isGame && state.launching && state.launching.id === current.game.id;
+    document.getElementById('btnPlayLabel').textContent = starting ? 'Démarrage…' : isGame ? 'Jouer' : 'Ouvrir';
+    document.getElementById('btnPlay').classList.toggle('starting', Boolean(starting));
     document.getElementById('btnGameOptions').style.display = isGame ? '' : 'none';
     renderHeroDetails();
   }
@@ -724,20 +804,37 @@
   function getQuickItems() {
     const gp = state.globalProfile;
     const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
+    const { page, resumeTitle, volume } = state.quickMenu;
+    if (page === 'power') return getPowerItems(isTv);
     const items = [];
-    if (state.quickMenu.resumeTitle) {
-      items.push({ label: 'Reprendre', sub: state.quickMenu.resumeTitle, run: resumeGame });
+    if (state.tvStatus && state.tvStatus.pending_crash_recovery) {
+      items.push({ label: 'Restaurer', sub: 'Remettre le Bureau en place', run: recoverDesktop });
+    }
+    if (resumeTitle) {
+      items.push(
+        { label: 'Reprendre', sub: resumeTitle, run: resumeGame },
+        { label: 'Fermer le jeu', sub: resumeTitle, run: () => confirmCloseGame(resumeTitle) }
+      );
     }
     items.push(
       { label: 'Accueil', sub: 'Retour aux jeux', run: () => showScreen('home') },
       isTv
         ? { label: 'Bureau', sub: 'Rallumer les écrans', run: toggleTvModeHardware }
         : { label: 'Télé', sub: 'Image et son sur la télé', run: toggleTvModeHardware },
-      {
-        label: 'Son',
-        sub: gp.audio_device_id === 'tv_auto' ? 'Télé' : findAudioName(gp.audio_device_id),
-        run: () => openSettings('global', 'audio')
-      },
+      volume
+        ? {
+            label: 'Volume',
+            sub: volume.muted ? 'Son coupé' : `${volume.percent} %`,
+            level: volume.muted ? 0 : volume.percent,
+            adjust: (delta) => changeVolume('change_volume', { delta: delta * VOLUME_STEP }),
+            keepOpen: true,
+            run: () => changeVolume('toggle_mute')
+          }
+        : {
+            label: 'Son',
+            sub: gp.audio_device_id === 'tv_auto' ? 'Télé' : findAudioName(gp.audio_device_id),
+            run: () => openSettings('global', 'audio')
+          },
       {
         label: 'Image',
         sub: `${formatRes(gp.resolution)}, ${formatHz(gp.refresh_hz)}`,
@@ -745,15 +842,53 @@
       },
       {
         label: 'Manette',
-        sub: BUTTON_STYLE_LABELS[gp.button_style] || 'Xbox (Blanc)',
+        sub: state.padBattery
+          ? `Batterie ${batteryText(state.padBattery)}`
+          : BUTTON_STYLE_LABELS[gp.button_style] || 'Auto',
         run: () => openSettings('global', 'buttons')
+      },
+      {
+        label: 'Arrêt',
+        sub: 'Veille, éteindre, quitter',
+        keepOpen: true,
+        run: () => showQuickPage('power')
       }
     );
-    if (!isTv) items.push({ label: 'Veille', sub: 'Réduire Vesper', run: minimizeToDesktop });
-    items.push({
-      label: 'Quitter',
-      sub: 'Fermer Vesper',
-      run: () =>
+    return items;
+  }
+
+  function getPowerItems(isTv) {
+    const screens = isTv ? 'Vos écrans de bureau seront d’abord rallumés. ' : '';
+    const game = state.quickMenu.resumeTitle
+      ? `${state.quickMenu.resumeTitle} est encore ouvert : enregistrez votre partie avant. `
+      : '';
+    const power = (action, title, confirmLabel) => () =>
+      openConfirmModal({
+        title,
+        message: `${game}${screens}`.trim() || 'Vous pourrez annuler en restant sur cette page.',
+        confirmLabel,
+        onConfirm: () => runPowerAction(action)
+      });
+    return [
+      {
+        label: 'Mettre en veille',
+        sub: 'Le PC se met en veille',
+        run: power('sleep', 'Mettre le PC en veille ?', 'Mettre en veille')
+      },
+      {
+        label: 'Éteindre le PC',
+        sub: 'Arrêt de Windows',
+        run: power('shut_down', 'Éteindre le PC ?', 'Éteindre')
+      },
+      {
+        label: 'Réduire Vesper',
+        sub: 'Vesper attend la manette',
+        run: minimizeToDesktop
+      },
+      {
+        label: 'Quitter Vesper',
+        sub: 'Fermer l’application',
+        run: () =>
         openConfirmModal({
           title: 'Quitter Vesper ?',
           message: isTv
@@ -762,23 +897,108 @@
           confirmLabel: 'Quitter',
           onConfirm: quitVesper
         })
+      }
+    ];
+  }
+
+  function showQuickPage(page) {
+    state.quickMenu.page = page;
+    state.quickMenu.index = 0;
+    renderQuickMenu();
+  }
+
+  async function runPowerAction(action) {
+    if (!hasTauri) {
+      showToast('Action simulée (aperçu)');
+      return;
+    }
+    setBusy(action === 'sleep' ? 'Mise en veille…' : 'Arrêt du PC…');
+    try {
+      await invokeBackend('power_action', { action });
+    } catch (err) {
+      showToast(String(err), true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const VOLUME_STEP = 5;
+
+  async function changeVolume(command, args) {
+    try {
+      const volume = await invokeBackend(command, args);
+      state.quickMenu.volume = volume || null;
+    } catch (err) {
+      showToast(String(err), true);
+    }
+    if (state.quickMenu.open) renderQuickMenu();
+  }
+
+  function confirmCloseGame(title, force) {
+    openConfirmModal({
+      title: force ? `${title} est toujours ouvert` : `Fermer ${title} ?`,
+      message: force
+        ? 'Il attend peut-être une réponse de votre part : annulez puis choisissez Reprendre pour le voir. Forcer la fermeture fait perdre ce qui n’est pas enregistré.'
+        : 'Enregistrez votre partie avant : ce qui ne l’est pas peut être perdu.',
+      confirmLabel: force ? 'Forcer la fermeture' : 'Fermer le jeu',
+      onConfirm: async () => {
+        if (!hasTauri) {
+          showToast('Fermeture simulée (aperçu)');
+          return;
+        }
+        setBusy(`Fermeture de ${title}…`);
+        let closed = true;
+        try {
+          closed = await invokeBackend('close_game', { force: Boolean(force) });
+        } catch (err) {
+          showToast(String(err), true);
+        } finally {
+          setBusy(null);
+        }
+        if (!closed) confirmCloseGame(title, true);
+      }
     });
-    return items;
+  }
+
+  async function recoverDesktop() {
+    if (!hasTauri || state.busyMessage) return;
+    setBusy('Retour au Bureau…');
+    try {
+      state.tvStatus = await invokeBackend('restore_desktop_now');
+      state.zone = 'cards';
+      renderStage();
+      showToast('État du bureau restauré.');
+    } catch (err) {
+      showToast(String(err), true);
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function openQuickMenu() {
-    state.quickMenu = { open: true, index: 0, resumeTitle: null };
+    state.quickMenu = { open: true, page: 'main', index: 0, resumeTitle: null, volume: null };
     renderQuickMenu();
     document.getElementById('quickMenu').classList.add('open');
     if (!hasTauri) return;
-    try {
-      const title = await invokeBackend('resumable_game');
-      if (title && state.quickMenu.open) {
-        state.quickMenu.resumeTitle = title;
-        state.quickMenu.index = 0;
-        renderQuickMenu();
-      }
-    } catch (_) {}
+    const menu = state.quickMenu;
+    refreshBattery();
+    // Chaque réponse arrive quand elle peut, sans déplacer un choix déjà fait
+    const fill = async (command, apply) => {
+      try {
+        const answer = await invokeBackend(command);
+        if (!answer || state.quickMenu !== menu) return;
+        apply(answer);
+        if (menu.open) renderQuickMenu();
+      } catch (_) {}
+    };
+    fill('get_volume', (volume) => {
+      menu.volume = volume;
+    });
+    fill('resumable_game', (title) => {
+      const item = menu.page === 'main' && menu.index > 0 ? getQuickItems()[menu.index] : null;
+      menu.resumeTitle = title;
+      if (item) menu.index = getQuickItems().findIndex((i) => i.label === item.label);
+    });
   }
 
   function closeQuickMenu() {
@@ -787,13 +1007,36 @@
   }
 
   function renderQuickMenu() {
-    const box = document.getElementById('quickMenuItems');
-    box.innerHTML = getQuickItems()
-      .map(
-        (item, idx) =>
-          `<button type="button" class="quick-item ${idx === state.quickMenu.index ? 'focused-row' : ''}" data-quick="${idx}">${escapeHtml(item.label)}<small>${escapeHtml(item.sub)}</small></button>`
-      )
+    const items = getQuickItems();
+    document.getElementById('quickMenuItems').innerHTML = items
+      .map((item, idx) => {
+        const level =
+          item.level === undefined ? '' : `<span class="quick-level"><i style="width:${item.level}%"></i></span>`;
+        return `<button type="button" class="quick-item ${idx === state.quickMenu.index ? 'focused-row' : ''}" data-quick="${idx}">${escapeHtml(item.label)}<small>${escapeHtml(item.sub)}</small>${level}</button>`;
+      })
       .join('');
+    const current = items[state.quickMenu.index];
+    const muted = state.quickMenu.volume && state.quickMenu.volume.muted;
+    document.getElementById('quickMenuHints').innerHTML = `${
+      current && current.adjust ? '<span>Haut et bas pour régler</span>' : ''
+    }${padHintsHtml([
+      ['confirm', current && current.adjust ? (muted ? 'Remettre le son' : 'Couper le son') : 'Choisir'],
+      ['cancel', state.quickMenu.page === 'main' ? 'Fermer' : 'Retour']
+    ])}`;
+    refreshGlyphs();
+  }
+
+  // Directions dans le menu rapide, à la manette comme au clavier
+  function quickMenuDirection(direction) {
+    const item = getQuickItems()[state.quickMenu.index];
+    const vertical = direction === 'up' || direction === 'down';
+    if (vertical && item && item.adjust) item.adjust(direction === 'up' ? 1 : -1);
+    else moveQuickMenu(direction === 'left' || direction === 'up' ? -1 : 1);
+  }
+
+  function quickMenuBack() {
+    if (state.quickMenu.page === 'main') closeQuickMenu();
+    else showQuickPage('main');
   }
 
   function moveQuickMenu(delta) {
@@ -805,7 +1048,8 @@
   function runQuickItem(index) {
     const item = getQuickItems()[index];
     if (!item) return;
-    closeQuickMenu();
+    if (item.keepOpen) state.quickMenu.index = index;
+    else closeQuickMenu();
     item.run();
   }
 
@@ -825,6 +1069,7 @@
     ) {
       return;
     }
+    closeKeyboard();
     closeSettings();
     openQuickMenu();
   }
@@ -882,6 +1127,16 @@
       showToast(`Aperçu navigateur : lancement simulé de ${g.title} ${where}`);
       return;
     }
+    // Un appui de trop ne relance pas le jeu pendant qu'il démarre
+    if (state.launching && (state.launching.pending || state.launching.id === g.id)) return;
+    const launching = { id: g.id, pending: true };
+    state.launching = launching;
+    const endLaunch = () => {
+      if (state.launching !== launching) return;
+      state.launching = null;
+      renderStage();
+    };
+    renderStage();
 
     try {
       if (targetMode !== 'tv') {
@@ -891,6 +1146,8 @@
         gameId: g.id,
         targetMode: targetMode || null
       });
+      launching.pending = false;
+      setTimeout(endLaunch, 8000);
       if (updatedLib && Array.isArray(updatedLib.games)) {
         state.games = updatedLib.games;
         state.selectedIndex = 0;
@@ -900,6 +1157,7 @@
         showToast(`Démarrage de ${g.title} sur la Télé…`);
       }
     } catch (err) {
+      endLaunch();
       showToast(String(err), true);
     }
   }
@@ -987,7 +1245,7 @@
         </button>
       </div>
       <div class="modal-footer" style="margin-top: 1rem;">
-        <span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">↑↓ Choisir · A / Entrée Valider · B / Échap Annuler</span>
+        ${padHintsHtml([['confirm', 'Valider'], ['cancel', 'Annuler']])}
         <div class="modal-footer-actions">
           <button type="button" class="btn-secondary btn-compact" id="btnLaunchChoiceCancel">Annuler</button>
         </div>
@@ -997,13 +1255,18 @@
     document.getElementById('btnLaunchChoiceTv').onclick = () => confirmLaunchModeChoice('tv');
     document.getElementById('btnLaunchChoiceDesktop').onclick = () => confirmLaunchModeChoice('desktop');
     document.getElementById('btnLaunchChoiceCancel').onclick = closeLaunchModeModal;
+    refreshGlyphs();
   }
 
   async function activatePrimaryAction() {
     if (state.busyMessage) return;
     const items = getVisibleItems();
     const current = items[state.selectedIndex];
-    if (!current) return;
+    if (!current) {
+      const emptyAction = document.getElementById('btnEmptyAction');
+      if (emptyAction) emptyAction.click();
+      return;
+    }
 
     if (current.kind === 'playnite') {
       await triggerPlaynite();
@@ -1025,7 +1288,7 @@
   }
 
   async function triggerPlaynite() {
-    if (state.busyMessage) return;
+    if (state.busyMessage || !state.playniteInstalled) return;
     if (state.tvStatus && state.tvStatus.tv_mode_active) {
       await executeLaunchPlaynite(null);
       return;
@@ -1906,6 +2169,12 @@
     if (input) {
       input.focus();
       input.select();
+      if (state.usingPad) {
+        openKeyboardFor(input, {
+          onConfirm: () => confirmSettingsPicker(0),
+          onClose: closeSettingsPicker
+        });
+      }
     }
   }
 
@@ -2184,13 +2453,14 @@
         <p class="setup-sub">${escapeHtml(cm.message)}</p>
       </div>
       <div class="modal-footer" style="margin-top: 1rem;">
-        <span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">←→ Choisir · A Valider · B Annuler</span>
+        ${padHintsHtml([['confirm', 'Valider'], ['cancel', 'Annuler']])}
         <div class="modal-footer-actions">
           <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel">Annuler</button>
           <button type="button" class="btn-danger ${cm.focusIndex === 1 ? 'focused-row' : ''}" id="btnConfirmOk">${escapeHtml(cm.confirmLabel)}</button>
         </div>
       </div>
     `;
+    refreshGlyphs();
     document.getElementById('btnConfirmCancel').onclick = closeConfirmModal;
     document.getElementById('btnConfirmOk').onclick = async () => {
       const fn = cm.onConfirm;
@@ -2392,37 +2662,37 @@
           <div class="form-field">
             <label class="form-label" for="manualExeInput">Fichier du jeu (.exe ou .lnk)</label>
             <div class="form-row">
-              <input type="text" id="manualExeInput" class="form-input mono" placeholder="Ex. D:\\Jeux\\Celeste\\Celeste.exe" value="${escapeHtml(f.exePath)}" />
+              <input type="text" id="manualExeInput" data-modal-action="type-exe" class="form-input mono" placeholder="Ex. D:\\Jeux\\Celeste\\Celeste.exe" value="${escapeHtml(f.exePath)}" />
               <button type="button" class="btn-secondary btn-compact" id="btnPickGameFile" data-modal-action="pick-exe">Parcourir…</button>
             </div>
           </div>
 
           <div class="form-field">
             <label class="form-label" for="manualTitleInput">Nom du jeu</label>
-            <input type="text" id="manualTitleInput" class="form-input" placeholder="Nom affiché dans Vesper" value="${escapeHtml(f.title)}" />
+            <input type="text" id="manualTitleInput" data-modal-action="type-title" class="form-input" placeholder="Nom affiché dans Vesper" value="${escapeHtml(f.title)}" />
           </div>
 
           <div class="form-field">
             <label class="form-label" for="manualArgsInput">Arguments de lancement (optionnel)</label>
-            <input type="text" id="manualArgsInput" class="form-input mono" placeholder='Ex. -fullscreen -skipintro --profile "Salon"' value="${escapeHtml(f.arguments)}" />
+            <input type="text" id="manualArgsInput" data-modal-action="type-args" class="form-input mono" placeholder='Ex. -fullscreen -skipintro --profile "Salon"' value="${escapeHtml(f.arguments)}" />
           </div>
 
           <div class="form-field">
             <label class="form-label" for="manualWdInput">Dossier de travail (optionnel — automatique par défaut)</label>
-            <input type="text" id="manualWdInput" class="form-input mono" placeholder="Laisser vide pour utiliser le dossier du jeu" value="${escapeHtml(f.workingDir)}" />
+            <input type="text" id="manualWdInput" data-modal-action="type-wd" class="form-input mono" placeholder="Laisser vide pour utiliser le dossier du jeu" value="${escapeHtml(f.workingDir)}" />
           </div>
 
           <div class="form-field">
             <label class="form-label" for="manualCoverInput">Image de jaquette personnalisée (optionnel — prioritaire sur SteamGridDB)</label>
             <div class="form-row">
-              <input type="text" id="manualCoverInput" class="form-input mono" placeholder="PNG, JPG, WEBP ou BMP (4 Mo max)" value="${escapeHtml(f.coverPath)}" />
+              <input type="text" id="manualCoverInput" data-modal-action="type-cover" class="form-input mono" placeholder="PNG, JPG, WEBP ou BMP (4 Mo max)" value="${escapeHtml(f.coverPath)}" />
               <button type="button" class="btn-secondary btn-compact" id="btnPickCoverFile" data-modal-action="pick-cover">Choisir une image…</button>
               ${f.coverPath ? '<button type="button" class="btn-secondary btn-compact" id="btnClearCoverFile" data-modal-action="clear-cover">Effacer</button>' : ''}
             </div>
           </div>
         </div>
         <div class="modal-footer">
-          <span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">LB / RB Onglets · B / Échap Fermer</span>
+          ${padHintsHtml([['lb rb', 'Onglets'], ['confirm', 'Choisir'], ['cancel', 'Fermer']])}
           <div class="modal-footer-actions">
             <button type="button" class="btn-secondary btn-compact" id="btnCancelManualForm" data-modal-action="cancel">Annuler</button>
             <button type="button" class="btn-play" style="height: 2.45rem; padding: 0 1.2rem; font-size: 0.86rem;" id="btnSubmitManualForm" data-modal-action="submit">
@@ -2509,7 +2779,7 @@
 
       html += `
         <div class="modal-footer">
-          <span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">↑↓ Choisir · A Valider · B Fermer</span>
+          ${padHintsHtml([['lb rb', 'Onglets'], ['confirm', 'Valider'], ['cancel', 'Fermer']])}
           <div class="modal-footer-actions">
             <button type="button" class="btn-secondary btn-compact" id="btnCloseFoldersFooter" data-modal-action="close-folders">Fermer</button>
             ${scan && scan.candidates.length ? `
@@ -2550,13 +2820,15 @@
 
       html += `
         <div class="modal-footer">
-          <span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">↑↓ Choisir · A Valider · B Fermer</span>
+          ${padHintsHtml([['lb rb', 'Onglets'], ['confirm', 'Valider'], ['cancel', 'Fermer']])}
           <button type="button" class="btn-secondary btn-compact" id="btnCloseHiddenFooter" data-modal-action="close-hidden">Fermer</button>
         </div>
       `;
     }
 
     body.innerHTML = html;
+
+    refreshGlyphs();
 
     const btnTopClose = document.getElementById('btnCloseLibModalTop');
     if (btnTopClose) btnTopClose.onclick = closeLibraryModal;
@@ -3047,7 +3319,7 @@
     } else {
       html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupRefreshDisplays">Actualiser les écrans</button>`;
     }
-    html += `<span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">↑↓ Choisir · A / Entrée Valider</span></div>`;
+    html += `${padHintsHtml([['confirm', 'Valider']])}</div>`;
 
     body.innerHTML = html;
 
@@ -3085,16 +3357,24 @@
       state.detectedPadBrand = brand;
       refreshGlyphs();
     }
-    if (action === 'connected') return;
+    if (action === 'connected') {
+      refreshBattery();
+      return;
+    }
     if (state.busyMessage) return;
 
     // Évite tout double déclenchement si Rust et WebView2 captent le même bouton simultanément
     if (now - state.lastInputStamp < 85) return;
     state.lastInputStamp = now;
+    state.usingPad = true;
     document.getElementById('librarySearch').blur();
 
     if (action === 'guide') {
       toggleQuickMenu();
+      return;
+    }
+    if (window.VesperKeyboard.handle(action)) {
+      if (window.VesperKeyboard.isOpen()) refreshGlyphs();
       return;
     }
 
@@ -3152,7 +3432,8 @@
       } else if (action === 'confirm') {
         const els = getLibraryModalActionElements();
         const target = els[state.libraryModal.focusIndex];
-        if (target && !target.disabled) target.click();
+        if (target && target.tagName === 'INPUT') openKeyboardFor(target);
+        else if (target && !target.disabled) target.click();
       }
       return;
     }
@@ -3178,9 +3459,8 @@
     }
 
     if (state.quickMenu.open) {
-      if (action === 'cancel') closeQuickMenu();
-      else if (action === 'left' || action === 'up') moveQuickMenu(-1);
-      else if (action === 'right' || action === 'down') moveQuickMenu(1);
+      if (action === 'cancel') quickMenuBack();
+      else if (['left', 'right', 'up', 'down'].includes(action)) quickMenuDirection(action);
       else if (action === 'confirm') runQuickItem(state.quickMenu.index);
       return;
     }
@@ -3194,8 +3474,12 @@
     else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
     else if (action === 'confirm') confirmFocus();
     else if (action === 'cancel') goBack();
-    else if (state.screen === 'library' && action === 'lb') switchStoreFilter(-1);
-    else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
+    else if (state.screen === 'home' && (action === 'lb' || action === 'rb')) showScreen('library');
+    else if (state.screen === 'library' && action === 'lb') {
+      // Avant le premier filtre, il y a l'écran Jeux
+      if (state.activeFilter === 'all') showScreen('home');
+      else switchStoreFilter(-1);
+    } else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
     else if (action === 'north') openSettings('game');
     else if (action === 'west') triggerPlaynite();
   }
@@ -3253,19 +3537,7 @@
 
     document.getElementById('btnAddGame').onclick = openAddGame;
     document.getElementById('btnToggleTvMode').onclick = toggleTvModeHardware;
-    document.getElementById('btnRecoverDesktop').onclick = async () => {
-      if (!hasTauri || state.busyMessage) return;
-      setBusy('Retour au Bureau…');
-      try {
-        state.tvStatus = await invokeBackend('restore_desktop_now');
-        renderStage();
-        showToast('État du bureau restauré.');
-      } catch (err) {
-        showToast(String(err), true);
-      } finally {
-        setBusy(null);
-      }
-    };
+    document.getElementById('btnRecoverDesktop').onclick = recoverDesktop;
 
     document.getElementById('storeTabList').addEventListener('click', (e) => {
       const tab = e.target.closest('[data-filter]');
@@ -3300,6 +3572,32 @@
       }
       e.preventDefault();
       e.stopPropagation();
+    });
+
+    // Le vrai clavier prend le relais de celui à l'écran, sans perdre le texte
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        state.usingPad = false;
+        if (!window.VesperKeyboard.isOpen()) return;
+        const input = document.querySelector('.typing');
+        if (e.key === 'Escape' || !input) closeKeyboard();
+        else {
+          window.VesperKeyboard.close();
+          document.body.classList.remove('keyboard-open');
+          input.classList.remove('typing');
+          input.focus();
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      true
+    );
+    window.addEventListener('mousemove', (e) => {
+      // L'apparition d'une fenêtre envoie des mouvements nuls
+      if (e.movementX || e.movementY) state.usingPad = false;
     });
 
     window.addEventListener('keydown', (e) => {
@@ -3398,9 +3696,8 @@
 
       if (state.quickMenu.open) {
         e.preventDefault();
-        if (e.key === 'Escape' || e.key === 'Backspace') closeQuickMenu();
-        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') moveQuickMenu(-1);
-        else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') moveQuickMenu(1);
+        if (e.key === 'Escape' || e.key === 'Backspace') quickMenuBack();
+        else if (e.key.startsWith('Arrow')) quickMenuDirection(e.key.slice(5).toLowerCase());
         else if (e.key === 'Enter' || e.key === ' ') runQuickItem(state.quickMenu.index);
         return;
       }
@@ -3568,6 +3865,7 @@
     if (payload.tv_status) {
       state.tvStatus = payload.tv_status;
     }
+    if (payload.pad_brand) state.detectedPadBrand = payload.pad_brand;
     refreshGlyphs();
     renderStage();
     loadAchievements();
@@ -3586,6 +3884,8 @@
       try {
         const payload = await invokeBackend('get_bootstrap_state');
         applyBootstrap(payload);
+        refreshBattery();
+        setInterval(refreshBattery, 60000);
       } catch (err) {
         showToast(`Erreur au chargement : ${err}`, true);
         renderStage();

@@ -188,6 +188,51 @@ button:focus-visible {
   font-weight: 500;
 }
 
+.library-mode .home-only {
+  display: none;
+}
+
+/* Le bouton garde sa place, sans inviter à appuyer de nouveau */
+.btn-play.starting {
+  opacity: 0.7;
+}
+
+.pad-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-right: 0.6rem;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+.pad-battery[hidden] {
+  display: none;
+}
+.pad-battery b {
+  width: 1.7rem;
+  height: 0.85rem;
+  padding: 0.12rem;
+  border: 0.1rem solid currentColor;
+  border-radius: 0.22rem;
+}
+.pad-battery i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.pad-battery.low {
+  color: #ff8f8f;
+}
+
+/* Clavier à l'écran : ce qu'on remplit reste visible au-dessus */
+.typing {
+  border-color: var(--ink) !important;
+}
+.keyboard-open .setup-modal,
+.keyboard-open .settings-picker {
+  padding-bottom: 24rem;
+}
+
 .recovery-banner {
   display: none;
   align-items: center;
@@ -698,18 +743,56 @@ button:focus-visible {
   opacity: 1;
 }
 
-.quick-items {
+.quick-panel {
   width: 100%;
-  display: flex;
-  gap: 1rem;
-  padding: 2.2rem 3.25rem 2.6rem;
+  padding: 2.2rem 3.25rem 1.5rem;
   background: var(--surface);
   transform: translateY(1.5rem);
   transition: transform 0.22s var(--ease);
 }
 
-.quick-menu.open .quick-items {
+.quick-menu.open .quick-panel {
   transform: none;
+}
+.quick-items {
+  display: flex;
+  gap: 1rem;
+}
+.quick-hints,
+.pad-hints,
+.pad-hints > span {
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+}
+.pad-hints > span {
+  gap: 0.5rem;
+}
+.quick-hints {
+  justify-content: flex-end;
+  margin-top: 1.3rem;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+.pad-hints {
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+.quick-hints .pad-hints {
+  font-size: inherit;
+}
+.quick-level {
+  display: block;
+  height: 0.3rem;
+  margin-top: 0.6rem;
+  border-radius: 0.15rem;
+  background: rgba(127, 136, 150, 0.45);
+  overflow: hidden;
+}
+.quick-level i {
+  display: block;
+  height: 100%;
+  background: currentColor;
 }
 
 .quick-item {
