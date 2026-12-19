@@ -4,6 +4,7 @@ pub mod audio;
 pub mod autostart;
 pub mod covers;
 pub mod displays;
+pub mod emulation;
 pub mod gamepad;
 pub mod hardware;
 pub mod hotkeys;
