@@ -1,0 +1,379 @@
+//! Starting a game, coming back to it, closing it.
+
+use crate::*;
+
+/// Refresh rate the running game has lowered the TV to, if it did.
+#[tauri::command]
+pub(crate) fn game_screen_rate(state: State<'_, AppState>) -> Option<u32> {
+    state.watchdog.lowered_hz()
+}
+
+/// Window of the running game, 0 when there is none to go back to.
+pub(crate) fn running_game_window(state: &AppState) -> isize {
+    let Some(target) = state.watchdog.running_target() else {
+        return 0;
+    };
+    match running_game::window(&target) {
+        // Not listed among its processes: the window that was in front when Vesper was called
+        0 => Some(state.game_window.load(Ordering::SeqCst))
+            .filter(|w| foreground::exists(*w))
+            .unwrap_or(0),
+        found => found,
+    }
+}
+
+pub(crate) fn bring_game_back(app: &AppHandle) -> bool {
+    if !foreground::bring_back(running_game_window(&app.state::<AppState>())) {
+        return false;
+    }
+    if let Some(win) = app.get_webview_window("tv") {
+        let _ = win.minimize();
+    }
+    true
+}
+
+/// Title of the game that `resume_game` can bring back.
+#[tauri::command]
+pub(crate) fn resumable_game(state: State<'_, AppState>) -> Option<String> {
+    if running_game_window(&state) == 0 {
+        return None;
+    }
+    state.active_game_title.lock().ok()?.clone()
+}
+
+#[tauri::command]
+pub(crate) fn resume_game(app: AppHandle) -> Result<(), String> {
+    if bring_game_back(&app) {
+        Ok(())
+    } else {
+        Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string())
+    }
+}
+
+/// The launch screen was left: the game goes on starting, without coming in front by itself.
+#[tauri::command]
+pub(crate) fn leave_launch() {
+    launch::cancel();
+}
+
+/// Shows the game or the launcher that waits for an answer.
+#[tauri::command(async)]
+pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let target = state.launch_target.lock().ok().and_then(|t| t.clone());
+    if launch::show_what_waits(target) {
+        // Refused when it is the game itself
+        let _ = pointer::set_active(&app, true);
+        Ok(())
+    } else {
+        Err("Aucune fenêtre à afficher pour le moment.".to_string())
+    }
+}
+
+/// Returns false when the game is still there, e.g. because it asks whether to save.
+#[tauri::command]
+pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let watchdog = Arc::clone(&app.state::<AppState>().watchdog);
+        let Some(target) = watchdog.running_target() else {
+            return Ok(true);
+        };
+        watchdog.set_closing(true);
+        let closed = if force {
+            running_game::kill(&target).map(|_| true)
+        } else {
+            Ok(running_game::close(&target))
+        };
+        if closed != Ok(true) {
+            watchdog.set_closing(false);
+        }
+        closed
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+pub(crate) fn pad_battery() -> Option<playstation::PadBattery> {
+    playstation::battery()
+}
+
+/// Small vibration of the menus.
+#[tauri::command]
+pub(crate) fn pad_haptic(kind: String) {
+    if let Some(kind) = haptics::Haptic::from_name(&kind) {
+        haptics::play(kind);
+    }
+}
+
+#[tauri::command(async)]
+pub(crate) fn play_time() -> play::PlayTime {
+    play::play_time()
+}
+
+/// The controller moves the mouse in the windows of the launchers, until Vesper or a game is back.
+#[tauri::command(async)]
+pub(crate) fn set_pointer(on: bool, app: AppHandle) -> Result<bool, String> {
+    pointer::set_active(&app, on)?;
+    Ok(pointer::is_active())
+}
+
+#[tauri::command]
+pub(crate) fn game_updates() -> Vec<updates::GameUpdate> {
+    updates::current()
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_store_downloads(store: String) -> Result<(), String> {
+    updates::open_downloads(&store)
+}
+
+/// Impatient presses on the button must not start the game twice.
+pub(crate) const SAME_LAUNCH_DELAY: Duration = Duration::from_secs(8);
+
+pub(crate) struct LaunchGuard<'a>(&'a AtomicBool);
+
+impl<'a> LaunchGuard<'a> {
+    fn try_acquire(flag: &'a AtomicBool) -> Result<Self, String> {
+        if flag.swap(true, Ordering::SeqCst) {
+            Err("Un jeu est déjà en train de démarrer…".to_string())
+        } else {
+            Ok(Self(flag))
+        }
+    }
+}
+
+impl Drop for LaunchGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn just_launched(last: Option<&(String, Instant)>, id: &str, now: Instant) -> bool {
+    last.is_some_and(|(last_id, at)| last_id == id && now - *at < SAME_LAUNCH_DELAY)
+}
+
+#[tauri::command]
+pub(crate) async fn launch_installed_game(
+    game_id: String,
+    target_mode: Option<String>,
+    app: AppHandle,
+) -> Result<LibraryPayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+
+        let (target, install_dir, title, is_manual, is_emulated) = {
+            let lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            let g = lib
+                .games
+                .iter()
+                .find(|g| g.id == game_id)
+                .ok_or_else(|| format!("Jeu introuvable dans la bibliothèque : {game_id}"))?;
+            (
+                g.launch_target.clone(),
+                g.install_dir.clone(),
+                g.title.clone(),
+                g.store_id == "manual",
+                emulation::is_emulated(&g.store_id),
+            )
+        };
+
+        let (mut global_profile, game_override, explicit_manual_install_dir, watched_folders) = {
+            let persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            let manual_dir = if is_manual {
+                persisted
+                    .manual_games
+                    .iter()
+                    .find(|m| m.id == game_id)
+                    .and_then(|m| m.install_dir.clone())
+            } else {
+                Some(install_dir.clone())
+            };
+            (
+                persisted.global_profile.clone(),
+                persisted.game_overrides.get(&game_id).cloned(),
+                manual_dir,
+                persisted.watched_folders.clone(),
+            )
+        };
+
+        let _launch = LaunchGuard::try_acquire(&state.launching)?;
+        let is_recent = state
+            .last_launch
+            .lock()
+            .is_ok_and(|last| just_launched(last.as_ref(), &game_id, Instant::now()));
+        if is_recent {
+            return Err(format!("{title} est déjà en train de démarrer…"));
+        }
+        let is_active = state
+            .active_game_title
+            .lock()
+            .is_ok_and(|active| active.as_deref() == Some(title.as_str()));
+        if is_active && bring_game_back(&app) {
+            launch::already_in_front(&app, &game_id);
+            return state
+                .library
+                .lock()
+                .map(|lib| lib.clone())
+                .map_err(|_| "Library lock poisoned".to_string());
+        }
+
+        let requested_tv = target_mode.as_deref() == Some("tv");
+        let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
+        // Another game may have left its own settings on the TV
+        let must_apply =
+            game_override.is_some() || state.watchdog.phase() != WatchdogPhase::Idle;
+        let action = decide_launch_tv_action(tv_active, requested_tv, must_apply);
+
+        match action {
+            LaunchTvAction::ActivateTvAndLaunch => {
+                mixer::clear_manual_choice();
+                let _guard = TransitionGuard::try_acquire(
+                    &state.transition_in_progress,
+                    &app,
+                    "Passage sur la Télé…",
+                )?;
+                let notes = match enter_tv_mode(&global_profile, game_override.as_ref()) {
+                    Ok(n) => n,
+                    Err(err) => {
+                        let status = current_tv_status(&state, Vec::new());
+                        let _ = app.emit("vesper://tv-state", status);
+                        emit_tv_error(&app, &err);
+                        return Err(err);
+                    }
+                };
+                state.tv_mode_active.store(true, Ordering::SeqCst);
+                position_window_on_tv(&app, &global_profile);
+                let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
+            }
+            LaunchTvAction::ApplyGameOverride => {
+                let _guard = TransitionGuard::try_acquire(
+                    &state.transition_in_progress,
+                    &app,
+                    "Application du profil Télé du jeu…",
+                )?;
+                if !state.tv_mode_active.load(Ordering::SeqCst) {
+                    return Err(
+                        "Le PC vient de repasser sur le Bureau : relancez le jeu.".to_string(),
+                    );
+                }
+                keep_chosen_output(&mut global_profile);
+                if let Err(err) = enter_tv_mode(&global_profile, game_override.as_ref()) {
+                    emit_tv_error(&app, &err);
+                    return Err(err);
+                }
+            }
+            LaunchTvAction::KeepCurrentTv | LaunchTvAction::KeepDesktop => {}
+        }
+
+        logs::info(format!("Lancement de {title} ({game_id}), {action:?}"));
+        let resolved_exe = match launch_game_target(&target) {
+            Ok(exe) => exe,
+            Err(launch_err) => {
+                logs::error(format!("Lancement de {title} impossible : {launch_err}"));
+                let applied_override = action == LaunchTvAction::ApplyGameOverride
+                    || (action == LaunchTvAction::ActivateTvAndLaunch && game_override.is_some());
+                if applied_override {
+                    let _ = enter_tv_mode(&global_profile, None);
+                    if let Some(win) = app.get_webview_window("tv") {
+                        let _ = win.show();
+                        let _ = win.unminimize();
+                        let _ = win.set_focus();
+                    }
+                }
+                return Err(launch_err);
+            }
+        };
+        if let Ok(mut last) = state.last_launch.lock() {
+            *last = Some((game_id.clone(), Instant::now()));
+        }
+
+        let watch_target = match resolved_exe {
+            // The game is a file of another folder: only the emulator can be followed
+            Some(exe_path) if is_emulated => WatchTarget::ExactExe(exe_path),
+            Some(ref exe_path) => choose_watch_target(
+                exe_path,
+                explicit_manual_install_dir.as_deref(),
+                &watched_folders,
+            ),
+            None => WatchTarget::Folder(install_dir),
+        };
+        if let Ok(mut last) = state.launch_target.lock() {
+            *last = Some(watch_target.clone());
+        }
+        launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
+        play::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
+
+        if state.tv_mode_active.load(Ordering::SeqCst) {
+            if let Ok(mut guard) = state.active_game_title.lock() {
+                *guard = Some(title.clone());
+            }
+            spawn_game_watchdog(
+                app.clone(),
+                watch_target,
+                title,
+                global_profile,
+                game_override.is_some(),
+                Arc::clone(&state.watchdog),
+            );
+            let _ = app.emit("vesper://tv-state", current_tv_status(&state, Vec::new()));
+        }
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            persisted.local_last_played.insert(game_id.clone(), now);
+            let _ = save_state(&persisted);
+        }
+
+        let mut lib = state
+            .library
+            .lock()
+            .map_err(|_| "Library lock poisoned".to_string())?;
+        if let Some(g) = lib.games.iter_mut().find(|g| g.id == game_id) {
+            g.last_played_unix = now;
+        }
+        lib.games.sort_by(|a, b| {
+            b.last_played_unix
+                .cmp(&a.last_played_unix)
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        });
+
+        Ok(lib.clone())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_game_is_not_started_twice_in_a_row() {
+        let t = Instant::now();
+        let last = ("steam:1".to_string(), t);
+        assert!(just_launched(Some(&last), "steam:1", t + Duration::from_secs(3)));
+        assert!(!just_launched(Some(&last), "steam:1", t + Duration::from_secs(9)));
+        assert!(!just_launched(Some(&last), "steam:2", t));
+        assert!(!just_launched(None, "steam:1", t));
+
+        let flag = AtomicBool::new(false);
+        let guard = LaunchGuard::try_acquire(&flag).ok();
+        assert!(LaunchGuard::try_acquire(&flag).is_err());
+        drop(guard);
+        assert!(LaunchGuard::try_acquire(&flag).is_ok());
+    }
+}

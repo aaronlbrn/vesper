@@ -1,0 +1,448 @@
+/* Souris, clavier et événements envoyés par Vesper (Rust) */
+import { clipSaved, viewerAction } from './clips.js';
+import { closeConfirmModal, renderConfirmModal } from './confirm.js';
+import { SETTINGS_KEYS } from './constants.js';
+import { dispatchControllerAction } from './controller.js';
+import { closeKeyboard } from './controller-help.js';
+import { setBusy, showToast, withFeedback } from './feedback.js';
+import { clearSearch, setSearchQuery } from './games.js';
+import {
+  changeHomeRow,
+  confirmFocus,
+  cycleLibrarySort,
+  goBack,
+  movePage,
+  moveSelection,
+  openSearch,
+  renderStage,
+  showScreen
+} from './home.js';
+import {
+  LAUNCH_CHOICES,
+  activatePrimaryAction,
+  applyLaunchState,
+  closeLaunchModeModal,
+  closeLaunchScreen,
+  confirmLaunchModeChoice,
+  launchScreenAction,
+  renderLaunchModeModal
+} from './launch.js';
+import { applyWatchedCandidates, closeLibraryModal, openAddGame, switchStoreFilter } from './library.js';
+import { musicCommand, runApplePlayerAction } from './music.js';
+import { loadPlayTime } from './play-time.js';
+import {
+  closeQuickMenu,
+  quickMenuBack,
+  quickMenuDirection,
+  recoverDesktop,
+  renderQuickMenu,
+  runQuickItem,
+  toggleQuickMenu
+} from './quick-menu.js';
+import {
+  activateSettingsRow,
+  closeSettingsPicker,
+  confirmSettingsPicker,
+  leaveSettings,
+  openSettings,
+  refreshSettings,
+  renderSettings,
+  settingsAction,
+  showSettingsCategory
+} from './settings.js';
+import { getSetupStepChoices, renderSetupWizard } from './setup.js';
+import { VOLUME_STEP } from './sound.js';
+import { hasTauri, state } from './state.js';
+import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
+import { applyUpdates } from './updates.js';
+
+export function bindEvents() {
+  document.querySelectorAll('[data-screen]').forEach((btn) => {
+    btn.onclick = () => showScreen(btn.getAttribute('data-screen'));
+  });
+  document.getElementById('btnSearch').onclick = openSearch;
+  document.getElementById('btnSort').onclick = cycleLibrarySort;
+  document.getElementById('nextRow').onclick = () => changeHomeRow(1);
+  document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
+  document.getElementById('btnProfile').onclick = () => openSettings('profile');
+  document.getElementById('btnUpdates').onclick = () => openSettings('updates');
+  document.getElementById('btnMusic').onclick = () => openSettings('music');
+  document.getElementById('btnGameOptions').onclick = () => openSettings('game');
+  // Entrée agit sur le choix de Vesper, pas sur le dernier bouton cliqué à la souris
+  document.querySelector('.tv-stage').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (btn) btn.blur();
+  });
+  document.getElementById('launchScreen').onclick = (e) => {
+    const choice = e.target.closest('[data-launch]');
+    if (choice) LAUNCH_CHOICES[Number(choice.getAttribute('data-launch'))].run();
+  };
+  document.getElementById('quickMenu').onclick = (e) => {
+    const item = e.target.closest('[data-quick]');
+    if (item) runQuickItem(Number(item.getAttribute('data-quick')));
+    else closeQuickMenu();
+  };
+
+  // Image introuvable ou hors ligne : garder la case vide
+  document.getElementById('settingsRows').addEventListener('error', (e) => e.target.remove(), true);
+  document.getElementById('settingsView').onclick = (e) => {
+    const btn = e.target.closest('button');
+    if (btn) btn.blur();
+    const { picker } = state.settings;
+    if (picker) {
+      const pick = e.target.closest('[data-pick]');
+      if (pick) confirmSettingsPicker(Number(pick.getAttribute('data-pick')));
+      else if (!e.target.closest('.settings-picker-panel')) closeSettingsPicker();
+    } else if (e.target.closest('[data-player-action]')) {
+      const target = e.target.closest('[data-player-action]');
+      const act = target.getAttribute('data-player-action');
+      state.settings.zone = 'rows';
+      state.settings.playerFocus = act;
+      if (act === 'volume') {
+        const rect = target.getBoundingClientRect();
+        const delta = e.clientX - rect.left < rect.width / 2 ? -VOLUME_STEP : VOLUME_STEP;
+        musicCommand('music_volume', { delta });
+      } else {
+        runApplePlayerAction(act);
+      }
+    } else if (!btn) {
+      return;
+    } else if (btn.id === 'btnSettingsBack') {
+      leaveSettings();
+    } else if (btn.hasAttribute('data-category')) {
+      showSettingsCategory(Number(btn.getAttribute('data-category')), 'categories');
+    } else if (btn.hasAttribute('data-row')) {
+      activateSettingsRow(Number(btn.getAttribute('data-row')));
+    }
+  };
+  document.getElementById('libraryModal').onclick = (e) => {
+    if (e.target && e.target.id === 'libraryModal') closeLibraryModal();
+  };
+  document.getElementById('confirmModal').onclick = (e) => {
+    if (e.target && e.target.id === 'confirmModal') closeConfirmModal();
+  };
+  document.getElementById('launchModeModal').onclick = (e) => {
+    if (e.target && e.target.id === 'launchModeModal') closeLaunchModeModal();
+  };
+
+  document.getElementById('btnPlay').onclick = activatePrimaryAction;
+
+  document.getElementById('btnAddGame').onclick = openAddGame;
+  document.getElementById('btnToggleTvMode').onclick = toggleTvModeHardware;
+  document.getElementById('btnRecoverDesktop').onclick = recoverDesktop;
+
+  document.getElementById('storeTabList').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-filter]');
+    if (!tab) return;
+    state.activeFilter = tab.getAttribute('data-filter');
+    state.selectedIndex = 0;
+    renderStage();
+  });
+  document.getElementById('gameRail').addEventListener('click', (e) => {
+    const card = e.target.closest('.poster');
+    if (!card) return;
+    const idx = Number(card.getAttribute('data-idx'));
+    state.zone = 'cards';
+    if (state.selectedIndex === idx) {
+      activatePrimaryAction();
+    } else {
+      state.selectedIndex = idx;
+      renderStage();
+    }
+  });
+  const search = document.getElementById('librarySearch');
+  search.addEventListener('input', () => setSearchQuery(search.value));
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      clearSearch();
+    } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      search.blur(); // les flèches et Entrée agissent alors sur les résultats
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+      search.select();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  // Le vrai clavier prend le relais de celui à l'écran, sans perdre le texte
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      state.usingPad = false;
+      if (!window.VesperKeyboard.isOpen()) return;
+      const input = document.querySelector('.typing');
+      if (e.key === 'Escape' || !input) closeKeyboard();
+      else {
+        window.VesperKeyboard.close();
+        document.body.classList.remove('keyboard-open');
+        input.classList.remove('typing');
+        input.focus();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+  window.addEventListener('mousemove', (e) => {
+    // L'apparition d'une fenêtre envoie des mouvements nuls
+    if (e.movementX || e.movementY) state.usingPad = false;
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (state.busyMessage) {
+      e.preventDefault();
+      return;
+    }
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+      if (e.key === 'Escape') {
+        document.activeElement.blur();
+        if (state.launchModeModal.open) closeLaunchModeModal();
+        else if (state.confirmModal.open) closeConfirmModal();
+        else if (state.libraryModal.open) closeLibraryModal();
+        else if (state.settings.picker) closeSettingsPicker();
+      } else if (e.key === 'Enter' && document.activeElement.id === 'settingsInput') {
+        e.preventDefault();
+        confirmSettingsPicker(0);
+      }
+      return;
+    }
+    if (e.key === 'F11') {
+      e.preventDefault();
+      toggleFullscreenWindow();
+      return;
+    }
+
+    if (state.launching) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key];
+      if (action) withFeedback(action, () => launchScreenAction(action));
+      return;
+    }
+
+    if (state.viewer && !state.confirmModal.open) {
+      e.preventDefault();
+      const action = e.key === 'Delete' ? 'west' : SETTINGS_KEYS[e.key];
+      if (action) withFeedback(action, () => viewerAction(action));
+      return;
+    }
+
+    if (state.launchModeModal.open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeLaunchModeModal();
+      } else if (
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight'
+      ) {
+        e.preventDefault();
+        state.launchModeModal.focusIndex = state.launchModeModal.focusIndex === 0 ? 1 : 0;
+        renderLaunchModeModal();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        confirmLaunchModeChoice(state.launchModeModal.focusIndex === 0 ? 'tv' : 'desktop');
+      }
+      return;
+    }
+
+    if (state.confirmModal.open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeConfirmModal();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        state.confirmModal.focusIndex = state.confirmModal.focusIndex === 0 ? 1 : 0;
+        renderConfirmModal();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const btn = document.getElementById(
+          state.confirmModal.focusIndex === 1 ? 'btnConfirmOk' : 'btnConfirmCancel'
+        );
+        if (btn) btn.click();
+      }
+      return;
+    }
+
+    if (state.libraryModal.open) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeLibraryModal();
+      }
+      return;
+    }
+
+    if (state.setupOpen) {
+      const choices = getSetupStepChoices();
+      if (e.key === 'ArrowDown' && choices.length) {
+        e.preventDefault();
+        state.setupFocusIndex = (state.setupFocusIndex + 1) % choices.length;
+        renderSetupWizard();
+      } else if (e.key === 'ArrowUp' && choices.length) {
+        e.preventDefault();
+        state.setupFocusIndex = (state.setupFocusIndex - 1 + choices.length) % choices.length;
+        renderSetupWizard();
+      } else if ((e.key === 'Enter' || e.key === ' ') && choices[state.setupFocusIndex]) {
+        e.preventDefault();
+        Promise.resolve(choices[state.setupFocusIndex].apply()).then(() => {
+          if (state.setupOpen) renderSetupWizard();
+        });
+      } else if ((e.key === 'Escape' || e.key === 'Backspace') && state.setupStep > 0) {
+        e.preventDefault();
+        state.setupStep -= 1;
+        state.setupFocusIndex = 0;
+        renderSetupWizard();
+      }
+      return;
+    }
+
+    if (state.quickMenu.open) {
+      e.preventDefault();
+      if (e.key === 'Escape' || e.key === 'Backspace') quickMenuBack();
+      else if (e.key.startsWith('Arrow')) quickMenuDirection(e.key.slice(5).toLowerCase());
+      else if (e.key === 'Enter' || e.key === ' ') runQuickItem(state.quickMenu.index);
+      return;
+    }
+
+    if (state.settings.mode) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      e.preventDefault();
+      if (action) withFeedback(action, () => settingsAction(action));
+      return;
+    }
+
+    if (e.key === '/' || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f')) {
+      e.preventDefault();
+      openSearch();
+      return;
+    }
+    // Ctrl+Alt+B, Ctrl+R… ne sont pas les raccourcis à une lettre ci-dessous
+    if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState('AltGraph')) return;
+
+    const arrows = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    if (arrows[e.key]) {
+      e.preventDefault();
+      withFeedback(arrows[e.key], () => moveSelection(arrows[e.key]));
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      withFeedback('rt', () => movePage(e.key === 'PageDown' ? 1 : -1));
+    } else if (state.screen === 'library' && (e.key.toLowerCase() === 'q' || e.key === '[')) {
+      switchStoreFilter(-1);
+    } else if (state.screen === 'library' && (e.key.toLowerCase() === 'e' || e.key === ']')) {
+      switchStoreFilter(1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      confirmFocus();
+    } else if (e.key.toLowerCase() === 'y') {
+      openSettings('game');
+    } else if (e.key === 'Tab' || e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      openSettings('global');
+    } else if (e.key === 'Escape' || e.key.toLowerCase() === 'b') {
+      goBack();
+    }
+  });
+
+  // Écoute des événements natifs envoyés par Rust (manettes & jaquettes téléchargées en tâche de fond)
+  if (hasTauri && window.__TAURI__.event) {
+    window.__TAURI__.event.listen('vesper://pad', (ev) => {
+      if (ev && ev.payload) {
+        dispatchControllerAction(ev.payload.action, ev.payload.brand);
+      }
+    });
+
+    window.__TAURI__.event.listen('vesper://pointer', (ev) => {
+      state.pointer = Boolean(ev && ev.payload && ev.payload.active);
+      if (state.quickMenu.open) renderQuickMenu();
+    });
+
+    window.__TAURI__.event.listen('vesper://played', loadPlayTime);
+
+    window.__TAURI__.event.listen('vesper://clip', (ev) => {
+      if (!ev || !ev.payload) return;
+      if (ev.payload.Ok) clipSaved(ev.payload.Ok);
+      else if (ev.payload.Err) showToast(ev.payload.Err, true);
+    });
+
+    window.__TAURI__.event.listen('vesper://updates', (ev) => {
+      if (ev) applyUpdates(ev.payload);
+    });
+
+    window.__TAURI__.event.listen('vesper://launch', (ev) => {
+      if (ev && ev.payload) applyLaunchState(ev.payload);
+    });
+
+    window.__TAURI__.event.listen('vesper://guide-over-game', () => {
+      closeLaunchScreen();
+      if (!state.quickMenu.open) toggleQuickMenu();
+    });
+
+    window.__TAURI__.event.listen('vesper://cover-ready', (ev) => {
+      if (!ev || !ev.payload) return;
+      const { game_id, cover_data_url, hero_data_url, logo_data_url, details } = ev.payload;
+      const target = state.games.find((g) => g.id === game_id);
+      if (target) {
+        if (cover_data_url) target.cover_data_url = cover_data_url;
+        if (hero_data_url) target.hero_data_url = hero_data_url;
+        if (logo_data_url) target.logo_data_url = logo_data_url;
+        if (details) target.details = details;
+        renderSoon(game_id);
+      }
+    });
+
+    window.__TAURI__.event.listen('vesper://tv-state', (ev) => {
+      if (!ev || !ev.payload) return;
+      state.tvStatus = ev.payload;
+      renderStage();
+      if (ev.payload.last_actions && ev.payload.last_actions.length) {
+        showToast(ev.payload.last_actions[0]);
+      }
+    });
+
+    window.__TAURI__.event.listen('vesper://tv-audio', (ev) => {
+      if (!ev || !ev.payload) return;
+      showToast(ev.payload.message, !ev.payload.ok);
+    });
+
+    window.__TAURI__.event.listen('vesper://watched-candidates', (ev) => {
+      if (ev && ev.payload) applyWatchedCandidates(ev.payload);
+    });
+
+    window.__TAURI__.event.listen('vesper://hotkeys', (ev) => {
+      if (!ev || !ev.payload) return;
+      state.hotkeyWarning = ev.payload.warning || null;
+      if (state.hotkeyWarning) showToast(state.hotkeyWarning, true);
+      if (state.settings.mode === 'global') refreshSettings();
+    });
+
+    window.__TAURI__.event.listen('vesper://tv-busy', (ev) => {
+      if (!ev || !ev.payload) return;
+      setBusy(ev.payload.busy ? (ev.payload.message || 'Changement en cours…') : null);
+    });
+
+    window.__TAURI__.event.listen('vesper://tv-error', (ev) => {
+      if (!ev || !ev.payload || !ev.payload.message) return;
+      showToast(ev.payload.message, true);
+    });
+  }
+}
+
+// Les jaquettes arrivent par dizaines : un seul affichage pour toutes celles d'un même instant
+let renderTimer = null;
+let settingsToRender = false;
+
+function renderSoon(gameId) {
+  if (state.settings.mode === 'game' && state.settings.gameId === gameId) settingsToRender = true;
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    renderStage();
+    if (settingsToRender && state.settings.mode === 'game' && !state.settings.picker) renderSettings();
+    settingsToRender = false;
+  }, 250);
+}

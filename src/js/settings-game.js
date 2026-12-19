@@ -1,0 +1,190 @@
+/* Options d’un jeu */
+import { invokeBackend } from './backend.js';
+import {
+  audioOptions,
+  availableRefreshRates,
+  effectivePresetForGame,
+  findAudioName,
+  resolutionOptions
+} from './displays.js';
+import { saveEmulation } from './emulation.js';
+import { showToast } from './feedback.js';
+import { formatRes } from './format.js';
+import { isEmulated, isFavorite } from './games.js';
+import {
+  applyLibrarySettingsUpdate,
+  hideGameFromVesper,
+  openLibraryModal,
+  openRemoveManualConfirm,
+  setGameFavorite
+} from './library.js';
+import { achievementsOfGame, openAchievements } from './profile.js';
+import { changeSetting, closeSettings, openSettings } from './settings.js';
+import { state } from './state.js';
+
+export const HDR_OPTIONS = [
+  { value: 'on', label: 'Activé' },
+  { value: 'off', label: 'Désactivé' },
+  { value: 'keep', label: 'Ne pas modifier' }
+];
+
+export const ARTWORK_KINDS = {
+  poster: { list: 'grids', cols: 3, max: 24 },
+  hero: { list: 'heroes', cols: 1, max: 12 },
+  logo: { list: 'logos', cols: 2, max: 16 },
+  avatar: { cols: 4 }
+};
+
+export const EMPTY_OVERRIDE = {
+  resolution: null,
+  refresh_hz: null,
+  hdr_mode: null,
+  audio_device_id: null,
+  vrr_fullscreen_hint: null
+};
+
+export function getGameSettings(game) {
+  const gp = state.globalProfile;
+  const ov = state.gameOverrides[game.id] || {};
+  const progress = achievementsOfGame(game.id);
+  const setting = (key, label, options, byDefault) => ({
+    label,
+    value: ov[key] == null ? null : ov[key],
+    options: [{ value: null, label: 'Comme dans Réglages', sub: byDefault }, ...options],
+    set: (value) => {
+      state.gameOverrides[game.id] = { ...EMPTY_OVERRIDE, ...ov, [key]: value };
+    }
+  });
+
+  const display = [
+    setting('resolution', 'Résolution', resolutionOptions(), formatRes(gp.resolution)),
+    setting(
+      'refresh_hz',
+      'Fréquence',
+      availableRefreshRates()
+        .filter((hz) => hz > 0)
+        .map((hz) => ({ value: hz, label: `${hz} Hz` })),
+      gp.refresh_hz ? `${gp.refresh_hz} Hz` : 'Celle de la télé'
+    ),
+    setting('hdr_mode', 'HDR', HDR_OPTIONS, (HDR_OPTIONS.find((o) => o.value === gp.hdr_mode) || HDR_OPTIONS[2]).label),
+    setting('audio_device_id', 'Sortie du son', audioOptions(), findAudioName(gp.audio_device_id))
+  ];
+  if (effectivePresetForGame(game.id).hasCustom) {
+    display.push({
+      label: 'Tout remettre comme dans Réglages',
+      run: () =>
+        changeSetting(() => {
+          delete state.gameOverrides[game.id];
+        })
+    });
+  }
+
+  const images = gp.steamgriddb_api_key
+    ? [
+        { label: 'Changer la jaquette', artwork: 'poster' },
+        { label: 'Changer le fond d’écran', artwork: 'hero' },
+        { label: 'Changer le titre dessiné', artwork: 'logo' }
+      ]
+    : [
+        {
+          label: 'Choisir d’autres images',
+          hint: 'Demande une clé SteamGridDB gratuite',
+          run: () => openSettings('global', 'sgdb')
+        }
+      ];
+  images.push({
+    label: 'Revenir aux images automatiques',
+    hint: 'Images officielles, mises à jour avec les événements du jeu',
+    run: () => resetArtwork(game)
+  });
+
+  const library = [
+    {
+      label: 'Favori',
+      toggle: true,
+      value: isFavorite(game.id),
+      run: () => setGameFavorite(game, !isFavorite(game.id))
+    }
+  ];
+  if (isEmulated(game)) {
+    const { settings: emu, found } = state.emulation;
+    const system = game.store_id.slice(4);
+    const options = found.emulators
+      .filter((e) => e.systems.includes(system))
+      .map((e) => ({ value: e.path, label: e.name, sub: e.path }));
+    const usual = emu.emulators[system] || '';
+    const usualName = (options.find((o) => o.value === usual) || { label: usual.split('\\').pop() }).label;
+    library.push({
+      label: 'Émulateur',
+      value: (emu.per_game || {})[game.id] || '',
+      options: [{ value: '', label: 'Comme dans Réglages', sub: usualName }, ...options],
+      choose: (path) =>
+        saveEmulation((s) => {
+          s.per_game = s.per_game || {};
+          if (path) s.per_game[game.id] = path;
+          else delete s.per_game[game.id];
+        })
+    });
+  }
+  if (game.store_id !== 'manual') {
+    library.push({
+      label: 'Nom affiché',
+      hint: 'Sert aussi à chercher les images',
+      text: game.title,
+      input: {
+        current: game.title,
+        maxLength: 100,
+        note: 'Laissez vide pour revenir au nom d’origine. Les fichiers du jeu ne changent pas.',
+        save: async (title) => {
+          if (title === game.title) return;
+          applyLibrarySettingsUpdate(await invokeBackend('set_game_title', { gameId: game.id, title }));
+          showToast(title ? 'Nom enregistré. Recherche des images…' : 'Nom d’origine rétabli.');
+        }
+      }
+    });
+  } else {
+    library.push({
+      label: 'Modifier ce jeu',
+      hint: 'Nom, emplacement, arguments ou jaquette',
+      run: () => {
+        closeSettings();
+        openLibraryModal('form', game.id);
+      }
+    });
+  }
+  library.push({
+    label: 'Masquer ce jeu',
+    hint: 'Il se retrouve dans Réglages, Bibliothèque, Jeux masqués',
+    run: () => hideGameFromVesper(game)
+  });
+  if (game.store_id === 'manual') {
+    library.push({
+      label: 'Retirer de Vesper',
+      hint: 'Aucun fichier n’est supprimé du disque',
+      danger: true,
+      run: () => openRemoveManualConfirm(game)
+    });
+  }
+
+  return [
+    {
+      label: 'Image et son',
+      note: 'Appliqué à Windows avant le lancement de ce jeu. Les réglages du jeu ne changent pas.',
+      rows: display
+    },
+    { label: 'Images du jeu', rows: images },
+    { label: 'Bibliothèque', rows: library },
+    ...(progress
+      ? [{ label: 'Succès', rows: [{ label: 'Voir les succès', progress, run: () => openAchievements(progress) }] }]
+      : [])
+  ];
+}
+
+async function resetArtwork(game) {
+  try {
+    await invokeBackend('reset_game_artwork', { gameId: game.id });
+    showToast(`Recherche des images officielles de ${game.title}…`);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}

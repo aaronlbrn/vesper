@@ -1,0 +1,215 @@
+//! TV mode and its settings.
+
+use super::clips::configure_clips;
+use crate::*;
+
+/// What a change of settings must do to a TV that is already on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TvChange {
+    sound: bool,
+    /// Resolution, refresh rate, HDR, scaling
+    picture: bool,
+    /// Which screens are on
+    screens: bool,
+}
+
+impl TvChange {
+    fn between(old: &GlobalTvProfile, new: &GlobalTvProfile) -> Self {
+        Self {
+            sound: old.audio_device_id != new.audio_device_id,
+            picture: (&old.resolution, old.refresh_hz, &old.hdr_mode, old.dpi_scale)
+                != (&new.resolution, new.refresh_hz, &new.hdr_mode, new.dpi_scale),
+            screens: (&old.target_display, &old.multi_monitor_mode)
+                != (&new.target_display, &new.multi_monitor_mode),
+        }
+    }
+
+    fn merge(self, other: Self) -> Self {
+        Self {
+            sound: self.sound || other.sound,
+            picture: self.picture || other.picture,
+            screens: self.screens || other.screens,
+        }
+    }
+}
+
+/// Applies changed settings to the TV, once the user has stopped going through the values.
+pub(crate) fn schedule_tv_change(app: &AppHandle, change: TvChange) {
+    static PENDING: Mutex<(u64, TvChange)> = Mutex::new((0, TvChange {
+        sound: false,
+        picture: false,
+        screens: false,
+    }));
+
+    if change == TvChange::default() || !app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+        return;
+    }
+    let turn = {
+        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        pending.0 += 1;
+        pending.1 = pending.1.merge(change);
+        pending.0
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        // Another switch may be going on
+        for _ in 0..40 {
+            if !app.state::<AppState>().transition_in_progress.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let change = {
+            let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.0 != turn {
+                return;
+            }
+            std::mem::take(&mut pending.1)
+        };
+        apply_tv_change(&app, change);
+    });
+}
+
+pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
+    let state = app.state::<AppState>();
+    let Ok(profile) = state.persisted.lock().map(|p| p.global_profile.clone()) else {
+        return;
+    };
+    let tell = |notes| {
+        let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
+    };
+    let game_running = state.watchdog.phase() != WatchdogPhase::Idle;
+
+    if game_running || !(change.picture || change.screens) {
+        let mut notes = Vec::new();
+        if change.sound && state.tv_mode_active.load(Ordering::SeqCst) {
+            notes.extend(switcher::apply_tv_audio(&profile));
+        }
+        if change.picture || change.screens {
+            // A game does not like its screen changing under it
+            notes.insert(0, "L’image changera à la fermeture du jeu".to_string());
+        }
+        tell(notes);
+        return;
+    }
+
+    let Ok(_guard) =
+        TransitionGuard::try_acquire(&state.transition_in_progress, app, "Réglage de la Télé…")
+    else {
+        return;
+    };
+    if !state.tv_mode_active.load(Ordering::SeqCst) {
+        return;
+    }
+    // Turning desk screens on again, or changing TV, starts from the desk
+    let result = if change.screens {
+        restore_desktop_snapshot().and_then(|_| {
+            state.tv_mode_active.store(false, Ordering::SeqCst);
+            enter_tv_mode(&profile, None)
+        })
+    } else {
+        enter_tv_mode(&profile, None)
+    };
+    match result {
+        Ok(notes) => {
+            state.tv_mode_active.store(true, Ordering::SeqCst);
+            position_window_on_tv(app, &profile);
+            tell(notes);
+        }
+        Err(err) => {
+            if !state.tv_mode_active.load(Ordering::SeqCst) {
+                if let Some(win) = app.get_webview_window("tv") {
+                    let _ = win.set_fullscreen(false);
+                }
+            }
+            tell(Vec::new());
+            emit_tv_error(app, &err);
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn save_global_profile(
+    profile: GlobalTvProfile,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<PersistedState, String> {
+    let mut guard = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?;
+
+    if guard.global_profile.start_with_windows != profile.start_with_windows {
+        autostart::set_autostart(profile.start_with_windows)?;
+    }
+
+    let change = TvChange::between(&guard.global_profile, &profile);
+    if change.sound {
+        mixer::clear_manual_choice();
+    }
+    guard.global_profile = profile;
+    save_state(&guard)?;
+    haptics::set_enabled(guard.global_profile.menu_vibrations);
+    hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
+    configure_clips(&app);
+    schedule_tv_change(&app, change);
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+pub(crate) fn save_game_tv_override(
+    game_id: String,
+    override_cfg: GameTvOverride,
+    state: State<'_, AppState>,
+) -> Result<PersistedState, String> {
+    let mut guard = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?;
+    if override_cfg.is_empty() {
+        guard.game_overrides.remove(&game_id);
+    } else {
+        guard.game_overrides.insert(game_id, override_cfg);
+    }
+    save_state(&guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+pub(crate) async fn activate_tv_mode(app: AppHandle) -> Result<TvModeStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || activate_tv_mode_internal(&app))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn restore_desktop_now(app: AppHandle) -> Result<TvModeStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || restore_desktop_internal(&app, false))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_settings_of_the_tv_touch_the_tv() {
+        let old = GlobalTvProfile::default();
+        let change = |edit: fn(&mut GlobalTvProfile)| {
+            let mut new = old.clone();
+            edit(&mut new);
+            TvChange::between(&old, &new)
+        };
+        assert_eq!(change(|p| p.button_style = "xbox".into()), TvChange::default());
+        assert_eq!(
+            change(|p| p.audio_device_id = "keep".into()),
+            TvChange { sound: true, ..Default::default() }
+        );
+        assert_eq!(
+            change(|p| p.refresh_hz = 60).merge(change(|p| p.multi_monitor_mode = "extend".into())),
+            TvChange { picture: true, screens: true, sound: false }
+        );
+    }
+}

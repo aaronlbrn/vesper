@@ -46,6 +46,13 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 pub(crate) use crate::switcher::pids_where;
 pub use native::{front_pid, monitor_of, process_path, put_in_front};
 
+/// Does a game, even one started without Vesper, fill the screen in front? Launchers, browsers and the
+/// Windows desktop are not games.
+pub fn is_game_in_front() -> bool {
+    native::front_fills_screen()
+        && native::process_path(front_pid()).is_none_or(|path| !crate::launch::accepts_pointer(&path))
+}
+
 /// Splash screens and tool windows are smaller than the game itself.
 fn largest(windows: &[(isize, i64)]) -> isize {
     windows
@@ -100,9 +107,10 @@ mod native {
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowPlacement,
-        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, ShowWindowAsync, GW_OWNER, SW_RESTORE, WINDOWPLACEMENT, WM_CLOSE,
+        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW,
+        GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, ShowWindowAsync, GW_OWNER, GWL_STYLE, SW_RESTORE, WINDOWPLACEMENT,
+        WM_CLOSE, WS_CAPTION,
     };
 
     /// Process of the window in front, 0 when there is none.
@@ -154,6 +162,32 @@ mod native {
             }
             let area = |r: &RECT| i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
             area(&window) * 10 >= area(&info.rcMonitor) * 8
+        }
+    }
+
+    /// The window in front covers its whole screen, without title bar: a maximised window has one.
+    pub fn front_fills_screen() -> bool {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() || GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+                return false;
+            }
+            let mut window = RECT::default();
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if GetWindowRect(hwnd, &mut window).is_err()
+                || !GetMonitorInfoW(monitor, &mut info).as_bool()
+            {
+                return false;
+            }
+            let screen = info.rcMonitor;
+            window.left <= screen.left
+                && window.top <= screen.top
+                && window.right >= screen.right
+                && window.bottom >= screen.bottom
         }
     }
 
@@ -238,6 +272,9 @@ mod native {
         0
     }
     pub fn fills_screen(_handle: isize) -> bool {
+        false
+    }
+    pub fn front_fills_screen() -> bool {
         false
     }
     pub fn put_in_front(_handle: isize) -> bool {

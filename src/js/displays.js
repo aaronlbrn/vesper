@@ -1,0 +1,132 @@
+/* Écrans et sorties audio branchés */
+import { invokeBackend } from './backend.js';
+import { STANDARD_RESOLUTIONS } from './constants.js';
+import { showToast } from './feedback.js';
+import { formatHdr, formatHz, formatRes } from './format.js';
+import { renderHeader } from './header.js';
+import { refreshSettings } from './settings.js';
+import { getSetupStepChoices, renderSetupWizard } from './setup.js';
+import { hasTauri, state } from './state.js';
+
+export function findAudioName(id) {
+  if (!id || id === 'keep') return 'Son actuel conservé';
+  if (id === 'tv_auto') return 'Son de la télé (automatique)';
+  const found = state.hardware.audio_outputs.find((a) => a.id === id);
+  return found ? found.name : 'Sortie audio personnalisée';
+}
+
+export function findDisplay(id) {
+  const found = state.hardware.displays.find((d) => d.id === id);
+  if (found) return found;
+  if (id && id !== 'primary') {
+    // Ne jamais afficher un autre écran à la place d'une télé débranchée
+    return {
+      id,
+      label: `${state.globalProfile.target_display_name || 'Télé'} (non détectée)`,
+      is_missing: true,
+      resolutions: [],
+      refresh_rates: []
+    };
+  }
+  return state.hardware.displays.find((d) => d.is_primary) || state.hardware.displays[0];
+}
+
+export function availableResolutions() {
+  const disp = findDisplay(state.globalProfile.target_display);
+  const set = new Set(['native']);
+  if (disp && Array.isArray(disp.resolutions)) {
+    disp.resolutions.forEach((r) => set.add(r));
+  }
+  STANDARD_RESOLUTIONS.forEach((r) => set.add(r));
+  return Array.from(set);
+}
+
+export function availableRefreshRates() {
+  const disp = findDisplay(state.globalProfile.target_display);
+  const set = new Set([0]);
+  if (disp && Array.isArray(disp.refresh_rates)) {
+    disp.refresh_rates.forEach((hz) => set.add(hz));
+  }
+  [144, 120, 60, 30].forEach((hz) => set.add(hz));
+  const arr = Array.from(set).filter((v) => v > 0).sort((a, b) => b - a);
+  return [0, ...arr];
+}
+
+export function effectivePresetForGame(gameId) {
+  const gp = state.globalProfile;
+  const ov = state.gameOverrides[gameId] || {};
+  const res = ov.resolution || gp.resolution;
+  const hz = ov.refresh_hz != null ? ov.refresh_hz : gp.refresh_hz;
+  const hdr = ov.hdr_mode || gp.hdr_mode;
+  const audio = ov.audio_device_id || gp.audio_device_id;
+  const hasCustom =
+    ov.resolution != null ||
+    ov.refresh_hz != null ||
+    ov.hdr_mode != null ||
+    ov.audio_device_id != null;
+
+  return {
+    text: `${formatRes(res)} · ${formatHz(hz)} · ${formatHdr(hdr)} · ${findAudioName(audio)}`,
+    shortHz: hz === 0 ? 'Auto Hz' : `${hz} Hz`,
+    hasCustom
+  };
+}
+
+export function applyHardware(hardware) {
+  if (!hardware) return;
+  if (Array.isArray(hardware.displays) && hardware.displays.length) {
+    state.hardware.displays = hardware.displays;
+  }
+  if (Array.isArray(hardware.audio_outputs) && hardware.audio_outputs.length) {
+    state.hardware.audio_outputs = hardware.audio_outputs;
+  }
+  state.hardware.xinput_controllers = hardware.xinput_controllers || 0;
+}
+
+let hardwareRequest = 0;
+
+// Voit un écran ou une sortie audio branché(e) depuis l'ouverture de Vesper
+export async function refreshHardware() {
+  if (!hasTauri) return;
+  const request = ++hardwareRequest;
+  try {
+    const hardware = await invokeBackend('refresh_hardware');
+    if (request !== hardwareRequest) return;
+    const before = JSON.stringify(state.hardware);
+    const focusedChoice = state.setupOpen ? getSetupStepChoices()[state.setupFocusIndex] : null;
+    applyHardware(hardware);
+    if (JSON.stringify(state.hardware) === before) return;
+
+    renderHeader();
+    if (state.settings.mode === 'global') refreshSettings();
+    if (state.setupOpen) {
+      // La liste a pu changer d'ordre : le même choix reste sélectionné
+      const idx = focusedChoice
+        ? getSetupStepChoices().findIndex((c) => c.title === focusedChoice.title)
+        : -1;
+      if (idx >= 0) state.setupFocusIndex = idx;
+      renderSetupWizard();
+    }
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+export const resolutionOptions = () => availableResolutions().map((r) => ({ value: r, label: formatRes(r) }));
+
+export const audioOptions = () =>
+  ['tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)].map((id) => ({
+    value: id,
+    label: findAudioName(id)
+  }));
+
+export function displayOptions() {
+  const current = findDisplay(state.globalProfile.target_display);
+  const list = state.hardware.displays.slice();
+  if (current && current.is_missing) list.unshift(current);
+  return list.map((d) => ({
+    value: d.id,
+    label: d.label,
+    sub: d.is_missing ? null : `${d.current_width}×${d.current_height}, ${d.current_hz} Hz`
+  }));
+}

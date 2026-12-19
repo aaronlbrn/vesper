@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { calls, chosen, COLUMNS, dispatchControllerAction, emit, errors, format, nextCardIndex, press, replies, settle, state } from './helpers.js';
+
+// L'horloge et la batterie tournent sans fin
+after(() => setTimeout(() => process.exit(), 50));
+
+test('déplacement dans une grille de 3 colonnes et 8 jeux', () => {
+  const go = (direction, index) => nextCardIndex(direction, index, 8, 3);
+  assert.equal(go('right', 7), 0);
+  assert.equal(go('left', 0), 7);
+  assert.equal(go('up', 1), 1);
+  assert.equal(go('up', 4), 1);
+  assert.equal(go('down', 1), 4);
+  assert.equal(go('down', 5), 7, 'dernière ligne incomplète');
+  assert.equal(go('down', 6), 6);
+});
+
+test('au démarrage, le dernier jeu joué est choisi', () => {
+  assert.equal(state.screen, 'home');
+  assert.equal(state.games.length, 9);
+  assert.equal(chosen().getAttribute('aria-label'), 'Jeu 1');
+});
+
+test('accueil : gauche / droite, rangées et en-tête', async () => {
+  await press('right');
+  assert.equal(chosen().getAttribute('aria-label'), 'Jeu 2');
+  await press('down');
+  assert.equal(state.homeRowId, 'favorites');
+  assert.equal(chosen().getAttribute('aria-label'), 'Jeu 3');
+  await press('up');
+  assert.equal(chosen().getAttribute('aria-label'), 'Jeu 2', 'la rangée se souvient de son jeu');
+  await press('up');
+  assert.equal(state.zone, 'header');
+  await press('cancel');
+  assert.equal(state.zone, 'cards');
+});
+
+test('bibliothèque : grille, filtres et retour', async () => {
+  await press('rb');
+  assert.equal(state.screen, 'library');
+  state.selectedIndex = 0;
+  await press('down');
+  assert.equal(state.selectedIndex, COLUMNS);
+  await press('rb');
+  assert.notEqual(state.activeFilter, 'all');
+  await press('lb');
+  assert.equal(state.activeFilter, 'all');
+  await press('cancel');
+  assert.equal(state.screen, 'home');
+});
+
+test('bouton maintenu : il s’arrête au bout de la rangée', async () => {
+  state.selectedIndex = 0;
+  await settle();
+  for (let i = 0; i < 30; i++) dispatchControllerAction('right', 'playstation');
+  assert.equal(state.selectedIndex, 7);
+});
+
+test('chaque écran s’ouvre et se ferme à la manette', async () => {
+  await press('guide');
+  assert.equal(state.quickMenu.open, true);
+  await press('down', 'up', 'cancel');
+  assert.equal(state.quickMenu.open, false);
+
+  await press('north');
+  assert.equal(state.settings.mode, 'game');
+  await press('down', 'up', 'cancel', 'cancel');
+  assert.equal(state.settings.mode, null);
+});
+
+test('toutes les catégories des réglages s’affichent', async () => {
+  const { openSettings, closeSettings } = await import('../src/js/settings.js');
+  for (const mode of ['global', 'profile', 'updates', 'music', 'clips', 'game']) {
+    openSettings(mode);
+    await settle();
+    assert.equal(state.settings.mode, mode);
+    const tabs = document.querySelectorAll('#settingsView [data-category]').length;
+    for (let i = 0; i < tabs; i++) dispatchControllerAction('rb', 'playstation');
+    closeSettings();
+  }
+});
+
+test('« Ouvrir les journaux » est dans les réglages', async () => {
+  const { getGlobalSettings } = await import('../src/js/settings-global.js');
+  const row = getGlobalSettings().flatMap((c) => c.rows).find((r) => r.label === 'Ouvrir les journaux');
+  row.run();
+  assert.ok(calls.some((c) => c.cmd === 'open_logs'));
+});
+
+test('une erreur de Vesper est affichée et notée dans le journal', async () => {
+  emit('vesper://tv-error', { message: 'Télé introuvable' });
+  assert.equal(document.getElementById('toast').textContent, 'Télé introuvable');
+  replies.open_logs = () => Promise.reject('dossier absent');
+  const { invokeBackend } = await import('../src/js/backend.js');
+  await assert.rejects(async () => invokeBackend('open_logs'));
+  assert.deepEqual(errors.splice(0), ['open_logs : dossier absent']);
+});
+
+test('les durées : morceaux en millisecondes, clips en secondes', () => {
+  assert.equal(format.formatTrackTime(180000), '3:00');
+  assert.equal(format.formatClipLength(95), '1:35');
+});
+
+test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

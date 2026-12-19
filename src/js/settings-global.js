@@ -1,0 +1,219 @@
+/* Réglages de Vesper */
+import { invokeBackend } from './backend.js';
+import { openClips } from './clips.js';
+import { BUTTON_STYLE_LABELS, BUTTON_STYLE_MODES, DPI_OPTIONS } from './constants.js';
+import {
+  audioOptions,
+  availableRefreshRates,
+  displayOptions,
+  findDisplay,
+  resolutionOptions
+} from './displays.js';
+import { getEmulationRows } from './emulation.js';
+import { showToast } from './feedback.js';
+import { getHiddenGames } from './games.js';
+import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
+import { closeSettings } from './settings.js';
+import { HDR_OPTIONS } from './settings-game.js';
+import { openSetupWizard } from './setup.js';
+import { state } from './state.js';
+import { toggleFullscreenWindow } from './tv.js';
+
+const AFTER_CLOSE_OPTIONS = [
+  { value: 'vesper_tv', label: 'Revenir à Vesper sur la télé' },
+  { value: 'restore_desktop', label: 'Revenir au Bureau' }
+];
+
+const DESKTOP_LAUNCH_OPTIONS = [
+  { value: 'ask', label: 'Demander à chaque fois' },
+  { value: 'tv', label: 'Toujours sur la télé' },
+  { value: 'desktop', label: 'Toujours sur le Bureau' }
+];
+
+const DESK_SCREENS_OPTIONS = [
+  { value: 'tv_only', label: 'Éteints', sub: 'Seule la télé reste allumée' },
+  { value: 'tv_primary', label: 'Allumés', sub: 'La télé devient l’écran principal' },
+  { value: 'extend', label: 'Inchangés', sub: 'La télé s’ajoute aux écrans du bureau' }
+];
+
+export function getGlobalSettings() {
+  const gp = state.globalProfile;
+  const display = findDisplay(gp.target_display);
+  const setting = (key, rest) => ({
+    value: gp[key],
+    set: (value) => {
+      gp[key] = value;
+    },
+    ...rest
+  });
+  const found = state.watchedCandidates.count;
+  const hidden = getHiddenGames().length;
+  return [
+    {
+      label: 'Télé',
+      note: 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
+      rows: [
+        {
+          id: 'display',
+          label: 'Écran de la télé',
+          value: display && display.id,
+          options: displayOptions(),
+          set: (id) => {
+            const d = state.hardware.displays.find((x) => x.id === id);
+            if (!d) return; // télé débranchée : garder son nom
+            gp.target_display = id;
+            gp.target_display_name = d.name;
+          }
+        },
+        setting('multi_monitor_mode', { label: 'Écrans du bureau pendant le jeu', options: DESK_SCREENS_OPTIONS }),
+        setting('audio_device_id', { id: 'audio', label: 'Sortie du son', options: audioOptions() }),
+        setting('resolution', { id: 'resolution', label: 'Résolution', options: resolutionOptions() }),
+        setting('refresh_hz', {
+          label: 'Fréquence',
+          options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de la télé' }))
+        }),
+        setting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
+        setting('dpi_scale', {
+          label: 'Taille du texte de Windows',
+          options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
+        }),
+        {
+          label: 'Refaire la configuration de la télé',
+          run: () => {
+            closeSettings();
+            openSetupWizard();
+          }
+        }
+      ]
+    },
+    {
+      label: 'Manette et raccourcis',
+      rows: [
+        setting('button_style', {
+          id: 'buttons',
+          label: 'Boutons affichés',
+          options: BUTTON_STYLE_MODES.map((v) => ({ value: v, label: BUTTON_STYLE_LABELS[v] }))
+        }),
+        setting('guide_wake_enabled', {
+          label: 'Ouvrir Vesper avec la manette',
+          hint: 'Bouton PS ou Guide, ou L1 + R1 + Menu, quand Vesper est en veille',
+          toggle: true
+        }),
+        setting('menu_sounds', { label: 'Sons des menus', toggle: true }),
+        setting('menu_vibrations', {
+          label: 'Vibrations dans les menus',
+          hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
+          toggle: true
+        }),
+        setting('global_hotkeys_enabled', {
+          label: 'Raccourcis clavier',
+          hint:
+            gp.global_hotkeys_enabled && state.hotkeyWarning
+              ? state.hotkeyWarning
+              : 'Ctrl + Alt + T pour la télé, Ctrl + Alt + B pour le Bureau',
+          toggle: true
+        })
+      ]
+    },
+    {
+      label: 'Lancement',
+      rows: [
+        setting('desktop_launch_mode', {
+          label: 'Jeu lancé depuis le Bureau',
+          value: gp.desktop_launch_mode || 'ask',
+          options: DESKTOP_LAUNCH_OPTIONS
+        }),
+        setting('after_game_close', { label: 'Quand un jeu se ferme', options: AFTER_CLOSE_OPTIONS }),
+        setting('start_with_windows', {
+          label: 'Démarrer avec Windows',
+          hint: 'Vesper reste en veille près de l’horloge',
+          toggle: true
+        }),
+        { label: 'Activer ou quitter le plein écran', hint: 'Aussi avec la touche F11', run: toggleFullscreenWindow },
+        {
+          label: 'Ouvrir les journaux',
+          hint: 'Ce que Vesper a fait, et les erreurs rencontrées',
+          run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
+        }
+      ]
+    },
+    {
+      label: 'Clips',
+      note: state.clipStatus && !state.clipStatus.available ? state.clipStatus.message : '',
+      rows: [
+        setting('clips_enabled', {
+          id: 'clips',
+          label: 'Garder les derniers instants de jeu',
+          hint: 'Tout l’écran du jeu, en mémoire : rien n’est écrit tant que vous n’enregistrez pas de clip',
+          toggle: true
+        }),
+        setting('clips_seconds', {
+          label: 'Durée d’un clip',
+          options: [30, 60, 120, 300].map((v) => ({ value: v, label: v < 60 ? `${v} s` : `${v / 60} min` }))
+        }),
+        setting('clips_height', {
+          label: 'Qualité',
+          options: [
+            { value: 1080, label: '1080p' },
+            { value: 1440, label: '1440p' },
+            { value: 2160, label: '4K' }
+          ]
+        }),
+        { label: 'Voir mes clips', hint: 'En jeu : bouton Create gardé appuyé une seconde, ou bouton PS puis Clips', run: openClips }
+      ]
+    },
+    {
+      label: 'Émulation',
+      note: 'Vos jeux de consoles, lancés avec les émulateurs de ce PC.',
+      rows: getEmulationRows()
+    },
+    {
+      label: 'Bibliothèque',
+      rows: [
+        {
+          label: 'Actualiser les jeux et les images',
+          run: () => {
+            closeSettings();
+            rescanAllStores();
+          }
+        },
+        {
+          label: 'Ajouter des jeux',
+          hint: found
+            ? `${found} trouvé${found > 1 ? 's' : ''} dans vos dossiers surveillés`
+            : 'Un jeu sans launcher, ou tout un dossier',
+          run: () => {
+            closeSettings();
+            openAddGame();
+          }
+        },
+        {
+          label: 'Jeux masqués',
+          text: hidden ? String(hidden) : 'Aucun',
+          run: () => {
+            closeSettings();
+            openLibraryModal('hidden', null);
+          }
+        },
+        {
+          id: 'sgdb',
+          label: 'Clé SteamGridDB',
+          hint: 'Pour les titres dessinés, les jaquettes manquantes et le choix des images',
+          text: gp.steamgriddb_api_key ? 'Enregistrée' : 'Aucune',
+          input: {
+            secret: true,
+            current: gp.steamgriddb_api_key || '',
+            note: 'Clé gratuite sur steamgriddb.com, dans Preferences puis API. Elle reste sur ce PC. Laissez vide pour l’effacer.',
+            save: saveSgdbKey
+          }
+        }
+      ]
+    }
+  ];
+}
+
+async function saveSgdbKey(key) {
+  await invokeBackend('save_steamgriddb_key', { apiKey: key });
+  state.globalProfile.steamgriddb_api_key = key || null;
+  showToast(key ? 'Clé enregistrée. Recherche des titres et des images…' : 'Clé effacée.');
+}

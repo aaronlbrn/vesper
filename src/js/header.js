@@ -1,0 +1,82 @@
+/* En-tête et image du profil */
+import { AVATARS, LIBRARY_SORTS } from './constants.js';
+import { escapeHtml } from './format.js';
+import { getVisibleGames } from './games.js';
+import { renderAddGameBadge, renderStoreTabs } from './home.js';
+import { state } from './state.js';
+
+export function renderHeader() {
+  const inHeader = state.zone === 'header';
+  document.querySelectorAll('[data-screen]').forEach((btn) => {
+    const active = btn.getAttribute('data-screen') === state.screen;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-current', active ? 'page' : 'false');
+  });
+  getHeaderButtons().forEach((btn, idx) => {
+    btn.classList.toggle('nav-focus', inHeader && idx === state.headerIndex);
+  });
+  document.querySelector('.tv-stage').classList.toggle('header-focus', inHeader);
+
+  const avatar = document.getElementById('btnProfile');
+  const face = avatarHtml();
+  // Sans recréer l'image à chaque déplacement
+  if (avatar.dataset.face !== face) {
+    avatar.dataset.face = face;
+    avatar.innerHTML = face;
+  }
+  avatar.style.background = state.profile.color;
+  document.getElementById('btnMusic').hidden = !state.music.installed;
+  const updatesBtn = document.getElementById('btnUpdates');
+  updatesBtn.hidden = !state.updates.length;
+  updatesBtn.textContent = `Mises à jour (${state.updates.length})`;
+  avatar.title = `Profil de ${state.profile.name}`;
+  avatar.setAttribute('aria-label', avatar.title);
+
+  const sortBtn = document.getElementById('btnSort');
+  sortBtn.hidden = state.screen !== 'library';
+  sortBtn.textContent = LIBRARY_SORTS.find((s) => s.id === state.librarySort).label;
+
+  renderStoreTabs();
+  renderAddGameBadge();
+
+  const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
+  const switchBtn = document.getElementById('btnToggleTvMode');
+  switchBtn.textContent = state.busyMessage || (isTv ? 'Rendre au Bureau' : 'Passer sur la Télé');
+  switchBtn.classList.toggle('active-tv', isTv);
+  switchBtn.disabled = Boolean(state.busyMessage);
+
+  document
+    .getElementById('recoveryBanner')
+    .classList.toggle('visible', Boolean(state.tvStatus && state.tvStatus.pending_crash_recovery));
+}
+
+export function getHeaderButtons() {
+  const recovery = document.querySelector('.recovery-banner.visible [data-nav]');
+  return Array.from(document.querySelectorAll('#tvHeader [data-nav]:not([hidden])')).concat(recovery || []);
+}
+
+function avatarSrc(avatar) {
+  if (!avatar) return null;
+  if (avatar.startsWith('game:')) {
+    const game = state.games.find((g) => g.id === avatar.slice(5));
+    return (game && game.cover_data_url) || null;
+  }
+  return AVATARS.includes(avatar) ? `assets/avatars/${avatar}.svg` : null;
+}
+
+// Image du profil, ou l'initiale du nom
+export function avatarHtml() {
+  const src = avatarSrc(state.profile.avatar);
+  return src
+    ? `<img src="${escapeHtml(src)}" alt="" />`
+    : escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase());
+}
+
+export function avatarChoices() {
+  const drawn = AVATARS.map((name) => ({ value: name, thumb: avatarSrc(name) }));
+  const games = getVisibleGames()
+    .filter((g) => g.cover_data_url)
+    .slice(0, 24)
+    .map((g) => ({ value: `game:${g.id}`, thumb: g.cover_data_url, label: g.title }));
+  return [{ value: null, label: 'Initiale du nom' }, ...drawn, ...games];
+}

@@ -1,0 +1,235 @@
+//! Startup, shutdown and journal.
+
+use crate::*;
+
+/// Sleep or shutdown. The desk is given back first, so that the PC wakes up on its own screens.
+#[tauri::command]
+pub(crate) async fn power_action(action: String, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let run = match action.as_str() {
+            "sleep" => power::sleep,
+            "shut_down" => power::shut_down,
+            _ => return Err("Action inconnue".to_string()),
+        };
+        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+            restore_desktop_internal(&app, false)?;
+        }
+        run()
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_logs() -> Result<(), String> {
+    logs::reveal()
+}
+
+/// Errors seen by the interface, which has no journal of its own.
+#[tauri::command(async)]
+pub(crate) fn log_frontend_error(message: String) {
+    logs::error(format!("Interface : {message}"));
+}
+
+/// The desk is given back first; if that fails Vesper stays open, so that it can be tried again.
+#[tauri::command]
+pub(crate) async fn quit_vesper(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+            restore_desktop_internal(&app, false)?;
+        }
+        app.exit(0);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Looks for new games in the watched folders, without delaying the caller, and tells the interface.
+pub(crate) fn spawn_watched_candidates_scan(app: &AppHandle) {
+    /// Only the latest scan is reported: an older one may not know the games added since.
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+
+    let scan = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        lower_thread_priority();
+        let state = app.state::<AppState>();
+        let folders = match state.persisted.lock() {
+            Ok(persisted) => persisted.watched_folders.clone(),
+            Err(_) => return,
+        };
+        let known_games = match state.library.lock() {
+            Ok(library) => library.games.clone(),
+            Err(_) => return,
+        };
+        let found = find_watched_candidates(&folders, &known_games);
+        if LATEST.load(Ordering::SeqCst) == scan {
+            let _ = app.emit("vesper://watched-candidates", found);
+        }
+    });
+}
+
+/// Disk and processor are given to everything else first.
+pub(crate) fn lower_thread_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut persisted = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?
+            .clone();
+        persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
+
+        let hardware = probe_hardware();
+        state.library_ready.wait();
+        let library = state
+            .library
+            .lock()
+            .map_err(|_| "Library lock poisoned".to_string())?
+            .clone();
+        spawn_watched_candidates_scan(&app);
+
+        covers::spawn_artwork_refresh(
+            app.clone(),
+            Arc::clone(&state.library),
+            persisted.global_profile.steamgriddb_api_key.clone(),
+            false,
+        );
+
+        Ok(BootstrapPayload {
+            library,
+            hardware,
+            tv_status: current_tv_status(&state, Vec::new()),
+            hotkey_warning: hotkeys::warning(),
+            pad_brand: gamepad::current_brand(),
+            emulation_systems: emulation_systems(),
+            settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
+            settings: persisted,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut persisted = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?
+            .clone();
+        persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
+
+        let mut fresh_lib = scan_all_stores(
+            &persisted.local_last_played,
+            persisted.global_profile.custom_playnite_path.as_deref(),
+            &persisted.manual_games,
+            &persisted.hidden_game_ids,
+            &persisted.emulation,
+        );
+        apply_custom_titles(&mut fresh_lib, &persisted.custom_titles);
+
+        {
+            let mut lib_guard = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            *lib_guard = fresh_lib.clone();
+        }
+
+        let hardware = probe_hardware();
+        spawn_watched_candidates_scan(&app);
+
+        covers::spawn_artwork_refresh(
+            app.clone(),
+            Arc::clone(&state.library),
+            persisted.global_profile.steamgriddb_api_key.clone(),
+            true,
+        );
+
+        Ok(BootstrapPayload {
+            library: fresh_lib,
+            hardware,
+            tv_status: current_tv_status(&state, Vec::new()),
+            hotkey_warning: hotkeys::warning(),
+            pad_brand: gamepad::current_brand(),
+            emulation_systems: emulation_systems(),
+            settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
+            settings: persisted,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Screens and sound outputs as they are now, e.g. after the TV was plugged in or turned on.
+#[tauri::command]
+pub(crate) async fn refresh_hardware() -> Result<HardwareSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(probe_hardware)
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))
+}
+
+#[tauri::command]
+pub(crate) async fn hide_to_tray(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if state.tv_mode_active.load(Ordering::SeqCst) {
+            restore_desktop_internal(&app, true)?;
+        } else if !state.transition_in_progress.load(Ordering::SeqCst) {
+            if let Some(win) = app.get_webview_window("tv") {
+                let _ = win.set_fullscreen(false);
+                let _ = win.hide();
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Looks for the installed games without delaying the window; `get_bootstrap_state` waits for the result.
+pub(crate) fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
+    /// The interface must never wait forever, even if a store could not be read
+    struct Ready(Arc<OnceLock<()>>);
+    impl Drop for Ready {
+        fn drop(&mut self) {
+            let _ = self.0.set(());
+        }
+    }
+
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let ready = Ready(Arc::clone(&state.library_ready));
+        let Ok(persisted) = state.persisted.lock().map(|p| p.clone()) else {
+            return;
+        };
+        let mut found = scan_all_stores(
+            &persisted.local_last_played,
+            persisted.global_profile.custom_playnite_path.as_deref(),
+            &persisted.manual_games,
+            &persisted.hidden_game_ids,
+            &persisted.emulation,
+        );
+        apply_custom_titles(&mut found, &persisted.custom_titles);
+        if let Ok(mut library) = state.library.lock() {
+            *library = found;
+        }
+        drop(ready);
+        covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), sgdb_key, false);
+    });
+}

@@ -15,6 +15,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Attend l'utilisateur
 
+- 🙋 **Tester le bouton PS / Guide pendant un jeu sur le Bureau** : la télé ne doit plus s'allumer, et les réveils ignorés sont notés dans les journaux.
 - 🙋 **Tester sur la vraie télé** (rien de ceci n'a été essayé en vrai) : écran de lancement et passage du jeu devant, vibrations et sons des menus, souris à la manette dans les boutiques, volumes par application et sortie du son, mises à jour en direct, clips (à activer dans *Réglages > Clips*) et temps de jeu. Ensuite : fusion de `lot-2-fluidite-et-jeux` dans `main`.
 - 🙋 **Tester le Lot 4 avec la vraie télé** (allumée, puis en veille) : Bureau → Télé, son sur la télé, puis retour au Bureau et vérification de la position des écrans.
 - 🙋 **Tester le Lot 6** : lancer un jeu depuis le Bureau (modale Télé / Bureau), lancer depuis la Télé (direct sans question), tester la recherche (`/`), les favoris, la vue grille (`G`), les raccourcis `Ctrl+Alt+T` / `Ctrl+Alt+B` et les nouveaux launchers.
@@ -26,6 +27,13 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Corrections de l'audit (19/12)** :
+  - **Fuite de ressources** ([gamepad.rs](src-tauri/src/gamepad.rs)) : l'ancienne lecture des manettes de Windows (`joyGetPosEx`) est retirée, un test surveille qu'elle ne revienne pas.
+  - **Bouton PS / Guide pendant un jeu sur le Bureau** : ignoré si un jeu tourne ou remplit l'écran ([running_game.rs](src-tauri/src/running_game.rs)). `Ctrl+Alt+T` et l'icône près de l'horloge marchent toujours.
+  - **Journaux** ([logs.rs](src-tauri/src/logs.rs)) : `%APPDATA%\com.vesper.tv\logs`, ouverts depuis *Réglages > Lancement > Ouvrir les journaux*.
+  - **Clés chiffrées** ([secrets.rs](src-tauri/src/secrets.rs)) : SteamGridDB et RetroAchievements, converties au premier démarrage.
+  - **Code découpé** : un fichier par écran dans [src/js](src/js), les commandes dans [commands/](src-tauri/src/commands/mod.rs). Tests de l'interface et de la navigation à la manette dans [tests/](tests) (`npm test` lance tout).
+  - Polices fournies avec Vesper ; durées des morceaux Spotify corrigées.
 - ✅ **Confort console (19/12)** :
   - **Clips et captures** ([clips/](src-tauri/src/clips/mod.rs)) : les dernières 30 s à 5 min gardées en mémoire, enregistrées avec Create gardé appuyé ou le bouton PS. Capture de l'écran par Windows et encodage par la carte graphique, sans rien toucher au jeu. Désactivés par défaut.
   - **Temps de jeu** ([play.rs](src-tauri/src/play.rs)) : parties lancées depuis Vesper, plus le total de Steam ; profil, fiche du jeu et tri « Les plus joués ».

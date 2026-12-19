@@ -1,1 +1,2 @@
 *.bat text eol=crlf
+src/assets/fonts/*.woff2 binary

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -53,6 +54,29 @@ impl Journal {
 static JOURNAL: LazyLock<Mutex<Journal>> = LazyLock::new(|| Mutex::new(load(&journal_path())));
 /// Games being followed, so that one started twice is counted once
 static FOLLOWED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Games seen running at this moment, on the TV or at the desk
+static PLAYING: AtomicUsize = AtomicUsize::new(0);
+
+struct Playing;
+
+impl Playing {
+    fn begin() -> Self {
+        PLAYING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        PLAYING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Is a game started from Vesper running?
+pub fn is_playing() -> bool {
+    PLAYING.load(Ordering::SeqCst) > 0
+}
 
 fn journal_path() -> PathBuf {
     data_dir().join("parties.json")
@@ -136,6 +160,8 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
         thread::sleep(POLL);
     }
 
+    crate::logs::info(format!("Jeu en cours : {title}"));
+    let _playing = Playing::begin();
     let mut session = Session {
         game_id: game_id.to_string(),
         title: title.to_string(),
@@ -172,6 +198,7 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
         }
     }
     crate::stop_recording(title);
+    crate::logs::info(format!("Jeu fermé : {title} ({} s)", session.seconds));
     if session.seconds >= MIN_SECONDS {
         save(&session);
     }

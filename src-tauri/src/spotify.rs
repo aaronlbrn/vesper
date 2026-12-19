@@ -1,6 +1,7 @@
 //! Spotify Web API integration using Authorization Code with PKCE (no Client Secret).
 //! Compliant with Spotify's 2026 Personal tier Web API and loopback Redirect URI rules.
 
+use crate::secrets::dpapi;
 use crate::settings::{data_dir, write_atomic};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -205,8 +206,11 @@ fn save_stored_to(path: &Path, stored: &StoredAccount) -> Result<(), String> {
         .map_err(|_| "Impossible d’enregistrer les réglages Spotify.".to_string())
 }
 
+/// Changing it would disconnect every account
+const DPAPI_PURPOSE: &[u8] = b"vesper.spotify.refresh.v1";
+
 fn encrypt_refresh_token(token: &str) -> Result<String, String> {
-    let encrypted = crypto::dpapi_encrypt(token.as_bytes())?;
+    let encrypted = dpapi::encrypt(token.as_bytes(), DPAPI_PURPOSE)?;
     Ok(base64::engine::general_purpose::STANDARD.encode(encrypted))
 }
 
@@ -214,7 +218,8 @@ fn decrypt_refresh_token(encoded: &str) -> Result<String, String> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(encoded.trim())
         .map_err(|_| "Session Spotify illisible : reconnectez votre compte.".to_string())?;
-    let plain = crypto::dpapi_decrypt(&raw)?;
+    let plain = dpapi::decrypt(&raw, DPAPI_PURPOSE)
+        .map_err(|_| "Session Spotify illisible : reconnectez votre compte.".to_string())?;
     String::from_utf8(plain)
         .map_err(|_| "Session Spotify illisible : reconnectez votre compte.".to_string())
 }
@@ -1630,13 +1635,9 @@ pub fn play(uri: &str) -> Result<(), String> {
 
 #[cfg(windows)]
 mod crypto {
-    use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::{
-        BCryptGenRandom, CryptProtectData, CryptUnprotectData, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
     };
-
-    const DPAPI_ENTROPY: &[u8] = b"vesper.spotify.refresh.v1";
 
     pub fn fill_random(buf: &mut [u8]) -> Result<(), String> {
         let status = unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
@@ -1646,86 +1647,12 @@ mod crypto {
             Err("Impossible de générer des données aléatoires sécurisées.".to_string())
         }
     }
-
-    pub fn dpapi_encrypt(plain: &[u8]) -> Result<Vec<u8>, String> {
-        let in_blob = CRYPT_INTEGER_BLOB {
-            cbData: plain.len() as u32,
-            pbData: plain.as_ptr() as *mut u8,
-        };
-        let entropy = CRYPT_INTEGER_BLOB {
-            cbData: DPAPI_ENTROPY.len() as u32,
-            pbData: DPAPI_ENTROPY.as_ptr() as *mut u8,
-        };
-        let mut out_blob = CRYPT_INTEGER_BLOB::default();
-        let ok = unsafe {
-            CryptProtectData(
-                &in_blob,
-                None,
-                Some(&entropy),
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out_blob,
-            )
-        };
-        if ok.is_err() || out_blob.pbData.is_null() {
-            return Err("Impossible de chiffrer la session Spotify (DPAPI).".to_string());
-        }
-        let result = unsafe {
-            let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
-            let vec = slice.to_vec();
-            let _ = LocalFree(Some(HLOCAL(out_blob.pbData as *mut _)));
-            vec
-        };
-        Ok(result)
-    }
-
-    pub fn dpapi_decrypt(cipher: &[u8]) -> Result<Vec<u8>, String> {
-        let in_blob = CRYPT_INTEGER_BLOB {
-            cbData: cipher.len() as u32,
-            pbData: cipher.as_ptr() as *mut u8,
-        };
-        let entropy = CRYPT_INTEGER_BLOB {
-            cbData: DPAPI_ENTROPY.len() as u32,
-            pbData: DPAPI_ENTROPY.as_ptr() as *mut u8,
-        };
-        let mut out_blob = CRYPT_INTEGER_BLOB::default();
-        let ok = unsafe {
-            CryptUnprotectData(
-                &in_blob,
-                None,
-                Some(&entropy),
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out_blob,
-            )
-        };
-        if ok.is_err() || out_blob.pbData.is_null() {
-            return Err("Session Spotify illisible : reconnectez votre compte.".to_string());
-        }
-        let result = unsafe {
-            let slice = std::slice::from_raw_parts_mut(out_blob.pbData, out_blob.cbData as usize);
-            let vec = slice.to_vec();
-            // Wipe decrypted token bytes before releasing the Windows heap buffer.
-            slice.fill(0);
-            let _ = LocalFree(Some(HLOCAL(out_blob.pbData as *mut _)));
-            vec
-        };
-        Ok(result)
-    }
 }
 
 #[cfg(not(windows))]
 mod crypto {
     pub fn fill_random(_buf: &mut [u8]) -> Result<(), String> {
         Err("Chiffrement Windows indisponible sur cette plateforme.".to_string())
-    }
-    pub fn dpapi_encrypt(_plain: &[u8]) -> Result<Vec<u8>, String> {
-        Err("DPAPI disponible uniquement sous Windows.".to_string())
-    }
-    pub fn dpapi_decrypt(_cipher: &[u8]) -> Result<Vec<u8>, String> {
-        Err("DPAPI disponible uniquement sous Windows.".to_string())
     }
 }
 

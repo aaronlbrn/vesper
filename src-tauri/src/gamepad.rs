@@ -320,166 +320,185 @@ pub(crate) fn keep_screen_awake() {
     }
 }
 
+/// Does the Guide / PS button, pressed away from Vesper at the desk, belong to something else?
+fn wake_belongs_to_game() -> bool {
+    crate::play::is_playing() || crate::running_game::is_game_in_front()
+}
+
 pub fn spawn_gamepad_listener(app: AppHandle) {
     #[cfg(windows)]
     crate::playstation::start();
 
-    thread::spawn(move || {
-        #[cfg(windows)]
-        unsafe {
-            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-
-        let mut prev = PadButtons::default();
-        let mut last_brand = "";
-        let mut dir_repeat = HoldRepeat::default();
-        let mut lt_hyst = TriggerHysteresis::default();
-        let mut rt_hyst = TriggerHysteresis::default();
-        let mut lt_repeat = HoldRepeat::default();
-        let mut rt_repeat = HoldRepeat::default();
-        let mut last_wake: Option<Instant> = None;
-        let mut last_awake: Option<Instant> = None;
-        let mut guide_tap = GuideTap::default();
-        let mut create_hold = CreateHold::default();
-
-        loop {
-            let fg = is_vesper_foreground();
-            // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
-            thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
-
-            let cur = poll_all_controllers();
-            let brand = if cur.brand.is_empty() {
-                "xbox"
-            } else {
-                cur.brand
-            };
-            let now = Instant::now();
-
-            let guide_tapped = guide_tap.update(&cur, now);
-            let create_held = create_hold.update(&cur, now);
-            let lt_on = lt_hyst.update(cur.lt, cur.connected);
-            let rt_on = rt_hyst.update(cur.rt, cur.connected);
-
-            let active_dir = if cur.left {
-                Some("left")
-            } else if cur.right {
-                Some("right")
-            } else if cur.up {
-                Some("up")
-            } else if cur.down {
-                Some("down")
-            } else {
-                None
-            };
-
-            if cur.connected && (cur.any_pressed() || !prev.connected) {
-                PLAYSTATION_LAST.store(brand == "playstation", Ordering::Relaxed);
-                SEEN.store(true, Ordering::Relaxed);
-            }
-
-            let state = app.state::<crate::AppState>();
-            let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
-            if (fg || tv_active)
-                && cur.any_pressed()
-                && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
-            {
-                last_awake = Some(now);
-                keep_screen_awake();
-            }
-
-            if !fg {
-                if create_held {
-                    crate::save_clip_in_game(&app);
-                }
-                // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake.
-                // During a game LB+RB+Menu belongs to the game.
-                let combo = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle
-                    && cur.wake_combo()
-                    && !prev.wake_combo();
-                if (guide_tapped || combo)
-                    && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
-                {
-                    last_wake = Some(now);
-                    if tv_active {
-                        crate::open_quick_menu(&app);
-                    } else if state
-                        .persisted
-                        .lock()
-                        .map(|p| p.global_profile.guide_wake_enabled)
-                        .unwrap_or(true)
-                    {
-                        // Takes seconds: the controller must still be read meanwhile
-                        let app = app.clone();
-                        thread::spawn(move || {
-                            let _ = crate::activate_tv_mode_internal(&app);
-                        });
-                    }
-                }
-                prev = cur;
-                dir_repeat.suspend(active_dir);
-                lt_repeat.suspend(lt_on.then_some("lt"));
-                rt_repeat.suspend(rt_on.then_some("rt"));
-                continue;
-            }
-
-            if cur.connected && brand != last_brand && (cur.any_pressed() || !prev.connected) {
-                last_brand = brand;
-                let _ = app.emit(
-                    "vesper://pad",
-                    PadEventPayload {
-                        action: "connected".to_string(),
-                        brand: brand.to_string(),
-                    },
-                );
-            }
-
-            let actions: [(&str, bool, bool); 9] = [
-                ("confirm", cur.confirm, prev.confirm),
-                ("cancel", cur.cancel, prev.cancel),
-                ("west", cur.west, prev.west),
-                ("north", cur.north, prev.north),
-                ("lb", cur.lb, prev.lb),
-                ("rb", cur.rb, prev.rb),
-                ("create", cur.create, prev.create),
-                ("menu", cur.menu, prev.menu),
-                ("guide", guide_tapped, false),
-            ];
-
-            for (name, now_on, was_on) in actions {
-                if now_on && !was_on {
-                    last_brand = brand;
-                    let _ = app.emit(
-                        "vesper://pad",
-                        PadEventPayload {
-                            action: name.to_string(),
-                            brand: brand.to_string(),
-                        },
-                    );
-                }
-            }
-
-            for action in [
-                dir_repeat.update(active_dir, now),
-                lt_repeat.update(lt_on.then_some("lt"), now),
-                rt_repeat.update(rt_on.then_some("rt"), now),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                last_brand = brand;
-                let _ = app.emit(
-                    "vesper://pad",
-                    PadEventPayload {
-                        action: action.to_string(),
-                        brand: brand.to_string(),
-                    },
-                );
-            }
-
-            prev = cur;
-        }
+    // Without controller, nothing can be done from the sofa: the reading starts again after a crash
+    thread::spawn(move || loop {
+        let app = app.clone();
+        let reading = std::panic::AssertUnwindSafe(move || listen(app));
+        let _ = std::panic::catch_unwind(reading);
+        crate::logs::error("La lecture des manettes s’est arrêtée : elle redémarre");
+        thread::sleep(Duration::from_secs(2));
     });
+}
+
+fn listen(app: AppHandle) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+
+    let mut prev = PadButtons::default();
+    let mut last_brand = "";
+    let mut dir_repeat = HoldRepeat::default();
+    let mut lt_hyst = TriggerHysteresis::default();
+    let mut rt_hyst = TriggerHysteresis::default();
+    let mut lt_repeat = HoldRepeat::default();
+    let mut rt_repeat = HoldRepeat::default();
+    let mut last_wake: Option<Instant> = None;
+    let mut last_awake: Option<Instant> = None;
+    let mut guide_tap = GuideTap::default();
+    let mut create_hold = CreateHold::default();
+
+    loop {
+        let fg = is_vesper_foreground();
+        // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
+        thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
+
+        let cur = poll_all_controllers();
+        let brand = if cur.brand.is_empty() {
+            "xbox"
+        } else {
+            cur.brand
+        };
+        let now = Instant::now();
+
+        let guide_tapped = guide_tap.update(&cur, now);
+        let create_held = create_hold.update(&cur, now);
+        let lt_on = lt_hyst.update(cur.lt, cur.connected);
+        let rt_on = rt_hyst.update(cur.rt, cur.connected);
+
+        let active_dir = if cur.left {
+            Some("left")
+        } else if cur.right {
+            Some("right")
+        } else if cur.up {
+            Some("up")
+        } else if cur.down {
+            Some("down")
+        } else {
+            None
+        };
+
+        if cur.connected && (cur.any_pressed() || !prev.connected) {
+            PLAYSTATION_LAST.store(brand == "playstation", Ordering::Relaxed);
+            SEEN.store(true, Ordering::Relaxed);
+        }
+
+        let state = app.state::<crate::AppState>();
+        let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
+        if (fg || tv_active)
+            && cur.any_pressed()
+            && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
+        {
+            last_awake = Some(now);
+            keep_screen_awake();
+        }
+
+        if !fg {
+            if create_held {
+                crate::save_clip_in_game(&app);
+            }
+            // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake.
+            // During a game LB+RB+Menu belongs to the game.
+            let combo = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle
+                && cur.wake_combo()
+                && !prev.wake_combo();
+            if (guide_tapped || combo)
+                && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+            {
+                last_wake = Some(now);
+                if tv_active {
+                    crate::open_quick_menu(&app);
+                } else if state
+                    .persisted
+                    .lock()
+                    .map(|p| p.global_profile.guide_wake_enabled)
+                    .unwrap_or(true)
+                {
+                    if wake_belongs_to_game() {
+                        crate::logs::info("Réveil à la manette ignoré : un jeu est en cours sur le Bureau");
+                        prev = cur;
+                        continue;
+                    }
+                    // Takes seconds: the controller must still be read meanwhile
+                    let app = app.clone();
+                    thread::spawn(move || {
+                        let _ = crate::activate_tv_mode_internal(&app);
+                    });
+                }
+            }
+            prev = cur;
+            dir_repeat.suspend(active_dir);
+            lt_repeat.suspend(lt_on.then_some("lt"));
+            rt_repeat.suspend(rt_on.then_some("rt"));
+            continue;
+        }
+
+        if cur.connected && brand != last_brand && (cur.any_pressed() || !prev.connected) {
+            last_brand = brand;
+            let _ = app.emit(
+                "vesper://pad",
+                PadEventPayload {
+                    action: "connected".to_string(),
+                    brand: brand.to_string(),
+                },
+            );
+        }
+
+        let actions: [(&str, bool, bool); 9] = [
+            ("confirm", cur.confirm, prev.confirm),
+            ("cancel", cur.cancel, prev.cancel),
+            ("west", cur.west, prev.west),
+            ("north", cur.north, prev.north),
+            ("lb", cur.lb, prev.lb),
+            ("rb", cur.rb, prev.rb),
+            ("create", cur.create, prev.create),
+            ("menu", cur.menu, prev.menu),
+            ("guide", guide_tapped, false),
+        ];
+
+        for (name, now_on, was_on) in actions {
+            if now_on && !was_on {
+                last_brand = brand;
+                let _ = app.emit(
+                    "vesper://pad",
+                    PadEventPayload {
+                        action: name.to_string(),
+                        brand: brand.to_string(),
+                    },
+                );
+            }
+        }
+
+        for action in [
+            dir_repeat.update(active_dir, now),
+            lt_repeat.update(lt_on.then_some("lt"), now),
+            rt_repeat.update(rt_on.then_some("rt"), now),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            last_brand = brand;
+            let _ = app.emit(
+                "vesper://pad",
+                PadEventPayload {
+                    action: action.to_string(),
+                    brand: brand.to_string(),
+                },
+            );
+        }
+
+        prev = cur;
+    }
 }
 
 #[cfg(windows)]
@@ -517,11 +536,6 @@ pub(crate) fn poll_all_controllers() -> PadButtons {
 
     let raw_pad = poll_wgi_raw(ps_pad.connected);
     combined.merge(&raw_pad);
-
-    if !combined.connected {
-        let mm_pad = poll_winmm();
-        combined.merge(&mm_pad);
-    }
 
     combined
 }
@@ -733,7 +747,7 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
         let mut axes = vec![0.5f64; ax_len];
 
         // A zero timestamp means that nothing was ever received: a listed but silent controller must
-        // neither count as connected (it would disable the WinMM fallback) nor be read as "all axes at 0"
+        // neither count as connected nor be read as "all axes at 0"
         if !matches!(raw.GetCurrentReading(&mut btns, &mut sws, &mut axes), Ok(ts) if ts > 0) {
             continue;
         }
@@ -846,91 +860,6 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
     out
 }
 
-#[cfg(windows)]
-fn poll_winmm() -> PadButtons {
-    use windows::Win32::Media::Multimedia::{joyGetDevCapsW, joyGetPosEx, JOYCAPSW, JOYINFOEX};
-    const JOY_RETURNALL_FLAGS: u32 = 0x0000_00FF;
-
-    let mut out = PadButtons::default();
-    for id in 0..4u32 {
-        let mut info = JOYINFOEX {
-            dwSize: std::mem::size_of::<JOYINFOEX>() as u32,
-            dwFlags: JOY_RETURNALL_FLAGS,
-            ..Default::default()
-        };
-        if unsafe { joyGetPosEx(id, &mut info) } != 0 {
-            continue;
-        }
-
-        let mut caps = JOYCAPSW::default();
-        let vid = if unsafe {
-            joyGetDevCapsW(
-                id as usize,
-                &mut caps,
-                std::mem::size_of::<JOYCAPSW>() as u32,
-            )
-        } == 0
-        {
-            caps.wMid
-        } else {
-            0
-        };
-
-        let mut pad = PadButtons {
-            connected: true,
-            ..Default::default()
-        };
-        let b = info.dwButtons;
-        if vid == 0x054C {
-            pad.brand = "playstation";
-            pad.west = (b & (1 << 0)) != 0;
-            pad.confirm = (b & (1 << 1)) != 0;
-            pad.cancel = (b & (1 << 2)) != 0;
-            pad.north = (b & (1 << 3)) != 0;
-            pad.lb = (b & (1 << 4)) != 0;
-            pad.rb = (b & (1 << 5)) != 0;
-            pad.lt = if (b & (1 << 6)) != 0 { 1.0 } else { 0.0 };
-            pad.rt = if (b & (1 << 7)) != 0 { 1.0 } else { 0.0 };
-            pad.create = (b & (1 << 8)) != 0;
-            pad.menu = (b & (1 << 9)) != 0;
-            pad.guide = (b & (1 << 12)) != 0;
-        } else {
-            pad.brand = "xbox";
-            pad.confirm = (b & (1 << 0)) != 0;
-            pad.cancel = (b & (1 << 1)) != 0;
-            pad.west = (b & (1 << 2)) != 0;
-            pad.north = (b & (1 << 3)) != 0;
-            pad.lb = (b & (1 << 4)) != 0;
-            pad.rb = (b & (1 << 5)) != 0;
-            pad.create = (b & (1 << 6)) != 0;
-            pad.menu = (b & (1 << 7)) != 0;
-        }
-
-        let pov = info.dwPOV;
-        if pov < 36000 {
-            pad.dpad_up = pov <= 4500 || pov >= 31500;
-            pad.dpad_right = (4500..=13500).contains(&pov);
-            pad.dpad_down = (13500..=22500).contains(&pov);
-            pad.dpad_left = (22500..=31500).contains(&pov);
-            pad.up = pad.dpad_up;
-            pad.right = pad.dpad_right;
-            pad.down = pad.dpad_down;
-            pad.left = pad.dpad_left;
-        }
-
-        pad.lx = ((info.dwXpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0);
-        pad.ly = -(((info.dwYpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0));
-        pad.rx = ((info.dwZpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0);
-        pad.ry = -(((info.dwRpos as f32 - 32767.5) / 32767.5).clamp(-1.0, 1.0));
-        pad.left |= info.dwXpos < 16000;
-        pad.right |= info.dwXpos > 49500;
-        pad.up |= info.dwYpos < 16000;
-        pad.down |= info.dwYpos > 49500;
-        out.merge(&pad);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -942,6 +871,27 @@ mod tests {
             lb: other,
             ..Default::default()
         }
+    }
+
+    /// The old `joyGetPosEx` left 9 handles behind at each call, i.e. millions per day.
+    #[test]
+    #[cfg(windows)]
+    fn reading_the_controllers_leaks_no_handle() {
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+        let handles = || {
+            let mut count = 0;
+            unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }.unwrap();
+            count
+        };
+        for _ in 0..5 {
+            poll_all_controllers();
+        }
+        let before = handles();
+        for _ in 0..300 {
+            poll_all_controllers();
+        }
+        // The other tests, in parallel, open and close a few of their own
+        assert!(handles() < before + 200, "{before} -> {}", handles());
     }
 
     #[test]

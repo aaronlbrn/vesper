@@ -1,3 +1,4 @@
+use crate::{logs, secrets};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
@@ -200,6 +201,29 @@ pub struct PersistedState {
 }
 
 impl PersistedState {
+    fn keys_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.global_profile
+            .steamgriddb_api_key
+            .iter_mut()
+            .chain(std::iter::once(&mut self.retro_account.api_key))
+            .filter(|key| !key.is_empty())
+    }
+
+    fn has_plain_keys(&mut self) -> bool {
+        self.keys_mut().any(|key| !secrets::is_sealed(key))
+    }
+
+    /// Decrypts the keys once read. One that belongs to another PC or user is forgotten.
+    fn open_keys(&mut self) {
+        for key in self.keys_mut() {
+            *key = secrets::open(key).unwrap_or_else(|e| {
+                logs::error(e);
+                String::new()
+            });
+        }
+        self.global_profile.steamgriddb_api_key.take_if(|key| key.is_empty());
+    }
+
     pub fn set_favorite(&mut self, game_id: &str, favorite: bool) {
         self.favorite_game_ids.retain(|id| id != game_id);
         if favorite {
@@ -280,22 +304,49 @@ pub fn load_state_from_path(path: &Path) -> (PersistedState, LoadedFrom) {
         Some((raw, state))
     };
     let backup = backup_path(path);
-    if let Some((raw, state)) = read(path) {
-        let _ = write_atomic(&backup, &raw);
+    if let Some((raw, mut state)) = read(path) {
+        let had_plain_keys = state.has_plain_keys();
+        state.open_keys();
+        match to_json(&state) {
+            Ok(sealed) if had_plain_keys => {
+                // Written by an earlier version: neither file keeps a readable key
+                let _ = write_atomic(&backup, &sealed);
+                let _ = write_atomic(path, &sealed);
+            }
+            _ => {
+                let _ = write_atomic(&backup, &raw);
+            }
+        }
         return (state, LoadedFrom::File);
     }
     if path.exists() {
         let _ = fs::copy(path, path.with_extension("damaged.json"));
     }
     match read(&backup) {
-        Some((_, state)) => (state, LoadedFrom::Backup),
+        Some((_, mut state)) => {
+            state.open_keys();
+            (state, LoadedFrom::Backup)
+        }
         None => (PersistedState::default(), LoadedFrom::Nothing),
     }
 }
 
+/// Content of the file: the keys are encrypted there, and only there.
+fn to_json(state: &PersistedState) -> Result<String, String> {
+    let mut state = state.clone();
+    for key in state.keys_mut() {
+        match secrets::seal(key) {
+            Ok(sealed) => *key = sealed,
+            // A readable key is better than a lost one
+            Err(e) => logs::error(format!("Clé enregistrée sans chiffrement : {e}")),
+        }
+    }
+    serde_json::to_string_pretty(&state)
+        .map_err(|e| format!("Impossible de sérialiser les réglages : {e}"))
+}
+
 pub fn save_state_to_path(path: &Path, state: &PersistedState) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(state)
-        .map_err(|e| format!("Impossible de sérialiser les réglages : {e}"))?;
+    let json = to_json(state)?;
     write_atomic(path, &json).map_err(|e| format!("Impossible d'écrire settings.json : {e}"))
 }
 
@@ -391,6 +442,33 @@ mod tests {
         }
         let aside = fs::read_to_string(path.with_extension("damaged.json")).unwrap();
         assert_eq!(aside, "{\"global_prof");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn keys_are_encrypted_in_both_files_and_readable_in_memory() {
+        let path = unique_temp_file("settings.json");
+        let mut state = PersistedState::default();
+        state.global_profile.steamgriddb_api_key = Some("sgdb-secret".to_string());
+        state.retro_account.api_key = "retro-secret".to_string();
+        // File of an earlier version
+        write_atomic(&path, &serde_json::to_string(&state).unwrap()).unwrap();
+
+        for _ in 0..2 {
+            let (loaded, from) = load_state_from_path(&path);
+            assert_eq!(from, LoadedFrom::File);
+            assert_eq!(loaded.global_profile.steamgriddb_api_key.as_deref(), Some("sgdb-secret"));
+            assert_eq!(loaded.retro_account.api_key, "retro-secret");
+            for file in [&path, &backup_path(&path)] {
+                assert!(!fs::read_to_string(file).unwrap().contains("-secret"));
+            }
+            save_state_to_path(&path, &loaded).unwrap();
+        }
+        // Damaged: the copy gives readable keys too
+        fs::write(&path, "{").unwrap();
+        let (loaded, from) = load_state_from_path(&path);
+        assert_eq!(from, LoadedFrom::Backup);
+        assert_eq!(loaded.retro_account.api_key, "retro-secret");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

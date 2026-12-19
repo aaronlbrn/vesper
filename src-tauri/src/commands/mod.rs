@@ -1,0 +1,12 @@
+//! What the interface can ask for, one file per subject.
+
+pub mod achievements;
+pub mod artwork;
+pub mod clips;
+pub mod emulation;
+pub mod game;
+pub mod library;
+pub mod music;
+pub mod sound;
+pub mod system;
+pub mod tv;

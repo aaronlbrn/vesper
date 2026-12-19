@@ -1,0 +1,728 @@
+/* Ajout, modification et masquage des jeux, dossiers surveillés */
+import { applyBootstrap } from './app.js';
+import { invokeBackend } from './backend.js';
+import { openConfirmModal } from './confirm.js';
+import { padHintsHtml } from './controller-help.js';
+import { applyEmulation } from './emulation.js';
+import { refreshGlyphs, showToast } from './feedback.js';
+import { escapeHtml, formatSizeMb } from './format.js';
+import { getHiddenGames, getVisibleGames } from './games.js';
+import { getStoreFilters, renderAddGameBadge, renderStage } from './home.js';
+import { closeSettings, renderSettings } from './settings.js';
+import { hasTauri, state } from './state.js';
+
+export function switchStoreFilter(delta) {
+  const filters = getStoreFilters().map((f) => f.id);
+  const idx = filters.indexOf(state.activeFilter);
+  state.activeFilter = filters[(idx + delta + filters.length) % filters.length];
+  state.selectedIndex = 0;
+  renderStage();
+}
+
+export async function rescanAllStores() {
+  if (state.busyMessage) return;
+  if (!hasTauri) {
+    showToast('Aperçu navigateur : détection active dans l’application Windows');
+    return;
+  }
+  try {
+    showToast('Analyse de toutes vos boutiques…');
+    const payload = await invokeBackend('rescan_library');
+    applyBootstrap(payload);
+    showToast(`${getVisibleGames().length} jeux installés détectés.`);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+export function applyLibrarySettingsUpdate(update) {
+  if (!update) return;
+  if (update.library) {
+    state.games = update.library.games || [];
+    state.stores = update.library.stores || [];
+    state.playniteInstalled = Boolean(update.library.playnite_installed);
+    state.playnitePath = update.library.playnite_path || null;
+  }
+  if (update.settings) {
+    if (update.settings.global_profile) {
+      state.globalProfile = Object.assign(state.globalProfile, update.settings.global_profile);
+    }
+    state.gameOverrides = update.settings.game_overrides || {};
+    state.manualGames = update.settings.manual_games || [];
+    state.hiddenGameIds = update.settings.hidden_game_ids || [];
+    state.favoriteGameIds = update.settings.favorite_game_ids || [];
+    state.watchedFolders = update.settings.watched_folders || [];
+    applyEmulation(update.settings);
+  }
+  renderStage();
+}
+
+export async function setGameFavorite(game, favorite) {
+  try {
+    if (hasTauri) {
+      const settings = await invokeBackend('set_game_favorite', { gameId: game.id, favorite });
+      state.favoriteGameIds = settings.favorite_game_ids || [];
+    } else {
+      state.favoriteGameIds = state.favoriteGameIds.filter((id) => id !== game.id);
+      if (favorite) state.favoriteGameIds.push(game.id);
+    }
+  } catch (err) {
+    showToast(String(err), true);
+    return;
+  }
+  renderStage();
+  if (state.settings.mode === 'game') renderSettings();
+  showToast(favorite ? `${game.title} épinglé en favori.` : `${game.title} retiré des favoris.`);
+}
+
+export async function hideGameFromVesper(game) {
+  if (!game) return;
+  if (!hasTauri) {
+    game.hidden = true;
+    closeSettings();
+    renderStage();
+    showToast(`${game.title} masqué (aperçu).`);
+    return;
+  }
+  try {
+    const update = await invokeBackend('set_game_hidden', { gameId: game.id, hidden: true });
+    applyLibrarySettingsUpdate(update);
+    closeSettings();
+    showToast(`${game.title} masqué. Retrouvez-le dans « Ajouter → Jeux masqués ».`);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+export function openRemoveManualConfirm(game) {
+  openConfirmModal({
+    title: `Retirer « ${game.title} » de Vesper ?`,
+    message: 'Le jeu sera retiré de votre bibliothèque Vesper. Aucun fichier ne sera supprimé de votre disque.',
+    confirmLabel: 'Retirer de Vesper',
+    onConfirm: async () => {
+      if (!hasTauri) {
+        state.games = state.games.filter((g) => g.id !== game.id);
+        closeSettings();
+        renderStage();
+        showToast(`${game.title} retiré de Vesper (aperçu).`);
+        return;
+      }
+      try {
+        const update = await invokeBackend('remove_manual_game', { id: game.id });
+        applyLibrarySettingsUpdate(update);
+        closeSettings();
+        showToast(`${game.title} retiré de Vesper (fichiers conservés sur le disque).`);
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    }
+  });
+}
+
+// Les nouveautés trouvées en tâche de fond sont prêtes à être ajoutées d'un seul clic
+export function openAddGame() {
+  openLibraryModal(state.watchedCandidates.count ? 'folders' : 'form', null);
+}
+
+function showWatchedCandidates() {
+  const lm = state.libraryModal;
+  const found = state.watchedCandidates;
+  const known = lm.scanResult && lm.scanResult.allFolders
+    ? new Set(lm.scanResult.candidates.map((c) => c.exe_path))
+    : new Set();
+  found.candidates.forEach((c) => {
+    // Une case décochée par l'utilisateur le reste
+    if (!known.has(c.exe_path)) lm.selectedCandidates[c.exe_path] = true;
+  });
+  lm.scanResult = {
+    folder: 'tous les dossiers surveillés',
+    allFolders: true,
+    candidates: found.candidates.slice(),
+    truncated: found.truncated
+  };
+}
+
+export function applyWatchedCandidates(found) {
+  state.watchedCandidates = found;
+  renderAddGameBadge();
+  const lm = state.libraryModal;
+  if (!lm.open || lm.tab !== 'folders' || lm.scanningFolder) return;
+  if (lm.scanResult ? lm.scanResult.allFolders : found.count) {
+    // La liste change de longueur : le même bouton garde le focus
+    const actionAt = (el) => el && el.getAttribute('data-modal-action');
+    const focused = actionAt(getLibraryModalActionElements()[lm.focusIndex]);
+    showWatchedCandidates();
+    renderLibraryModal();
+    const idx = getLibraryModalActionElements().findIndex((el) => actionAt(el) === focused);
+    if (idx >= 0) {
+      lm.focusIndex = idx;
+      applyLibraryModalFocus();
+    }
+  }
+}
+
+export function openLibraryModal(tab, editingManualId) {
+  const lm = state.libraryModal;
+  lm.open = true;
+  lm.tab = tab || 'form';
+  lm.editingId = editingManualId || null;
+  lm.focusIndex = 0;
+
+  if (lm.editingId) {
+    const existing = state.manualGames.find((m) => m.id === lm.editingId);
+    if (existing) {
+      lm.form = {
+        title: existing.title || '',
+        exePath: existing.exe_path || '',
+        arguments: existing.arguments || '',
+        workingDir: existing.working_dir || '',
+        coverPath: existing.cover_path || ''
+      };
+    }
+  } else if (lm.tab === 'form') {
+    lm.form = {
+      title: '',
+      exePath: '',
+      arguments: '',
+      workingDir: '',
+      coverPath: ''
+    };
+  } else if (lm.tab === 'folders' && state.watchedCandidates.count) {
+    lm.scanResult = null;
+    lm.selectedCandidates = {};
+    showWatchedCandidates();
+  }
+
+  renderLibraryModal();
+  document.getElementById('libraryModal').classList.add('open');
+  if (lm.scanResult && lm.scanResult.allFolders) {
+    lm.focusIndex = Math.max(
+      0,
+      getLibraryModalActionElements().findIndex((el) => el.id === 'btnAddSelectedCandidates')
+    );
+    applyLibraryModalFocus();
+  }
+}
+
+// Quitter la modification d'un jeu ne doit pas laisser un formulaire d'ajout prérempli (doublon)
+export function leaveManualEdit() {
+  const lm = state.libraryModal;
+  if (!lm.editingId) return;
+  lm.editingId = null;
+  lm.form = { title: '', exePath: '', arguments: '', workingDir: '', coverPath: '' };
+}
+
+export function closeLibraryModal() {
+  state.libraryModal.open = false;
+  document.getElementById('libraryModal').classList.remove('open');
+}
+
+export function syncLibraryFormFromDom() {
+  const f = state.libraryModal.form;
+  const elTitle = document.getElementById('manualTitleInput');
+  const elExe = document.getElementById('manualExeInput');
+  const elArgs = document.getElementById('manualArgsInput');
+  const elWd = document.getElementById('manualWdInput');
+  const elCover = document.getElementById('manualCoverInput');
+  if (elTitle) f.title = elTitle.value;
+  if (elExe) f.exePath = elExe.value;
+  if (elArgs) f.arguments = elArgs.value;
+  if (elWd) f.workingDir = elWd.value;
+  if (elCover) f.coverPath = elCover.value;
+}
+
+export function getLibraryModalActionElements() {
+  return Array.from(document.querySelectorAll('#libraryModalBody [data-modal-action]'));
+}
+
+export function applyLibraryModalFocus() {
+  const els = getLibraryModalActionElements();
+  if (!els.length) return;
+  if (state.libraryModal.focusIndex >= els.length) {
+    state.libraryModal.focusIndex = els.length - 1;
+  }
+  if (state.libraryModal.focusIndex < 0) {
+    state.libraryModal.focusIndex = 0;
+  }
+  els.forEach((el, idx) => {
+    el.classList.toggle('focused-row', idx === state.libraryModal.focusIndex);
+  });
+  const target = els[state.libraryModal.focusIndex];
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+export function renderLibraryModal() {
+  const body = document.getElementById('libraryModalBody');
+  const lm = state.libraryModal;
+  const hiddenGames = getHiddenGames();
+  const isEditing = Boolean(lm.editingId);
+
+  let html = `
+    <div class="modal-header">
+      <div>
+        <h2 class="setup-title" style="margin-top: 0;">${isEditing ? 'Modifier un jeu ajouté' : 'Bibliothèque &amp; Jeux sans lanceur'}</h2>
+        <p class="setup-sub">Ajoutez vos jeux .exe ou raccourcis .lnk, analysez un dossier ou réaffichez des jeux masqués.</p>
+      </div>
+      <button type="button" class="btn-secondary btn-compact" id="btnCloseLibModalTop">Fermer</button>
+    </div>
+    <div class="modal-tabs" role="tablist">
+      <button type="button" class="modal-tab ${lm.tab === 'form' ? 'active' : ''}" data-lib-tab="form">${isEditing ? 'Modifier le jeu' : 'Ajouter un jeu'}</button>
+      <button type="button" class="modal-tab ${lm.tab === 'folders' ? 'active' : ''}" data-lib-tab="folders">Dossiers surveillés (${state.watchedFolders.length})</button>
+      <button type="button" class="modal-tab ${lm.tab === 'hidden' ? 'active' : ''}" data-lib-tab="hidden">Jeux masqués (${hiddenGames.length})</button>
+    </div>
+  `;
+
+  if (lm.tab === 'form') {
+    const f = lm.form;
+    html += `
+      <div class="modal-form">
+        <div class="form-field">
+          <label class="form-label" for="manualExeInput">Fichier du jeu (.exe ou .lnk)</label>
+          <div class="form-row">
+            <input type="text" id="manualExeInput" data-modal-action="type-exe" class="form-input mono" placeholder="Ex. D:\\Jeux\\Celeste\\Celeste.exe" value="${escapeHtml(f.exePath)}" />
+            <button type="button" class="btn-secondary btn-compact" id="btnPickGameFile" data-modal-action="pick-exe">Parcourir…</button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="manualTitleInput">Nom du jeu</label>
+          <input type="text" id="manualTitleInput" data-modal-action="type-title" class="form-input" placeholder="Nom affiché dans Vesper" value="${escapeHtml(f.title)}" />
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="manualArgsInput">Arguments de lancement (optionnel)</label>
+          <input type="text" id="manualArgsInput" data-modal-action="type-args" class="form-input mono" placeholder='Ex. -fullscreen -skipintro --profile "Salon"' value="${escapeHtml(f.arguments)}" />
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="manualWdInput">Dossier de travail (optionnel — automatique par défaut)</label>
+          <input type="text" id="manualWdInput" data-modal-action="type-wd" class="form-input mono" placeholder="Laisser vide pour utiliser le dossier du jeu" value="${escapeHtml(f.workingDir)}" />
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="manualCoverInput">Image de jaquette personnalisée (optionnel — prioritaire sur SteamGridDB)</label>
+          <div class="form-row">
+            <input type="text" id="manualCoverInput" data-modal-action="type-cover" class="form-input mono" placeholder="PNG, JPG, WEBP ou BMP (4 Mo max)" value="${escapeHtml(f.coverPath)}" />
+            <button type="button" class="btn-secondary btn-compact" id="btnPickCoverFile" data-modal-action="pick-cover">Choisir une image…</button>
+            ${f.coverPath ? '<button type="button" class="btn-secondary btn-compact" id="btnClearCoverFile" data-modal-action="clear-cover">Effacer</button>' : ''}
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        ${padHintsHtml([['lb rb', 'Onglets'], ['confirm', 'Choisir'], ['cancel', 'Fermer']])}
+        <div class="modal-footer-actions">
+          <button type="button" class="btn-secondary btn-compact" id="btnCancelManualForm" data-modal-action="cancel">Annuler</button>
+          <button type="button" class="btn-play" style="height: 2.45rem; padding: 0 1.2rem; font-size: 0.86rem;" id="btnSubmitManualForm" data-modal-action="submit">
+            ${isEditing ? 'Enregistrer' : 'Ajouter le jeu'}
+          </button>
+        </div>
+      </div>
+    `;
+  } else if (lm.tab === 'folders') {
+    const scan = lm.scanResult;
+    const selectedCount = scan
+      ? scan.candidates.filter((c) => Boolean(lm.selectedCandidates[c.exe_path])).length
+      : 0;
+
+    html += `
+      <div class="modal-section-head">
+        <p class="modal-note">Choisissez un dossier (ex. <span class="mono">D:\\Jeux</span>) : Vesper propose les jeux détectés et n’ajoute rien sans votre validation.</p>
+        <button type="button" class="btn-secondary btn-compact" id="btnPickWatchedFolder" data-modal-action="pick-folder" ${lm.scanningFolder ? 'disabled' : ''}>
+          ${lm.scanningFolder ? 'Analyse en cours…' : '+ Choisir un dossier…'}
+        </button>
+      </div>
+    `;
+
+    if (state.watchedFolders.length) {
+      html += `<div class="setting-group-title" style="padding: 0; margin-top: 1rem;">Dossiers mémorisés</div><div class="modal-list">`;
+      state.watchedFolders.forEach((folder, idx) => {
+        const isScanning = lm.scanningFolder === folder;
+        html += `
+          <div class="modal-list-item">
+            <div class="modal-item-main">
+              <div class="modal-item-title mono">${escapeHtml(folder)}</div>
+            </div>
+            <div class="modal-item-actions">
+              <button type="button" class="btn-secondary btn-compact" data-scan-folder-idx="${idx}" data-modal-action="scan-folder-${idx}" ${lm.scanningFolder ? 'disabled' : ''}>
+                ${isScanning ? 'Analyse…' : 'Analyser'}
+              </button>
+              <button type="button" class="btn-secondary btn-compact" data-remove-folder-idx="${idx}" data-modal-action="remove-folder-${idx}" ${lm.scanningFolder ? 'disabled' : ''}>
+                Retirer
+              </button>
+            </div>
+          </div>
+        `;
+      });
+      html += `</div>`;
+    } else {
+      html += `<p class="modal-note" style="margin-top: 0.9rem;">Aucun dossier mémorisé pour le moment.</p>`;
+    }
+
+    if (scan) {
+      html += `
+        <div class="modal-section-head" style="margin-top: 1.2rem;">
+          <div>
+            <div class="setting-group-title" style="padding: 0; margin: 0;">Candidats proposés — <span class="mono">${escapeHtml(scan.folder)}</span></div>
+            ${scan.truncated ? '<p class="modal-note">Analyse limitée aux premiers fichiers du dossier pour rester rapide.</p>' : ''}
+          </div>
+          ${scan.candidates.length ? `
+            <div class="modal-item-actions">
+              <button type="button" class="btn-secondary btn-compact" id="btnTickAllCandidates" data-modal-action="tick-all">Tout cocher</button>
+              <button type="button" class="btn-secondary btn-compact" id="btnUntickAllCandidates" data-modal-action="untick-all">Tout décocher</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      if (!scan.candidates.length) {
+        html += `<p class="modal-note" style="margin-top: 0.65rem;">Aucun nouveau jeu trouvé dans ce dossier (les jeux déjà présents dans Vesper et les utilitaires sont ignorés).</p>`;
+      } else {
+        html += `<div class="modal-list">`;
+        scan.candidates.forEach((c, idx) => {
+          const checked = Boolean(lm.selectedCandidates[c.exe_path]);
+          html += `
+            <button type="button" class="candidate-row" data-cand-idx="${idx}" data-modal-action="cand-${idx}" role="checkbox" aria-checked="${checked}">
+              <span class="candidate-check ${checked ? 'checked' : ''}">${checked ? '✓' : ''}</span>
+              <div class="modal-item-main">
+                <div class="modal-item-title">${escapeHtml(c.title)}</div>
+                <div class="modal-item-sub mono">${escapeHtml(c.exe_path)} · ${escapeHtml(formatSizeMb(c.size_bytes))}</div>
+              </div>
+            </button>
+          `;
+        });
+        html += `</div>`;
+      }
+    }
+
+    html += `
+      <div class="modal-footer">
+        ${padHintsHtml([['lb rb', 'Onglets'], ['confirm', 'Valider'], ['cancel', 'Fermer']])}
+        <div class="modal-footer-actions">
+          <button type="button" class="btn-secondary btn-compact" id="btnCloseFoldersFooter" data-modal-action="close-folders">Fermer</button>
+          ${scan && scan.candidates.length ? `
+            <button type="button" class="btn-play" style="height: 2.45rem; padding: 0 1.2rem; font-size: 0.86rem;" id="btnAddSelectedCandidates" data-modal-action="add-selected" ${selectedCount === 0 ? 'disabled' : ''}>
+              Ajouter la sélection (${selectedCount})
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  } else if (lm.tab === 'hidden') {
+    html += `
+      <div class="modal-section-head">
+        <p class="modal-note">Les jeux masqués restent installés sur votre PC et n’apparaissent plus dans l’accueil Télé.</p>
+        ${hiddenGames.length > 1 ? '<button type="button" class="btn-secondary btn-compact" id="btnUnhideAll" data-modal-action="unhide-all">Tout réafficher</button>' : ''}
+      </div>
+    `;
+
+    if (!hiddenGames.length) {
+      html += `<p class="modal-note" style="margin-top: 1rem;">Aucun jeu masqué. Pour masquer un jeu, ouvrez « Réglages télé du jeu ».</p>`;
+    } else {
+      html += `<div class="modal-list">`;
+      hiddenGames.forEach((g, idx) => {
+        html += `
+          <div class="modal-list-item">
+            <div class="modal-item-main">
+              <div class="modal-item-title">${escapeHtml(g.title)}</div>
+              <div class="modal-item-sub">${escapeHtml(g.store_name)}</div>
+            </div>
+            <div class="modal-item-actions">
+              <button type="button" class="btn-secondary btn-compact" data-unhide-id="${escapeHtml(g.id)}" data-modal-action="unhide-${idx}">Réafficher</button>
+            </div>
+          </div>
+        `;
+      });
+      html += `</div>`;
+    }
+
+    html += `
+      <div class="modal-footer">
+        ${padHintsHtml([['lb rb', 'Onglets'], ['confirm', 'Valider'], ['cancel', 'Fermer']])}
+        <button type="button" class="btn-secondary btn-compact" id="btnCloseHiddenFooter" data-modal-action="close-hidden">Fermer</button>
+      </div>
+    `;
+  }
+
+  body.innerHTML = html;
+
+  refreshGlyphs();
+
+  const btnTopClose = document.getElementById('btnCloseLibModalTop');
+  if (btnTopClose) btnTopClose.onclick = closeLibraryModal;
+
+  body.querySelectorAll('[data-lib-tab]').forEach((tabBtn) => {
+    tabBtn.onclick = () => {
+      if (lm.tab === 'form') syncLibraryFormFromDom();
+      lm.tab = tabBtn.getAttribute('data-lib-tab');
+      if (lm.tab !== 'form') leaveManualEdit();
+      lm.focusIndex = 0;
+      renderLibraryModal();
+    };
+  });
+
+  if (lm.tab === 'form') {
+    const btnPickExe = document.getElementById('btnPickGameFile');
+    if (btnPickExe) {
+      btnPickExe.onclick = async () => {
+        syncLibraryFormFromDom();
+        if (!hasTauri) {
+          showToast('Sélecteur natif disponible dans l’application Windows.');
+          return;
+        }
+        try {
+          const picked = await invokeBackend('pick_game_file');
+          if (picked) {
+            lm.form.exePath = picked.path || '';
+            if (!lm.form.title.trim() && picked.suggested_title) {
+              lm.form.title = picked.suggested_title;
+            }
+            if (!lm.form.arguments.trim() && picked.suggested_arguments) {
+              lm.form.arguments = picked.suggested_arguments;
+            }
+            if (!lm.form.workingDir.trim() && picked.suggested_working_dir) {
+              lm.form.workingDir = picked.suggested_working_dir;
+            }
+            renderLibraryModal();
+          }
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    }
+
+    const btnPickCover = document.getElementById('btnPickCoverFile');
+    if (btnPickCover) {
+      btnPickCover.onclick = async () => {
+        syncLibraryFormFromDom();
+        if (!hasTauri) {
+          showToast('Sélecteur natif disponible dans l’application Windows.');
+          return;
+        }
+        try {
+          const path = await invokeBackend('pick_cover_image');
+          if (path) {
+            lm.form.coverPath = path;
+            renderLibraryModal();
+          }
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    }
+
+    const btnClearCover = document.getElementById('btnClearCoverFile');
+    if (btnClearCover) {
+      btnClearCover.onclick = () => {
+        syncLibraryFormFromDom();
+        lm.form.coverPath = '';
+        renderLibraryModal();
+      };
+    }
+
+    const btnCancel = document.getElementById('btnCancelManualForm');
+    if (btnCancel) btnCancel.onclick = closeLibraryModal;
+
+    const btnSubmit = document.getElementById('btnSubmitManualForm');
+    if (btnSubmit) {
+      btnSubmit.onclick = async () => {
+        syncLibraryFormFromDom();
+        const input = {
+          title: (lm.form.title || '').trim(),
+          exe_path: (lm.form.exePath || '').trim(),
+          arguments: (lm.form.arguments || '').trim() || null,
+          working_dir: (lm.form.workingDir || '').trim() || null,
+          cover_path: (lm.form.coverPath || '').trim() || null,
+          install_dir: null
+        };
+        if (!hasTauri) {
+          showToast('Ajout de jeu disponible dans l’application Windows.');
+          return;
+        }
+        try {
+          const update = lm.editingId
+            ? await invokeBackend('update_manual_game', { id: lm.editingId, input })
+            : await invokeBackend('add_manual_game', { input });
+          applyLibrarySettingsUpdate(update);
+          const savedTitle = input.title;
+          const wasEdit = Boolean(lm.editingId);
+          closeLibraryModal();
+          if (!wasEdit) {
+            state.screen = 'library';
+            state.activeFilter = 'manual';
+            state.selectedIndex = 0;
+            renderStage();
+          }
+          showToast(wasEdit ? `« ${savedTitle} » mis à jour.` : `« ${savedTitle} » ajouté à Vesper.`);
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    }
+  } else if (lm.tab === 'folders') {
+    const scanFolder = async (folder) => {
+      if (!hasTauri) return;
+      lm.scanningFolder = folder;
+      renderLibraryModal();
+      try {
+        const result = await invokeBackend('scan_watched_folder', { folder });
+        lm.scanResult = result;
+        lm.selectedCandidates = {};
+        if (result.candidates.length) {
+          showToast(`${result.candidates.length} candidat(s) proposé(s) — cochez ceux à ajouter.`);
+        } else {
+          showToast('Aucun nouveau jeu détecté dans ce dossier.');
+        }
+      } catch (err) {
+        showToast(String(err), true);
+      } finally {
+        lm.scanningFolder = null;
+        renderLibraryModal();
+      }
+    };
+
+    const btnPickFolder = document.getElementById('btnPickWatchedFolder');
+    if (btnPickFolder) {
+      btnPickFolder.onclick = async () => {
+        if (!hasTauri) {
+          showToast('Analyse de dossier disponible dans l’application Windows.');
+          return;
+        }
+        try {
+          const folder = await invokeBackend('pick_watched_folder');
+          if (!folder) return;
+          const updatedSettings = await invokeBackend('add_watched_folder', { folder });
+          if (updatedSettings) {
+            state.watchedFolders = updatedSettings.watched_folders || [];
+          }
+          await scanFolder(folder);
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    }
+
+    body.querySelectorAll('[data-scan-folder-idx]').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.getAttribute('data-scan-folder-idx'));
+        const folder = state.watchedFolders[idx];
+        if (folder) scanFolder(folder);
+      };
+    });
+
+    body.querySelectorAll('[data-remove-folder-idx]').forEach((btn) => {
+      btn.onclick = async () => {
+        const idx = Number(btn.getAttribute('data-remove-folder-idx'));
+        const folder = state.watchedFolders[idx];
+        if (!folder || !hasTauri) return;
+        try {
+          const updatedSettings = await invokeBackend('remove_watched_folder', { folder });
+          state.watchedFolders = (updatedSettings && updatedSettings.watched_folders) || [];
+          if (lm.scanResult && lm.scanResult.folder === folder) {
+            lm.scanResult = null;
+            lm.selectedCandidates = {};
+          }
+          renderLibraryModal();
+          showToast('Dossier retiré de la liste (aucun fichier supprimé).');
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    });
+
+    const btnTickAll = document.getElementById('btnTickAllCandidates');
+    if (btnTickAll && lm.scanResult) {
+      btnTickAll.onclick = () => {
+        lm.scanResult.candidates.forEach((c) => {
+          lm.selectedCandidates[c.exe_path] = true;
+        });
+        renderLibraryModal();
+      };
+    }
+
+    const btnUntickAll = document.getElementById('btnUntickAllCandidates');
+    if (btnUntickAll) {
+      btnUntickAll.onclick = () => {
+        lm.selectedCandidates = {};
+        renderLibraryModal();
+      };
+    }
+
+    body.querySelectorAll('[data-cand-idx]').forEach((rowBtn) => {
+      rowBtn.onclick = () => {
+        if (!lm.scanResult) return;
+        const idx = Number(rowBtn.getAttribute('data-cand-idx'));
+        const cand = lm.scanResult.candidates[idx];
+        if (!cand) return;
+        lm.selectedCandidates[cand.exe_path] = !lm.selectedCandidates[cand.exe_path];
+        renderLibraryModal();
+      };
+    });
+
+    const btnAddSelected = document.getElementById('btnAddSelectedCandidates');
+    if (btnAddSelected && lm.scanResult) {
+      btnAddSelected.onclick = async () => {
+        const chosen = lm.scanResult.candidates.filter((c) => Boolean(lm.selectedCandidates[c.exe_path]));
+        if (!chosen.length || !hasTauri) return;
+        const inputs = chosen.map((c) => ({
+          title: c.title,
+          exe_path: c.exe_path,
+          arguments: null,
+          working_dir: null,
+          cover_path: null,
+          install_dir: c.install_dir || null
+        }));
+        try {
+          const update = await invokeBackend('add_manual_games_batch', { inputs });
+          applyLibrarySettingsUpdate(update);
+          const addedSet = new Set(chosen.map((c) => c.exe_path));
+          lm.scanResult.candidates = lm.scanResult.candidates.filter((c) => !addedSet.has(c.exe_path));
+          lm.selectedCandidates = {};
+          renderLibraryModal();
+          showToast(`${chosen.length} jeu(x) ajouté(s) à Vesper.`);
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    }
+
+    const btnCloseFolders = document.getElementById('btnCloseFoldersFooter');
+    if (btnCloseFolders) btnCloseFolders.onclick = closeLibraryModal;
+  } else if (lm.tab === 'hidden') {
+    const btnUnhideAll = document.getElementById('btnUnhideAll');
+    if (btnUnhideAll) {
+      btnUnhideAll.onclick = async () => {
+        if (!hasTauri) return;
+        try {
+          const update = await invokeBackend('unhide_all_games');
+          applyLibrarySettingsUpdate(update);
+          renderLibraryModal();
+          showToast('Tous les jeux masqués ont été réaffichés.');
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    }
+
+    body.querySelectorAll('[data-unhide-id]').forEach((btn) => {
+      btn.onclick = async () => {
+        const gameId = btn.getAttribute('data-unhide-id');
+        if (!gameId || !hasTauri) return;
+        try {
+          const update = await invokeBackend('set_game_hidden', { gameId, hidden: false });
+          applyLibrarySettingsUpdate(update);
+          renderLibraryModal();
+          showToast('Jeu réaffiché dans votre bibliothèque.');
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      };
+    });
+
+    const btnCloseHidden = document.getElementById('btnCloseHiddenFooter');
+    if (btnCloseHidden) btnCloseHidden.onclick = closeLibraryModal;
+  }
+
+  applyLibraryModalFocus();
+}

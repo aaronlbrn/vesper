@@ -28,8 +28,8 @@
       "csp": {
         "default-src": "'self'",
         "script-src": "'self'",
-        "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src": "'self' data: https://fonts.gstatic.com",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self'",
         "media-src": "'self' http://vesper-clip.localhost",
         "img-src": "'self' data: blob: http://vesper-art.localhost http://vesper-clip.localhost https://cdn2.steamgriddb.com https://cdn.steamstatic.com https://shared.fastly.steamstatic.com https://media.retroachievements.org https://*.scdn.co https://*.spotifycdn.com",
         "connect-src": "ipc: http://ipc.localhost"

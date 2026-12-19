@@ -1,0 +1,253 @@
+/* Profil et succès */
+import { invokeBackend } from './backend.js';
+import { PROFILE_COLORS } from './constants.js';
+import { showToast } from './feedback.js';
+import { escapeHtml, formatPlayed, formatUnlockDate, plural } from './format.js';
+import { avatarChoices, avatarHtml, renderHeader } from './header.js';
+import { renderHeroDetails } from './home.js';
+import { getPlayTimeRows, playedThisWeek } from './play-time.js';
+import { refreshSettings, renderSettings } from './settings.js';
+import { hasTauri, saveProfile, state } from './state.js';
+
+let achievementsRequest = 0;
+
+// D'abord ce qui est sur le PC, puis ce qui vient d'internet
+export async function loadAchievements() {
+  if (!hasTauri) return;
+  const request = ++achievementsRequest;
+  try {
+    for (const online of [false, true]) {
+      const overview = await invokeBackend('achievements_overview', { online });
+      if (request !== achievementsRequest) return;
+      state.achievements = overview;
+      renderHeroDetails();
+      if (state.settings.mode === 'profile') refreshSettings();
+    }
+  } catch (err) {
+    if (state.settings.mode === 'profile') showToast(String(err), true);
+  }
+}
+
+export function achievementsOfGame(gameId) {
+  const list = (state.achievements && state.achievements.games) || [];
+  return list.find((g) => g.library_id === gameId) || null;
+}
+
+function achievementGameRow(progress) {
+  const game = state.games.find((g) => g.id === progress.library_id);
+  return {
+    label: progress.title,
+    hint: progress.source,
+    poster: (game && game.cover_data_url) || progress.image || '',
+    progress,
+    run: () => openAchievements(progress)
+  };
+}
+
+export function getProfileSettings() {
+  const data = state.achievements;
+  const games = data ? data.games : [];
+  const loading = data ? '' : 'Recherche des succès…';
+  return [
+    {
+      label: 'Derniers succès',
+      note: loading || (data.recent.length ? '' : 'Vos prochains succès apparaîtront ici.'),
+      rows: (data ? data.recent : []).map((a) => ({
+        label: a.title,
+        hint: [a.game_title, a.description].filter(Boolean).join(' · '),
+        icon: a.icon || '',
+        text: formatUnlockDate(a.unlocked_at),
+        run: () => {
+          const progress = games.find((g) => g.key === a.game_key);
+          if (progress) openAchievements(progress);
+        }
+      }))
+    },
+    {
+      label: 'Succès par jeu',
+      note: loading || (games.length ? '' : 'Aucun succès trouvé. Les comptes pris en charge sont dans Comptes.'),
+      rows: games.map(achievementGameRow)
+    },
+    {
+      label: 'Temps de jeu',
+      note: getPlayTimeRows().length
+        ? 'Jeux lancés depuis Vesper. Pour Steam, le total est celui de Steam.'
+        : 'Le temps passé dans les jeux lancés depuis Vesper apparaîtra ici.',
+      rows: getPlayTimeRows()
+    },
+    { label: 'Comptes', rows: getAccountRows() },
+    {
+      label: 'Image et nom',
+      note: 'Ce profil reste sur ce PC.',
+      rows: [
+        {
+          id: 'avatar',
+          label: 'Image de profil',
+          hint: 'Un dessin ou la jaquette d’un de vos jeux',
+          artwork: 'avatar',
+          images: avatarChoices,
+          choose: (image) => {
+            state.profile.avatar = image.value;
+            saveProfile();
+            renderHeader();
+            if (state.settings.mode) renderSettings();
+          }
+        },
+        {
+          label: 'Nom',
+          text: state.profile.name,
+          input: {
+            current: state.profile.name,
+            maxLength: 24,
+            note: '24 caractères au plus.',
+            save: (name) => {
+              state.profile.name = name || 'Joueur';
+              saveProfile();
+            }
+          }
+        },
+        {
+          label: 'Couleur',
+          hint: 'Derrière l’initiale de votre nom',
+          value: state.profile.color,
+          options: PROFILE_COLORS.map((c) => ({ value: c.value, label: c.name, color: c.value })),
+          set: (value) => {
+            state.profile.color = value;
+          }
+        }
+      ]
+    }
+  ];
+}
+
+function getAccountRows() {
+  const data = state.achievements || {};
+  const { user, api_key: key } = state.retroAccount;
+  const rows = [
+    {
+      label: 'RetroAchievements',
+      hint: data.retro_error || 'Succès des jeux rétro joués dans un émulateur compatible',
+      text: user || 'Ajouter un nom',
+      input: {
+        current: user,
+        note: 'Votre nom sur retroachievements.org.',
+        save: (value) => saveRetroAccount(value, key)
+      }
+    },
+    {
+      label: 'Clé RetroAchievements',
+      hint: 'Sur retroachievements.org, dans les réglages du compte, partie Keys',
+      text: key ? 'Enregistrée' : 'Aucune',
+      input: {
+        secret: true,
+        current: key,
+        note: 'Clé « Web API ». Elle permet seulement de lire vos succès et reste sur ce PC.',
+        save: (value) => saveRetroAccount(user, value)
+      }
+    }
+  ];
+  if (user || key) {
+    rows.push({ label: 'Déconnecter RetroAchievements', danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) });
+  }
+  rows.push(
+    {
+      label: 'Steam',
+      hint: 'Lu directement dans les fichiers de Steam',
+      text: data.steam_found ? 'Connecté' : 'Non trouvé'
+    },
+    {
+      label: 'Epic, EA, Xbox et GOG',
+      hint: 'Repris de l’extension Playnite Achievements, après son actualisation dans Playnite',
+      text: data.playnite_found ? 'Connecté' : 'Extension non trouvée'
+    }
+  );
+  return rows;
+}
+
+async function saveRetroAccount(user, apiKey) {
+  if (user && apiKey) showToast('Vérification auprès de RetroAchievements…');
+  const account = await invokeBackend('save_retro_account', { user, apiKey });
+  state.retroAccount = account || { user, api_key: apiKey };
+  if (user && apiKey) showToast('RetroAchievements est connecté.');
+  else if (user || apiKey) showToast(user ? 'Nom enregistré. Ajoutez maintenant la clé.' : 'Clé enregistrée. Ajoutez maintenant le nom.');
+  loadAchievements();
+}
+
+// Tous les succès d'un jeu ; Retour ramène à l'écran d'où l'on vient
+export async function openAchievements(progress) {
+  const view = {
+    mode: 'achievements',
+    progress,
+    list: null,
+    category: 0,
+    row: 0,
+    zone: 'rows',
+    picker: null,
+    back: state.settings
+  };
+  state.settings = view;
+  renderSettings();
+  document.getElementById('settingsRows').scrollTop = 0;
+  try {
+    view.list = (await invokeBackend('game_achievements', { key: progress.key })) || [];
+  } catch (err) {
+    view.list = [];
+    view.error = String(err);
+  }
+  if (state.settings === view) renderSettings();
+}
+
+function achievementRow(a) {
+  const secret = a.hidden && !a.unlocked;
+  const rarity = a.rarity ? `${a.rarity.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % des joueurs` : '';
+  return {
+    label: secret ? 'Succès caché' : a.title,
+    hint: [secret ? 'Continuez à jouer pour le découvrir' : a.description, a.points && plural(a.points, 'point')]
+      .filter(Boolean)
+      .join(' · '),
+    icon: a.icon || '',
+    text: a.unlocked ? formatUnlockDate(a.unlocked_at) : rarity
+  };
+}
+
+export function getAchievementCategories() {
+  const { list, error } = state.settings;
+  if (!list) return [{ label: 'Succès', note: 'Recherche des succès…', rows: [] }];
+  const part = (label, unlocked) => {
+    const found = list.filter((a) => a.unlocked === unlocked);
+    return { label: `${label} (${found.length})`, rows: found.map(achievementRow) };
+  };
+  const parts = [part('Débloqués', true), part('À débloquer', false)].filter((c) => c.rows.length);
+  return parts.length ? parts : [{ label: 'Succès', note: error || 'Aucun succès pour ce jeu.', rows: [] }];
+}
+
+export function gameTitleHtml(title, logo) {
+  const text = escapeHtml(title);
+  return logo ? `<h2><img src="${escapeHtml(logo)}" alt="${text}" /></h2>` : `<h2>${text}</h2>`;
+}
+
+export function profileHeadHtml() {
+  const { name, color } = state.profile;
+  const data = state.achievements;
+  let lines = '';
+  if (data) {
+    const unlocked = data.games.reduce((sum, g) => sum + g.unlocked, 0);
+    const complete = data.games.filter((g) => g.total && g.unlocked >= g.total).length;
+    const played = data.games.filter((g) => g.unlocked).length;
+    lines = `<p>${unlocked.toLocaleString('fr-FR')} succès dans ${played} jeu${played > 1 ? 'x' : ''}</p>`;
+    if (complete) lines += `<p>${complete} jeu${complete > 1 ? 'x terminés' : ' terminé'} à 100 %</p>`;
+    if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
+  }
+  const week = playedThisWeek();
+  if (week >= 60) lines += `<p>${formatPlayed(week)} de jeu ces 7 derniers jours</p>`;
+  return `
+    <span class="settings-avatar" style="background:${color}">${avatarHtml()}</span>
+    <h2>${escapeHtml(name)}</h2>
+    ${lines}
+  `;
+}
+
+export function progressHtml({ unlocked, total, text }) {
+  const share = total ? Math.min(100, (unlocked * 100) / total) : 0;
+  return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${text || `${unlocked} / ${total}`}</span></span>`;
+}

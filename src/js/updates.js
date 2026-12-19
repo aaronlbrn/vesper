@@ -1,0 +1,133 @@
+/* Téléchargements et mises à jour des jeux, suivis en direct */
+import { invokeBackend } from './backend.js';
+import { showToast } from './feedback.js';
+import { escapeHtml, formatBytes, normalizeText, plural, remainingTime } from './format.js';
+import { getVisibleItems, isEmulated } from './games.js';
+import { renderHeader } from './header.js';
+import { applyLibrarySettingsUpdate } from './library.js';
+import { POINTER_HELP, renderQuickMenu } from './quick-menu.js';
+import { renderSettings } from './settings.js';
+import { state } from './state.js';
+
+/* Téléchargements et mises à jour des jeux, suivis en direct (updates.rs) */
+
+const UPDATE_LABELS = {
+  queued: 'En attente',
+  downloading: 'Téléchargement',
+  paused: 'En pause',
+  installing: 'Installation',
+  available: 'Mise à jour disponible'
+};
+const isUpdating = (update) => update.state === 'downloading' || update.state === 'installing';
+
+// Un même jeu peut être connu par deux boutiques : le nom les rapproche
+function gameOfUpdate(update) {
+  const title = normalizeText(update.title);
+  return (
+    state.games.find((g) => g.id === update.game_id) ||
+    state.games.find((g) => !isEmulated(g) && normalizeText(g.title) === title) ||
+    null
+  );
+}
+
+function updateOfGame(game) {
+  return state.updates.find((u) => gameOfUpdate(u) === game) || null;
+}
+
+function updateText(update) {
+  const percent = update.progress == null ? '' : `${Math.floor(update.progress * 100)} %`;
+  const speed = update.state === 'downloading' && update.speed ? `${formatBytes(update.speed)}/s` : '';
+  const left = update.state === 'downloading' ? remainingTime(update) : '';
+  return [UPDATE_LABELS[update.state], percent, speed, left && `encore ${left}`].filter(Boolean).join(' · ');
+}
+
+export function updatesSummary() {
+  const active = state.updates.filter(isUpdating);
+  if (!active.length) return plural(state.updates.length, 'jeu').replace(/jeus$/, 'jeux');
+  const [first] = active;
+  const percent = first.progress == null ? UPDATE_LABELS[first.state] : `${Math.floor(first.progress * 100)} %`;
+  return `${first.title} : ${percent}`;
+}
+
+// Sur la jaquette : une barre pendant le téléchargement, sinon un mot
+export function decorateUpdates() {
+  document.querySelectorAll('#gameRail .poster-update').forEach((el) => el.remove());
+  if (!state.updates.length) return;
+  const items = getVisibleItems();
+  const cards = document.getElementById('gameRail').children;
+  state.updates.forEach((update) => {
+    const game = gameOfUpdate(update);
+    const index = game ? items.findIndex((item) => item.game === game) : -1;
+    if (index < 0 || !cards[index]) return;
+    const share = update.progress == null ? null : Math.floor(update.progress * 100);
+    const word = share != null && update.state !== 'available' ? `${share} %` : update.state === 'available' ? 'Mise à jour' : UPDATE_LABELS[update.state];
+    cards[index].insertAdjacentHTML(
+      'beforeend',
+      `<span class="poster-update">${escapeHtml(word)}${
+        share != null && update.state !== 'available' ? `<i><b style="width:${share}%"></b></i>` : ''
+      }</span>`
+    );
+  });
+}
+
+export function renderHeroUpdate() {
+  const current = getVisibleItems()[state.selectedIndex];
+  const update = current && updateOfGame(current.game);
+  const tag = document.getElementById('heroUpdate');
+  tag.hidden = !update;
+  tag.textContent = update ? updateText(update) : '';
+}
+
+export function applyUpdates(updates) {
+  const before = state.updates;
+  state.updates = updates || [];
+  const done = before.filter((old) => isUpdating(old) && !state.updates.some((u) => u.game_id === old.game_id));
+  done.forEach((old) => showToast(old.new_install ? `${old.title} est installé.` : `${old.title} est à jour.`));
+  renderHeader();
+  decorateUpdates();
+  renderHeroUpdate();
+  if (state.quickMenu.open && state.quickMenu.page === 'main') renderQuickMenu();
+  if (state.settings.mode === 'updates') renderSettings();
+  if (done.some((old) => old.new_install)) refreshLibraryQuietly();
+}
+
+// Un jeu vient d'être installé : il rejoint la bibliothèque tout seul
+async function refreshLibraryQuietly() {
+  try {
+    const payload = await invokeBackend('rescan_library');
+    if (payload) applyLibrarySettingsUpdate(payload);
+  } catch (_) {}
+}
+
+async function openStoreDownloads(update) {
+  const store = state.stores.find((s) => s.id === update.store);
+  try {
+    await invokeBackend('open_store_downloads', { store: update.store });
+    if (state.usingPad) await invokeBackend('set_pointer', { on: true });
+    showToast(`Ouverture de ${store ? store.name : 'la boutique'}… ${state.usingPad ? POINTER_HELP : ''}`);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+export function getUpdatesSettings() {
+  return [
+    {
+      label: 'Mises à jour',
+      note: state.updates.length
+        ? 'Vesper lit l’avancement des boutiques. Pour lancer ou arrêter un téléchargement, ouvrez la boutique.'
+        : 'Aucun téléchargement en cours. Steam, Epic Games et Riot sont suivis en direct.',
+      rows: state.updates.map((update) => {
+        const game = gameOfUpdate(update);
+        const size = update.total ? formatBytes(update.total) : '';
+        return {
+          label: update.title,
+          hint: [updateText(update), size].filter(Boolean).join(' · '),
+          poster: game ? game.cover_data_url || '' : null,
+          share: update.state === 'available' ? null : update.progress,
+          run: () => openStoreDownloads(update)
+        };
+      })
+    }
+  ];
+}
