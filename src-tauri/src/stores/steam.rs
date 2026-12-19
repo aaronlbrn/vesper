@@ -1,0 +1,312 @@
+use super::{path_mtime_unix, DetectedGame, LaunchTarget, StoreConnector};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub struct SteamConnector;
+
+impl StoreConnector for SteamConnector {
+    fn id(&self) -> &'static str {
+        "steam"
+    }
+
+    fn name(&self) -> &'static str {
+        "Steam"
+    }
+
+    fn scan(&self) -> Vec<DetectedGame> {
+        let Some(steam_root) = locate_steam_root() else {
+            return Vec::new();
+        };
+
+        let libraries = collect_library_folders(&steam_root);
+        let mut seen_appids = HashSet::new();
+        let mut games = Vec::new();
+
+        for lib in libraries {
+            let steamapps = lib.join("steamapps");
+            let Ok(entries) = fs::read_dir(&steamapps) else {
+                continue;
+            };
+
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if !fname.starts_with("appmanifest_") || !fname.ends_with(".acf") {
+                    continue;
+                }
+                let Ok(content) = fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Some(parsed) = parse_acf_manifest(&content) else {
+                    continue;
+                };
+                if is_excluded_steam_tool(&parsed.appid, &parsed.name) {
+                    continue;
+                }
+                if !seen_appids.insert(parsed.appid.clone()) {
+                    continue;
+                }
+
+                let install_path = steamapps.join("common").join(&parsed.installdir);
+                if !install_path.is_dir() {
+                    continue;
+                }
+
+                let last_played = if parsed.last_played > 0 {
+                    parsed.last_played
+                } else {
+                    path_mtime_unix(&install_path).max(path_mtime_unix(&path))
+                };
+
+                let cover_path = find_steam_cover(&steam_root, &parsed.appid)
+                    .map(|p| p.to_string_lossy().to_string());
+
+                games.push(DetectedGame {
+                    id: format!("steam:{}", parsed.appid),
+                    store_id: "steam".to_string(),
+                    store_name: "Steam".to_string(),
+                    title: parsed.name,
+                    install_dir: install_path.to_string_lossy().to_string(),
+                    launch_target: LaunchTarget::ProtocolUri {
+                        uri: format!("steam://rungameid/{}", parsed.appid),
+                    },
+                    cover_path,
+                    remote_cover_url: None,
+                    cover_data_url: None,
+                    hero_data_url: None,
+                    last_played_unix: last_played,
+                });
+            }
+        }
+
+        games
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SteamManifest {
+    pub appid: String,
+    pub name: String,
+    pub installdir: String,
+    pub last_played: u64,
+}
+
+pub fn parse_acf_manifest(content: &str) -> Option<SteamManifest> {
+    let mut appid = None;
+    let mut name = None;
+    let mut installdir = None;
+    let mut last_played: u64 = 0;
+
+    for line in content.lines() {
+        let tokens = extract_quoted_tokens(line);
+        if tokens.len() >= 2 {
+            match tokens[0].as_str() {
+                "appid" => appid = Some(tokens[1].clone()),
+                "name" => name = Some(tokens[1].clone()),
+                "installdir" => installdir = Some(tokens[1].clone()),
+                "LastPlayed" | "lastplayed" => {
+                    last_played = tokens[1].parse::<u64>().unwrap_or(0);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    Some(SteamManifest {
+        appid: appid?,
+        name: name?,
+        installdir: installdir?,
+        last_played,
+    })
+}
+
+pub fn parse_library_folders_vdf(content: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for line in content.lines() {
+        let tokens = extract_quoted_tokens(line);
+        if tokens.len() >= 2 && tokens[0].eq_ignore_ascii_case("path") {
+            let unescaped = tokens[1].replace("\\\\", "\\");
+            if !unescaped.is_empty() {
+                paths.push(PathBuf::from(unescaped));
+            }
+        }
+    }
+    paths
+}
+
+fn extract_quoted_tokens(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' {
+            let mut val = String::new();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    if let Some(&next) = chars.peek() {
+                        val.push(c);
+                        val.push(next);
+                        chars.next();
+                        continue;
+                    }
+                }
+                if c == '"' {
+                    break;
+                }
+                val.push(c);
+            }
+            tokens.push(val);
+        }
+    }
+    tokens
+}
+
+fn is_excluded_steam_tool(appid: &str, name: &str) -> bool {
+    if appid == "228980" || appid == "250820" {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("proton ")
+        || lower.starts_with("steam linux runtime")
+        || lower.contains("steamworks common redistributables")
+}
+
+fn locate_steam_root() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use super::win_reg::read_string;
+        use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+        if let Some(p) = read_string(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath") {
+            let pb = PathBuf::from(p.replace('/', "\\"));
+            if pb.is_dir() {
+                return Some(pb);
+            }
+        }
+        if let Some(p) = read_string(
+            HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\WOW6432Node\\Valve\\Steam",
+            "InstallPath",
+        ) {
+            let pb = PathBuf::from(p);
+            if pb.is_dir() {
+                return Some(pb);
+            }
+        }
+    }
+
+    for candidate in [
+        r"C:\Program Files (x86)\Steam",
+        r"C:\Program Files\Steam",
+    ] {
+        let pb = PathBuf::from(candidate);
+        if pb.is_dir() {
+            return Some(pb);
+        }
+    }
+    None
+}
+
+fn collect_library_folders(steam_root: &Path) -> Vec<PathBuf> {
+    let mut result = vec![steam_root.to_path_buf()];
+    let vdf_path = steam_root.join("steamapps").join("libraryfolders.vdf");
+    if let Ok(content) = fs::read_to_string(vdf_path) {
+        for p in parse_library_folders_vdf(&content) {
+            if p.is_dir() && !result.iter().any(|existing| existing == &p) {
+                result.push(p);
+            }
+        }
+    }
+    result
+}
+
+fn find_steam_cover(steam_root: &Path, appid: &str) -> Option<PathBuf> {
+    let cache = steam_root.join("appcache").join("librarycache");
+    if !cache.is_dir() {
+        return None;
+    }
+
+    // Prefer 16:9 landscape hero / header assets first
+    let direct_candidates = [
+        cache.join(format!("{appid}_library_hero.jpg")),
+        cache.join(format!("{appid}_header.jpg")),
+        cache.join(appid).join("library_hero.jpg"),
+        cache.join(appid).join("header.jpg"),
+    ];
+    for c in direct_candidates {
+        if c.is_file() {
+            return Some(c);
+        }
+    }
+
+    // Modern Steam client also nests localized/hashed assets under librarycache/<appid>/<hash>/
+    let app_dir = cache.join(appid);
+    if let Ok(entries) = fs::read_dir(&app_dir) {
+        let mut fallback_header = None;
+        for entry in entries.flatten() {
+            let sub = entry.path();
+            if sub.is_dir() {
+                let hero = sub.join("library_hero.jpg");
+                if hero.is_file() {
+                    return Some(hero);
+                }
+                let header = sub.join("header.jpg");
+                if header.is_file() && fallback_header.is_none() {
+                    fallback_header = Some(header);
+                }
+            }
+        }
+        if fallback_header.is_some() {
+            return fallback_header;
+        }
+    }
+
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_steam_acf_manifest() {
+        let sample = r#"
+"AppState"
+{
+    "appid"      "1245620"
+    "Universe"   "1"
+    "name"       "ELDEN RING"
+    "StateFlags" "4"
+    "installdir" "ELDEN RING"
+    "LastPlayed" "1734301200"
+}
+"#;
+        let parsed = parse_acf_manifest(sample).expect("should parse valid acf");
+        assert_eq!(parsed.appid, "1245620");
+        assert_eq!(parsed.name, "ELDEN RING");
+        assert_eq!(parsed.installdir, "ELDEN RING");
+        assert_eq!(parsed.last_played, 1734301200);
+    }
+
+    #[test]
+    fn parses_libraryfolders_vdf() {
+        let vdf = r#"
+"libraryfolders"
+{
+    "0"
+    {
+        "path" "C:\\Program Files (x86)\\Steam"
+    }
+    "1"
+    {
+        "path" "D:\\SteamLibrary"
+    }
+}
+"#;
+        let dirs = parse_library_folders_vdf(vdf);
+        assert_eq!(dirs.len(), 2);
+        assert_eq!(dirs[1], PathBuf::from(r"D:\SteamLibrary"));
+    }
+}

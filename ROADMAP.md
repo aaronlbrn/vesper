@@ -1,0 +1,36 @@
+# Feuille de route — Vesper (Bascule Bureau ↔ Télé)
+
+Ce fichier assure le suivi du développement de **Vesper**, application légère Windows (Tauri v2 + Rust) dédiée au passage du Bureau au Téléviseur à la manette, compatible avec Steam, Epic Games, Xbox, GOG et Playnite.
+
+Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fait
+
+## En cours
+
+*(Aucune tâche en cours — Lot 3 terminé et compilé)*
+
+## Prochaines étapes
+
+- ⏳ **Amélioration Audio HDMI déconnectée** : détecter/capturer la sortie audio de la télé lorsque Windows masque le périphérique tant que la télé n'est pas encore allumée (ex. capture automatique ou en 1 clic une fois basculé sur la télé).
+- ⏳ **Lot 4 — Intégration Streaming (Sunshine / Moonlight) & Packaging `.exe`** :
+  - Profil dédié aux sessions distantes Sunshine/Moonlight et installateur Windows léger (`nsis`).
+
+## Attend l'utilisateur
+
+- 🙋 **Tester le Lot 3** :
+  1. Lancer [lancer_vesper.bat](lancer_vesper.bat), puis fermer la fenêtre (`×`) ou appuyer sur `B` / `○` : Vesper se met en veille dans la barre des tâches Windows (icône près de l'horloge).
+  2. Depuis le bureau Windows, appuyer sur le bouton **Xbox Guide**, le bouton **PS** (DualSense/DualShock) ou le combo **`LB + RB + Menu`** : Vesper bascule automatiquement sur la Télé et s'ouvre en plein écran.
+  3. Dans **Profil Télé & Boutons**, tester le réglage **Démarrer en veille avec Windows** (`--tray`).
+
+## Fait
+
+- ✅ **Lot 3 — Icône barre des tâches Bureau & Réveil au bouton Guide / PS (17/12)** :
+  - **System Tray Windows** ([tray.rs](src-tauri/src/tray.rs)) : clic gauche pour ouvrir Vesper, clic droit (*Passer sur la Télé*, *Ouvrir Vesper*, *Rendre le PC au Bureau*, *Quitter Vesper*). Fermer la fenêtre (`×`) ou appuyer sur `B` / `○` réduit proprement Vesper en veille dans le tray.
+  - **Démarrage automatique Windows sans droits admin** ([autostart.rs](src-tauri/src/autostart.rs)) : clé utilisateur `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Vesper` avec `--tray`, activable/désactivable directement depuis **Profil Télé & Boutons**.
+  - **Réveil global à la manette en arrière-plan** ([gamepad.rs](src-tauri/src/gamepad.rs)) : écoute légère (`45 ms`) du bouton **Xbox Guide** (`XInputGetStateEx` ordinal `100`), du bouton **PS** (DualSense/DualShock) et du combo universel **`LB + RB + Menu`** lorsque Vesper est en veille et qu'aucun jeu surveillé ne tourne.
+  - Vérifications : `node --check` OK, `12/12` tests unitaires Rust OK, `vesper.exe` compilé sans aucun avertissement.
+- ✅ **Lot 2.2 — Bascule moderne `SetDisplayConfig` (CCD) & Étape Sortie Audio dans l'assistant (17/12)**.
+- ✅ **Lot 2.1 — Écrans virtuels/déconnectés & Assistant première utilisation (16/12)**.
+- ✅ **Intégration SteamGridDB & Lot 2 — Bascule matérielle Windows & Garde anti-plantage (16/12)**.
+- ✅ **Correctifs Lot 1.1 — Manettes natives, Vraies jaquettes 16:9 & Icônes officielles (16/12)**.
+- ✅ **Lot 1 — Partie Télé native & Connecteurs Steam, Epic Games, Xbox et GOG (16/12)**.
+- ✅ **Maquette v3 validée — Direction artistique plein écran 16:9 (16/12)** : archivée dans [maquettes/index.html](maquettes/index.html).

@@ -1,0 +1,551 @@
+use serde::Serialize;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PadEventPayload {
+    pub action: String,
+    pub brand: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct PadButtons {
+    connected: bool,
+    brand: &'static str,
+    up: bool,
+    down: bool,
+    left: bool,
+    right: bool,
+    confirm: bool,
+    cancel: bool,
+    west: bool,
+    north: bool,
+    lb: bool,
+    rb: bool,
+    menu: bool,
+    guide: bool,
+}
+
+impl PadButtons {
+    fn merge(&mut self, other: &PadButtons) {
+        if !other.connected {
+            return;
+        }
+        self.connected = true;
+        if other.brand == "playstation" || self.brand.is_empty() {
+            self.brand = other.brand;
+        }
+        self.up |= other.up;
+        self.down |= other.down;
+        self.left |= other.left;
+        self.right |= other.right;
+        self.confirm |= other.confirm;
+        self.cancel |= other.cancel;
+        self.west |= other.west;
+        self.north |= other.north;
+        self.lb |= other.lb;
+        self.rb |= other.rb;
+        self.menu |= other.menu;
+        self.guide |= other.guide;
+    }
+
+    fn any_pressed(&self) -> bool {
+        self.up
+            || self.down
+            || self.left
+            || self.right
+            || self.confirm
+            || self.cancel
+            || self.west
+            || self.north
+            || self.lb
+            || self.rb
+            || self.menu
+            || self.guide
+    }
+
+    fn wake_triggered(&self) -> bool {
+        self.guide || (self.lb && self.rb && self.menu)
+    }
+}
+
+pub fn spawn_gamepad_listener(app: AppHandle) {
+    thread::spawn(move || {
+        #[cfg(windows)]
+        unsafe {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+
+        let mut prev = PadButtons::default();
+        let mut last_brand = "";
+        let mut dir_hold_start: Option<(&'static str, Instant)> = None;
+        let mut last_repeat = Instant::now();
+        let mut last_wake = Instant::now() - Duration::from_secs(10);
+
+        loop {
+            let fg = is_vesper_foreground();
+            // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
+            thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
+
+            let cur = poll_all_controllers();
+            let brand = if cur.brand.is_empty() { "xbox" } else { cur.brand };
+
+            if !fg {
+                // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake
+                let wake_now = cur.wake_triggered();
+                let wake_prev = prev.wake_triggered();
+                if wake_now && !wake_prev && last_wake.elapsed() >= Duration::from_secs(2) {
+                    let state = app.state::<crate::AppState>();
+                    let wake_enabled = state
+                        .persisted
+                        .lock()
+                        .map(|p| p.global_profile.guide_wake_enabled)
+                        .unwrap_or(true);
+                    let game_running = state.watchdog_active.load(Ordering::SeqCst);
+
+                    if wake_enabled && !game_running {
+                        last_wake = Instant::now();
+                        let _ = crate::activate_tv_mode_internal(&app);
+                    }
+                }
+                prev = cur;
+                dir_hold_start = None;
+                continue;
+            }
+
+            if cur.connected && (brand != last_brand && cur.any_pressed()) {
+                last_brand = brand;
+                let _ = app.emit(
+                    "vesper://pad",
+                    PadEventPayload {
+                        action: "connected".to_string(),
+                        brand: brand.to_string(),
+                    },
+                );
+            }
+
+            let actions: [(&str, bool, bool); 7] = [
+                ("confirm", cur.confirm, prev.confirm),
+                ("cancel", cur.cancel, prev.cancel),
+                ("west", cur.west, prev.west),
+                ("north", cur.north, prev.north),
+                ("lb", cur.lb, prev.lb),
+                ("rb", cur.rb, prev.rb),
+                ("menu", cur.menu, prev.menu),
+            ];
+
+            for (name, now_on, was_on) in actions {
+                if now_on && !was_on {
+                    last_brand = brand;
+                    let _ = app.emit(
+                        "vesper://pad",
+                        PadEventPayload {
+                            action: name.to_string(),
+                            brand: brand.to_string(),
+                        },
+                    );
+                }
+            }
+
+            let active_dir = if cur.left {
+                Some("left")
+            } else if cur.right {
+                Some("right")
+            } else if cur.up {
+                Some("up")
+            } else if cur.down {
+                Some("down")
+            } else {
+                None
+            };
+
+            let prev_dir = if prev.left {
+                Some("left")
+            } else if prev.right {
+                Some("right")
+            } else if prev.up {
+                Some("up")
+            } else if prev.down {
+                Some("down")
+            } else {
+                None
+            };
+
+            let now = Instant::now();
+            match active_dir {
+                Some(dir) if Some(dir) != prev_dir => {
+                    dir_hold_start = Some((dir, now));
+                    last_repeat = now;
+                    last_brand = brand;
+                    let _ = app.emit(
+                        "vesper://pad",
+                        PadEventPayload {
+                            action: dir.to_string(),
+                            brand: brand.to_string(),
+                        },
+                    );
+                }
+                Some(dir) => {
+                    if let Some((held_dir, started)) = dir_hold_start {
+                        if held_dir == dir
+                            && now.duration_since(started) >= Duration::from_millis(330)
+                            && now.duration_since(last_repeat) >= Duration::from_millis(125)
+                        {
+                            last_repeat = now;
+                            let _ = app.emit(
+                                "vesper://pad",
+                                PadEventPayload {
+                                    action: dir.to_string(),
+                                    brand: brand.to_string(),
+                                },
+                            );
+                        }
+                    }
+                }
+                None => {
+                    dir_hold_start = None;
+                }
+            }
+
+            prev = cur;
+        }
+    });
+}
+
+#[cfg(windows)]
+fn is_vesper_foreground() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut fg_pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut fg_pid));
+        fg_pid == std::process::id()
+    }
+}
+
+#[cfg(not(windows))]
+fn is_vesper_foreground() -> bool {
+    true
+}
+
+#[cfg(windows)]
+fn poll_all_controllers() -> PadButtons {
+    let mut combined = PadButtons::default();
+
+    let xinput = poll_xinput();
+    combined.merge(&xinput);
+
+    let wgi_pad = poll_wgi_gamepad();
+    combined.merge(&wgi_pad);
+
+    let raw_pad = poll_wgi_raw();
+    combined.merge(&raw_pad);
+
+    if !combined.connected {
+        let mm_pad = poll_winmm();
+        combined.merge(&mm_pad);
+    }
+
+    combined
+}
+
+#[cfg(not(windows))]
+fn poll_all_controllers() -> PadButtons {
+    PadButtons::default()
+}
+
+/// Calls XInputGetStateEx (ordinal 100 in xinput1_4.dll) when available to read the real Xbox Guide button (0x0400).
+#[cfg(windows)]
+fn xinput_get_state_ex(slot: u32, st: &mut windows::Win32::UI::Input::XboxController::XINPUT_STATE) -> u32 {
+    use std::sync::OnceLock;
+    use windows::core::{PCSTR, PCWSTR};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
+
+    type XInputGetStateExFn = unsafe extern "system" fn(u32, *mut XINPUT_STATE) -> u32;
+    static FN_EX: OnceLock<Option<XInputGetStateExFn>> = OnceLock::new();
+
+    let func = *FN_EX.get_or_init(|| unsafe {
+        let dll: Vec<u16> = "xinput1_4.dll\0".encode_utf16().collect();
+        let hmod = LoadLibraryW(PCWSTR(dll.as_ptr())).ok()?;
+        let proc = GetProcAddress(hmod, PCSTR(100 as *const u8))?;
+        Some(std::mem::transmute::<_, XInputGetStateExFn>(proc))
+    });
+
+    unsafe {
+        if let Some(f) = func {
+            f(slot, st as *mut XINPUT_STATE)
+        } else {
+            XInputGetState(slot, st)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn poll_xinput() -> PadButtons {
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::UI::Input::XboxController::{
+        XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_DPAD_DOWN,
+        XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_UP,
+        XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_START,
+        XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE,
+    };
+
+    const XINPUT_GAMEPAD_GUIDE: u16 = 0x0400;
+    const DEADZONE: i16 = 16500;
+    let mut out = PadButtons::default();
+
+    for slot in 0..4 {
+        let mut st = XINPUT_STATE::default();
+        if xinput_get_state_ex(slot, &mut st) != ERROR_SUCCESS.0 {
+            continue;
+        }
+        out.connected = true;
+        out.brand = "xbox";
+        let b = st.Gamepad.wButtons;
+        let lx = st.Gamepad.sThumbLX;
+        let ly = st.Gamepad.sThumbLY;
+
+        out.confirm |= (b & XINPUT_GAMEPAD_A).0 != 0;
+        out.cancel |= (b & XINPUT_GAMEPAD_B).0 != 0;
+        out.west |= (b & XINPUT_GAMEPAD_X).0 != 0;
+        out.north |= (b & XINPUT_GAMEPAD_Y).0 != 0;
+        out.lb |= (b & XINPUT_GAMEPAD_LEFT_SHOULDER).0 != 0;
+        out.rb |= (b & XINPUT_GAMEPAD_RIGHT_SHOULDER).0 != 0;
+        out.menu |= (b & XINPUT_GAMEPAD_START).0 != 0 || (b & XINPUT_GAMEPAD_BACK).0 != 0;
+        out.guide |= (b.0 & XINPUT_GAMEPAD_GUIDE) != 0;
+        out.up |= (b & XINPUT_GAMEPAD_DPAD_UP).0 != 0 || ly > DEADZONE;
+        out.down |= (b & XINPUT_GAMEPAD_DPAD_DOWN).0 != 0 || ly < -DEADZONE;
+        out.left |= (b & XINPUT_GAMEPAD_DPAD_LEFT).0 != 0 || lx < -DEADZONE;
+        out.right |= (b & XINPUT_GAMEPAD_DPAD_RIGHT).0 != 0 || lx > DEADZONE;
+    }
+    out
+}
+
+#[cfg(windows)]
+fn poll_wgi_gamepad() -> PadButtons {
+    use windows::Gaming::Input::{Gamepad, GamepadButtons};
+
+    let mut out = PadButtons::default();
+    let Ok(pads) = Gamepad::Gamepads() else {
+        return out;
+    };
+    let count = pads.Size().unwrap_or(0);
+    for i in 0..count {
+        let Ok(pad) = pads.GetAt(i) else {
+            continue;
+        };
+        let Ok(reading) = pad.GetCurrentReading() else {
+            continue;
+        };
+        out.connected = true;
+        out.brand = "xbox";
+        let b = reading.Buttons;
+        out.confirm |= (b & GamepadButtons::A) != GamepadButtons::None;
+        out.cancel |= (b & GamepadButtons::B) != GamepadButtons::None;
+        out.west |= (b & GamepadButtons::X) != GamepadButtons::None;
+        out.north |= (b & GamepadButtons::Y) != GamepadButtons::None;
+        out.lb |= (b & GamepadButtons::LeftShoulder) != GamepadButtons::None;
+        out.rb |= (b & GamepadButtons::RightShoulder) != GamepadButtons::None;
+        out.menu |= (b & GamepadButtons::Menu) != GamepadButtons::None
+            || (b & GamepadButtons::View) != GamepadButtons::None;
+        out.up |= (b & GamepadButtons::DPadUp) != GamepadButtons::None
+            || reading.LeftThumbstickY > 0.52;
+        out.down |= (b & GamepadButtons::DPadDown) != GamepadButtons::None
+            || reading.LeftThumbstickY < -0.52;
+        out.left |= (b & GamepadButtons::DPadLeft) != GamepadButtons::None
+            || reading.LeftThumbstickX < -0.52;
+        out.right |= (b & GamepadButtons::DPadRight) != GamepadButtons::None
+            || reading.LeftThumbstickX > 0.52;
+    }
+    out
+}
+
+#[cfg(windows)]
+fn poll_wgi_raw() -> PadButtons {
+    use windows::Gaming::Input::{GameControllerSwitchPosition, Gamepad, RawGameController};
+
+    let mut out = PadButtons::default();
+    let Ok(raws) = RawGameController::RawGameControllers() else {
+        return out;
+    };
+    let count = raws.Size().unwrap_or(0);
+    for i in 0..count {
+        let Ok(raw) = raws.GetAt(i) else {
+            continue;
+        };
+        let vid = raw.HardwareVendorId().unwrap_or(0);
+
+        if vid != 0x054C {
+            if let Ok(gp) = Gamepad::FromGameController(&raw) {
+                if gp.GetCurrentReading().is_ok() {
+                    continue;
+                }
+            }
+        }
+
+        let btn_len = raw.ButtonCount().unwrap_or(0) as usize;
+        let sw_len = raw.SwitchCount().unwrap_or(0) as usize;
+        let ax_len = raw.AxisCount().unwrap_or(0) as usize;
+        if btn_len < 4 {
+            continue;
+        }
+
+        let mut btns = vec![false; btn_len];
+        let mut sws = vec![GameControllerSwitchPosition::Center; sw_len];
+        let mut axes = vec![0.5f64; ax_len];
+
+        if raw
+            .GetCurrentReading(&mut btns, &mut sws, &mut axes)
+            .is_err()
+        {
+            continue;
+        }
+
+        out.connected = true;
+        if vid == 0x054C {
+            out.brand = "playstation";
+            out.west |= *btns.get(0).unwrap_or(&false);
+            out.confirm |= *btns.get(1).unwrap_or(&false);
+            out.cancel |= *btns.get(2).unwrap_or(&false);
+            out.north |= *btns.get(3).unwrap_or(&false);
+            out.lb |= *btns.get(4).unwrap_or(&false);
+            out.rb |= *btns.get(5).unwrap_or(&false);
+            out.menu |= *btns.get(9).unwrap_or(&false) || *btns.get(8).unwrap_or(&false);
+            out.guide |= *btns.get(12).unwrap_or(&false);
+        } else if vid == 0x057E {
+            out.brand = "xbox";
+            out.cancel |= *btns.get(0).unwrap_or(&false);
+            out.confirm |= *btns.get(1).unwrap_or(&false);
+            out.west |= *btns.get(2).unwrap_or(&false);
+            out.north |= *btns.get(3).unwrap_or(&false);
+            out.lb |= *btns.get(4).unwrap_or(&false);
+            out.rb |= *btns.get(5).unwrap_or(&false);
+            out.menu |= *btns.get(9).unwrap_or(&false) || *btns.get(8).unwrap_or(&false);
+            out.guide |= *btns.get(12).unwrap_or(&false);
+        } else {
+            if out.brand.is_empty() {
+                out.brand = "xbox";
+            }
+            out.confirm |= *btns.get(0).unwrap_or(&false);
+            out.cancel |= *btns.get(1).unwrap_or(&false);
+            out.west |= *btns.get(2).unwrap_or(&false);
+            out.north |= *btns.get(3).unwrap_or(&false);
+            out.lb |= *btns.get(4).unwrap_or(&false);
+            out.rb |= *btns.get(5).unwrap_or(&false);
+            out.menu |= *btns.get(7).unwrap_or(&false) || *btns.get(6).unwrap_or(&false);
+        }
+
+        if let Some(&hat) = sws.first() {
+            out.up |= matches!(
+                hat,
+                GameControllerSwitchPosition::Up
+                    | GameControllerSwitchPosition::UpLeft
+                    | GameControllerSwitchPosition::UpRight
+            );
+            out.down |= matches!(
+                hat,
+                GameControllerSwitchPosition::Down
+                    | GameControllerSwitchPosition::DownLeft
+                    | GameControllerSwitchPosition::DownRight
+            );
+            out.left |= matches!(
+                hat,
+                GameControllerSwitchPosition::Left
+                    | GameControllerSwitchPosition::UpLeft
+                    | GameControllerSwitchPosition::DownLeft
+            );
+            out.right |= matches!(
+                hat,
+                GameControllerSwitchPosition::Right
+                    | GameControllerSwitchPosition::UpRight
+                    | GameControllerSwitchPosition::DownRight
+            );
+        }
+
+        if axes.len() >= 2 {
+            let ax_x = axes[0];
+            let ax_y = axes[1];
+            out.left |= ax_x < 0.23;
+            out.right |= ax_x > 0.77;
+            out.up |= ax_y < 0.23;
+            out.down |= ax_y > 0.77;
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+fn poll_winmm() -> PadButtons {
+    use windows::Win32::Media::Multimedia::{
+        joyGetDevCapsW, joyGetPosEx, JOYCAPSW, JOYINFOEX,
+    };
+    const JOY_RETURNALL_FLAGS: u32 = 0x0000_00FF;
+
+    let mut out = PadButtons::default();
+    for id in 0..4u32 {
+        let mut info = JOYINFOEX {
+            dwSize: std::mem::size_of::<JOYINFOEX>() as u32,
+            dwFlags: JOY_RETURNALL_FLAGS,
+            ..Default::default()
+        };
+        if unsafe { joyGetPosEx(id, &mut info) } != 0 {
+            continue;
+        }
+
+        let mut caps = JOYCAPSW::default();
+        let vid = if unsafe {
+            joyGetDevCapsW(id as usize, &mut caps, std::mem::size_of::<JOYCAPSW>() as u32)
+        } == 0
+        {
+            caps.wMid
+        } else {
+            0
+        };
+
+        out.connected = true;
+        let b = info.dwButtons;
+        if vid == 0x054C {
+            out.brand = "playstation";
+            out.west |= (b & (1 << 0)) != 0;
+            out.confirm |= (b & (1 << 1)) != 0;
+            out.cancel |= (b & (1 << 2)) != 0;
+            out.north |= (b & (1 << 3)) != 0;
+            out.lb |= (b & (1 << 4)) != 0;
+            out.rb |= (b & (1 << 5)) != 0;
+            out.menu |= (b & (1 << 9)) != 0 || (b & (1 << 8)) != 0;
+            out.guide |= (b & (1 << 12)) != 0;
+        } else {
+            if out.brand.is_empty() {
+                out.brand = "xbox";
+            }
+            out.confirm |= (b & (1 << 0)) != 0;
+            out.cancel |= (b & (1 << 1)) != 0;
+            out.west |= (b & (1 << 2)) != 0;
+            out.north |= (b & (1 << 3)) != 0;
+            out.lb |= (b & (1 << 4)) != 0;
+            out.rb |= (b & (1 << 5)) != 0;
+            out.menu |= (b & (1 << 7)) != 0 || (b & (1 << 6)) != 0;
+        }
+
+        let pov = info.dwPOV;
+        if pov < 36000 {
+            out.up |= pov <= 4500 || pov >= 31500;
+            out.right |= (4500..=13500).contains(&pov);
+            out.down |= (13500..=22500).contains(&pov);
+            out.left |= (22500..=31500).contains(&pov);
+        }
+
+        out.left |= info.dwXpos < 16000;
+        out.right |= info.dwXpos > 49500;
+        out.up |= info.dwYpos < 16000;
+        out.down |= info.dwYpos > 49500;
+    }
+    out
+}

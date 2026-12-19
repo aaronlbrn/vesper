@@ -1,0 +1,14 @@
+{
+  "name": "vesper",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Lightweight Desktop-to-TV switcher and 10-foot game launcher for Windows",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

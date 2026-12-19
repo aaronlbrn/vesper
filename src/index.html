@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vesper — Mode Télé</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Fond plein écran 16:9 du jeu sélectionné -->
+  <div class="backdrop" aria-hidden="true">
+    <img id="bgA" class="backdrop-img" alt="" />
+    <img id="bgB" class="backdrop-img" alt="" />
+    <div class="backdrop-scrim"></div>
+  </div>
+
+  <!-- Écran principal Mode Télé -->
+  <div class="tv-stage">
+    <!-- Bandeau supérieur discret -->
+    <header class="tv-header">
+      <button type="button" class="tv-status-trigger" id="btnOpenGlobalTv" title="Configurer le profil Télé global (écran, Hz, HDR, son, boutons)">
+        <span class="status-dot"></span>
+        <span id="topTvSummary">Profil Télé · <span class="mono">3840×2160 · 120 Hz</span></span>
+        <span class="tv-status-sub" id="topTvAudio">· HDR Oui</span>
+      </button>
+
+      <div class="tv-header-right">
+        <button type="button" class="header-btn tv-switch-btn" id="btnToggleTvMode" title="Appliquer le profil Télé (écran, Hz, HDR, son) ou restaurer le Bureau">
+          Passer sur la Télé
+        </button>
+        <button type="button" class="header-btn" id="btnCyclePadStyle" title="Choisir l'affichage des boutons : Xbox ou PlayStation">
+          <span id="topPadGlyph" class="pad-glyph"></span>
+          <span id="topPadLabel">Boutons Xbox</span>
+        </button>
+        <button type="button" class="header-btn" id="btnRescan" title="Rechercher les jeux installés (Steam, Epic, Xbox, GOG)">
+          Actualiser
+        </button>
+        <button type="button" class="header-btn mono" id="btnFullscreen" title="Basculer en plein écran Télé (F11)">
+          Plein écran
+        </button>
+        <span id="clock" class="clock mono">16:08</span>
+      </div>
+    </header>
+
+    <!-- Bandeau de récupération automatique si un plantage précédent a laissé snapshot_desktop.json -->
+    <div id="recoveryBanner" class="recovery-banner" role="alert">
+      <span>Une session précédente s’est fermée brutalement. Votre état de bureau sauvegardé est prêt à être restauré.</span>
+      <button type="button" class="btn-secondary" style="height: 2.3rem; font-size: 0.82rem;" id="btnRecoverDesktop">Restaurer le Bureau</button>
+    </div>
+
+    <!-- Détails du jeu en focus -->
+    <main class="hero">
+      <h1 id="heroTitle" class="hero-title">Chargement…</h1>
+      <div class="hero-meta">
+        <strong id="heroStore">—</strong>
+        <span class="meta-sep">·</span>
+        <span id="heroPreset" class="mono">—</span>
+        <span id="heroOverrideTag" class="override-indicator" style="display: none;">Profil personnalisé</span>
+      </div>
+      <p id="heroNote" class="hero-note"></p>
+
+      <div class="hero-actions">
+        <button type="button" class="btn-play" id="btnPlay">
+          <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
+          <span id="btnPlayLabel">Jouer</span>
+        </button>
+
+        <button type="button" class="btn-secondary" id="btnGameTvSettings">
+          <span class="pad-glyph" data-pad-btn="north"></span>
+          <span>Réglages télé du jeu</span>
+        </button>
+
+        <button type="button" class="btn-secondary" id="btnGlobalTvSettings">
+          <span class="pad-glyph" data-pad-btn="menu"></span>
+          <span>Profil Télé &amp; Boutons</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Filtre boutiques + Rail 16:9 -->
+    <section class="rail-wrap" aria-label="Jeux installés">
+      <div class="rail-head">
+        <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
+          <span class="bumper-hint" data-pad-btn="lb"></span>
+          <button type="button" class="store-tab active" data-filter="recent">Récents (6)</button>
+          <button type="button" class="store-tab" data-filter="all">Tous</button>
+          <button type="button" class="store-tab" data-filter="steam">Steam</button>
+          <button type="button" class="store-tab" data-filter="epic">Epic Games</button>
+          <button type="button" class="store-tab" data-filter="xbox">Xbox</button>
+          <button type="button" class="store-tab" data-filter="gog">GOG</button>
+          <span class="bumper-hint" data-pad-btn="rb"></span>
+        </div>
+        <span id="railPos" class="rail-count mono">0 / 0</span>
+      </div>
+
+      <div id="gameRail" class="game-rail fit-seven" role="listbox" aria-label="Sélectionner un jeu"></div>
+    </section>
+
+    <!-- Légende manette en bas -->
+    <footer class="footer-bar">
+      <div class="footer-prompts">
+        <span class="prompt-btn" style="cursor: default;">
+          <span class="pad-glyph" data-pad-btn="dpad"></span>
+          <span>Naviguer</span>
+        </span>
+        <button type="button" class="prompt-btn" id="footPlay">
+          <span class="pad-glyph" data-pad-btn="confirm"></span>
+          <span>Jouer</span>
+        </button>
+        <button type="button" class="prompt-btn" id="footGameSettings">
+          <span class="pad-glyph" data-pad-btn="north"></span>
+          <span>Réglages du jeu</span>
+        </button>
+        <button type="button" class="prompt-btn" id="footPlaynite">
+          <span class="pad-glyph" data-pad-btn="west"></span>
+          <span>Ouvrir Playnite</span>
+        </button>
+        <button type="button" class="prompt-btn" id="footGlobalSettings">
+          <span class="pad-glyph" data-pad-btn="menu"></span>
+          <span>Profil Télé</span>
+        </button>
+        <button type="button" class="prompt-btn" id="footMinimize">
+          <span class="pad-glyph" data-pad-btn="cancel"></span>
+          <span>Réduire au bureau</span>
+        </button>
+      </div>
+      <span id="footerStoreCounts" class="mono" style="font-size: 0.76rem;">Détection des boutiques…</span>
+    </footer>
+  </div>
+
+  <!-- Tiroir latéral des réglages Télé (Global ou Par jeu) -->
+  <div id="drawerScrim" class="scrim-overlay" aria-hidden="true"></div>
+  <aside id="sideDrawer" class="side-drawer" aria-label="Réglages Télé">
+    <div id="drawerBody"></div>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--line);">
+      <span class="mono" style="font-size: 0.75rem; color: var(--ink-muted);">↑↓ Choisir · ←→ Modifier</span>
+      <button type="button" class="btn-secondary" style="height: 2.65rem; padding: 0 1.1rem;" id="btnCloseDrawer">
+        <span class="pad-glyph" data-pad-btn="cancel"></span>
+        <span>Fermer</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Assistant première utilisation (affiché une seule fois, pilotable à la manette) -->
+  <div id="setupModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé">
+    <div class="setup-panel">
+      <div id="setupBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/glyphs.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

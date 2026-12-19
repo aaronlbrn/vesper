@@ -1,0 +1,188 @@
+/* Jeu d'icônes vectorielles filaires Xbox & PlayStation (variantes Blanc et Couleur) */
+(function () {
+  'use strict';
+
+  const XBOX_COLORS = {
+    confirm: '#28b846', // Button A (Vert)
+    cancel: '#e03232',  // Button B (Rouge)
+    west: '#2574e8',    // Button X (Bleu)
+    north: '#ecc018'    // Button Y (Jaune)
+  };
+
+  const XBOX_COLORS_ON_LIGHT = {
+    confirm: '#1c9636',
+    cancel: '#c92424',
+    west: '#1b60c7',
+    north: '#b89008'
+  };
+
+  const PS_COLORS = {
+    confirm: '#586ae2', // Croix (Bleu-indigo)
+    cancel: '#d62454',  // Rond (Rouge-carmin)
+    west: '#e069a8',    // Carré (Rose)
+    north: '#1eb86e'    // Triangle (Vert)
+  };
+
+  const PS_COLORS_ON_LIGHT = {
+    confirm: '#4354c7',
+    cancel: '#b81943',
+    west: '#c24889',
+    north: '#149456'
+  };
+
+  function xboxIcon(btn, onLight, colored) {
+    const baseFg = onLight ? '#0b0d11' : '#f5f6f8';
+    const palette = onLight ? XBOX_COLORS_ON_LIGHT : XBOX_COLORS;
+    const stroke = colored && palette[btn] ? palette[btn] : baseFg;
+
+    if (btn === 'lb') {
+      return `<svg width="36" height="22" viewBox="0 0 38 24" fill="none" aria-hidden="true">
+        <path d="M2.8 13.2L8.4 6.2C9.3 5.1 10.6 5.1 11.7 6.1L13.8 7.8H33.2C34.6 7.8 35.4 8.7 35.4 10.1V13.6C35.4 16.9 32.6 18.8 28.8 18.8H9.4C5.4 18.8 2.8 16.5 2.8 13.2Z" stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
+        <text x="20" y="15.4" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">LB</text>
+      </svg>`;
+    }
+
+    if (btn === 'rb') {
+      return `<svg width="36" height="22" viewBox="0 0 38 24" fill="none" aria-hidden="true">
+        <path d="M35.2 13.2L29.6 6.2C28.7 5.1 27.4 5.1 26.3 6.1L24.2 7.8H4.8C3.4 7.8 2.6 8.7 2.6 10.1V13.6C2.6 16.9 5.4 18.8 9.2 18.8H28.6C32.6 18.8 35.2 16.5 35.2 13.2Z" stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
+        <text x="18" y="15.4" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">RB</text>
+      </svg>`;
+    }
+
+    if (btn === 'dpad') {
+      return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.6" stroke="${baseFg}" stroke-width="1.8"/>
+        <path d="M10.1 6.2C10.1 5.6 10.6 5.1 11.2 5.1H12.8C13.4 5.1 13.9 5.6 13.9 6.2V10.1H17.8C18.4 10.1 18.9 10.6 18.9 11.2V12.8C18.9 13.4 18.4 13.9 17.8 13.9H13.9V17.8C13.9 18.4 13.4 18.9 12.8 18.9H11.2C10.6 18.9 10.1 18.4 10.1 17.8V13.9H6.2C5.6 13.9 5.1 13.4 5.1 12.8V11.2C5.1 10.6 5.6 10.1 6.2 10.1H10.1V6.2Z" stroke="${baseFg}" stroke-width="1.55" stroke-linejoin="round"/>
+      </svg>`;
+    }
+
+    if (btn === 'menu') {
+      return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.6" stroke="${baseFg}" stroke-width="1.85"/>
+        <line x1="8.2" y1="9.2" x2="15.8" y2="9.2" stroke="${baseFg}" stroke-width="1.75" stroke-linecap="round"/>
+        <line x1="8.2" y1="12" x2="15.8" y2="12" stroke="${baseFg}" stroke-width="1.75" stroke-linecap="round"/>
+        <line x1="8.2" y1="14.8" x2="15.8" y2="14.8" stroke="${baseFg}" stroke-width="1.75" stroke-linecap="round"/>
+      </svg>`;
+    }
+
+    if (btn === 'view') {
+      return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.6" stroke="${baseFg}" stroke-width="1.85"/>
+        <rect x="7.4" y="8.2" width="5.4" height="4.4" rx="1" stroke="${baseFg}" stroke-width="1.55"/>
+        <rect x="11.2" y="11.2" width="5.4" height="4.4" rx="1" fill="${onLight ? '#f5f6f8' : '#0b0d11'}" stroke="${baseFg}" stroke-width="1.55"/>
+      </svg>`;
+    }
+
+    let glyphPath = '';
+    if (btn === 'confirm') {
+      // A
+      glyphPath = `<path d="M8.6 16.3L12 7.4L15.4 16.3M9.7 13.5H14.3" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`;
+    } else if (btn === 'cancel') {
+      // B
+      glyphPath = `<path d="M9.3 7.5V16.5H12.7C14.2 16.5 15.1 15.6 15.1 14.2C15.1 12.9 14.2 12 12.6 12H9.3M9.3 7.5H12.4C13.8 7.5 14.7 8.3 14.7 9.7C14.7 11 13.8 12 12.4 12" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`;
+    } else if (btn === 'west') {
+      // X
+      glyphPath = `<path d="M8.9 7.6L15.1 16.4M15.1 7.6L8.9 16.4" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round"/>`;
+    } else if (btn === 'north') {
+      // Y
+      glyphPath = `<path d="M8.7 7.6L12 12.3L15.3 7.6M12 12.3V16.5" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+
+    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.6" stroke="${stroke}" stroke-width="1.85"/>
+      ${glyphPath}
+    </svg>`;
+  }
+
+  function playstationIcon(btn, onLight, colored) {
+    const baseFg = onLight ? '#0b0d11' : '#f5f6f8';
+    const palette = onLight ? PS_COLORS_ON_LIGHT : PS_COLORS;
+    const stroke = colored && palette[btn] ? palette[btn] : baseFg;
+
+    if (btn === 'lb' || btn === 'rb') {
+      const label = btn === 'lb' ? 'L1' : 'R1';
+      return `<svg width="30" height="22" viewBox="0 0 32 24" fill="none" aria-hidden="true">
+        <path d="M4.5 19.2C3.4 19.2 2.8 18.5 2.8 17.3V12.2C2.8 6.4 7.2 4.2 16 4.2C24.8 4.2 29.2 6.4 29.2 12.2V17.3C29.2 18.5 28.6 19.2 27.5 19.2H4.5Z" stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
+        <text x="16" y="15.2" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">${label}</text>
+      </svg>`;
+    }
+
+    if (btn === 'dpad') {
+      return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M9.6 3.5C9.6 2.8 10.2 2.3 10.9 2.3H13.1C13.8 2.3 14.4 2.8 14.4 3.5V7.3L12 9.7L9.6 7.3V3.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M9.6 20.5C9.6 21.2 10.2 21.7 10.9 21.7H13.1C13.8 21.7 14.4 21.2 14.4 20.5V16.7L12 14.3L9.6 16.7V20.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M3.5 9.6C2.8 9.6 2.3 10.2 2.3 10.9V13.1C2.3 13.8 2.8 14.4 3.5 14.4H7.3L9.7 12L7.3 9.6H3.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M20.5 9.6C21.2 9.6 21.7 10.2 21.7 10.9V13.1C21.7 13.8 21.2 14.4 20.5 14.4H16.7L14.3 12L16.7 9.6H20.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>`;
+    }
+
+    if (btn === 'menu') {
+      // Options PlayStation : pilule verticale avec 3 barres horizontales
+      return `<svg width="22" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="6.4" y="2.4" width="11.2" height="19.2" rx="5.6" stroke="${baseFg}" stroke-width="1.85"/>
+        <line x1="9.4" y1="9.3" x2="14.6" y2="9.3" stroke="${baseFg}" stroke-width="1.7" stroke-linecap="round"/>
+        <line x1="9.4" y1="12" x2="14.6" y2="12" stroke="${baseFg}" stroke-width="1.7" stroke-linecap="round"/>
+        <line x1="9.4" y1="14.7" x2="14.6" y2="14.7" stroke="${baseFg}" stroke-width="1.7" stroke-linecap="round"/>
+      </svg>`;
+    }
+
+    let inner = '';
+    if (btn === 'confirm') {
+      // Croix
+      inner = `<path d="M8.3 8.3L15.7 15.7M15.7 8.3L8.3 15.7" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round"/>`;
+    } else if (btn === 'cancel') {
+      // Rond (double cercle concentrique)
+      inner = `<circle cx="12" cy="12" r="5.5" stroke="${stroke}" stroke-width="1.85"/>`;
+    } else if (btn === 'west') {
+      // Carré
+      inner = `<rect x="7.4" y="7.4" width="9.2" height="9.2" rx="0.8" stroke="${stroke}" stroke-width="1.85"/>`;
+    } else if (btn === 'north') {
+      // Triangle
+      inner = `<polygon points="12,6.5 16.9,15.3 7.1,15.3" stroke="${stroke}" stroke-width="1.85" stroke-linejoin="round"/>`;
+    }
+
+    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.6" stroke="${stroke}" stroke-width="1.85"/>
+      ${inner}
+    </svg>`;
+  }
+
+  function parseStyleSpec(mode, detectedBrand) {
+    if (mode === 'playstation') return { family: 'playstation', colored: false, label: 'PlayStation' };
+    if (mode === 'playstation_color') return { family: 'playstation', colored: true, label: 'PlayStation · Couleur' };
+    if (mode === 'xbox_color') return { family: 'xbox', colored: true, label: 'Xbox · Couleur' };
+    if (mode === 'xbox') return { family: 'xbox', colored: false, label: 'Xbox' };
+    const fam = detectedBrand === 'playstation' ? 'playstation' : 'xbox';
+    return {
+      family: fam,
+      colored: mode === 'auto_color',
+      label: fam === 'playstation' ? 'Auto (PS)' : 'Auto (Xbox)'
+    };
+  }
+
+  window.VesperGlyphs = {
+    render(family, btn, onLight, colored) {
+      return family === 'playstation'
+        ? playstationIcon(btn, Boolean(onLight), Boolean(colored))
+        : xboxIcon(btn, Boolean(onLight), Boolean(colored));
+    },
+    applyAll(configuredMode, detectedBrand) {
+      const spec = parseStyleSpec(configuredMode, detectedBrand);
+      document.querySelectorAll('[data-pad-btn]').forEach((el) => {
+        const btn = el.getAttribute('data-pad-btn');
+        const onLight = el.getAttribute('data-pad-theme') === 'on-light';
+        el.innerHTML = this.render(spec.family, btn, onLight, spec.colored);
+      });
+
+      const topGlyph = document.getElementById('topPadGlyph');
+      if (topGlyph) {
+        topGlyph.innerHTML = this.render(spec.family, 'confirm', false, spec.colored);
+      }
+
+      const topLabel = document.getElementById('topPadLabel');
+      if (topLabel) {
+        topLabel.textContent = spec.label;
+      }
+    }
+  };
+})();
