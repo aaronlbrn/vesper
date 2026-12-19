@@ -849,7 +849,7 @@
       },
       {
         label: 'Arrêt',
-        sub: 'Veille, éteindre, quitter',
+        sub: 'Veille, quitter',
         keepOpen: true,
         run: () => showQuickPage('power')
       }
@@ -2452,15 +2452,13 @@
         <h2 class="setup-title" style="margin-top: 0;">${escapeHtml(cm.title)}</h2>
         <p class="setup-sub">${escapeHtml(cm.message)}</p>
       </div>
-      <div class="modal-footer" style="margin-top: 1rem;">
-        ${padHintsHtml([['confirm', 'Valider'], ['cancel', 'Annuler']])}
+      <div class="modal-footer" style="margin-top: 1rem; justify-content: flex-end;">
         <div class="modal-footer-actions">
           <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel">Annuler</button>
           <button type="button" class="btn-danger ${cm.focusIndex === 1 ? 'focused-row' : ''}" id="btnConfirmOk">${escapeHtml(cm.confirmLabel)}</button>
         </div>
       </div>
     `;
-    refreshGlyphs();
     document.getElementById('btnConfirmCancel').onclick = closeConfirmModal;
     document.getElementById('btnConfirmOk').onclick = async () => {
       const fn = cm.onConfirm;

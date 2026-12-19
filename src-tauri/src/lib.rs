@@ -9,12 +9,14 @@ pub mod hardware;
 pub mod hotkeys;
 pub mod official;
 pub mod playstation;
+pub mod power;
 pub mod running_game;
 pub mod settings;
 pub mod stores;
 pub mod switcher;
 pub mod tray;
 pub mod tv_watch;
+pub mod volume;
 
 use covers::{
     apply_chosen_artwork, list_sgdb_artworks_for_game, ArtKind, CoverReadyEvent, SgdbChoicesPayload,
@@ -420,6 +422,44 @@ async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+#[tauri::command]
+fn pad_battery() -> Option<playstation::PadBattery> {
+    playstation::battery()
+}
+
+#[tauri::command(async)]
+fn get_volume() -> Result<volume::VolumeState, String> {
+    volume::current()
+}
+
+#[tauri::command(async)]
+fn change_volume(delta: i32) -> Result<volume::VolumeState, String> {
+    volume::change(delta)
+}
+
+#[tauri::command(async)]
+fn toggle_mute() -> Result<volume::VolumeState, String> {
+    volume::toggle_mute()
+}
+
+/// Sleep or shutdown. The desk is given back first, so that the PC wakes up on its own screens.
+#[tauri::command]
+async fn power_action(action: String, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let run = match action.as_str() {
+            "sleep" => power::sleep,
+            "shut_down" => power::shut_down,
+            _ => return Err("Action inconnue".to_string()),
+        };
+        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+            restore_desktop_internal(&app, false)?;
+        }
+        run()
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 /// The desk is given back first; if that fails Vesper stays open, so that it can be tried again.
 #[tauri::command]
 async fn quit_vesper(app: AppHandle) -> Result<(), String> {
@@ -727,6 +767,11 @@ fn apply_tv_change(app: &AppHandle, change: TvChange) {
             tell(notes);
         }
         Err(err) => {
+            if !state.tv_mode_active.load(Ordering::SeqCst) {
+                if let Some(win) = app.get_webview_window("tv") {
+                    let _ = win.set_fullscreen(false);
+                }
+            }
             tell(Vec::new());
             emit_tv_error(app, &err);
         }
@@ -1842,6 +1887,11 @@ pub fn run() {
             resumable_game,
             resume_game,
             close_game,
+            pad_battery,
+            get_volume,
+            change_volume,
+            toggle_mute,
+            power_action,
             quit_vesper,
             save_game_tv_override,
             activate_tv_mode,

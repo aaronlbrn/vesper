@@ -66,6 +66,18 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 À tester en vrai : bouton PS pendant un jeu (retour à Vesper, puis « Reprendre »), lisibilité sur la télé.
 
+## Fiabilité et confort à la manette ✅ (compilé, à tester en vrai)
+
+- Bouton PS en appui court ; en mode Télé il ouvre le menu rapide au lieu de refaire la bascule (`gamepad.rs`).
+- Réglages de la télé appliqués tout de suite ; l'image attend la fermeture du jeu (`schedule_tv_change`).
+- Télé débranchée ou éteinte : retour au Bureau après 9 s, 40 s après une veille du PC (`tv_watch.rs`).
+- Suivi des jeux : 7 s de marge à la fermeture, utilitaires ignorés, vraie fenêtre du jeu retrouvée (`running_game.rs`).
+- Menu rapide : volume, fermer le jeu, veille et arrêt du PC, batterie de la manette.
+- Clavier à l'écran (`keyboard.js`), L1 / R1 entre Jeux et Bibliothèque, restauration du Bureau à la manette.
+- Images servies par `vesper-art` au lieu du base64, recherche des jeux en arrière-plan au démarrage.
+
+À tester en vrai : télé éteinte en pleine partie (beaucoup de télés en veille restent « branchées » pour Windows), fermeture d'un jeu, veille du PC, batterie en Bluetooth (la manette ne la donne pas toujours).
+
 ## Idées suivantes
 
 - **Émulateurs** (3DS, etc.) : un connecteur par émulateur, à partir des dossiers de jeux choisis.
