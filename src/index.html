@@ -34,8 +34,9 @@
         </button>
         <button type="button" class="header-btn" id="btnAddGame" title="Ajouter un jeu sans lanceur, analyser un dossier ou gérer les jeux masqués">
           + Ajouter un jeu
+          <span id="addGameBadge" class="count-badge mono" hidden></span>
         </button>
-        <button type="button" class="header-btn" id="btnRescan" title="Rechercher les jeux installés (Steam, Epic, Xbox, GOG)">
+        <button type="button" class="header-btn" id="btnRescan" title="Rechercher les jeux installés dans toutes vos boutiques">
           Actualiser
         </button>
         <button type="button" class="header-btn mono" id="btnFullscreen" title="Basculer en plein écran Télé (F11)">
@@ -85,16 +86,18 @@
       <div class="rail-head">
         <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
           <span class="bumper-hint" data-pad-btn="lb"></span>
-          <button type="button" class="store-tab active" data-filter="recent">Récents (6)</button>
-          <button type="button" class="store-tab" data-filter="all">Tous</button>
-          <button type="button" class="store-tab" data-filter="steam">Steam</button>
-          <button type="button" class="store-tab" data-filter="epic">Epic Games</button>
-          <button type="button" class="store-tab" data-filter="xbox">Xbox</button>
-          <button type="button" class="store-tab" data-filter="gog">GOG</button>
-          <button type="button" class="store-tab" data-filter="manual">Ajoutés</button>
+          <!-- Onglets créés par app.js : seules les boutiques qui ont des jeux apparaissent -->
+          <div id="storeTabList" class="store-tab-list"></div>
           <span class="bumper-hint" data-pad-btn="rb"></span>
         </div>
-        <span id="railPos" class="rail-count mono">0 / 0</span>
+        <div class="rail-tools">
+          <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
+          <div class="view-toggle" role="group" aria-label="Affichage des jeux">
+            <button type="button" class="store-tab" data-view="rail" title="Une seule ligne (G)">Rail</button>
+            <button type="button" class="store-tab" data-view="grid" title="Tous les jeux sur plusieurs lignes (G)">Grille</button>
+          </div>
+          <span id="railPos" class="rail-count mono">0 / 0</span>
+        </div>
       </div>
 
       <div id="gameRail" class="game-rail fit-seven" role="listbox" aria-label="Sélectionner un jeu"></div>

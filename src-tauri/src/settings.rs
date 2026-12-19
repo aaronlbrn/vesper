@@ -42,6 +42,9 @@ pub struct GlobalTvProfile {
     /// Wake Vesper & switch to TV when pressing Xbox Guide / PS button in the background
     #[serde(default = "default_true")]
     pub guide_wake_enabled: bool,
+    /// Ctrl+Alt+T (to the TV) and Ctrl+Alt+B (back to the desk) work from any application
+    #[serde(default = "default_true")]
+    pub global_hotkeys_enabled: bool,
     /// Start Vesper silently in the Windows tray at login
     #[serde(default)]
     pub start_with_windows: bool,
@@ -81,6 +84,7 @@ impl Default for GlobalTvProfile {
             steamgriddb_api_key: None,
             setup_completed: false,
             guide_wake_enabled: true,
+            global_hotkeys_enabled: true,
             start_with_windows: false,
             desktop_launch_mode: default_desktop_launch_mode(),
             profile_version: PROFILE_VERSION,
@@ -139,7 +143,18 @@ pub struct PersistedState {
     #[serde(default)]
     pub hidden_game_ids: Vec<String>,
     #[serde(default)]
+    pub favorite_game_ids: Vec<String>,
+    #[serde(default)]
     pub watched_folders: Vec<String>,
+}
+
+impl PersistedState {
+    pub fn set_favorite(&mut self, game_id: &str, favorite: bool) {
+        self.favorite_game_ids.retain(|id| id != game_id);
+        if favorite {
+            self.favorite_game_ids.push(game_id.to_string());
+        }
+    }
 }
 
 /// Version 0 stored the TV as a GDI name (`\\.\DISPLAY3`), which does not identify a screen, could not
@@ -304,6 +319,7 @@ mod tests {
         assert!(parsed.global_profile.mute_notifications);
         assert!(parsed.global_profile.guide_wake_enabled);
         assert_eq!(parsed.global_profile.desktop_launch_mode, "ask");
+        assert!(parsed.global_profile.global_hotkeys_enabled);
         assert_eq!(
             parsed
                 .game_overrides
@@ -313,6 +329,7 @@ mod tests {
         );
         assert!(parsed.manual_games.is_empty());
         assert!(parsed.hidden_game_ids.is_empty());
+        assert!(parsed.favorite_game_ids.is_empty());
         assert!(parsed.watched_folders.is_empty());
     }
 
@@ -331,12 +348,17 @@ mod tests {
         });
         state.hidden_game_ids.push("steam:999".to_string());
         state.watched_folders.push(r"D:\Jeux".to_string());
+        state.set_favorite("steam:1", true);
+        state.set_favorite("epic:2", true);
+        state.set_favorite("steam:1", true);
+        state.set_favorite("epic:2", false);
 
         save_state_to_path(&path, &state).expect("save to temp dir");
         let loaded = load_state_from_path(&path);
 
         assert_eq!(loaded.manual_games, state.manual_games);
         assert_eq!(loaded.hidden_game_ids, vec!["steam:999".to_string()]);
+        assert_eq!(loaded.favorite_game_ids, vec!["steam:1".to_string()]);
         assert_eq!(loaded.watched_folders, vec![r"D:\Jeux".to_string()]);
 
         if let Some(dir) = path.parent() {

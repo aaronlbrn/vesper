@@ -3,7 +3,7 @@
 use crate::displays::wait_until;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use windows::Win32::Media::Audio::{
@@ -21,6 +21,20 @@ pub const TV_AUTO: &str = "tv_auto";
 /// Bumped by every switch, so that a late background retry never overrides a newer choice.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static SWITCH_LOCK: Mutex<()> = Mutex::new(());
+
+/// Result of a search that went on after the switch to the TV was already reported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LateSwitch {
+    pub ok: bool,
+    pub message: String,
+}
+
+static LATE_LISTENER: OnceLock<Box<dyn Fn(LateSwitch) + Send + Sync>> = OnceLock::new();
+
+/// Sets who is told about late results (the interface). Called once, at startup.
+pub fn on_late_switch(listener: impl Fn(LateSwitch) + Send + Sync + 'static) {
+    let _ = LATE_LISTENER.set(Box::new(listener));
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DefaultOutputs {
@@ -160,30 +174,61 @@ fn attempt(generation: u64, wanted: &Wanted) -> Option<Result<String, String>> {
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SearchEnd {
+    Switched(String),
+    /// A newer switch took over: nothing to say about this one.
+    Superseded,
+    /// Reason of the last failure.
+    TimedOut(String),
+}
+
+/// Retries until the output is there, a newer switch takes over, or the time is up.
+fn search(
+    timeout: Duration,
+    mut attempt: impl FnMut() -> Option<Result<String, String>>,
+) -> SearchEnd {
+    let mut end = SearchEnd::Superseded;
+    wait_until(timeout, || {
+        end = match attempt() {
+            Some(Ok(name)) => SearchEnd::Switched(name),
+            Some(Err(reason)) => SearchEnd::TimedOut(reason),
+            None => SearchEnd::Superseded,
+        };
+        !matches!(end, SearchEnd::TimedOut(_))
+    });
+    end
+}
+
+fn late_switch(end: SearchEnd) -> Option<LateSwitch> {
+    match end {
+        SearchEnd::Switched(name) => Some(LateSwitch {
+            ok: true,
+            message: format!("Son de la télé activé : {name}"),
+        }),
+        SearchEnd::TimedOut(reason) => Some(LateSwitch {
+            ok: false,
+            message: format!("Le son n’est pas passé sur la télé : {reason}"),
+        }),
+        SearchEnd::Superseded => None,
+    }
+}
+
 /// Switches to the TV sound. HDMI outputs often appear a few seconds after the picture, so after a short
 /// wait the search goes on in the background instead of delaying the display of Vesper.
 pub fn switch_to_tv(wanted: Wanted) -> String {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let mut found = None;
-    let finished = wait_until(Duration::from_millis(1500), || {
-        match attempt(generation, &wanted) {
-            Some(Ok(name)) => {
-                found = Some(name);
-                true
-            }
-            Some(Err(_)) => false,
-            None => true,
-        }
-    });
-    if let Some(name) = found {
-        return format!("Son : {name}");
-    }
-    if !finished {
-        thread::spawn(move || {
-            wait_until(Duration::from_secs(30), || {
-                !matches!(attempt(generation, &wanted), Some(Err(_)))
+    match search(Duration::from_millis(1500), || attempt(generation, &wanted)) {
+        SearchEnd::Switched(name) => return format!("Son : {name}"),
+        SearchEnd::Superseded => {}
+        SearchEnd::TimedOut(_) => {
+            thread::spawn(move || {
+                let end = search(Duration::from_secs(30), || attempt(generation, &wanted));
+                if let (Some(late), Some(tell)) = (late_switch(end), LATE_LISTENER.get()) {
+                    tell(late);
+                }
             });
-        });
+        }
     }
     "Son : en attente de la sortie de la télé".to_string()
 }
@@ -274,6 +319,28 @@ mod tests {
         assert!(by_name("LG").is_none());
         assert!(by_name("").is_none());
         assert_eq!(find_endpoint(&list, &Wanted::Id("R".into())).unwrap().id, "r");
+    }
+
+    #[test]
+    fn late_searches_report_success_and_failure_but_not_replacement() {
+        let mut tries = 0;
+        let end = search(Duration::from_secs(5), || {
+            tries += 1;
+            Some(if tries < 3 {
+                Err("sortie audio absente".to_string())
+            } else {
+                Ok("HISENSE".to_string())
+            })
+        });
+        assert_eq!(tries, 3);
+        let late = late_switch(end).unwrap();
+        assert!(late.ok && late.message.contains("HISENSE"));
+
+        let end = search(Duration::ZERO, || Some(Err("sortie audio absente".to_string())));
+        let late = late_switch(end).unwrap();
+        assert!(!late.ok && late.message.contains("sortie audio absente"));
+
+        assert_eq!(late_switch(search(Duration::from_secs(5), || None)), None);
     }
 
     #[test]

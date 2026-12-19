@@ -6,7 +6,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## En cours
 
-*(Aucune tâche en cours — Lots 4 et 5 terminés et compilés)*
+*(Aucune tâche en cours — Lots 4, 5 et 6 terminés et compilés en release)*
 
 ## Prochaines étapes
 
@@ -16,6 +16,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 ## Attend l'utilisateur
 
 - 🙋 **Tester le Lot 4 avec la vraie télé** (allumée, puis en veille) : Bureau → Télé, son sur la télé, puis retour au Bureau et vérification de la position des écrans.
+- 🙋 **Tester le Lot 6** : lancer un jeu depuis le Bureau (modale Télé / Bureau), lancer depuis la Télé (direct sans question), tester la recherche (`/`), les favoris, la vue grille (`G`), les raccourcis `Ctrl+Alt+T` / `Ctrl+Alt+B` et les nouveaux launchers.
 - 🙋 **Tester le Lot 5** : ajouter un jeu à la main, analyser un dossier, lancer et fermer un jeu depuis la télé, fermer Vesper avec la croix en mode Télé.
 - 🙋 **Tester le Lot 3** :
   1. Lancer [lancer_vesper.bat](lancer_vesper.bat), puis fermer la fenêtre (`×`) ou appuyer sur `B` / `○` : Vesper se met en veille dans la barre des tâches Windows (icône près de l'horloge).
@@ -24,6 +25,12 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Lot 6 — Choix Bureau/Télé au lancement, nouveaux launchers, navigation & raccourcis globaux (19/12)** :
+  - **Lancement Bureau / Télé** ([lib.rs](src-tauri/src/lib.rs), [app.js](src/js/app.js)) : depuis le Bureau, modale manette/clavier/souris pour choisir *Télé* ou *Bureau* (aucune question si déjà en mode Télé) ; bascule + profil par jeu en une seule passe ; préférence configurable dans *Profil Télé & Boutons*.
+  - **Nouveaux launchers & dossiers surveillés** ([stores/mod.rs](src-tauri/src/stores/mod.rs)) : détection EA App, Ubisoft Connect, Battle.net, Riot Client et Rockstar Games Launcher (sans doublons) ; détection en arrière-plan des nouveaux jeux dans les dossiers surveillés avec badge sur `+ Ajouter un jeu`.
+  - **Navigation** ([app.js](src/js/app.js), [index.html](src/index.html)) : recherche instantanée (`/` ou `Ctrl+F`), favoris épinglables, vue **Rail / Grille** (`G`, navigable en 2D à la manette).
+  - **Audio, matériel & raccourcis globaux** ([audio.rs](src-tauri/src/audio.rs), [hotkeys.rs](src-tauri/src/hotkeys.rs)) : notification différée quand la sortie HDMI apparaît ou expire, rafraîchissement à chaud du matériel à l'ouverture des réglages, raccourcis `Ctrl+Alt+T` / `Ctrl+Alt+B`.
+  - **Release** : compilé en `--release` (`64` tests OK, aucun avertissement).
 - ✅ **Lot 5 — Allers-retours fluides & jeux ajoutés à la main (19/12)** :
   - **Allers-retours** ([lib.rs](src-tauri/src/lib.rs)) : la croix rend le bureau, une seule instance, bascule sans figer la fenêtre, plus de bascule surprise depuis le bureau, surveillance du jeu pendant 10 minutes au démarrage.
   - **Jeux sans launcher** ([manual.rs](src-tauri/src/stores/manual.rs)) : ajout d'un `.exe` ou `.lnk`, dossiers surveillés avec validation, jeux masqués, onglet « Ajoutés ».

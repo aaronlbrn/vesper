@@ -1,11 +1,18 @@
+pub mod battlenet;
+pub mod ea;
 pub mod epic;
 pub mod gog;
+mod launcher_common;
 pub mod manual;
 pub mod playnite;
+pub mod riot;
+pub mod rockstar;
 pub mod steam;
+pub mod ubisoft;
 pub mod xbox;
 
 use crate::settings::ManualGameEntry;
+use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -81,6 +88,12 @@ pub fn registered_connectors() -> Vec<Box<dyn StoreConnector>> {
         Box::new(epic::EpicConnector),
         Box::new(xbox::XboxConnector),
         Box::new(gog::GogConnector),
+        // After the shops above, which also sell games using these launchers: see `drop_resold_games`.
+        Box::new(ea::EaConnector),
+        Box::new(ubisoft::UbisoftConnector),
+        Box::new(battlenet::BattleNetConnector),
+        Box::new(riot::RiotConnector),
+        Box::new(rockstar::RockstarConnector),
     ]
 }
 
@@ -140,6 +153,19 @@ pub fn apply_hidden_ids(library: &mut LibraryPayload, hidden_game_ids: &[String]
     recompute_store_summaries(library);
 }
 
+/// A game bought on Steam or Epic may also be known by its publisher's launcher (EA, Ubisoft, Riot…).
+/// Only the copy of the shop scanned first is kept, as it knows how to start the game.
+fn drop_resold_games(detected: &mut Vec<DetectedGame>, already_found: &[DetectedGame]) {
+    detected.retain(|game| {
+        let dir = normalize_windows_path(&game.install_dir);
+        dir.is_empty()
+            || !already_found.iter().any(|other| {
+                normalize_windows_path(&other.install_dir) == dir
+                    || process_path_matches_folder(&dir, &other.install_dir)
+            })
+    });
+}
+
 pub fn scan_all_stores(
     local_last_played: &HashMap<String, u64>,
     custom_playnite_path: Option<&str>,
@@ -155,6 +181,9 @@ pub fn scan_all_stores(
 
     for connector in connectors {
         let mut detected = connector.scan();
+        if connector.id() != "manual" {
+            drop_resold_games(&mut detected, &all_games);
+        }
 
         for game in &mut detected {
             game.hidden = hidden_set.contains(game.id.as_str());
@@ -348,6 +377,8 @@ fn is_allowed_uri(uri: &str) -> bool {
         || lower.starts_with("goggalaxy://")
         || lower.starts_with("ms-xbl-")
         || lower.starts_with("shell:appsfolder\\")
+        || lower.starts_with("origin2://game/launch?")
+        || lower.starts_with("uplay://launch/")
 }
 
 pub fn path_mtime_unix(path: &Path) -> u64 {
@@ -537,6 +568,58 @@ mod tests {
         assert!(lib.games.iter().all(|g| !g.hidden));
         assert_eq!(lib.stores[0].count, 2);
         assert_eq!(lib.stores[1].count, 1);
+    }
+
+    #[test]
+    fn only_launch_uris_of_known_stores_are_allowed() {
+        for uri in [
+            "steam://rungameid/1",
+            "origin2://game/launch?offerIds=16425884",
+            "uplay://launch/6100/0",
+        ] {
+            assert!(is_allowed_uri(uri), "{uri}");
+        }
+        for uri in [
+            "uplay://uninstall/6100",
+            "origin2://library/open",
+            "https://x.test",
+            "cmd.exe",
+        ] {
+            assert!(!is_allowed_uri(uri), "{uri}");
+        }
+    }
+
+    #[test]
+    fn games_resold_by_another_shop_are_listed_once() {
+        let at = |id: &str, dir: &str| DetectedGame {
+            install_dir: dir.to_string(),
+            ..sample_game(id, "x", "X", id)
+        };
+        let found = [
+            at("epic:valorant", r"A:\Epic Games\VALORANT"),
+            at("steam:unknown_dir", ""),
+        ];
+        let mut detected = vec![
+            at(
+                "riot:valorant.live",
+                r"A:\Epic Games\VALORANT\Riot Games\VALORANT\live",
+            ),
+            at("ea:1", r"a:\epic games\valorant\"),
+            at("ea:2", r"A:\Epic Games\VALORANT 2"),
+            at("ea:3", ""),
+        ];
+        drop_resold_games(&mut detected, &found);
+        let ids: Vec<&str> = detected.iter().map(|g| g.id.as_str()).collect();
+        assert_eq!(ids, ["ea:2", "ea:3"]);
+    }
+
+    #[test]
+    #[ignore = "reads the launchers installed on this PC; read-only"]
+    fn real_installed_games() {
+        let lib = scan_all_stores(&HashMap::new(), None, &[], &[]);
+        for g in &lib.games {
+            println!("{} | {} | {} | {:?}", g.id, g.title, g.install_dir, g.launch_target);
+        }
     }
 
     #[test]

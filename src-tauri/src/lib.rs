@@ -4,6 +4,7 @@ pub mod covers;
 pub mod displays;
 pub mod gamepad;
 pub mod hardware;
+pub mod hotkeys;
 pub mod playstation;
 pub mod settings;
 pub mod stores;
@@ -17,11 +18,11 @@ use settings::{
     load_state, save_state, GameTvOverride, GlobalTvProfile, ManualGameEntry, PersistedState,
 };
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use stores::manual::{
-    choose_watch_target, generate_manual_game_id, is_lnk_path, manual_entry_to_detected_game,
+    choose_watch_target, find_watched_candidates, generate_manual_game_id, is_lnk_path, manual_entry_to_detected_game,
     resolve_lnk_shortcut, scan_folder_for_candidates, suggest_title_from_path,
     validate_manual_game_input, validate_watched_folder, FolderScanResult, ManualGameInput,
     PickedGameFile,
@@ -52,6 +53,7 @@ pub struct BootstrapPayload {
     pub hardware: HardwareSnapshot,
     pub settings: PersistedState,
     pub tv_status: TvModeStatus,
+    pub hotkey_warning: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -313,6 +315,42 @@ pub fn return_to_tv_home_internal(app: &AppHandle, game_title: &str) -> Result<T
     }
 }
 
+/// Looks for new games in the watched folders, without delaying the caller, and tells the interface.
+fn spawn_watched_candidates_scan(app: &AppHandle) {
+    /// Only the latest scan is reported: an older one may not know the games added since.
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+
+    let scan = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        lower_thread_priority();
+        let state = app.state::<AppState>();
+        let folders = match state.persisted.lock() {
+            Ok(persisted) => persisted.watched_folders.clone(),
+            Err(_) => return,
+        };
+        let known_games = match state.library.lock() {
+            Ok(library) => library.games.clone(),
+            Err(_) => return,
+        };
+        let found = find_watched_candidates(&folders, &known_games);
+        if LATEST.load(Ordering::SeqCst) == scan {
+            let _ = app.emit("vesper://watched-candidates", found);
+        }
+    });
+}
+
+/// Disk and processor are given to everything else first.
+fn lower_thread_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
+}
+
 #[tauri::command]
 async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -330,6 +368,7 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
             .map_err(|_| "Library lock poisoned".to_string())?
             .clone();
         let hardware = probe_hardware();
+        spawn_watched_candidates_scan(&app);
 
         covers::spawn_missing_covers_fetcher(
             app.clone(),
@@ -342,6 +381,7 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
             library,
             hardware,
             tv_status: current_tv_status(&state, Vec::new()),
+            hotkey_warning: hotkeys::warning(),
             settings: persisted,
         })
     })
@@ -376,6 +416,7 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
         }
 
         let hardware = probe_hardware();
+        spawn_watched_candidates_scan(&app);
 
         covers::spawn_missing_covers_fetcher(
             app.clone(),
@@ -388,11 +429,20 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
             library: fresh_lib,
             hardware,
             tv_status: current_tv_status(&state, Vec::new()),
+            hotkey_warning: hotkeys::warning(),
             settings: persisted,
         })
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Screens and sound outputs as they are now, e.g. after the TV was plugged in or turned on.
+#[tauri::command]
+async fn refresh_hardware() -> Result<HardwareSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(probe_hardware)
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))
 }
 
 #[tauri::command]
@@ -411,6 +461,7 @@ fn save_global_profile(
 
     guard.global_profile = profile;
     save_state(&guard)?;
+    hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
     Ok(guard.clone())
 }
 
@@ -939,6 +990,7 @@ async fn add_manual_games_batch(
             recompute_store_summaries(&mut lib);
             lib.clone()
         };
+        spawn_watched_candidates_scan(&app);
 
         covers::spawn_missing_covers_fetcher(
             app.clone(),
@@ -1015,6 +1067,7 @@ async fn update_manual_game(
             recompute_store_summaries(&mut lib);
             lib.clone()
         };
+        spawn_watched_candidates_scan(&app);
 
         covers::spawn_missing_covers_fetcher(
             app.clone(),
@@ -1052,6 +1105,7 @@ async fn remove_manual_game(
             }
             persisted.game_overrides.remove(&id);
             persisted.hidden_game_ids.retain(|hid| hid != &id);
+            persisted.set_favorite(&id, false);
             persisted.local_last_played.remove(&id);
             save_state(&persisted)?;
             persisted.clone()
@@ -1066,6 +1120,7 @@ async fn remove_manual_game(
             recompute_store_summaries(&mut lib);
             lib.clone()
         };
+        spawn_watched_candidates_scan(&app);
 
         Ok(LibrarySettingsUpdate {
             library: updated_library,
@@ -1120,6 +1175,21 @@ async fn set_game_hidden(
 }
 
 #[tauri::command]
+fn set_game_favorite(
+    game_id: String,
+    favorite: bool,
+    state: State<'_, AppState>,
+) -> Result<PersistedState, String> {
+    let mut guard = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?;
+    guard.set_favorite(&game_id, favorite);
+    save_state(&guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
 async fn unhide_all_games(app: AppHandle) -> Result<LibrarySettingsUpdate, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -1169,6 +1239,7 @@ async fn add_watched_folder(folder: String, app: AppHandle) -> Result<PersistedS
         if !exists {
             persisted.watched_folders.push(valid_folder);
             save_state(&persisted)?;
+            spawn_watched_candidates_scan(&app);
         }
         Ok(persisted.clone())
     })
@@ -1190,6 +1261,7 @@ async fn remove_watched_folder(folder: String, app: AppHandle) -> Result<Persist
             .watched_folders
             .retain(|f| normalize_windows_path(f) != norm_target);
         save_state(&persisted)?;
+        spawn_watched_candidates_scan(&app);
         Ok(persisted.clone())
     })
     .await
@@ -1241,6 +1313,7 @@ pub fn run() {
         &persisted.hidden_game_ids,
     );
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
+    let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -1269,6 +1342,11 @@ pub fn run() {
                 }
             }
             gamepad::spawn_gamepad_listener(app.handle().clone());
+            hotkeys::start(app.handle().clone(), hotkeys_enabled);
+            let audio_app = app.handle().clone();
+            audio::on_late_switch(move |late| {
+                let _ = audio_app.emit("vesper://tv-audio", late);
+            });
             let state = app.state::<AppState>();
             covers::spawn_missing_covers_fetcher(
                 app.handle().clone(),
@@ -1296,6 +1374,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_bootstrap_state,
             rescan_library,
+            refresh_hardware,
             save_global_profile,
             save_steamgriddb_key,
             list_sgdb_artworks,
@@ -1314,6 +1393,7 @@ pub fn run() {
             update_manual_game,
             remove_manual_game,
             set_game_hidden,
+            set_game_favorite,
             unhide_all_games,
             add_watched_folder,
             remove_watched_folder,
