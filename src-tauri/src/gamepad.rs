@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -66,8 +67,71 @@ impl PadButtons {
             || self.guide
     }
 
-    fn wake_triggered(&self) -> bool {
-        self.guide || (self.lb && self.rb && self.menu)
+    /// Stands in for the Guide / PS button on controllers that do not report it
+    fn wake_combo(&self) -> bool {
+        self.lb && self.rb && self.menu
+    }
+
+    fn any_besides_guide(&self) -> bool {
+        PadButtons {
+            guide: false,
+            ..self.clone()
+        }
+        .any_pressed()
+    }
+}
+
+/// A longer press belongs to the controller: that is how it is turned off.
+const GUIDE_TAP: Duration = Duration::from_millis(600);
+
+/// Recognises a short press of the Guide / PS button alone.
+#[derive(Default)]
+struct GuideTap {
+    /// Start of the press, and whether no other button joined it
+    press: Option<(Instant, bool)>,
+}
+
+impl GuideTap {
+    /// Returns true once, when the button is released after a short press.
+    fn update(&mut self, pad: &PadButtons, now: Instant) -> bool {
+        if !pad.connected {
+            self.press = None;
+            return false;
+        }
+        if pad.guide {
+            let (since, alone) = self.press.unwrap_or((now, true));
+            self.press = Some((since, alone && !pad.any_besides_guide()));
+            return false;
+        }
+        self.press
+            .take()
+            .is_some_and(|(since, alone)| alone && now - since <= GUIDE_TAP)
+    }
+}
+
+static PLAYSTATION_LAST: AtomicBool = AtomicBool::new(false);
+
+/// Brand of the controller last seen, for the icons shown at startup. `None` before any controller.
+pub fn current_brand() -> Option<&'static str> {
+    SEEN.load(Ordering::Relaxed).then(|| {
+        if PLAYSTATION_LAST.load(Ordering::Relaxed) {
+            "playstation"
+        } else {
+            "xbox"
+        }
+    })
+}
+
+static SEEN: AtomicBool = AtomicBool::new(false);
+
+/// Windows ignores controllers when it decides to turn the screen off.
+fn keep_screen_awake() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Power::{
+            SetThreadExecutionState, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+        };
+        SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
     }
 }
 
@@ -86,7 +150,9 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
         let mut last_brand = "";
         let mut dir_hold_start: Option<(&'static str, Instant)> = None;
         let mut last_repeat = Instant::now();
-        let mut last_wake = Instant::now() - Duration::from_secs(10);
+        let mut last_wake: Option<Instant> = None;
+        let mut last_awake: Option<Instant> = None;
+        let mut guide_tap = GuideTap::default();
 
         loop {
             let fg = is_vesper_foreground();
@@ -96,32 +162,45 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
             let cur = poll_all_controllers();
             let brand = if cur.brand.is_empty() { "xbox" } else { cur.brand };
 
+            let guide_tapped = guide_tap.update(&cur, Instant::now());
+            if cur.connected && (cur.any_pressed() || !prev.connected) {
+                PLAYSTATION_LAST.store(brand == "playstation", Ordering::Relaxed);
+                SEEN.store(true, Ordering::Relaxed);
+            }
+
+            let state = app.state::<crate::AppState>();
+            let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
+            if (fg || tv_active)
+                && cur.any_pressed()
+                && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
+            {
+                last_awake = Some(Instant::now());
+                keep_screen_awake();
+            }
+
             if !fg {
-                // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake
-                let state = app.state::<crate::AppState>();
-                let game_running = state.watchdog.is_game_running();
-                // During a game LB+RB+Menu belongs to the game: only the Guide / PS button counts
-                let woken = |pad: &PadButtons| {
-                    if game_running {
-                        pad.guide
-                    } else {
-                        pad.wake_triggered()
-                    }
-                };
-                if woken(&cur) && !woken(&prev) && last_wake.elapsed() >= Duration::from_secs(2) {
-                    let wake_enabled = state
+                // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake.
+                // During a game LB+RB+Menu belongs to the game.
+                let combo = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle
+                    && cur.wake_combo()
+                    && !prev.wake_combo();
+                if (guide_tapped || combo)
+                    && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+                {
+                    last_wake = Some(Instant::now());
+                    if tv_active {
+                        crate::open_quick_menu(&app);
+                    } else if state
                         .persisted
                         .lock()
                         .map(|p| p.global_profile.guide_wake_enabled)
-                        .unwrap_or(true);
-
-                    if wake_enabled {
-                        last_wake = Instant::now();
-                        if game_running {
-                            crate::show_over_game(&app);
-                        } else {
+                        .unwrap_or(true)
+                    {
+                        // Takes seconds: the controller must still be read meanwhile
+                        let app = app.clone();
+                        thread::spawn(move || {
                             let _ = crate::activate_tv_mode_internal(&app);
-                        }
+                        });
                     }
                 }
                 prev = cur;
@@ -129,7 +208,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 continue;
             }
 
-            if cur.connected && (brand != last_brand && cur.any_pressed()) {
+            if cur.connected && brand != last_brand && (cur.any_pressed() || !prev.connected) {
                 last_brand = brand;
                 let _ = app.emit(
                     "vesper://pad",
@@ -148,7 +227,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 ("lb", cur.lb, prev.lb),
                 ("rb", cur.rb, prev.rb),
                 ("menu", cur.menu, prev.menu),
-                ("guide", cur.guide, prev.guide),
+                ("guide", guide_tapped, false),
             ];
 
             for (name, now_on, was_on) in actions {
@@ -230,7 +309,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
 }
 
 #[cfg(windows)]
-fn is_vesper_foreground() -> bool {
+pub(crate) fn is_vesper_foreground() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -244,7 +323,7 @@ fn is_vesper_foreground() -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_vesper_foreground() -> bool {
+pub(crate) fn is_vesper_foreground() -> bool {
     true
 }
 
@@ -568,4 +647,44 @@ fn poll_winmm() -> PadButtons {
         out.down |= info.dwYpos > 49500;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pad(guide: bool, other: bool) -> PadButtons {
+        PadButtons {
+            connected: true,
+            guide,
+            lb: other,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_a_short_press_of_the_guide_button_alone_counts() {
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+
+        let mut tap = GuideTap::default();
+        assert!(!tap.update(&pad(true, false), at(0)));
+        assert!(!tap.update(&pad(true, false), at(200)));
+        assert!(tap.update(&pad(false, false), at(250)));
+        assert!(!tap.update(&pad(false, false), at(260)), "once per press");
+
+        // Held to turn the controller off
+        tap.update(&pad(true, false), at(1000));
+        assert!(!tap.update(&pad(false, false), at(4000)));
+
+        // Turned off while held: not a release
+        tap.update(&pad(true, false), at(5000));
+        assert!(!tap.update(&PadButtons::default(), at(5100)));
+        assert!(!tap.update(&pad(false, false), at(5200)));
+
+        // With another button, even one released first
+        tap.update(&pad(true, true), at(6000));
+        tap.update(&pad(true, false), at(6100));
+        assert!(!tap.update(&pad(false, false), at(6200)));
+    }
 }

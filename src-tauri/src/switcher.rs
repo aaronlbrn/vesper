@@ -170,6 +170,31 @@ pub fn tv_position(global: &GlobalTvProfile) -> Option<(i32, i32)> {
     tv.is_active().then_some((tv.x, tv.y))
 }
 
+/// False only when Windows positively reports the TV as gone or turned off.
+pub fn tv_is_on(global: &GlobalTvProfile) -> bool {
+    displays::list_monitors().is_err() || tv_position(global).is_some()
+}
+
+/// Changes the sound alone, e.g. while a game is running.
+pub fn apply_tv_audio(global: &GlobalTvProfile) -> Option<String> {
+    let _guard = lock_switch();
+    if global.audio_device_id == "keep" {
+        // The sound chosen before for the TV must not stay
+        audio::restore(&load_snapshot()?.audio).ok()?;
+        return Some("Son : sortie du Bureau".to_string());
+    }
+    let tv = resolve_target(&global.target_display, None).ok()?;
+    wanted_audio(&global.audio_device_id, &tv.name).map(audio::switch_to_tv)
+}
+
+fn wanted_audio(device_id: &str, tv_name: &str) -> Option<Wanted> {
+    match device_id {
+        "" | "keep" => None,
+        audio::TV_AUTO => Some(Wanted::MonitorNamed(tv_name.to_string())),
+        id => Some(Wanted::Id(id.to_string())),
+    }
+}
+
 /// Saves the desk (if not already saved) and applies the TV display, scaling, HDR and audio settings.
 /// When the TV cannot be lit, the desk is put back and an error is returned.
 pub fn enter_tv_mode(
@@ -269,12 +294,7 @@ fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Resu
     }
 
     // 6. Sound
-    let wanted = match eff.audio_device_id.as_str() {
-        "" | "keep" => None,
-        audio::TV_AUTO => Some(Wanted::MonitorNamed(tv.name.clone())),
-        id => Some(Wanted::Id(id.to_string())),
-    };
-    if let Some(wanted) = wanted {
+    if let Some(wanted) = wanted_audio(&eff.audio_device_id, &tv.name) {
         notes.push(audio::switch_to_tv(wanted));
     }
     Ok(())
@@ -344,6 +364,9 @@ pub enum WatchdogPhase {
 struct WatchdogInner {
     generation: u64,
     phase: WatchdogPhase,
+    target: Option<WatchTarget>,
+    /// The user asked to close the game: no doubt left once it is gone
+    closing: bool,
 }
 
 /// Generation-scoped coordinator so each launch cancels any prior watcher,
@@ -365,6 +388,8 @@ impl WatchdogState {
         if guard.generation == 0 {
             guard.generation = 1;
         }
+        guard.target = None;
+        guard.closing = false;
         guard.phase = WatchdogPhase::Waiting;
         guard.generation
     }
@@ -385,6 +410,7 @@ impl WatchdogState {
         if guard.generation != gen {
             return false;
         }
+        guard.target = None;
         guard.phase = WatchdogPhase::Idle;
         true
     }
@@ -396,7 +422,32 @@ impl WatchdogState {
         if guard.generation == 0 {
             guard.generation = 1;
         }
+        guard.target = None;
         guard.phase = WatchdogPhase::Idle;
+    }
+
+    fn watch(&self, gen: u64, target: &WatchTarget) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.generation == gen {
+            guard.target = Some(target.clone());
+        }
+    }
+
+    /// What identifies the running game, once it has been seen.
+    pub fn running_target(&self) -> Option<WatchTarget> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .target
+            .clone()
+            .filter(|_| guard.phase == WatchdogPhase::Running)
+    }
+
+    pub fn set_closing(&self, closing: bool) {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).closing = closing;
+    }
+
+    fn is_closing(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).closing
     }
 
     /// Returns true if `gen` is still the active watcher generation.
@@ -428,6 +479,8 @@ pub enum WatchTarget {
 
 const WATCHDOG_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
 const WATCHDOG_POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// Games restart themselves, and launchers close a few seconds before the game appears.
+const WATCHDOG_EXIT_GRACE: Duration = Duration::from_secs(7);
 
 /// Lightweight anti-cheat-safe watchdog: watches only process exit (no memory access/injection).
 pub fn spawn_game_watchdog(
@@ -435,9 +488,11 @@ pub fn spawn_game_watchdog(
     target: WatchTarget,
     game_title: String,
     global_profile: GlobalTvProfile,
+    has_override: bool,
     watchdog_state: Arc<WatchdogState>,
 ) -> u64 {
     let gen = watchdog_state.begin_waiting();
+    watchdog_state.watch(gen, &target);
 
     thread::spawn(move || {
         let start = Instant::now();
@@ -453,7 +508,7 @@ pub fn spawn_game_watchdog(
             if !watchdog_state.is_current(gen) {
                 return;
             }
-            let found = find_pids_for_target(&target);
+            let found = find_game_pids(&target);
             if !found.is_empty() {
                 tracked_pids = found;
                 break;
@@ -461,8 +516,16 @@ pub fn spawn_game_watchdog(
         }
 
         if tracked_pids.is_empty() {
-            if watchdog_state.finish(gen) {
-                crate::clear_active_game_title(&app);
+            if !watchdog_state.finish(gen) {
+                return;
+            }
+            // When something else than Vesper is on screen, it may well be the game, only not recognised:
+            // its picture settings are left alone.
+            if has_override && crate::gamepad::is_vesper_foreground() {
+                let note = format!("{game_title} n’a pas démarré : réglages de la Télé rétablis");
+                let _ = crate::return_to_tv_home_internal(&app, note);
+            } else {
+                crate::forget_active_game(&app);
             }
             return;
         }
@@ -482,12 +545,23 @@ pub fn spawn_game_watchdog(
             }
             let still_running = tracked_pids.iter().any(|&pid| is_pid_alive(pid));
             if !still_running {
-                // Re-check once in case a launcher stub handed off to the main game binary
-                let more = find_pids_for_target(&target);
-                if more.is_empty() {
+                let gone_since = Instant::now();
+                tracked_pids = loop {
+                    let more = find_game_pids(&target);
+                    if !more.is_empty()
+                        || watchdog_state.is_closing()
+                        || gone_since.elapsed() >= WATCHDOG_EXIT_GRACE
+                    {
+                        break more;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                    if !watchdog_state.is_current(gen) {
+                        return;
+                    }
+                };
+                if tracked_pids.is_empty() {
                     break;
                 }
-                tracked_pids = more;
             }
         }
 
@@ -499,7 +573,10 @@ pub fn spawn_game_watchdog(
         if global_profile.after_game_close == "restore_desktop" {
             let _ = crate::restore_desktop_internal(&app, false);
         } else {
-            let _ = crate::return_to_tv_home_internal(&app, &game_title);
+            let _ = crate::return_to_tv_home_internal(
+                &app,
+                format!("{game_title} fermé — retour à l’accueil Télé"),
+            );
         }
     });
 
@@ -568,8 +645,18 @@ pub fn process_path_matches_target(process_path: &str, target: &WatchTarget) -> 
     }
 }
 
+/// Crash reporters, updaters and the like sit in the game folder too, and may outlive the game.
+/// Interpreters are kept: some games are nothing else.
+fn is_companion_process(process_path: &str) -> bool {
+    let file = process_path.rsplit('\\').next().unwrap_or(process_path);
+    let stem = file.to_ascii_lowercase();
+    let stem = stem.strip_suffix(".exe").unwrap_or(&stem);
+    !matches!(stem, "java" | "javaw" | "python" | "pythonw" | "node" | "dotnet")
+        && crate::stores::manual::is_obvious_non_game_exe(file)
+}
+
 #[cfg(windows)]
-fn find_pids_for_target(target: &WatchTarget) -> Vec<u32> {
+pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -614,7 +701,9 @@ fn find_pids_for_target(target: &WatchTarget) -> Vec<u32> {
                         .is_ok()
                         {
                             let proc_path = String::from_utf16_lossy(&buf[..len as usize]);
-                            if process_path_matches_target(&proc_path, target) {
+                            let companion = matches!(target, WatchTarget::Folder(_))
+                                && is_companion_process(&proc_path);
+                            if !companion && process_path_matches_target(&proc_path, target) {
                                 pids.push(pid);
                             }
                         }
@@ -632,7 +721,7 @@ fn find_pids_for_target(target: &WatchTarget) -> Vec<u32> {
 }
 
 #[cfg(not(windows))]
-fn find_pids_for_target(_target: &WatchTarget) -> Vec<u32> {
+pub(crate) fn find_game_pids(_target: &WatchTarget) -> Vec<u32> {
     Vec::new()
 }
 
@@ -712,6 +801,27 @@ mod tests {
         ));
         assert!(!process_path_matches_folder(r"C:\Games\Foo", r"C:\Games\Foo"));
         assert!(!process_path_matches_folder(r"C:\Games\Foo\game.exe", ""));
+    }
+
+    #[test]
+    fn helpers_left_behind_are_not_the_game() {
+        assert!(is_companion_process(r"C:\Games\Foo\UnityCrashHandler64.exe"));
+        assert!(is_companion_process(r"C:\Games\Foo\Engine\CrashReportClient.exe"));
+        assert!(!is_companion_process(r"C:\Games\Foo\Foo-Win64-Shipping.exe"));
+        assert!(!is_companion_process(r"C:\Games\Minecraft\runtime\bin\javaw.exe"));
+    }
+
+    #[test]
+    fn the_target_is_known_only_while_the_game_runs() {
+        let wd = WatchdogState::new();
+        let target = WatchTarget::Folder(r"C:\Games\Foo".to_string());
+        let gen = wd.begin_waiting();
+        wd.watch(gen, &target);
+        assert_eq!(wd.running_target(), None);
+        wd.mark_running(gen);
+        assert_eq!(wd.running_target(), Some(target));
+        wd.finish(gen);
+        assert_eq!(wd.running_target(), None);
     }
 
     #[test]

@@ -1,0 +1,155 @@
+/* Clavier à l'écran autonome (style menu rapide et réglages) */
+.vesper-keyboard {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  width: 100%;
+  max-height: 24rem;
+  padding: 1.15rem 3.25rem 1.05rem;
+  background: var(--surface);
+  border-top: 0.08rem solid var(--line);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(1.5rem);
+  transition: opacity 0.2s var(--ease), transform 0.22s var(--ease), visibility 0.2s;
+}
+
+.vesper-keyboard.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.vk-inner {
+  width: 100%;
+  max-width: 78rem;
+  margin: 0 auto;
+}
+
+.vk-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+/* Grille de 40 colonnes : 10 touches de largeur 4, ou rangée d'actions équilibrée */
+.vk-row {
+  display: grid;
+  grid-template-columns: repeat(40, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.vk-key {
+  grid-column: span 4;
+  height: 2.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.5rem;
+  border: 0.1rem solid transparent;
+  border-radius: 0.65rem;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 1;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+/* Rangée de 6 touches centrée (8 colonnes vides à gauche et à droite) */
+.vk-row-6 > .vk-key:first-child {
+  grid-column: 9 / span 4;
+}
+
+.vk-key-action {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.vk-key-maj {
+  grid-column: span 6;
+}
+
+.vk-key-mode {
+  grid-column: span 6;
+}
+
+.vk-key-space {
+  grid-column: span 14;
+}
+
+.vk-key-back {
+  grid-column: span 7;
+}
+
+.vk-key-confirm {
+  grid-column: span 7;
+}
+
+.vk-key:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.vk-key.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--line-strong);
+}
+
+.vk-key.focused-row,
+.vk-key.focused-row:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+.vk-key:focus-visible {
+  outline: none;
+}
+
+/* Bandeau d'aide manette en bas du clavier */
+.vk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 1.8rem;
+  margin-top: 0.9rem;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.vk-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: inherit;
+  color: inherit;
+}
+
+.vk-foot .pad-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vk-foot .pad-glyph svg {
+  display: block;
+  width: auto;
+  height: 1.45rem;
+}
+
+.vk-hint-btn {
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.45rem;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.vk-hint-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}

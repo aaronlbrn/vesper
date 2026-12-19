@@ -56,7 +56,7 @@ pub struct GlobalTvProfile {
     pub profile_version: u32,
 }
 
-const PROFILE_VERSION: u32 = 1;
+const PROFILE_VERSION: u32 = 2;
 
 fn default_true() -> bool {
     true
@@ -69,7 +69,7 @@ fn default_desktop_launch_mode() -> String {
 impl Default for GlobalTvProfile {
     fn default() -> Self {
         Self {
-            button_style: "xbox".to_string(),
+            button_style: "auto".to_string(),
             target_display: "primary".to_string(),
             target_display_name: None,
             multi_monitor_mode: "tv_only".to_string(),
@@ -184,6 +184,10 @@ pub fn migrate_profile(
     if profile.profile_version >= PROFILE_VERSION {
         return false;
     }
+    // Version 1 always started with the Xbox icons, whatever the controller.
+    if profile.button_style == "xbox" {
+        profile.button_style = "auto".to_string();
+    }
     if profile.target_display.starts_with(r"\\.\") {
         // TV not reachable: try again at the next start.
         let Some((path, name)) = find_by_gdi(&profile.target_display) else {
@@ -258,7 +262,7 @@ mod tests {
     #[test]
     fn default_global_profile_has_valid_button_and_hdr_values() {
         let p = GlobalTvProfile::default();
-        assert_eq!(p.button_style, "xbox");
+        assert_eq!(p.button_style, "auto");
         assert_eq!(p.hdr_mode, "on");
         assert_eq!(p.refresh_hz, 120);
         assert_eq!(p.desktop_launch_mode, "ask");
@@ -286,9 +290,24 @@ mod tests {
         assert_eq!(p.audio_device_id, "tv_auto");
 
         // Later choices of the user are never overwritten.
+        p.button_style = "xbox".to_string();
         p.multi_monitor_mode = "extend".to_string();
         assert!(!migrate_profile(&mut p, |_| tv()));
         assert_eq!(p.multi_monitor_mode, "extend");
+        assert_eq!(p.button_style, "xbox");
+    }
+
+    #[test]
+    fn version_1_icons_follow_the_controller() {
+        let mut p = GlobalTvProfile {
+            profile_version: 1,
+            button_style: "xbox".to_string(),
+            multi_monitor_mode: "tv_primary".to_string(),
+            ..Default::default()
+        };
+        assert!(migrate_profile(&mut p, |_| None));
+        assert_eq!(p.button_style, "auto");
+        assert_eq!(p.multi_monitor_mode, "tv_primary");
     }
 
     #[test]

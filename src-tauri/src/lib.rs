@@ -8,10 +8,12 @@ pub mod hardware;
 pub mod hotkeys;
 pub mod official;
 pub mod playstation;
+pub mod running_game;
 pub mod settings;
 pub mod stores;
 pub mod switcher;
 pub mod tray;
+pub mod tv_watch;
 
 use covers::{
     apply_chosen_artwork, list_sgdb_artworks_for_game, ArtKind, CoverReadyEvent, SgdbChoicesPayload,
@@ -23,8 +25,8 @@ use settings::{
 };
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use stores::manual::{
     choose_watch_target, find_watched_candidates, generate_manual_game_id, is_lnk_path, manual_entry_to_detected_game,
     resolve_lnk_shortcut, scan_folder_for_candidates, suggest_title_from_path,
@@ -37,7 +39,7 @@ use stores::{
 };
 use switcher::{
     enter_tv_mode, has_pending_recovery_snapshot, normalize_windows_path, restore_desktop_snapshot,
-    spawn_game_watchdog, TvModeStatus, WatchTarget, WatchdogState,
+    spawn_game_watchdog, TvModeStatus, WatchTarget, WatchdogPhase, WatchdogState,
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -45,11 +47,16 @@ use tauri_plugin_dialog::DialogExt;
 pub struct AppState {
     pub persisted: Mutex<PersistedState>,
     pub library: Arc<Mutex<LibraryPayload>>,
+    /// Set once the games have been looked for, in the background, at startup
+    pub library_ready: Arc<OnceLock<()>>,
     pub tv_mode_active: AtomicBool,
     pub transition_in_progress: AtomicBool,
     pub active_game_title: Mutex<Option<String>>,
     /// Window of the game left with the Guide / PS button, to go back to it
     pub game_window: AtomicIsize,
+    /// Held while a game is being started
+    pub launching: AtomicBool,
+    pub last_launch: Mutex<Option<(String, Instant)>>,
     pub watchdog: Arc<WatchdogState>,
 }
 
@@ -60,6 +67,7 @@ pub struct BootstrapPayload {
     pub settings: PersistedState,
     pub tv_status: TvModeStatus,
     pub hotkey_warning: Option<String>,
+    pub pad_brand: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -176,7 +184,14 @@ pub(crate) fn clear_active_game_title(app: &AppHandle) {
     };
 }
 
-fn emit_tv_error(app: &AppHandle, message: &str) {
+/// The game is no longer followed; the interface is told.
+pub(crate) fn forget_active_game(app: &AppHandle) {
+    clear_active_game_title(app);
+    let status = current_tv_status(&app.state::<AppState>(), Vec::new());
+    let _ = app.emit("vesper://tv-state", status);
+}
+
+pub(crate) fn emit_tv_error(app: &AppHandle, message: &str) {
     let _ = app.emit(
         "vesper://tv-error",
         TvErrorEvent {
@@ -272,11 +287,12 @@ pub fn restore_desktop_internal(
 }
 
 /// Re-applies the global TV profile and refocuses Vesper after a game closes in TV mode.
-pub fn return_to_tv_home_internal(app: &AppHandle, game_title: &str) -> Result<TvModeStatus, String> {
+/// When the TV is gone, the desk is given back instead.
+pub fn return_to_tv_home_internal(app: &AppHandle, note: String) -> Result<TvModeStatus, String> {
     let state = app.state::<AppState>();
     clear_active_game_title(app);
 
-    let _guard = TransitionGuard::try_acquire(
+    let guard = TransitionGuard::try_acquire(
         &state.transition_in_progress,
         app,
         "Retour à l’accueil Télé…",
@@ -307,22 +323,22 @@ pub fn return_to_tv_home_internal(app: &AppHandle, game_title: &str) -> Result<T
 
     match result {
         Ok(mut notes) => {
-            notes.insert(0, format!("{game_title} fermé — retour à l’accueil Télé"));
+            notes.insert(0, note);
             let status = current_tv_status(&state, notes);
             let _ = app.emit("vesper://tv-state", status.clone());
             Ok(status)
         }
         Err(err) => {
-            let status = current_tv_status(&state, Vec::new());
-            let _ = app.emit("vesper://tv-state", status);
+            drop(guard);
+            let restored = restore_desktop_internal(app, false);
             emit_tv_error(app, &err);
-            Err(err)
+            restored
         }
     }
 }
 
-/// Guide / PS button during a game: Vesper comes to the front with its quick menu, the game keeps running.
-pub(crate) fn show_over_game(app: &AppHandle) {
+/// Guide / PS button in TV mode: Vesper comes to the front with its quick menu, a running game keeps running.
+pub(crate) fn open_quick_menu(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.transition_in_progress.load(Ordering::SeqCst) {
         return;
@@ -338,24 +354,69 @@ pub(crate) fn show_over_game(app: &AppHandle) {
     let _ = app.emit("vesper://guide-over-game", ());
 }
 
+/// Window of the running game, 0 when there is none to go back to.
+fn running_game_window(state: &AppState) -> isize {
+    let Some(target) = state.watchdog.running_target() else {
+        return 0;
+    };
+    match running_game::window(&target) {
+        // Not listed among its processes: the window that was in front when Vesper was called
+        0 => Some(state.game_window.load(Ordering::SeqCst))
+            .filter(|w| foreground::exists(*w))
+            .unwrap_or(0),
+        found => found,
+    }
+}
+
+fn bring_game_back(app: &AppHandle) -> bool {
+    if !foreground::bring_back(running_game_window(&app.state::<AppState>())) {
+        return false;
+    }
+    if let Some(win) = app.get_webview_window("tv") {
+        let _ = win.minimize();
+    }
+    true
+}
+
 /// Title of the game that `resume_game` can bring back.
 #[tauri::command]
 fn resumable_game(state: State<'_, AppState>) -> Option<String> {
-    if !state.watchdog.is_game_running()
-        || !foreground::exists(state.game_window.load(Ordering::SeqCst))
-    {
+    if running_game_window(&state) == 0 {
         return None;
     }
     state.active_game_title.lock().ok()?.clone()
 }
 
 #[tauri::command]
-fn resume_game(state: State<'_, AppState>) -> Result<(), String> {
-    if foreground::bring_back(state.game_window.load(Ordering::SeqCst)) {
+fn resume_game(app: AppHandle) -> Result<(), String> {
+    if bring_game_back(&app) {
         Ok(())
     } else {
         Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string())
     }
+}
+
+/// Returns false when the game is still there, e.g. because it asks whether to save.
+#[tauri::command]
+async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let watchdog = Arc::clone(&app.state::<AppState>().watchdog);
+        let Some(target) = watchdog.running_target() else {
+            return Ok(true);
+        };
+        watchdog.set_closing(true);
+        let closed = if force {
+            running_game::kill(&target).map(|_| true)
+        } else {
+            Ok(running_game::close(&target))
+        };
+        if closed != Ok(true) {
+            watchdog.set_closing(false);
+        }
+        closed
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
 /// The desk is given back first; if that fails Vesper stays open, so that it can be tried again.
@@ -464,12 +525,13 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
             .clone();
         persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
 
+        let hardware = probe_hardware();
+        state.library_ready.wait();
         let library = state
             .library
             .lock()
             .map_err(|_| "Library lock poisoned".to_string())?
             .clone();
-        let hardware = probe_hardware();
         spawn_watched_candidates_scan(&app);
 
         covers::spawn_artwork_refresh(
@@ -484,6 +546,7 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
             hardware,
             tv_status: current_tv_status(&state, Vec::new()),
             hotkey_warning: hotkeys::warning(),
+            pad_brand: gamepad::current_brand(),
             settings: persisted,
         })
     })
@@ -532,6 +595,7 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
             hardware,
             tv_status: current_tv_status(&state, Vec::new()),
             hotkey_warning: hotkeys::warning(),
+            pad_brand: gamepad::current_brand(),
             settings: persisted,
         })
     })
@@ -547,9 +611,131 @@ async fn refresh_hardware() -> Result<HardwareSnapshot, String> {
         .map_err(|e| format!("Erreur tâche interne : {e}"))
 }
 
+/// What a change of settings must do to a TV that is already on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct TvChange {
+    sound: bool,
+    /// Resolution, refresh rate, HDR, scaling
+    picture: bool,
+    /// Which screens are on
+    screens: bool,
+}
+
+impl TvChange {
+    fn between(old: &GlobalTvProfile, new: &GlobalTvProfile) -> Self {
+        Self {
+            sound: old.audio_device_id != new.audio_device_id,
+            picture: (&old.resolution, old.refresh_hz, &old.hdr_mode, old.dpi_scale)
+                != (&new.resolution, new.refresh_hz, &new.hdr_mode, new.dpi_scale),
+            screens: (&old.target_display, &old.multi_monitor_mode)
+                != (&new.target_display, &new.multi_monitor_mode),
+        }
+    }
+
+    fn merge(self, other: Self) -> Self {
+        Self {
+            sound: self.sound || other.sound,
+            picture: self.picture || other.picture,
+            screens: self.screens || other.screens,
+        }
+    }
+}
+
+/// Applies changed settings to the TV, once the user has stopped going through the values.
+fn schedule_tv_change(app: &AppHandle, change: TvChange) {
+    static PENDING: Mutex<(u64, TvChange)> = Mutex::new((0, TvChange {
+        sound: false,
+        picture: false,
+        screens: false,
+    }));
+
+    if change == TvChange::default() || !app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+        return;
+    }
+    let turn = {
+        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        pending.0 += 1;
+        pending.1 = pending.1.merge(change);
+        pending.0
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        // Another switch may be going on
+        for _ in 0..40 {
+            if !app.state::<AppState>().transition_in_progress.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let change = {
+            let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.0 != turn {
+                return;
+            }
+            std::mem::take(&mut pending.1)
+        };
+        apply_tv_change(&app, change);
+    });
+}
+
+fn apply_tv_change(app: &AppHandle, change: TvChange) {
+    let state = app.state::<AppState>();
+    let Ok(profile) = state.persisted.lock().map(|p| p.global_profile.clone()) else {
+        return;
+    };
+    let tell = |notes| {
+        let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
+    };
+    let game_running = state.watchdog.phase() != WatchdogPhase::Idle;
+
+    if game_running || !(change.picture || change.screens) {
+        let mut notes = Vec::new();
+        if change.sound && state.tv_mode_active.load(Ordering::SeqCst) {
+            notes.extend(switcher::apply_tv_audio(&profile));
+        }
+        if change.picture || change.screens {
+            // A game does not like its screen changing under it
+            notes.insert(0, "L’image changera à la fermeture du jeu".to_string());
+        }
+        tell(notes);
+        return;
+    }
+
+    let Ok(_guard) =
+        TransitionGuard::try_acquire(&state.transition_in_progress, app, "Réglage de la Télé…")
+    else {
+        return;
+    };
+    if !state.tv_mode_active.load(Ordering::SeqCst) {
+        return;
+    }
+    // Turning desk screens on again, or changing TV, starts from the desk
+    let result = if change.screens {
+        restore_desktop_snapshot().and_then(|_| {
+            state.tv_mode_active.store(false, Ordering::SeqCst);
+            enter_tv_mode(&profile, None)
+        })
+    } else {
+        enter_tv_mode(&profile, None)
+    };
+    match result {
+        Ok(notes) => {
+            state.tv_mode_active.store(true, Ordering::SeqCst);
+            position_window_on_tv(app, &profile);
+            tell(notes);
+        }
+        Err(err) => {
+            tell(Vec::new());
+            emit_tv_error(app, &err);
+        }
+    }
+}
+
 #[tauri::command]
 fn save_global_profile(
     profile: GlobalTvProfile,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<PersistedState, String> {
     let mut guard = state
@@ -561,9 +747,11 @@ fn save_global_profile(
         autostart::set_autostart(profile.start_with_windows)?;
     }
 
+    let change = TvChange::between(&guard.global_profile, &profile);
     guard.global_profile = profile;
     save_state(&guard)?;
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
+    schedule_tv_change(&app, change);
     Ok(guard.clone())
 }
 
@@ -735,6 +923,31 @@ async fn hide_to_tray(app: AppHandle) -> Result<(), String> {
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+/// Impatient presses on the button must not start the game twice.
+const SAME_LAUNCH_DELAY: Duration = Duration::from_secs(8);
+
+struct LaunchGuard<'a>(&'a AtomicBool);
+
+impl<'a> LaunchGuard<'a> {
+    fn try_acquire(flag: &'a AtomicBool) -> Result<Self, String> {
+        if flag.swap(true, Ordering::SeqCst) {
+            Err("Un jeu est déjà en train de démarrer…".to_string())
+        } else {
+            Ok(Self(flag))
+        }
+    }
+}
+
+impl Drop for LaunchGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn just_launched(last: Option<&(String, Instant)>, id: &str, now: Instant) -> bool {
+    last.is_some_and(|(last_id, at)| last_id == id && now - *at < SAME_LAUNCH_DELAY)
+}
+
 #[tauri::command]
 async fn launch_installed_game(
     game_id: String,
@@ -784,9 +997,32 @@ async fn launch_installed_game(
             )
         };
 
+        let _launch = LaunchGuard::try_acquire(&state.launching)?;
+        let is_recent = state
+            .last_launch
+            .lock()
+            .is_ok_and(|last| just_launched(last.as_ref(), &game_id, Instant::now()));
+        if is_recent {
+            return Err(format!("{title} est déjà en train de démarrer…"));
+        }
+        let is_active = state
+            .active_game_title
+            .lock()
+            .is_ok_and(|active| active.as_deref() == Some(title.as_str()));
+        if is_active && bring_game_back(&app) {
+            return state
+                .library
+                .lock()
+                .map(|lib| lib.clone())
+                .map_err(|_| "Library lock poisoned".to_string());
+        }
+
         let requested_tv = target_mode.as_deref() == Some("tv");
         let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
-        let action = decide_launch_tv_action(tv_active, requested_tv, game_override.is_some());
+        // Another game may have left its own settings on the TV
+        let must_apply =
+            game_override.is_some() || state.watchdog.phase() != WatchdogPhase::Idle;
+        let action = decide_launch_tv_action(tv_active, requested_tv, must_apply);
 
         match action {
             LaunchTvAction::ActivateTvAndLaunch => {
@@ -843,6 +1079,9 @@ async fn launch_installed_game(
                 return Err(launch_err);
             }
         };
+        if let Ok(mut last) = state.last_launch.lock() {
+            *last = Some((game_id.clone(), Instant::now()));
+        }
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
             let watch_target = match resolved_exe {
@@ -861,6 +1100,7 @@ async fn launch_installed_game(
                 watch_target,
                 title,
                 global_profile,
+                game_override.is_some(),
                 Arc::clone(&state.watchdog),
             );
             let _ = app.emit("vesper://tv-state", current_tv_status(&state, Vec::new()));
@@ -903,6 +1143,7 @@ async fn launch_installed_game(
 async fn launch_playnite(target_mode: Option<String>, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        let _launch = LaunchGuard::try_acquire(&state.launching)?;
         let global_profile = {
             let persisted = state
                 .persisted
@@ -940,6 +1181,7 @@ async fn launch_playnite(target_mode: Option<String>, app: AppHandle) -> Result<
                 WatchTarget::Folder(parent_dir),
                 "Playnite Fullscreen".to_string(),
                 global_profile,
+                false,
                 Arc::clone(&state.watchdog),
             );
             let _ = app.emit("vesper://tv-state", current_tv_status(&state, Vec::new()));
@@ -1481,6 +1723,36 @@ async fn scan_watched_folder(
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+/// Looks for the installed games without delaying the window; `get_bootstrap_state` waits for the result.
+fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
+    /// The interface must never wait forever, even if a store could not be read
+    struct Ready(Arc<OnceLock<()>>);
+    impl Drop for Ready {
+        fn drop(&mut self) {
+            let _ = self.0.set(());
+        }
+    }
+
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let ready = Ready(Arc::clone(&state.library_ready));
+        let Ok(persisted) = state.persisted.lock().map(|p| p.clone()) else {
+            return;
+        };
+        let found = scan_all_stores(
+            &persisted.local_last_played,
+            persisted.global_profile.custom_playnite_path.as_deref(),
+            &persisted.manual_games,
+            &persisted.hidden_game_ids,
+        );
+        if let Ok(mut library) = state.library.lock() {
+            *library = found;
+        }
+        drop(ready);
+        covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), sgdb_key, false);
+    });
+}
+
 pub fn run() {
     let start_in_tray = std::env::args().any(|a| a == "--tray");
     let mut persisted = load_state();
@@ -1489,12 +1761,6 @@ pub fn run() {
     }
     persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
 
-    let initial_library = scan_all_stores(
-        &persisted.local_last_played,
-        persisted.global_profile.custom_playnite_path.as_deref(),
-        &persisted.manual_games,
-        &persisted.hidden_game_ids,
-    );
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
     let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
 
@@ -1511,11 +1777,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             persisted: Mutex::new(persisted),
-            library: Arc::new(Mutex::new(initial_library)),
+            library: Arc::new(Mutex::new(LibraryPayload {
+                games: Vec::new(),
+                stores: Vec::new(),
+                playnite_installed: false,
+                playnite_path: None,
+            })),
+            library_ready: Arc::new(OnceLock::new()),
             tv_mode_active: AtomicBool::new(false),
             transition_in_progress: AtomicBool::new(false),
             active_game_title: Mutex::new(None),
             game_window: AtomicIsize::new(0),
+            launching: AtomicBool::new(false),
+            last_launch: Mutex::new(None),
             watchdog: Arc::new(WatchdogState::new()),
         })
         .setup(move |app| {
@@ -1531,13 +1805,8 @@ pub fn run() {
             audio::on_late_switch(move |late| {
                 let _ = audio_app.emit("vesper://tv-audio", late);
             });
-            let state = app.state::<AppState>();
-            covers::spawn_artwork_refresh(
-                app.handle().clone(),
-                Arc::clone(&state.library),
-                sgdb_key.clone(),
-                false,
-            );
+            tv_watch::start(app.handle().clone());
+            spawn_first_scan(app.handle().clone(), sgdb_key.clone());
             covers::start_auto_refresh(app.handle().clone());
             Ok(())
         })
@@ -1567,6 +1836,7 @@ pub fn run() {
             reset_game_artwork,
             resumable_game,
             resume_game,
+            close_game,
             quit_vesper,
             save_game_tv_override,
             activate_tv_mode,
@@ -1645,6 +1915,41 @@ mod tests {
             decide_launch_tv_action(true, true, true),
             LaunchTvAction::ApplyGameOverride
         );
+    }
+
+    #[test]
+    fn only_settings_of_the_tv_touch_the_tv() {
+        let old = GlobalTvProfile::default();
+        let change = |edit: fn(&mut GlobalTvProfile)| {
+            let mut new = old.clone();
+            edit(&mut new);
+            TvChange::between(&old, &new)
+        };
+        assert_eq!(change(|p| p.button_style = "xbox".into()), TvChange::default());
+        assert_eq!(
+            change(|p| p.audio_device_id = "keep".into()),
+            TvChange { sound: true, ..Default::default() }
+        );
+        assert_eq!(
+            change(|p| p.refresh_hz = 60).merge(change(|p| p.multi_monitor_mode = "extend".into())),
+            TvChange { picture: true, screens: true, sound: false }
+        );
+    }
+
+    #[test]
+    fn the_same_game_is_not_started_twice_in_a_row() {
+        let t = Instant::now();
+        let last = ("steam:1".to_string(), t);
+        assert!(just_launched(Some(&last), "steam:1", t + Duration::from_secs(3)));
+        assert!(!just_launched(Some(&last), "steam:1", t + Duration::from_secs(9)));
+        assert!(!just_launched(Some(&last), "steam:2", t));
+        assert!(!just_launched(None, "steam:1", t));
+
+        let flag = AtomicBool::new(false);
+        let guard = LaunchGuard::try_acquire(&flag).ok();
+        assert!(LaunchGuard::try_acquire(&flag).is_err());
+        drop(guard);
+        assert!(LaunchGuard::try_acquire(&flag).is_ok());
     }
 
     #[test]
