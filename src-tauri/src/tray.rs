@@ -30,7 +30,10 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "switch_tv" => {
-                let _ = activate_tv_mode_internal(app);
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = activate_tv_mode_internal(&app_handle);
+                });
             }
             "open_window" => {
                 if let Some(win) = app.get_webview_window("tv") {
@@ -40,14 +43,25 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                 }
             }
             "restore_desktop" => {
-                let _ = restore_desktop_internal(app, true);
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = restore_desktop_internal(&app_handle, true);
+                });
             }
             "quit" => {
-                let state = app.state::<AppState>();
-                if state.tv_mode_active.load(Ordering::SeqCst) {
-                    let _ = restore_desktop_internal(app, false);
+                let app_handle = app.clone();
+                let need_restore = app
+                    .state::<AppState>()
+                    .tv_mode_active
+                    .load(Ordering::SeqCst);
+                if need_restore {
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = restore_desktop_internal(&app_handle, false);
+                        app_handle.exit(0);
+                    });
+                } else {
+                    app.exit(0);
                 }
-                app.exit(0);
             }
             _ => {}
         })
