@@ -17,9 +17,31 @@ pub struct PadBattery {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Model {
+pub(crate) enum Model {
     DualSense,
     DualShock4,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Transport {
+    Usb,
+    Bluetooth,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ActivePadInfo {
+    pub(crate) path: String,
+    pub(crate) model: Model,
+    pub(crate) transport: Transport,
+    pub(crate) output_report_len: usize,
+}
+
+fn normalize_u8_axis(v: u8) -> f32 {
+    if v >= 128 {
+        f32::from(v - 128) / 127.0
+    } else {
+        -(f32::from(128 - v) / 128.0)
+    }
 }
 
 fn model_for(vendor: u16, product: u16) -> Option<Model> {
@@ -33,37 +55,62 @@ fn model_for(vendor: u16, product: u16) -> Option<Model> {
 /// `max_len` is the input report length declared by the device: 64 over USB, larger over Bluetooth.
 /// Returns `None` for reports that do not describe the buttons.
 fn parse_report(model: Model, report: &[u8], max_len: usize) -> Option<PadButtons> {
-    // (offset of the sticks, offset of the three button bytes)
-    let (sticks, buttons) = match (model, *report.first()?) {
-        (Model::DualSense, 0x01) if max_len == USB_REPORT_LEN => (1, 8),
-        (Model::DualSense, 0x31) => (2, 9),
-        (Model::DualShock4, 0x11) => (3, 7),
+    // (offset of the four stick bytes, offset of the three button bytes, offset of L2/R2 analog bytes)
+    let (sticks, buttons, triggers) = match (model, *report.first()?) {
+        (Model::DualSense, 0x01) if max_len == USB_REPORT_LEN => (1, 8, 5),
+        (Model::DualSense, 0x31) => (2, 9, 6),
+        (Model::DualShock4, 0x11) => (3, 7, 10),
         // Compact report used over Bluetooth until an application asks for the full one, and DS4 over USB
-        (_, 0x01) => (1, 5),
+        (_, 0x01) => (1, 5, 8),
         _ => return None,
     };
-    let (x, y) = (*report.get(sticks)?, *report.get(sticks + 1)?);
+    let [x, y, rx, ry] = *report.get(sticks..sticks + 4)? else {
+        return None;
+    };
     let [face, shoulder, system] = *report.get(buttons..buttons + 3)? else {
         return None;
     };
+    let lt = report
+        .get(triggers)
+        .map(|&v| f32::from(v) / 255.0)
+        .unwrap_or_else(|| if shoulder & 0x04 != 0 { 1.0 } else { 0.0 });
+    let rt = report
+        .get(triggers + 1)
+        .map(|&v| f32::from(v) / 255.0)
+        .unwrap_or_else(|| if shoulder & 0x08 != 0 { 1.0 } else { 0.0 });
     // 0 = up, then clockwise; 8 = released
     let hat = face & 0x0F;
+    let dpad_up = matches!(hat, 7 | 0 | 1);
+    let dpad_right = matches!(hat, 1..=3);
+    let dpad_down = matches!(hat, 3..=5);
+    let dpad_left = matches!(hat, 5..=7);
 
     Some(PadButtons {
         connected: true,
         brand: "playstation",
-        up: matches!(hat, 7 | 0 | 1) || y < 60,
-        right: matches!(hat, 1..=3) || x > 196,
-        down: matches!(hat, 3..=5) || y > 196,
-        left: matches!(hat, 5..=7) || x < 60,
+        up: dpad_up || y < 60,
+        right: dpad_right || x > 196,
+        down: dpad_down || y > 196,
+        left: dpad_left || x < 60,
+        dpad_up,
+        dpad_right,
+        dpad_down,
+        dpad_left,
         west: face & 0x10 != 0,
         confirm: face & 0x20 != 0,
         cancel: face & 0x40 != 0,
         north: face & 0x80 != 0,
         lb: shoulder & 0x01 != 0,
         rb: shoulder & 0x02 != 0,
-        menu: shoulder & 0x30 != 0,
+        create: shoulder & 0x10 != 0,
+        menu: shoulder & 0x20 != 0,
         guide: system & 0x01 != 0,
+        lx: normalize_u8_axis(x),
+        ly: -normalize_u8_axis(y),
+        rx: normalize_u8_axis(rx),
+        ry: -normalize_u8_axis(ry),
+        lt,
+        rt,
     })
 }
 
@@ -135,10 +182,23 @@ fn select_active_battery(
         .and_then(|(_, battery)| battery)
 }
 
-#[cfg(windows)]
-pub(crate) use reader::{poll, start};
+fn select_active_pad(
+    pads: impl IntoIterator<Item = (u64, ActivePadInfo)>,
+) -> Option<ActivePadInfo> {
+    pads.into_iter()
+        .max_by_key(|(last_input, _)| *last_input)
+        .map(|(_, info)| info)
+}
+
 #[cfg(windows)]
 pub use reader::battery;
+#[cfg(windows)]
+pub(crate) use reader::{active_pad, poll, start};
+
+#[cfg(not(windows))]
+pub(crate) fn active_pad() -> Option<ActivePadInfo> {
+    None
+}
 
 #[cfg(not(windows))]
 pub fn battery() -> Option<PadBattery> {
@@ -169,6 +229,9 @@ mod reader {
     };
 
     struct PadState {
+        model: Model,
+        transport: Transport,
+        output_report_len: usize,
         buttons: PadButtons,
         battery: Option<PadBattery>,
         last_input: u64,
@@ -199,6 +262,21 @@ mod reader {
         select_active_battery(pads().values().map(|p| (p.last_input, p.battery)))
     }
 
+    /// Info for the most recently used connected PlayStation controller.
+    pub(crate) fn active_pad() -> Option<ActivePadInfo> {
+        select_active_pad(pads().iter().map(|(path, p)| {
+            (
+                p.last_input,
+                ActivePadInfo {
+                    path: path.clone(),
+                    model: p.model,
+                    transport: p.transport,
+                    output_report_len: p.output_report_len,
+                },
+            )
+        }))
+    }
+
     /// Looks for controllers in the background, with one blocking reader thread per controller.
     pub(crate) fn start() {
         thread::spawn(|| loop {
@@ -207,7 +285,15 @@ mod reader {
                     continue;
                 }
                 if let Some(device) = Device::open(&path) {
+                    let transport = if device.report_len == USB_REPORT_LEN {
+                        Transport::Usb
+                    } else {
+                        Transport::Bluetooth
+                    };
                     let idle = PadState {
+                        model: device.model,
+                        transport,
+                        output_report_len: device.output_report_len,
                         buttons: device.idle(),
                         battery: None,
                         last_input: 0,
@@ -233,6 +319,7 @@ mod reader {
                         }
                         // Unplugged or switched off
                         pads().remove(&path);
+                        crate::haptics::on_hid_disconnected(&path);
                     });
                 }
             }
@@ -266,6 +353,7 @@ mod reader {
         handle: Owned<HANDLE>,
         pub(super) model: Model,
         pub(super) report_len: usize,
+        pub(super) output_report_len: usize,
     }
 
     // The handle is only ever used by the reader thread it is moved to.
@@ -311,6 +399,7 @@ mod reader {
                     handle,
                     model,
                     report_len: caps.InputReportByteLength as usize,
+                    output_report_len: caps.OutputReportByteLength as usize,
                 })
             }
         }
@@ -351,12 +440,42 @@ mod tests {
         // Cross + D-pad right, R1 + Options, PS
         let b = [0x22, 0x22, 0x01];
         for (name, model, max_len, r) in [
-            ("DualSense USB", Model::DualSense, 64, report(64, 0x01, 1, 8, b)),
-            ("DualSense BT", Model::DualSense, 78, report(78, 0x31, 2, 9, b)),
-            ("DualSense BT compact", Model::DualSense, 78, report(78, 0x01, 1, 5, b)),
-            ("DualSense BT compact, 10 bytes", Model::DualSense, 78, report(10, 0x01, 1, 5, b)),
-            ("DualShock 4 USB", Model::DualShock4, 64, report(64, 0x01, 1, 5, b)),
-            ("DualShock 4 BT", Model::DualShock4, 547, report(78, 0x11, 3, 7, b)),
+            (
+                "DualSense USB",
+                Model::DualSense,
+                64,
+                report(64, 0x01, 1, 8, b),
+            ),
+            (
+                "DualSense BT",
+                Model::DualSense,
+                78,
+                report(78, 0x31, 2, 9, b),
+            ),
+            (
+                "DualSense BT compact",
+                Model::DualSense,
+                78,
+                report(78, 0x01, 1, 5, b),
+            ),
+            (
+                "DualSense BT compact, 10 bytes",
+                Model::DualSense,
+                78,
+                report(10, 0x01, 1, 5, b),
+            ),
+            (
+                "DualShock 4 USB",
+                Model::DualShock4,
+                64,
+                report(64, 0x01, 1, 5, b),
+            ),
+            (
+                "DualShock 4 BT",
+                Model::DualShock4,
+                547,
+                report(78, 0x11, 3, 7, b),
+            ),
         ] {
             let p = parse_report(model, &r, max_len).expect(name);
             assert!(p.confirm && p.right && p.rb && p.menu && p.guide, "{name}");
@@ -379,6 +498,137 @@ mod tests {
         (r[1], r[2]) = (0, 255);
         let p = parse_report(Model::DualSense, &r, 64).unwrap();
         assert!(p.left && p.down && !p.right && !p.up);
+        assert!(!p.dpad_left && !p.dpad_down && !p.dpad_right && !p.dpad_up);
+        assert_eq!(p.lx, -1.0);
+        assert_eq!(p.ly, -1.0);
+    }
+
+    #[test]
+    fn parses_create_analog_sticks_and_triggers_for_all_formats() {
+        struct ReportCase {
+            name: &'static str,
+            model: Model,
+            len: usize,
+            max_len: usize,
+            id: u8,
+            sticks: usize,
+            buttons: usize,
+            triggers: usize,
+        }
+
+        // Create (0x10) distinct from Options (0x20), D-pad up (0x00)
+        let b = [0x00, 0x10, 0x00];
+        let cases = [
+            ReportCase {
+                name: "DualSense USB",
+                model: Model::DualSense,
+                len: 64,
+                max_len: 64,
+                id: 0x01,
+                sticks: 1,
+                buttons: 8,
+                triggers: 5,
+            },
+            ReportCase {
+                name: "DualSense BT",
+                model: Model::DualSense,
+                len: 78,
+                max_len: 78,
+                id: 0x31,
+                sticks: 2,
+                buttons: 9,
+                triggers: 6,
+            },
+            ReportCase {
+                name: "DualSense BT compact",
+                model: Model::DualSense,
+                len: 10,
+                max_len: 78,
+                id: 0x01,
+                sticks: 1,
+                buttons: 5,
+                triggers: 8,
+            },
+            ReportCase {
+                name: "DualShock 4 USB",
+                model: Model::DualShock4,
+                len: 64,
+                max_len: 64,
+                id: 0x01,
+                sticks: 1,
+                buttons: 5,
+                triggers: 8,
+            },
+            ReportCase {
+                name: "DualShock 4 BT",
+                model: Model::DualShock4,
+                len: 78,
+                max_len: 547,
+                id: 0x11,
+                sticks: 3,
+                buttons: 7,
+                triggers: 10,
+            },
+        ];
+        for c in cases {
+            let name = c.name;
+            let mut r = report(c.len, c.id, c.sticks, c.buttons, b);
+            r[c.sticks] = 255; // lx = +1.0
+            r[c.sticks + 1] = 0; // ly = +1.0 (up)
+            r[c.sticks + 2] = 0; // rx = -1.0
+            r[c.sticks + 3] = 255; // ry = -1.0 (down)
+            r[c.triggers] = 204; // lt ~= 0.8
+            r[c.triggers + 1] = 51; // rt ~= 0.2
+
+            let p = parse_report(c.model, &r, c.max_len).expect(name);
+            assert!(p.create && !p.menu, "{name}");
+            assert!(
+                p.dpad_up && !p.dpad_down && !p.dpad_left && !p.dpad_right,
+                "{name}"
+            );
+            assert!((p.lx - 1.0).abs() < 1e-5, "{name}");
+            assert!((p.ly - 1.0).abs() < 1e-5, "{name}");
+            assert!((p.rx + 1.0).abs() < 1e-5, "{name}");
+            assert!((p.ry + 1.0).abs() < 1e-5, "{name}");
+            assert!((p.lt - 0.8).abs() < 0.01, "{name}");
+            assert!((p.rt - 0.2).abs() < 0.01, "{name}");
+        }
+    }
+
+    #[test]
+    fn picks_active_pad_by_latest_input() {
+        let usb = ActivePadInfo {
+            path: "usb".to_string(),
+            model: Model::DualSense,
+            transport: Transport::Usb,
+            output_report_len: 48,
+        };
+        let bt = ActivePadInfo {
+            path: "bt".to_string(),
+            model: Model::DualShock4,
+            transport: Transport::Bluetooth,
+            output_report_len: 78,
+        };
+        assert_eq!(select_active_pad([]), None);
+        assert_eq!(
+            select_active_pad([(1, usb.clone()), (5, bt.clone())]),
+            Some(bt)
+        );
+        assert_eq!(
+            select_active_pad([
+                (9, usb.clone()),
+                (
+                    5,
+                    ActivePadInfo {
+                        path: "bt".to_string(),
+                        model: Model::DualShock4,
+                        transport: Transport::Bluetooth,
+                        output_report_len: 78
+                    }
+                )
+            ]),
+            Some(usb)
+        );
     }
 
     #[test]
@@ -595,7 +845,11 @@ mod tests {
             }
             println!("{count} reports in 5 s");
             if let Some((r, state)) = last {
-                println!("len={} first={:02x?}\n{state:?}", r.len(), &r[..12.min(r.len())]);
+                println!(
+                    "len={} first={:02x?}\n{state:?}",
+                    r.len(),
+                    &r[..12.min(r.len())]
+                );
             }
         }
     }
