@@ -49,6 +49,14 @@ pub struct FolderScanResult {
     pub truncated: bool,
 }
 
+/// New games found in all the watched folders together.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WatchedCandidates {
+    pub count: usize,
+    pub candidates: Vec<FolderCandidate>,
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedShortcut {
     pub target_path: String,
@@ -1233,6 +1241,31 @@ pub fn scan_folder_for_candidates(
     })
 }
 
+/// Folders that cannot be read (unplugged drive) are skipped.
+pub fn find_watched_candidates(
+    watched_folders: &[String],
+    known_games: &[DetectedGame],
+) -> WatchedCandidates {
+    let mut found = WatchedCandidates::default();
+    let mut seen: HashSet<String> = HashSet::new();
+    for folder in watched_folders {
+        let Ok(scan) = scan_folder_for_candidates(Path::new(folder), known_games, watched_folders)
+        else {
+            continue;
+        };
+        found.truncated |= scan.truncated;
+        // One watched folder may contain another.
+        found.candidates.extend(
+            scan.candidates
+                .into_iter()
+                .filter(|c| seen.insert(normalize_windows_path(&c.exe_path))),
+        );
+    }
+    found.candidates.sort_by_key(|c| c.title.to_lowercase());
+    found.count = found.candidates.len();
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1434,6 +1467,39 @@ mod tests {
         let split = res.candidates.iter().find(|c| c.title == "Split Fiction");
         assert!(split.is_some());
         assert!(split.unwrap().exe_path.ends_with("SplitFiction-Win64-Shipping.exe"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn counts_new_games_of_all_watched_folders_once() {
+        let root = temp_test_dir("watched");
+        let (a, b) = (root.join("A"), root.join("B"));
+        for (dir, exe) in [
+            (a.join("Celeste"), "Celeste.exe"),
+            (a.join("Known"), "Known.exe"),
+            (b.join("Balatro"), "Balatro.exe"),
+        ] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(exe), vec![0u8; 2_000_000]).unwrap();
+        }
+        let known = [manual_entry_to_detected_game(&ManualGameEntry {
+            id: "manual:known".to_string(),
+            title: "Known".to_string(),
+            exe_path: a.join("Known").join("Known.exe").to_string_lossy().to_string(),
+            arguments: None,
+            working_dir: None,
+            cover_path: None,
+            install_dir: None,
+        })];
+        let path = |p: &Path| p.to_string_lossy().to_string();
+        let watched = [path(&a), path(&b), path(&a), path(&root.join("unplugged"))];
+
+        let found = find_watched_candidates(&watched, &known);
+        let titles: Vec<&str> = found.candidates.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Balatro", "Celeste"]);
+        assert_eq!(found.count, 2);
+        assert_eq!(find_watched_candidates(&[], &known).count, 0);
 
         let _ = fs::remove_dir_all(&root);
     }
