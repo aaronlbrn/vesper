@@ -11,6 +11,7 @@ pub mod hotkeys;
 pub mod launch;
 pub mod lyrics;
 pub mod media;
+pub mod mixer;
 pub mod official;
 pub mod playstation;
 pub mod power;
