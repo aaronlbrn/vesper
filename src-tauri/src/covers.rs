@@ -1016,7 +1016,7 @@ mod tests {
     #[ignore = "downloads pictures from the shops"]
     fn real_artwork() {
         let key = env::var("VESPER_TEST_SGDB_KEY").ok();
-        let persisted = crate::settings::load_state();
+        let (persisted, _) = crate::settings::load_state();
         let mut library = crate::stores::scan_all_stores(
             &persisted.local_last_played,
             None,

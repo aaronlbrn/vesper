@@ -51,6 +51,20 @@ pub struct GlobalTvProfile {
     /// Behavior when launching a game while on Desktop: "ask" | "tv" | "desktop"
     #[serde(default = "default_desktop_launch_mode")]
     pub desktop_launch_mode: String,
+    /// Sounds of the menus
+    #[serde(default = "default_true")]
+    pub menu_sounds: bool,
+    /// Vibrations of the controller in the menus
+    #[serde(default = "default_true")]
+    pub menu_vibrations: bool,
+    /// Keeps the last seconds of each game, to save them as a clip
+    #[serde(default)]
+    pub clips_enabled: bool,
+    #[serde(default = "default_clip_seconds")]
+    pub clips_seconds: u32,
+    /// Height of the clips: 1080 | 1440 | 2160
+    #[serde(default = "default_clip_height")]
+    pub clips_height: u32,
     /// Format of this profile, see `migrate_profile`
     #[serde(default)]
     pub profile_version: u32,
@@ -60,6 +74,14 @@ const PROFILE_VERSION: u32 = 2;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_clip_seconds() -> u32 {
+    60
+}
+
+fn default_clip_height() -> u32 {
+    1080
 }
 
 fn default_desktop_launch_mode() -> String {
@@ -87,6 +109,11 @@ impl Default for GlobalTvProfile {
             global_hotkeys_enabled: true,
             start_with_windows: false,
             desktop_launch_mode: default_desktop_launch_mode(),
+            menu_sounds: true,
+            menu_vibrations: true,
+            clips_enabled: false,
+            clips_seconds: default_clip_seconds(),
+            clips_height: default_clip_height(),
             profile_version: PROFILE_VERSION,
         }
     }
@@ -160,6 +187,9 @@ pub struct PersistedState {
     pub favorite_game_ids: Vec<String>,
     #[serde(default)]
     pub watched_folders: Vec<String>,
+    /// Game id -> name given by the user
+    #[serde(default)]
+    pub custom_titles: HashMap<String, String>,
     #[serde(default)]
     pub retro_account: RetroAccount,
     #[serde(default)]
@@ -228,11 +258,39 @@ pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     fs::rename(tmp, path)
 }
 
-pub fn load_state_from_path(path: &Path) -> PersistedState {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return PersistedState::default();
+/// Where the settings of this run come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadedFrom {
+    File,
+    /// The file was damaged or gone: the copy of an earlier start was used
+    Backup,
+    Nothing,
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension("backup.json")
+}
+
+/// Every start that reads valid settings keeps a copy of them. Damaged settings are set aside, never
+/// overwritten, and that copy is used instead.
+pub fn load_state_from_path(path: &Path) -> (PersistedState, LoadedFrom) {
+    let read = |path: &Path| {
+        let raw = fs::read_to_string(path).ok()?;
+        let state = serde_json::from_str::<PersistedState>(&raw).ok()?;
+        Some((raw, state))
     };
-    serde_json::from_str(&raw).unwrap_or_default()
+    let backup = backup_path(path);
+    if let Some((raw, state)) = read(path) {
+        let _ = write_atomic(&backup, &raw);
+        return (state, LoadedFrom::File);
+    }
+    if path.exists() {
+        let _ = fs::copy(path, path.with_extension("damaged.json"));
+    }
+    match read(&backup) {
+        Some((_, state)) => (state, LoadedFrom::Backup),
+        None => (PersistedState::default(), LoadedFrom::Nothing),
+    }
 }
 
 pub fn save_state_to_path(path: &Path, state: &PersistedState) -> Result<(), String> {
@@ -241,7 +299,7 @@ pub fn save_state_to_path(path: &Path, state: &PersistedState) -> Result<(), Str
     write_atomic(path, &json).map_err(|e| format!("Impossible d'écrire settings.json : {e}"))
 }
 
-pub fn load_state() -> PersistedState {
+pub fn load_state() -> (PersistedState, LoadedFrom) {
     load_state_from_path(&settings_file_path())
 }
 
@@ -313,6 +371,27 @@ mod tests {
         assert!(migrate_profile(&mut p, |_| None));
         assert_eq!(p.button_style, "auto");
         assert_eq!(p.multi_monitor_mode, "tv_primary");
+    }
+
+    #[test]
+    fn damaged_settings_come_back_from_the_copy() {
+        let path = unique_temp_file("settings.json");
+        assert_eq!(load_state_from_path(&path).1, LoadedFrom::Nothing);
+
+        let mut state = PersistedState::default();
+        state.set_favorite("steam:1", true);
+        save_state_to_path(&path, &state).unwrap();
+        assert_eq!(load_state_from_path(&path).1, LoadedFrom::File);
+
+        fs::write(&path, "{\"global_prof").unwrap();
+        for _ in 0..2 {
+            let (loaded, from) = load_state_from_path(&path);
+            assert_eq!(from, LoadedFrom::Backup);
+            assert_eq!(loaded.favorite_game_ids, vec!["steam:1".to_string()]);
+        }
+        let aside = fs::read_to_string(path.with_extension("damaged.json")).unwrap();
+        assert_eq!(aside, "{\"global_prof");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
@@ -394,7 +473,8 @@ mod tests {
         state.set_favorite("epic:2", false);
 
         save_state_to_path(&path, &state).expect("save to temp dir");
-        let loaded = load_state_from_path(&path);
+        let (loaded, from) = load_state_from_path(&path);
+        assert_eq!(from, LoadedFrom::File);
 
         assert_eq!(loaded.manual_games, state.manual_games);
         assert_eq!(loaded.hidden_game_ids, vec!["steam:999".to_string()]);

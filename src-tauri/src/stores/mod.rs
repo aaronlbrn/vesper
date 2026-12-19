@@ -23,6 +23,7 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 #[cfg(windows)]
@@ -234,8 +235,27 @@ pub fn refresh_emulated(library: &mut LibraryPayload, persisted: &crate::setting
     library.stores.retain(|s| !emulation::is_emulated(&s.id));
     library.games.extend(games);
     library.stores.extend(stores);
+    apply_custom_titles(library, &persisted.custom_titles);
+}
+
+/// Names given by the user replace those of the shops and of the files.
+pub fn apply_custom_titles(library: &mut LibraryPayload, titles: &HashMap<String, String>) {
+    /// Names the renamed games had when they were found
+    static ORIGINAL: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+    let mut original = ORIGINAL.lock().unwrap_or_else(|e| e.into_inner());
+    for game in &mut library.games {
+        if let Some(title) = titles.get(&game.id) {
+            if *title != game.title {
+                let found = std::mem::replace(&mut game.title, title.clone());
+                original.entry(game.id.clone()).or_insert(found);
+            }
+        } else if let Some(title) = original.remove(&game.id) {
+            game.title = title;
+        }
+    }
     sort_games_in_place(&mut library.games);
 }
+
 
 pub fn scan_all_stores(
     local_last_played: &HashMap<String, u64>,
@@ -708,6 +728,24 @@ mod tests {
         ] {
             assert!(!is_allowed_uri(uri), "{uri}");
         }
+    }
+
+    #[test]
+    fn renamed_games_get_their_name_back() {
+        let mut library = LibraryPayload {
+            games: vec![sample_game("test:renamed", "x", "X", "POKEMON_B")],
+            stores: Vec::new(),
+            playnite_installed: false,
+            playnite_path: None,
+        };
+        library.games[0].title = "POKEMON_B".to_string();
+        let named = |title: &str| HashMap::from([("test:renamed".to_string(), title.to_string())]);
+        for title in ["Pokémon Noir", "Pokémon Version Noire"] {
+            apply_custom_titles(&mut library, &named(title));
+            assert_eq!(library.games[0].title, title);
+        }
+        apply_custom_titles(&mut library, &HashMap::new());
+        assert_eq!(library.games[0].title, "POKEMON_B");
     }
 
     #[test]

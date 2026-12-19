@@ -42,7 +42,7 @@ use stores::manual::{
 };
 use stores::{
     apply_hidden_ids, launch_game_target, populate_game_covers, recompute_store_summaries,
-    refresh_emulated,
+    apply_custom_titles, refresh_emulated,
     scan_all_stores, sort_games_in_place, LibraryPayload,
 };
 use switcher::{
@@ -77,7 +77,12 @@ pub struct BootstrapPayload {
     pub hotkey_warning: Option<String>,
     pub pad_brand: Option<&'static str>,
     pub emulation_systems: Vec<EmulationSystem>,
+    /// The settings file was damaged: an earlier copy is in use
+    pub settings_from_backup: bool,
 }
+
+/// Set at startup when the settings had to come from their copy
+static SETTINGS_FROM_BACKUP: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Serialize)]
 pub struct EmulationSystem {
@@ -365,15 +370,42 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
     if state.transition_in_progress.load(Ordering::SeqCst) {
         return;
     }
-    state
-        .game_window
-        .store(foreground::current(), Ordering::SeqCst);
-    if let Some(win) = app.get_webview_window("tv") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
+    if !gamepad::is_vesper_foreground() {
+        state
+            .game_window
+            .store(foreground::current(), Ordering::SeqCst);
     }
+    bring_vesper_to_front(app);
     let _ = app.emit("vesper://guide-over-game", ());
+}
+
+/// Windows may refuse the focus to an application in the background: being on top for a moment gives it.
+fn bring_vesper_to_front(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("tv") else {
+        return;
+    };
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        if gamepad::is_vesper_foreground() {
+            return;
+        }
+        if let Some(win) = app.get_webview_window("tv") {
+            let _ = win.set_always_on_top(true);
+            let _ = win.set_focus();
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = win.set_always_on_top(false);
+        }
+    });
+}
+
+/// Refresh rate the running game has lowered the TV to, if it did.
+#[tauri::command]
+fn game_screen_rate(state: State<'_, AppState>) -> Option<u32> {
+    state.watchdog.lowered_hz()
 }
 
 /// Window of the running game, 0 when there is none to go back to.
@@ -757,6 +789,7 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
             hotkey_warning: hotkeys::warning(),
             pad_brand: gamepad::current_brand(),
             emulation_systems: emulation_systems(),
+            settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
             settings: persisted,
         })
     })
@@ -775,13 +808,14 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
             .clone();
         persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
 
-        let fresh_lib = scan_all_stores(
+        let mut fresh_lib = scan_all_stores(
             &persisted.local_last_played,
             persisted.global_profile.custom_playnite_path.as_deref(),
             &persisted.manual_games,
             &persisted.hidden_game_ids,
             &persisted.emulation,
         );
+        apply_custom_titles(&mut fresh_lib, &persisted.custom_titles);
 
         {
             let mut lib_guard = state
@@ -808,6 +842,7 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
             hotkey_warning: hotkeys::warning(),
             pad_brand: gamepad::current_brand(),
             emulation_systems: emulation_systems(),
+            settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
             settings: persisted,
         })
     })
@@ -1711,6 +1746,50 @@ fn set_game_favorite(
     Ok(guard.clone())
 }
 
+/// Name shown instead of the one found, also used to look for pictures. Empty: back to the one found.
+#[tauri::command]
+async fn set_game_title(
+    game_id: String,
+    title: String,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let title: String = title.trim().chars().take(100).collect();
+        let settings = {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            if title.is_empty() {
+                persisted.custom_titles.remove(&game_id);
+            } else {
+                persisted.custom_titles.insert(game_id.clone(), title);
+            }
+            save_state(&persisted)?;
+            persisted.clone()
+        };
+        let library = {
+            let mut lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            apply_custom_titles(&mut lib, &settings.custom_titles);
+            lib.clone()
+        };
+        covers::recheck_artwork(&game_id);
+        covers::spawn_artwork_refresh(
+            app.clone(),
+            Arc::clone(&state.library),
+            settings.global_profile.steamgriddb_api_key.clone(),
+            false,
+        );
+        Ok(LibrarySettingsUpdate { library, settings })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 fn retro_account(state: &AppState) -> Result<settings::RetroAccount, String> {
     let guard = state
         .persisted
@@ -1985,13 +2064,14 @@ fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
         let Ok(persisted) = state.persisted.lock().map(|p| p.clone()) else {
             return;
         };
-        let found = scan_all_stores(
+        let mut found = scan_all_stores(
             &persisted.local_last_played,
             persisted.global_profile.custom_playnite_path.as_deref(),
             &persisted.manual_games,
             &persisted.hidden_game_ids,
             &persisted.emulation,
         );
+        apply_custom_titles(&mut found, &persisted.custom_titles);
         if let Ok(mut library) = state.library.lock() {
             *library = found;
         }
@@ -2002,7 +2082,11 @@ fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
 
 pub fn run() {
     let start_in_tray = std::env::args().any(|a| a == "--tray");
-    let mut persisted = load_state();
+    let (mut persisted, loaded_from) = load_state();
+    SETTINGS_FROM_BACKUP.store(
+        loaded_from == settings::LoadedFrom::Backup,
+        Ordering::SeqCst,
+    );
     if settings::migrate_profile(&mut persisted.global_profile, hardware::find_display_by_gdi_name) {
         let _ = save_state(&persisted);
     }
@@ -2123,6 +2207,8 @@ pub fn run() {
             remove_manual_game,
             set_game_hidden,
             set_game_favorite,
+            set_game_title,
+            game_screen_rate,
             achievements_overview,
             game_achievements,
             save_retro_account,

@@ -379,6 +379,8 @@ struct WatchdogInner {
     target: Option<WatchTarget>,
     /// The user asked to close the game: no doubt left once it is gone
     closing: bool,
+    /// Rate the game brought the TV down to
+    lowered_hz: Option<u32>,
 }
 
 /// Generation-scoped coordinator so each launch cancels any prior watcher,
@@ -402,6 +404,7 @@ impl WatchdogState {
         }
         guard.target = None;
         guard.closing = false;
+        guard.lowered_hz = None;
         guard.phase = WatchdogPhase::Waiting;
         guard.generation
     }
@@ -452,6 +455,18 @@ impl WatchdogState {
             .target
             .clone()
             .filter(|_| guard.phase == WatchdogPhase::Running)
+    }
+
+    /// Rate the running game brought the TV down to.
+    pub fn lowered_hz(&self) -> Option<u32> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .lowered_hz
+            .filter(|_| guard.phase == WatchdogPhase::Running)
+    }
+
+    fn set_lowered_hz(&self, hz: Option<u32>) {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).lowered_hz = hz;
     }
 
     pub fn set_closing(&self, closing: bool) {
@@ -558,6 +573,7 @@ pub fn spawn_game_watchdog(
                 return;
             }
             lowered_hz = rate_was_lowered(expected_hz, tv_hz(&global_profile)).or(lowered_hz);
+            watchdog_state.set_lowered_hz(lowered_hz);
             let still_running = tracked_pids.iter().any(|&pid| is_pid_alive(pid));
             if !still_running {
                 let gone_since = Instant::now();
@@ -585,15 +601,19 @@ pub fn spawn_game_watchdog(
         }
 
         // Phase 3: route through AppState single source of truth
+        let slowed = lowered_hz.map(|hz| {
+            format!(
+                "{game_title} a fait passer la Télé à {hz} Hz : choisissez « Fenêtré plein écran » dans ses réglages vidéo"
+            )
+        });
         if global_profile.after_game_close == "restore_desktop" {
-            let _ = crate::restore_desktop_internal(&app, false);
+            let restored = crate::restore_desktop_internal(&app, false);
+            if let (Ok(_), Some(message)) = (restored, slowed) {
+                crate::emit_tv_error(&app, &message);
+            }
         } else {
-            let note = match lowered_hz {
-                Some(hz) => format!(
-                    "{game_title} a fait passer la Télé à {hz} Hz : choisissez « Fenêtré plein écran » dans ses réglages vidéo"
-                ),
-                None => format!("{game_title} fermé — retour à l’accueil Télé"),
-            };
+            let note =
+                slowed.unwrap_or_else(|| format!("{game_title} fermé — retour à l’accueil Télé"));
             let _ = crate::return_to_tv_home_internal(&app, note);
         }
     });

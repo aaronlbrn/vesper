@@ -353,11 +353,11 @@ button:focus-visible {
 /* Lisibles depuis un canapé */
 .setup-panel,
 .toast {
-  zoom: 1.18;
+  zoom: 1.35;
 }
 
 .setup-panel {
-  width: min(94vw, 38.75rem);
+  width: min(68vw, 38.75rem);
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 0.9rem;
@@ -609,7 +609,6 @@ button:focus-visible {
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
-  flex-wrap: wrap;
 }
 
 .store-tab {
@@ -631,7 +630,15 @@ button:focus-visible {
 }
 
 .store-tab-list {
-  display: contents;
+  display: flex;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.store-tab-list .store-tab {
+  flex: none;
 }
 
 .library-search {
@@ -761,6 +768,71 @@ button:focus-visible {
 
 .library-mode .poster.selected {
   width: auto;
+}
+
+/* Accueil en rangées : nom de la rangée, et haut de la suivante au bas de l'écran */
+.row-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  margin-top: 1.2rem;
+  font-size: 1.25rem;
+}
+
+.row-name[hidden],
+.next-row[hidden],
+.library-mode .row-name,
+.library-mode .next-row {
+  display: none;
+}
+
+.row-name strong {
+  font-weight: 600;
+}
+
+.row-name span {
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.row-name + .game-rail {
+  margin-top: 0.4rem;
+}
+
+.library-mode .row-name + .game-rail {
+  margin-top: 1rem;
+}
+
+.next-row {
+  display: block;
+  flex-shrink: 0;
+  height: 5.4rem;
+  margin: 1.1rem 0 -2.4rem;
+  overflow: hidden;
+  text-align: left;
+  color: var(--ink-soft);
+}
+
+.next-row-name {
+  display: block;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.next-row-cards {
+  display: flex;
+  gap: 1.2rem;
+  margin-top: 0.6rem;
+  opacity: 0.55;
+}
+
+.next-row-cards > * {
+  flex: none;
+  width: 8.9rem;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.6rem;
+  background: #1a202b;
+  object-fit: cover;
 }
 
 /* Dans la bibliothèque, le jeu choisi tient sur une ligne en bas */
@@ -1436,7 +1508,8 @@ button:disabled {
 /* Modale d'ajout / gestion des jeux manuels, dossiers surveillés et jeux masqués */
 .library-panel {
   width: min(94vw, 45rem);
-  max-height: 76dvh;
+  max-height: 74dvh;
+  zoom: 1.2;
   overflow-y: auto;
 }
 

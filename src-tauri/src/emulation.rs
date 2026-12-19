@@ -43,6 +43,8 @@ pub struct EmulationSettings {
     pub emulators: BTreeMap<String, String>,
     /// User-selected game library folders.
     pub folders: Vec<String>,
+    /// Game id -> emulator chosen for this game only.
+    pub per_game: BTreeMap<String, String>,
 }
 
 /// Result of a search on the drives.
@@ -2234,7 +2236,12 @@ pub fn scan_games(settings: &EmulationSettings) -> Vec<DetectedGame> {
     let mut games: Vec<DetectedGame> = unique
         .into_iter()
         .filter_map(|item| {
-            let exe_path = active_emulators.get(item.system)?;
+            let id = stable_game_id(item.system, &item.path);
+            let exe_path = settings
+                .per_game
+                .get(&id)
+                .filter(|path| Path::new(path.as_str()).is_file())
+                .or_else(|| active_emulators.get(item.system))?;
             let display_name = system_display_name(item.system)?;
             let game_path_str = item.path.to_string_lossy().to_string();
             let install_dir = item
@@ -2248,7 +2255,7 @@ pub fn scan_games(settings: &EmulationSettings) -> Vec<DetectedGame> {
             let args = build_launch_args(exe_path, &game_path_str);
 
             Some(DetectedGame {
-                id: stable_game_id(item.system, &item.path),
+                id,
                 store_id: format!("emu-{}", item.system),
                 store_name: display_name.to_string(),
                 title: item.title,
@@ -2915,6 +2922,7 @@ mod tests {
         let settings = EmulationSettings {
             emulators,
             folders: vec![tmp.path.join("Switch").to_string_lossy().to_string()],
+            ..Default::default()
         };
 
         let games = scan_games(&settings);
@@ -2953,6 +2961,7 @@ mod tests {
         let settings = EmulationSettings {
             emulators,
             folders: vec![tmp.path.join("3DS").to_string_lossy().to_string()],
+            ..Default::default()
         };
 
         let games = scan_games(&settings);
@@ -3029,6 +3038,7 @@ mod tests {
                 tmp.path.join("PS1").to_string_lossy().to_string(),
                 tmp.path.join("PS2").to_string_lossy().to_string(),
             ],
+            ..Default::default()
         };
 
         let games = scan_games(&settings);
@@ -3122,6 +3132,7 @@ mod tests {
                 tmp.path.join("DS2").to_string_lossy().to_string(),
                 tmp.path.join("3DS").to_string_lossy().to_string(),
             ],
+            ..Default::default()
         };
 
         let games = scan_games(&settings);
@@ -3230,6 +3241,7 @@ mod tests {
         let games = scan_games(&EmulationSettings {
             emulators: chosen,
             folders: scan_folders,
+            ..Default::default()
         });
         println!(
             "scan_games ({} total in {:.2}s):",

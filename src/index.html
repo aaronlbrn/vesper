@@ -28,6 +28,7 @@
         <button type="button" class="header-btn tv-switch-btn" data-nav id="btnToggleTvMode" title="Basculer l’image et le son entre le Bureau et la Télé">
           Passer sur la Télé
         </button>
+        <button type="button" class="header-btn" data-nav id="btnSort" title="Changer l’ordre des jeux" hidden></button>
         <button type="button" class="header-btn" data-nav id="btnSearch" title="Rechercher un jeu ( / )">Rechercher</button>
         <button type="button" class="header-btn" data-nav id="btnAddGame">
           Ajouter
@@ -60,6 +61,9 @@
       <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
     </div>
 
+    <!-- Accueil : rangée affichée -->
+    <p id="rowName" class="row-name" hidden><strong id="rowTitle"></strong><span id="rowCount" class="mono"></span></p>
+
     <div id="gameRail" class="game-rail" role="listbox" aria-label="Sélectionner un jeu"></div>
 
     <main class="hero">
@@ -85,6 +89,9 @@
       </div>
       <aside id="heroDetails" class="hero-details" aria-label="Détails du jeu"></aside>
     </main>
+
+    <!-- Accueil : haut de la rangée suivante, pour savoir qu'elle est là -->
+    <button type="button" id="nextRow" class="next-row" tabindex="-1" hidden></button>
   </div>
 
   <!-- Menu rapide (bouton PS / Guide) -->
@@ -160,6 +167,7 @@
 
   <script src="js/glyphs.js"></script>
   <script src="js/keyboard.js"></script>
+  <script src="js/sounds.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

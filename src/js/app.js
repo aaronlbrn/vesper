@@ -41,6 +41,8 @@
     ' ': 'confirm',
     Escape: 'cancel',
     Backspace: 'cancel',
+    PageUp: 'lt',
+    PageDown: 'rt',
     b: 'cancel',
     m: 'menu',
     q: 'lb',
@@ -61,6 +63,10 @@
     { name: 'Jaune', value: '#f2c14e' },
     { name: 'Corail', value: '#ff9478' },
     { name: 'Gris', value: '#c9cfda' }
+  ];
+  const LIBRARY_SORTS = [
+    { id: 'recent', label: 'Récents d’abord' },
+    { id: 'name', label: 'De A à Z' }
   ];
   const STANDARD_RESOLUTIONS = ['native', '3840x2160', '2560x1440', '1920x1080'];
   const DPI_OPTIONS = [0, 100, 125, 150, 175, 200, 225];
@@ -208,8 +214,19 @@
       picker: null // { kind: 'list' | 'artwork' | 'input', artwork, index, cols, images }
     },
     toastTimer: null,
-    lastInputStamp: 0
+    homeRowId: null, // rangée affichée à l'accueil, la première par défaut
+    rowIndexes: {}, // dernier jeu choisi dans chaque rangée
+    librarySort: loadLibrarySort()
   };
+
+  function loadLibrarySort() {
+    try {
+      const saved = localStorage.getItem('vesper.library.sort');
+      return LIBRARY_SORTS.some((s) => s.id === saved) ? saved : 'recent';
+    } catch (_) {
+      return 'recent';
+    }
+  }
 
   // Profil local : rien n'est envoyé en ligne
   function loadProfile() {
@@ -239,8 +256,53 @@
     el.textContent = msg;
     el.classList.toggle('error', Boolean(isError));
     el.classList.add('visible');
+    if (isError) feedback('error');
     if (state.toastTimer) clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => el.classList.remove('visible'), 3600);
+    // Le temps de le lire depuis le canapé
+    const shown = Math.min(14000, Math.max(isError ? 7000 : 3600, 2200 + String(msg).length * 70));
+    state.toastTimer = setTimeout(() => el.classList.remove('visible'), shown);
+  }
+
+  // Son et petite vibration des menus
+  function feedback(kind) {
+    const { menu_sounds: sounds, menu_vibrations: vibrations } = state.globalProfile;
+    if (sounds !== false) window.VesperSounds.play(kind);
+    if (hasTauri && state.usingPad && vibrations !== false) {
+      invokeBackend('pad_haptic', { kind: kind === 'tab' ? 'move' : kind }).catch(() => {});
+    }
+  }
+
+  // Ce qui est choisi à l'écran : si rien ne change, rien ne sonne
+  function focusSignature() {
+    const { settings: st, quickMenu: qm, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
+    return JSON.stringify([
+      [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter],
+      [qm.open, qm.page, qm.index],
+      [st.mode, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
+      [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
+      [library.open, library.tab, library.focusIndex],
+      [state.setupOpen, state.setupStep, state.setupFocusIndex]
+    ]);
+  }
+
+  const FEEDBACK_OF = {
+    confirm: 'confirm',
+    menu: 'confirm',
+    guide: 'confirm',
+    north: 'confirm',
+    west: 'confirm',
+    cancel: 'back',
+    lb: 'tab',
+    rb: 'tab',
+    lt: 'tab',
+    rt: 'tab'
+  };
+
+  function withFeedback(action, run) {
+    const before = focusSignature();
+    const typing = window.VesperKeyboard.isOpen();
+    run();
+    if (action === 'confirm' || typing || focusSignature() !== before) feedback(FEEDBACK_OF[action] || 'move');
   }
 
   function setBusy(message) {
@@ -299,16 +361,52 @@
     return normalizeText(state.searchQuery).split(/\s+/).filter(Boolean);
   }
 
+  const isEmulated = (game) => game.store_id.startsWith('emu-');
+  const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, sensitivity: 'base' });
+  const HOME_RECENT = 12;
+
+  // Rangées de l'accueil : les derniers jeux puis tous ceux du PC, les favoris, et une rangée par console
+  function getHomeRows() {
+    const games = getVisibleGames(); // déjà du plus récent au plus ancien
+    const recent = games.filter((g) => g.last_played_unix > 0).slice(0, HOME_RECENT);
+    const others = games.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
+    const rows = [
+      { id: 'main', label: 'Récents et jeux PC', games: [...recent, ...others] },
+      { id: 'favorites', label: 'Favoris', games: games.filter((g) => isFavorite(g.id)) }
+    ];
+    const consoles = new Map();
+    games.filter(isEmulated).forEach((g) => {
+      if (!consoles.has(g.store_id)) consoles.set(g.store_id, { id: g.store_id, label: g.store_name, games: [] });
+      consoles.get(g.store_id).games.push(g);
+    });
+    const order = (row) => state.stores.findIndex((s) => s.id === row.id);
+    rows.push(...Array.from(consoles.values()).sort((a, b) => order(a) - order(b)));
+    consoles.forEach((row) => row.games.sort(byTitle));
+    return rows.filter((row) => row.games.length);
+  }
+
+  function homeRowIndex(rows) {
+    return Math.max(0, rows.findIndex((row) => row.id === state.homeRowId));
+  }
+
+  function sortLibrary(list) {
+    return state.librarySort === 'name' ? list.slice().sort(byTitle) : list;
+  }
+
   function getVisibleItems() {
     const visible = getVisibleGames();
     const words = getSearchWords();
     const home = state.screen === 'home';
     let list = visible;
-    if (!home && state.activeFilter === 'favorites') {
+    if (home) {
+      const rows = getHomeRows();
+      list = rows.length ? rows[homeRowIndex(rows)].games : [];
+    } else if (state.activeFilter === 'favorites') {
       list = visible.filter((g) => isFavorite(g.id));
-    } else if (!home && state.activeFilter !== 'all') {
+    } else if (state.activeFilter !== 'all') {
       list = visible.filter((g) => g.store_id === state.activeFilter);
     }
+    if (!home) list = sortLibrary(list);
     if (!home && words.length) {
       list = list.filter((g) => {
         const haystack = normalizeText(`${g.title} ${g.store_name}`);
@@ -404,6 +502,18 @@
     };
   }
 
+  let backdropTimer = null;
+
+  // Le fond attend la fin d'un défilement rapide : les grandes images passées au vol ne sont pas chargées
+  function showBackdrop(src) {
+    clearTimeout(backdropTimer);
+    if (!isMovingFast()) {
+      swapBackdrop(src);
+      return;
+    }
+    backdropTimer = setTimeout(() => swapBackdrop(src), 220);
+  }
+
   function swapBackdrop(src) {
     const a = document.getElementById('bgA');
     const b = document.getElementById('bgB');
@@ -434,13 +544,33 @@
     ];
   }
 
+  let renderedTabs = null;
+
   function renderStoreTabs() {
-    document.getElementById('storeTabList').innerHTML = getStoreFilters()
+    const list = document.getElementById('storeTabList');
+    const html = getStoreFilters()
       .map(({ id, label }) => {
         const active = id === state.activeFilter;
         return `<button type="button" class="store-tab ${active ? 'active' : ''}" role="tab" aria-selected="${active}" data-filter="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
       })
       .join('');
+    if (renderedTabs !== html) {
+      renderedTabs = html;
+      list.innerHTML = html;
+    }
+    if (state.screen !== 'library') return;
+    const active = list.querySelector('.active');
+    list.scrollLeft = active.offsetLeft - list.offsetLeft - (list.clientWidth - active.offsetWidth) / 2;
+  }
+
+  function cycleLibrarySort() {
+    const index = LIBRARY_SORTS.findIndex((s) => s.id === state.librarySort);
+    state.librarySort = LIBRARY_SORTS[(index + 1) % LIBRARY_SORTS.length].id;
+    try {
+      localStorage.setItem('vesper.library.sort', state.librarySort);
+    } catch (_) {}
+    state.selectedIndex = 0;
+    renderStage();
   }
 
   function renderAddGameBadge() {
@@ -476,6 +606,10 @@
     document.getElementById('btnMusic').hidden = !state.music.installed;
     avatar.title = `Profil de ${state.profile.name}`;
     avatar.setAttribute('aria-label', avatar.title);
+
+    const sortBtn = document.getElementById('btnSort');
+    sortBtn.hidden = state.screen !== 'library';
+    sortBtn.textContent = LIBRARY_SORTS.find((s) => s.id === state.librarySort).label;
 
     renderStoreTabs();
     renderAddGameBadge();
@@ -1304,6 +1438,8 @@
     state.screen = screen;
     state.zone = 'cards';
     state.selectedIndex = 0;
+    state.homeRowId = null;
+    state.rowIndexes = {};
     if (screen === 'home' && state.searchQuery) {
       document.getElementById('librarySearch').value = '';
       state.searchQuery = '';
@@ -1327,13 +1463,73 @@
     search.select();
   }
 
-  function renderStage() {
-    renderHeader();
-    const items = getVisibleItems();
+  // Dernier choix affiché : le même jeu reste choisi quand la liste bouge autour de lui
+  let shownChoice = { view: '', index: 0, id: null };
 
-    if (state.selectedIndex >= items.length) {
-      state.selectedIndex = Math.max(0, items.length - 1);
+  function keepChoice(items) {
+    const view = [state.screen, state.homeRowId, state.activeFilter, state.searchQuery, state.librarySort].join('|');
+    const { index, id } = shownChoice;
+    if (view === shownChoice.view && index === state.selectedIndex && id) {
+      const now = items.findIndex((item) => item.game.id === id);
+      if (now >= 0) state.selectedIndex = now;
     }
+    state.selectedIndex = Math.max(0, Math.min(items.length - 1, state.selectedIndex));
+    const chosen = items[state.selectedIndex];
+    shownChoice = { view, index: state.selectedIndex, id: chosen ? chosen.game.id : null };
+  }
+
+  let lastMove = -1000;
+  let previousMove = -2000;
+  const isMovingFast = () => lastMove - previousMove < 200 && performance.now() - lastMove < 200;
+
+  function renderRowNames() {
+    const rows = state.screen === 'home' ? getHomeRows() : [];
+    const index = homeRowIndex(rows);
+    const row = rows[index];
+    document.getElementById('rowName').hidden = !row;
+    if (row) {
+      document.getElementById('rowTitle').textContent = row.label;
+      document.getElementById('rowCount').textContent = `${state.selectedIndex + 1} / ${row.games.length}`;
+    }
+    const next = rows[index + 1];
+    const peek = document.getElementById('nextRow');
+    peek.hidden = !next;
+    if (!next) return;
+    const covers = next.games.slice(0, 10).map((g) => g.cover_data_url);
+    const shown = [next.id, ...covers].join('|');
+    if (peek.dataset.shown === shown) return;
+    peek.dataset.shown = shown;
+    peek.innerHTML = `<span class="next-row-name">${escapeHtml(next.label)}</span><span class="next-row-cards">${covers
+      .map((src) => (src ? `<img src="${escapeHtml(src)}" alt="" />` : '<i></i>'))
+      .join('')}</span>`;
+  }
+
+  // Haut / bas à l'accueil. Chaque rangée se souvient de son jeu
+  function changeHomeRow(delta) {
+    const rows = getHomeRows();
+    const index = homeRowIndex(rows);
+    const next = rows[index + delta];
+    if (!next) return false;
+    state.rowIndexes[rows[index].id] = state.selectedIndex;
+    state.homeRowId = next.id;
+    state.selectedIndex = state.rowIndexes[next.id] || 0;
+    renderStage();
+    if (!isMovingFast()) {
+      document
+        .getElementById('gameRail')
+        .animate([{ transform: `translateY(${delta * 4}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }], {
+          duration: 220,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+        });
+    }
+    return true;
+  }
+
+  function renderStage() {
+    const items = getVisibleItems();
+    keepChoice(items);
+    renderHeader();
+    renderRowNames();
 
     const library = state.screen === 'library';
     document.querySelector('.tv-stage').classList.toggle('library-mode', library);
@@ -1342,6 +1538,7 @@
     document.querySelector('.hero').style.display = items.length ? '' : 'none';
 
     if (items.length === 0) {
+      clearTimeout(backdropTimer);
       swapBackdrop(null);
       renderedCards = null;
       renderEmptyLibrary(rail);
@@ -1349,13 +1546,15 @@
     }
 
     const current = items[state.selectedIndex];
-    swapBackdrop(current.hero || current.cover);
+    showBackdrop(current.hero || current.cover);
     renderHero(current);
+    const sameView = renderedCards && renderedCards.view === shownChoice.view;
     renderCards(rail, items);
+    const behavior = sameView && !isMovingFast() ? 'smooth' : 'instant';
 
     if (library) {
       const selectedEl = rail.querySelector('.poster.selected');
-      if (selectedEl) selectedEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (selectedEl) selectedEl.scrollIntoView({ behavior, block: 'nearest' });
     } else {
       // Calculé et non mesuré : les jaquettes changent de largeur pendant l'animation
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -1364,7 +1563,7 @@
         (parseFloat(railStyle.getPropertyValue('--card')) +
           parseFloat(railStyle.getPropertyValue('--card-gap'))) *
         rem;
-      rail.scrollTo({ left: Math.max(0, state.selectedIndex - 1) * step, behavior: 'smooth' });
+      rail.scrollTo({ left: Math.max(0, state.selectedIndex - 1) * step, behavior });
     }
 
     refreshGlyphs();
@@ -1463,31 +1662,36 @@
 
   function renderCards(rail, items) {
     const cards = items.map((item) => [item.game.id, item.game.title, isFavorite(item.game.id), item.cover]);
-    const unchanged =
-      renderedCards &&
-      renderedCards.length === cards.length &&
-      cards.every((card, i) => card.every((value, k) => value === renderedCards[i][k]));
-
-    if (!unchanged) {
+    const before = renderedCards && renderedCards.cards;
+    const sameGames = before && before.length === cards.length && cards.every((card, i) => card[0] === before[i][0]);
+    if (!sameGames) {
       rail.innerHTML = items.map(cardHtml).join('');
-      renderedCards = cards;
+    } else {
+      // Une jaquette qui arrive ne change que sa carte
+      cards.forEach((card, i) => {
+        if (!card.every((value, k) => value === before[i][k])) rail.children[i].outerHTML = cardHtml(items[i], i);
+      });
     }
-    rail.querySelectorAll('.poster').forEach((btn, idx) => {
-      const sel = idx === state.selectedIndex;
-      btn.classList.toggle('selected', sel);
-      btn.setAttribute('aria-selected', String(sel));
-    });
+    renderedCards = { cards, view: shownChoice.view };
+    const old = rail.querySelector('.poster.selected');
+    const chosen = rail.children[state.selectedIndex];
+    if (old && old !== chosen) {
+      old.classList.remove('selected');
+      old.setAttribute('aria-selected', 'false');
+    }
+    chosen.classList.add('selected');
+    chosen.setAttribute('aria-selected', 'true');
   }
 
   function cardHtml(item, idx) {
     const name = item.game.title;
     const picture = item.cover
-      ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" />`
+      ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
       : `<span class="poster-name">${escapeHtml(name)}</span>`;
     const star = isFavorite(item.game.id)
       ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Favori"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
       : '';
-    return `<button type="button" class="poster" data-idx="${idx}" role="option" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${star}</button>`;
+    return `<button type="button" class="poster" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${star}</button>`;
   }
 
   // Prochaine carte dans la direction demandée. Gauche/droite bouclent ; haut/bas s'arrêtent aux bords.
@@ -1502,6 +1706,8 @@
   }
 
   function moveSelection(direction) {
+    previousMove = lastMove;
+    lastMove = performance.now();
     if (state.zone === 'header') {
       const count = getHeaderButtons().length;
       if (direction === 'down') state.zone = 'cards';
@@ -1516,6 +1722,11 @@
     const columns = library
       ? getComputedStyle(document.getElementById('gameRail')).gridTemplateColumns.split(' ').length
       : 1;
+    if (!library && direction === 'down') {
+      changeHomeRow(1);
+      return;
+    }
+    if (!library && direction === 'up' && changeHomeRow(-1)) return;
     // Au-dessus des jaquettes : l'en-tête, sur l'écran actuel
     if (direction === 'up' && (!library || !count || state.selectedIndex < columns)) {
       state.zone = 'header';
@@ -1523,10 +1734,28 @@
       renderHeader();
       return;
     }
-    if (!count || (direction === 'down' && !library)) return;
+    if (!count) return;
     const next = nextCardIndex(direction, state.selectedIndex, count, columns);
     if (next === state.selectedIndex) return;
+    // Un bouton maintenu s'arrête au bout au lieu de repartir de l'autre côté
+    if (isMovingFast() && Math.abs(next - state.selectedIndex) > columns) return;
     state.selectedIndex = next;
+    renderStage();
+  }
+
+  // L2 / R2 : une page de jaquettes à la fois
+  function movePage(delta) {
+    const count = getVisibleItems().length;
+    if (!count) return;
+    state.zone = 'cards';
+    const rail = document.getElementById('gameRail');
+    let step = 6;
+    if (state.screen === 'library') {
+      const columns = getComputedStyle(rail).gridTemplateColumns.split(' ').length;
+      const card = rail.querySelector('.poster').getBoundingClientRect().height;
+      step = columns * Math.max(1, Math.floor(rail.clientHeight / card));
+    }
+    state.selectedIndex = Math.max(0, Math.min(count - 1, state.selectedIndex + delta * step));
     renderStage();
   }
 
@@ -1939,6 +2168,7 @@
       if (updatedLib && Array.isArray(updatedLib.games)) {
         state.games = updatedLib.games;
         state.selectedIndex = 0;
+        state.homeRowId = null;
         renderStage();
       }
       if (targetMode === 'tv') {
@@ -2208,6 +2438,12 @@
             hint: 'Bouton PS ou Guide, ou L1 + R1 + Menu, quand Vesper est en veille',
             toggle: true
           }),
+          setting('menu_sounds', { label: 'Sons des menus', toggle: true }),
+          setting('menu_vibrations', {
+            label: 'Vibrations dans les menus',
+            hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
+            toggle: true
+          }),
           setting('global_hotkeys_enabled', {
             label: 'Raccourcis clavier',
             hint:
@@ -2354,7 +2590,43 @@
         run: () => setGameFavorite(game, !isFavorite(game.id))
       }
     ];
-    if (game.store_id === 'manual') {
+    if (isEmulated(game)) {
+      const { settings: emu, found } = state.emulation;
+      const system = game.store_id.slice(4);
+      const options = found.emulators
+        .filter((e) => e.systems.includes(system))
+        .map((e) => ({ value: e.path, label: e.name, sub: e.path }));
+      const usual = emu.emulators[system] || '';
+      const usualName = (options.find((o) => o.value === usual) || { label: usual.split('\\').pop() }).label;
+      library.push({
+        label: 'Émulateur',
+        value: (emu.per_game || {})[game.id] || '',
+        options: [{ value: '', label: 'Comme dans Réglages', sub: usualName }, ...options],
+        choose: (path) =>
+          saveEmulation((s) => {
+            s.per_game = s.per_game || {};
+            if (path) s.per_game[game.id] = path;
+            else delete s.per_game[game.id];
+          })
+      });
+    }
+    if (game.store_id !== 'manual') {
+      library.push({
+        label: 'Nom affiché',
+        hint: 'Sert aussi à chercher les images',
+        text: game.title,
+        input: {
+          current: game.title,
+          maxLength: 100,
+          note: 'Laissez vide pour revenir au nom d’origine. Les fichiers du jeu ne changent pas.',
+          save: async (title) => {
+            if (title === game.title) return;
+            applyLibrarySettingsUpdate(await invokeBackend('set_game_title', { gameId: game.id, title }));
+            showToast(title ? 'Nom enregistré. Recherche des images…' : 'Nom d’origine rétabli.');
+          }
+        }
+      });
+    } else {
       library.push({
         label: 'Modifier ce jeu',
         hint: 'Nom, emplacement, arguments ou jaquette',
@@ -3046,6 +3318,21 @@
     focusSettingsPicker();
   }
 
+  // L2 / R2 dans une longue liste
+  function jumpSettingsRows(delta) {
+    const st = state.settings;
+    const { picker } = st;
+    if (picker) {
+      const last = document.querySelectorAll('#settingsPickerBody [data-pick]').length - 1;
+      if (last < 0 || picker.kind === 'input') return;
+      picker.index = Math.max(0, Math.min(last, picker.index + delta));
+      focusSettingsPicker();
+    } else if (st.zone === 'rows' && !isMusicPlayerCategory()) {
+      st.row = Math.max(0, Math.min(getSettingsRows().length - 1, st.row + delta));
+      focusSettings();
+    }
+  }
+
   // Manette et clavier
   function settingsAction(action) {
     const st = state.settings;
@@ -3054,6 +3341,10 @@
       return;
     }
     const isArrow = ['left', 'right', 'up', 'down'].includes(action);
+    if (action === 'lt' || action === 'rt') {
+      jumpSettingsRows(action === 'rt' ? 8 : -8);
+      return;
+    }
     if (st.picker) {
       if (action === 'cancel') closeSettingsPicker();
       else if (action === 'confirm') confirmSettingsPicker(st.picker.index);
@@ -4132,13 +4423,14 @@
 
     html += `</div><div class="setup-footer">`;
     if (state.setupStep > 0) {
-      html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupPrev">Retour</button>`;
+      html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupPrev"><span class="pad-glyph" data-pad-btn="cancel"></span>Retour</button>`;
     } else {
-      html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupRefreshDisplays">Actualiser les écrans</button>`;
+      html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>Actualiser les écrans</button>`;
     }
     html += `${padHintsHtml([['confirm', 'Valider']])}</div>`;
 
     body.innerHTML = html;
+    refreshGlyphs();
 
     body.querySelectorAll('.setup-choice').forEach((btn) => {
       btn.onclick = async () => {
@@ -4169,7 +4461,6 @@
 
   /* Routeur d'action manette unifié (appelé par Rust `vesper://pad` ET en secours par Web Gamepad API) */
   function dispatchControllerAction(action, brand) {
-    const now = performance.now();
     if (brand && state.detectedPadBrand !== brand) {
       state.detectedPadBrand = brand;
       refreshGlyphs();
@@ -4180,12 +4471,12 @@
     }
     if (state.busyMessage) return;
 
-    // Évite tout double déclenchement si Rust et WebView2 captent le même bouton simultanément
-    if (now - state.lastInputStamp < 85) return;
-    state.lastInputStamp = now;
     state.usingPad = true;
     document.getElementById('librarySearch').blur();
+    withFeedback(action, () => runPadAction(action));
+  }
 
+  function runPadAction(action) {
     if (action === 'guide') {
       toggleQuickMenu();
       return;
@@ -4267,6 +4558,8 @@
         Promise.resolve(choices[state.setupFocusIndex].apply()).then(() => {
           if (state.setupOpen) renderSetupWizard();
         });
+      } else if (action === 'north' && state.setupStep === 0) {
+        document.getElementById('btnSetupRefreshDisplays').click();
       } else if (action === 'cancel' && state.setupStep > 0) {
         state.setupStep -= 1;
         state.setupFocusIndex = 0;
@@ -4298,6 +4591,8 @@
       else switchStoreFilter(-1);
     } else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
     else if (action === 'north') openSettings('game');
+    else if (action === 'west') openSearch();
+    else if (action === 'lt' || action === 'rt') movePage(action === 'rt' ? 1 : -1);
   }
 
   function bindEvents() {
@@ -4305,6 +4600,8 @@
       btn.onclick = () => showScreen(btn.getAttribute('data-screen'));
     });
     document.getElementById('btnSearch').onclick = openSearch;
+    document.getElementById('btnSort').onclick = cycleLibrarySort;
+    document.getElementById('nextRow').onclick = () => changeHomeRow(1);
     document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
     document.getElementById('btnProfile').onclick = () => openSettings('profile');
     document.getElementById('btnMusic').onclick = () => openSettings('music');
@@ -4535,7 +4832,7 @@
         if (e.ctrlKey || e.altKey || e.metaKey) return;
         const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
         e.preventDefault();
-        if (action) settingsAction(action);
+        if (action) withFeedback(action, () => settingsAction(action));
         return;
       }
 
@@ -4550,7 +4847,10 @@
       const arrows = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
       if (arrows[e.key]) {
         e.preventDefault();
-        moveSelection(arrows[e.key]);
+        withFeedback(arrows[e.key], () => moveSelection(arrows[e.key]));
+      } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+        e.preventDefault();
+        withFeedback('rt', () => movePage(e.key === 'PageDown' ? 1 : -1));
       } else if (state.screen === 'library' && (e.key.toLowerCase() === 'q' || e.key === '[')) {
         switchStoreFilter(-1);
       } else if (state.screen === 'library' && (e.key.toLowerCase() === 'e' || e.key === ']')) {
@@ -4589,8 +4889,7 @@
           if (hero_data_url) target.hero_data_url = hero_data_url;
           if (logo_data_url) target.logo_data_url = logo_data_url;
           if (details) target.details = details;
-          renderStage();
-          if (state.settings.mode === 'game') renderSettings();
+          renderSoon(game_id);
         }
       });
 
@@ -4631,6 +4930,20 @@
     }
   }
 
+  // Les jaquettes arrivent par dizaines : un seul affichage pour toutes celles d'un même instant
+  let renderTimer = null;
+  let settingsToRender = false;
+  function renderSoon(gameId) {
+    if (state.settings.mode === 'game' && state.settings.gameId === gameId) settingsToRender = true;
+    if (renderTimer) return;
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      renderStage();
+      if (settingsToRender && state.settings.mode === 'game' && !state.settings.picker) renderSettings();
+      settingsToRender = false;
+    }, 250);
+  }
+
   /* Boucle Web Gamepad API conservée uniquement pour l'aperçu hors Tauri */
   const gpPrev = {};
   function pollBrowserGamepadFallback() {
@@ -4653,6 +4966,8 @@
           north: Boolean(b[3] && b[3].pressed),
           lb: Boolean(b[4] && b[4].pressed),
           rb: Boolean(b[5] && b[5].pressed),
+          lt: Boolean(b[6] && b[6].pressed),
+          rt: Boolean(b[7] && b[7].pressed),
           menu: Boolean((b[9] && b[9].pressed) || (b[16] && b[16].pressed)),
           up: Boolean((b[12] && b[12].pressed) || axY < -0.55),
           down: Boolean((b[13] && b[13].pressed) || axY > 0.55),
@@ -4703,6 +5018,9 @@
     refreshGlyphs();
     renderStage();
     loadAchievements();
+    if (payload.settings_from_backup) {
+      showToast('Le fichier des réglages était abîmé : Vesper a repris sa dernière copie.', true);
+    }
     if (!state.globalProfile.setup_completed && !state.setupOpen) {
       openSetupWizard();
     }
