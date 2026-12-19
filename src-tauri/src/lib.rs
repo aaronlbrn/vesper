@@ -20,6 +20,7 @@ pub mod stores;
 pub mod switcher;
 pub mod tray;
 pub mod tv_watch;
+pub mod updates;
 pub mod volume;
 
 use covers::{

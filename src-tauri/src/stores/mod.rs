@@ -440,7 +440,7 @@ fn shell_execute_elevated(
 /// `explorer.exe` only serves `shell:` paths: it parses `=` and `,` as its own switches, so a store
 /// link with a query string (Epic, EA) would open the Documents folder instead of the game.
 #[cfg(windows)]
-fn open_uri(uri: &str) -> Result<(), String> {
+pub(crate) fn open_uri(uri: &str) -> Result<(), String> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -485,7 +485,7 @@ fn open_uri(uri: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open_uri(_uri: &str) -> Result<(), String> {
+pub(crate) fn open_uri(_uri: &str) -> Result<(), String> {
     Err("Lancement disponible uniquement sous Windows.".to_string())
 }
 

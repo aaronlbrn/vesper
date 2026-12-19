@@ -140,7 +140,7 @@ pub fn parse_library_folders_vdf(content: &str) -> Vec<PathBuf> {
     paths
 }
 
-fn extract_quoted_tokens(line: &str) -> Vec<String> {
+pub(crate) fn extract_quoted_tokens(line: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut chars = line.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -166,7 +166,7 @@ fn extract_quoted_tokens(line: &str) -> Vec<String> {
     tokens
 }
 
-fn is_excluded_steam_tool(appid: &str, name: &str) -> bool {
+pub(crate) fn is_excluded_steam_tool(appid: &str, name: &str) -> bool {
     if appid == "228980" || appid == "250820" {
         return true;
     }
@@ -212,7 +212,7 @@ pub fn locate_steam_root() -> Option<PathBuf> {
     None
 }
 
-fn collect_library_folders(steam_root: &Path) -> Vec<PathBuf> {
+pub(crate) fn collect_library_folders(steam_root: &Path) -> Vec<PathBuf> {
     let mut result = vec![steam_root.to_path_buf()];
     let vdf_path = steam_root.join("steamapps").join("libraryfolders.vdf");
     if let Ok(content) = fs::read_to_string(vdf_path) {

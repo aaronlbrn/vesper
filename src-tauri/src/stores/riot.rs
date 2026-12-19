@@ -78,7 +78,7 @@ pub fn yaml_top_level(yaml: &str, key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn riot_title(product: &str, yaml: &str, install_dir: &str) -> String {
+pub(crate) fn riot_title(product: &str, yaml: &str, install_dir: &str) -> String {
     match product {
         "valorant" => "VALORANT".to_string(),
         "league_of_legends" => "League of Legends".to_string(),
