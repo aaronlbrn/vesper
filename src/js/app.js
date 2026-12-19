@@ -45,6 +45,7 @@
       displays: [
         {
           id: 'primary',
+          name: 'Télé Salon',
           label: 'Télé Salon HDMI 2.1',
           is_primary: true,
           current_width: 3840,
@@ -63,12 +64,13 @@
     globalProfile: {
       button_style: 'xbox',
       target_display: 'primary',
+      target_display_name: null,
       multi_monitor_mode: 'tv_only',
       resolution: '3840x2160',
       refresh_hz: 120,
       hdr_mode: 'on',
       dpi_scale: 150,
-      audio_device_id: 'keep',
+      audio_device_id: 'tv_auto',
       mute_notifications: true,
       after_game_close: 'vesper_tv',
       custom_playnite_path: null,
@@ -168,16 +170,25 @@
 
   function findAudioName(id) {
     if (!id || id === 'keep') return 'Son actuel conservé';
+    if (id === 'tv_auto') return 'Son de la télé (automatique)';
     const found = state.hardware.audio_outputs.find((a) => a.id === id);
     return found ? found.name : 'Sortie audio personnalisée';
   }
 
   function findDisplay(id) {
-    return (
-      state.hardware.displays.find((d) => d.id === id) ||
-      state.hardware.displays.find((d) => d.is_primary) ||
-      state.hardware.displays[0]
-    );
+    const found = state.hardware.displays.find((d) => d.id === id);
+    if (found) return found;
+    if (id && id !== 'primary') {
+      // Ne jamais afficher un autre écran à la place d'une télé débranchée
+      return {
+        id,
+        label: `${state.globalProfile.target_display_name || 'Télé'} (non détectée)`,
+        is_missing: true,
+        resolutions: [],
+        refresh_rates: []
+      };
+    }
+    return state.hardware.displays.find((d) => d.is_primary) || state.hardware.displays[0];
   }
 
   function availableResolutions() {
@@ -493,10 +504,15 @@
     const gp = state.globalProfile;
     const displays = state.hardware.displays;
     const dispIds = displays.map((d) => d.id);
+    const selectDisplay = (id) => {
+      const d = displays.find((x) => x.id === id);
+      gp.target_display = id;
+      gp.target_display_name = d ? d.name : null;
+    };
     const curDisp = findDisplay(gp.target_display);
     const resList = availableResolutions();
     const hzList = availableRefreshRates();
-    const audioIds = ['keep', ...state.hardware.audio_outputs.map((a) => a.id)];
+    const audioIds = ['tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)];
 
     return [
       {
@@ -510,9 +526,13 @@
       {
         group: 'Image & Écran Télé',
         label: 'Écran Télé cible',
-        value: curDisp ? `${curDisp.label} (${curDisp.current_width}×${curDisp.current_height})` : 'Écran principal',
+        value: !curDisp
+          ? 'Écran principal'
+          : curDisp.is_missing
+            ? curDisp.label
+            : `${curDisp.label} (${curDisp.current_width}×${curDisp.current_height})`,
         step: (d) => {
-          gp.target_display = cycleOption(dispIds, curDisp ? curDisp.id : dispIds[0], d);
+          selectDisplay(cycleOption(dispIds, curDisp ? curDisp.id : dispIds[0], d));
         }
       },
       {
@@ -621,7 +641,7 @@
     const resChoices = [null, ...availableResolutions()];
     const hzChoices = [null, ...availableRefreshRates().filter((h) => h > 0)];
     const hdrChoices = [null, 'on', 'off', 'keep'];
-    const audioChoices = [null, 'keep', ...state.hardware.audio_outputs.map((a) => a.id)];
+    const audioChoices = [null, 'tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)];
     const vrrChoices = [null, true, false];
 
     return [
@@ -1019,6 +1039,7 @@
         badgeOk: !d.is_active,
         apply: () => {
           gp.target_display = d.id;
+          gp.target_display_name = d.name;
           state.setupStep = 1;
           state.setupFocusIndex = 0;
         }
@@ -1099,6 +1120,17 @@
           state.setupFocusIndex = 0;
         }
       }));
+      audioChoices.unshift({
+        title: 'Son de la télé (automatique)',
+        sub: 'Vesper trouve la sortie de votre télé dès qu’elle s’allume, même si elle est éteinte maintenant',
+        badge: gp.audio_device_id === 'tv_auto' ? 'Sélectionné' : 'Recommandé',
+        badgeOk: true,
+        apply: () => {
+          gp.audio_device_id = 'tv_auto';
+          state.setupStep = 5;
+          state.setupFocusIndex = 0;
+        }
+      });
       audioChoices.push({
         title: 'Ne pas changer le son',
         sub: 'Garde la sortie audio actuelle de Windows',

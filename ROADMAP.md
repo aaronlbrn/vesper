@@ -6,16 +6,16 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## En cours
 
-*(Aucune tâche en cours — Lot 3 terminé et compilé)*
+- 🔨 **Lot 5 — Allers-retours fluides & jeux ajoutés à la main** : fermeture, retour automatique, surveillance des jeux, instance unique, bouton « Ajouter un jeu » et dossiers surveillés.
 
 ## Prochaines étapes
 
-- ⏳ **Amélioration Audio HDMI déconnectée** : détecter/capturer la sortie audio de la télé lorsque Windows masque le périphérique tant que la télé n'est pas encore allumée (ex. capture automatique ou en 1 clic une fois basculé sur la télé).
 - ⏳ **Lot 4 — Intégration Streaming (Sunshine / Moonlight) & Packaging `.exe`** :
   - Profil dédié aux sessions distantes Sunshine/Moonlight et installateur Windows léger (`nsis`).
 
 ## Attend l'utilisateur
 
+- 🙋 **Tester le Lot 4 avec la vraie télé** (allumée, puis en veille) : Bureau → Télé, son sur la télé, puis retour au Bureau et vérification de la position des écrans.
 - 🙋 **Tester le Lot 3** :
   1. Lancer [lancer_vesper.bat](lancer_vesper.bat), puis fermer la fenêtre (`×`) ou appuyer sur `B` / `○` : Vesper se met en veille dans la barre des tâches Windows (icône près de l'horloge).
   2. Depuis le bureau Windows, appuyer sur le bouton **Xbox Guide**, le bouton **PS** (DualSense/DualShock) ou le combo **`LB + RB + Menu`** : Vesper bascule automatiquement sur la Télé et s'ouvre en plein écran.
@@ -23,6 +23,12 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Lot 4 — Bascule fiable (19/12)** :
+  - **Bon écran** ([displays.rs](src-tauri/src/displays.rs)) : la télé est reconnue par son identifiant matériel et non plus par `\\.\DISPLAYn` ; le résultat est vérifié, et le bureau est remis si la télé ne s'allume pas.
+  - **Disposition gardée** ([switcher.rs](src-tauri/src/switcher.rs)) : sauvegarde exacte (position, résolution, Hz, rotation, échelle, HDR), restauration vérifiée et réessayée, copie permanente `last_desktop.json`. La disposition Télé n'est jamais enregistrée dans Windows : un redémarrage ramène le bureau.
+  - **Son** ([audio.rs](src-tauri/src/audio.rs)) : option « Son de la télé (automatique) », qui attend le réveil de la sortie HDMI.
+  - **Échelle Windows (DPI)** réellement appliquée. Fréquence la plus proche choisie si celle demandée n'existe pas.
+  - Vérifications : 21 tests OK, bascule validée par Windows sur les vrais écrans sans l'appliquer (`cargo test -- --ignored --nocapture`).
 - ✅ **Lot 3 — Icône barre des tâches Bureau & Réveil au bouton Guide / PS (17/12)** :
   - **System Tray Windows** ([tray.rs](src-tauri/src/tray.rs)) : clic gauche pour ouvrir Vesper, clic droit (*Passer sur la Télé*, *Ouvrir Vesper*, *Rendre le PC au Bureau*, *Quitter Vesper*). Fermer la fenêtre (`×`) ou appuyer sur `B` / `○` réduit proprement Vesper en veille dans le tray.
   - **Démarrage automatique Windows sans droits admin** ([autostart.rs](src-tauri/src/autostart.rs)) : clé utilisateur `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Vesper` avec `--tray`, activable/désactivable directement depuis **Profil Télé & Boutons**.

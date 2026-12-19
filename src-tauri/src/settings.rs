@@ -2,15 +2,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Global TV profile applied when switching from Desktop to TV.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlobalTvProfile {
     /// "auto" | "xbox" | "playstation"
     pub button_style: String,
-    /// Target Windows display id (e.g. "\\\\.\\DISPLAY2") or "primary"
+    /// Monitor device path (`\\?\DISPLAY#...`) or "primary"
     pub target_display: String,
+    /// Name of the TV, shown while it is not detected
+    #[serde(default)]
+    pub target_display_name: Option<String>,
     /// "tv_only" | "tv_primary" | "extend"
     pub multi_monitor_mode: String,
     /// "native" | "3840x2160" | "2560x1440" | "1920x1080"
@@ -21,7 +24,7 @@ pub struct GlobalTvProfile {
     pub hdr_mode: String,
     /// 0 = keep current DPI, or 100 | 125 | 150 | 175 | 200 | 225
     pub dpi_scale: u32,
-    /// Audio device id or "keep"
+    /// Audio device id, "tv_auto" (output of the target display) or "keep"
     pub audio_device_id: String,
     /// Silence Windows notifications while in TV mode
     pub mute_notifications: bool,
@@ -41,7 +44,12 @@ pub struct GlobalTvProfile {
     /// Start Vesper silently in the Windows tray at login
     #[serde(default)]
     pub start_with_windows: bool,
+    /// Format of this profile, see `migrate_profile`
+    #[serde(default)]
+    pub profile_version: u32,
 }
+
+const PROFILE_VERSION: u32 = 1;
 
 fn default_true() -> bool {
     true
@@ -52,12 +60,13 @@ impl Default for GlobalTvProfile {
         Self {
             button_style: "xbox".to_string(),
             target_display: "primary".to_string(),
+            target_display_name: None,
             multi_monitor_mode: "tv_only".to_string(),
             resolution: "3840x2160".to_string(),
             refresh_hz: 120,
             hdr_mode: "on".to_string(),
             dpi_scale: 150,
-            audio_device_id: "keep".to_string(),
+            audio_device_id: crate::audio::TV_AUTO.to_string(),
             mute_notifications: true,
             after_game_close: "vesper_tv".to_string(),
             custom_playnite_path: None,
@@ -65,6 +74,7 @@ impl Default for GlobalTvProfile {
             setup_completed: false,
             guide_wake_enabled: true,
             start_with_windows: false,
+            profile_version: PROFILE_VERSION,
         }
     }
 }
@@ -100,11 +110,50 @@ pub struct PersistedState {
     pub local_last_played: HashMap<String, u64>,
 }
 
-pub fn settings_file_path() -> PathBuf {
+/// Version 0 stored the TV as a GDI name (`\\.\DISPLAY3`), which does not identify a screen, could not
+/// offer the sound of a sleeping TV, and worked around both by keeping the desk screens on.
+/// `find_by_gdi` returns the `(device path, name)` of the screen this name was shown for.
+/// Returns true when the profile changed.
+pub fn migrate_profile(
+    profile: &mut GlobalTvProfile,
+    find_by_gdi: impl FnOnce(&str) -> Option<(String, String)>,
+) -> bool {
+    if profile.profile_version >= PROFILE_VERSION {
+        return false;
+    }
+    if profile.target_display.starts_with(r"\\.\") {
+        // TV not reachable: try again at the next start.
+        let Some((path, name)) = find_by_gdi(&profile.target_display) else {
+            return false;
+        };
+        profile.target_display = path;
+        profile.target_display_name = Some(name);
+        profile.multi_monitor_mode = "tv_only".to_string();
+        profile.audio_device_id = crate::audio::TV_AUTO.to_string();
+    }
+    profile.profile_version = PROFILE_VERSION;
+    true
+}
+
+pub fn data_dir() -> PathBuf {
     let base = env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("."));
-    base.join("com.vesper.tv").join("settings.json")
+    base.join("com.vesper.tv")
+}
+
+pub fn settings_file_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
+/// Writes through a temporary file, so that a crash never leaves a truncated file.
+pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, content)?;
+    fs::rename(tmp, path)
 }
 
 pub fn load_state() -> PersistedState {
@@ -116,14 +165,9 @@ pub fn load_state() -> PersistedState {
 }
 
 pub fn save_state(state: &PersistedState) -> Result<(), String> {
-    let path = settings_file_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create settings folder: {e}"))?;
-    }
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Failed to write settings file: {e}"))
+    write_atomic(&settings_file_path(), &json).map_err(|e| format!("Failed to write settings file: {e}"))
 }
 
 #[cfg(test)]
@@ -136,6 +180,33 @@ mod tests {
         assert_eq!(p.button_style, "xbox");
         assert_eq!(p.hdr_mode, "on");
         assert_eq!(p.refresh_hz, 120);
+    }
+
+    #[test]
+    fn migrates_a_profile_using_a_gdi_name_once() {
+        let mut raw = serde_json::to_value(GlobalTvProfile::default()).unwrap();
+        let obj = raw.as_object_mut().unwrap();
+        obj.remove("profile_version");
+        obj.remove("target_display_name");
+        obj.insert("target_display".into(), r"\\.\DISPLAY3".into());
+        obj.insert("multi_monitor_mode".into(), "tv_primary".into());
+        obj.insert("audio_device_id".into(), "realtek".into());
+        let mut p: GlobalTvProfile = serde_json::from_value(raw).unwrap();
+
+        assert!(!migrate_profile(&mut p, |_| None), "TV unplugged: untouched");
+        assert_eq!(p.target_display, r"\\.\DISPLAY3");
+
+        let tv = || Some((r"\\?\DISPLAY#HEC0030#x".to_string(), "HISENSE".to_string()));
+        assert!(migrate_profile(&mut p, |_| tv()));
+        assert_eq!(p.target_display, r"\\?\DISPLAY#HEC0030#x");
+        assert_eq!(p.target_display_name.as_deref(), Some("HISENSE"));
+        assert_eq!(p.multi_monitor_mode, "tv_only");
+        assert_eq!(p.audio_device_id, "tv_auto");
+
+        // Later choices of the user are never overwritten.
+        p.multi_monitor_mode = "extend".to_string();
+        assert!(!migrate_profile(&mut p, |_| tv()));
+        assert_eq!(p.multi_monitor_mode, "extend");
     }
 
     #[test]

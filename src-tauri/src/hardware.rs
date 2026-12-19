@@ -3,7 +3,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DisplayInfo {
+    /// Monitor device path: the only identifier that always designates the same screen
     pub id: String,
+    /// Current GDI name, or a free one while the screen is off. Informative only.
+    pub gdi_name: String,
+    pub name: String,
     pub label: String,
     pub is_primary: bool,
     pub is_active: bool,
@@ -37,9 +41,19 @@ pub fn probe_hardware() -> HardwareSnapshot {
     }
 }
 
+/// `(device path, name)` of the screen that older versions stored under this GDI name.
+pub fn find_display_by_gdi_name(gdi_name: &str) -> Option<(String, String)> {
+    list_displays()
+        .into_iter()
+        .find(|d| d.gdi_name.eq_ignore_ascii_case(gdi_name))
+        .map(|d| (d.id, d.name))
+}
+
 #[cfg(windows)]
 #[derive(Debug, Clone)]
 struct CcdMonitorTarget {
+    device_path: String,
+    target: crate::displays::Key,
     gdi_device_name: String,
     friendly_name: String,
     is_active: bool,
@@ -134,18 +148,23 @@ fn query_ccd_unique_monitors() -> Vec<CcdMonitorTarget> {
                 ..Default::default()
             };
 
-            let (friendly, is_virtual) = if DisplayConfigGetDeviceInfo(&mut tgt_name.header) == 0 {
+            let known = DisplayConfigGetDeviceInfo(&mut tgt_name.header) == 0;
+            let device_path = utf16_z_to_string(&tgt_name.monitorDevicePath);
+            if !known || device_path.is_empty() {
+                continue;
+            }
+            let (friendly, is_virtual) = {
                 let name = utf16_z_to_string(&tgt_name.monitorFriendlyDeviceName);
                 let virt = tgt_name.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED
                     || name.to_ascii_lowercase().contains("virtual")
                     || name.to_ascii_lowercase().contains("idd")
                     || name.to_ascii_lowercase().contains("sudo");
                 (name, virt)
-            } else {
-                (String::new(), false)
             };
 
             let candidate = CcdMonitorTarget {
+                device_path,
+                target: target_key,
                 gdi_device_name: gdi_name,
                 friendly_name: friendly,
                 is_active,
@@ -275,7 +294,13 @@ fn list_displays() -> Vec<DisplayInfo> {
                 dmSize: std::mem::size_of::<DEVMODEW>() as u16,
                 ..Default::default()
             };
-            let has_cur = EnumDisplaySettingsW(
+            let native = crate::displays::preferred_mode(mon.target);
+            if let Some((w, h, hz)) = native {
+                res_pairs.insert((w, h));
+                hz_set.insert(hz);
+            }
+            // A sleeping screen only borrows this GDI name: its current mode is meaningless.
+            let has_cur = mon.is_active && (EnumDisplaySettingsW(
                 PCWSTR(dev_name_w.as_ptr()),
                 ENUM_CURRENT_SETTINGS,
                 &mut cur_dm,
@@ -286,7 +311,7 @@ fn list_displays() -> Vec<DisplayInfo> {
                     ENUM_REGISTRY_SETTINGS,
                     &mut cur_dm,
                 )
-                .as_bool();
+                .as_bool());
 
             let (cur_w, cur_h, cur_hz) = if has_cur && cur_dm.dmPelsWidth > 0 {
                 res_pairs.insert((cur_dm.dmPelsWidth, cur_dm.dmPelsHeight));
@@ -298,6 +323,8 @@ fn list_displays() -> Vec<DisplayInfo> {
                     cur_dm.dmPelsHeight,
                     cur_dm.dmDisplayFrequency,
                 )
+            } else if let Some(native) = native {
+                native
             } else {
                 let best_res = res_pairs
                     .iter()
@@ -351,8 +378,10 @@ fn list_displays() -> Vec<DisplayInfo> {
             };
 
             displays.push(DisplayInfo {
-                id: dev_name,
+                id: mon.device_path,
+                gdi_name: dev_name,
                 label: format!("Écran {number} — {base_name}{suffix}"),
+                name: base_name,
                 is_primary,
                 is_active: mon.is_active,
                 current_width: cur_w,
@@ -379,6 +408,8 @@ fn list_displays() -> Vec<DisplayInfo> {
     if displays.is_empty() {
         displays.push(DisplayInfo {
             id: "primary".to_string(),
+            gdi_name: String::new(),
+            name: "Écran principal".to_string(),
             label: "Écran principal Windows".to_string(),
             is_primary: true,
             is_active: true,
@@ -536,7 +567,7 @@ mod tests {
     fn lists_real_windows_displays_without_ghost_ports() {
         let list = list_displays();
         for d in &list {
-            println!("DETECTED DISPLAY: id={} active={} primary={} label={}", d.id, d.is_active, d.is_primary, d.label);
+            println!("DETECTED DISPLAY: id={} gdi={} active={} primary={} label={}", d.id, d.gdi_name, d.is_active, d.is_primary, d.label);
         }
         assert!(!list.is_empty());
         assert!(list.len() <= 8, "too many ghost displays detected: {}", list.len());

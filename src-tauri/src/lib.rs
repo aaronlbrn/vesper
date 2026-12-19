@@ -1,5 +1,7 @@
+pub mod audio;
 pub mod autostart;
 pub mod covers;
+pub mod displays;
 pub mod gamepad;
 pub mod hardware;
 pub mod settings;
@@ -64,7 +66,10 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     if let Some(win) = app.get_webview_window("tv") {
         let _ = win.show();
         let _ = win.unminimize();
-        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(0, 0)));
+        // A fullscreen window does not move: leave fullscreen, go to the TV, then fill it.
+        let (x, y) = switcher::tv_position(&profile).unwrap_or((0, 0));
+        let _ = win.set_fullscreen(false);
+        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
         let _ = win.set_fullscreen(true);
         let _ = win.set_focus();
     }
@@ -444,6 +449,9 @@ fn launch_playnite(app: AppHandle, state: State<'_, AppState>) -> Result<(), Str
 pub fn run() {
     let start_in_tray = std::env::args().any(|a| a == "--tray");
     let mut persisted = load_state();
+    if settings::migrate_profile(&mut persisted.global_profile, hardware::find_display_by_gdi_name) {
+        let _ = save_state(&persisted);
+    }
     persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
 
     let initial_library = scan_all_stores(
