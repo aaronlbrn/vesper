@@ -1,4 +1,5 @@
 pub mod achievements;
+pub mod artwork_protocol;
 pub mod audio;
 pub mod autostart;
 pub mod covers;
@@ -1499,6 +1500,10 @@ pub fn run() {
     let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
 
     let app = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(
+            artwork_protocol::SCHEME,
+            artwork_protocol::handle_protocol_request,
+        )
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if should_focus_on_second_instance(&args) {
                 if let Some(win) = app.get_webview_window("tv") {

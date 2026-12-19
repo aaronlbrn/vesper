@@ -1,0 +1,415 @@
+use crate::stores::MAX_COVER_BYTES;
+use std::collections::HashMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+use std::time::UNIX_EPOCH;
+use tauri::http::{header, Method, Request, Response, StatusCode};
+
+pub const SCHEME: &str = "vesper-art";
+const ORIGIN: &str = "http://vesper-art.localhost";
+const CACHE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
+const CACHE_NO_CACHE: &str = "no-cache";
+const CACHE_NO_STORE: &str = "no-store";
+
+/// Maps opaque IDs to local image paths so requests can never pick arbitrary files.
+#[derive(Default)]
+struct ArtworkRegistry {
+    next_id: u64,
+    by_id: HashMap<String, PathBuf>,
+    by_path: HashMap<PathBuf, String>,
+}
+
+impl ArtworkRegistry {
+    fn register_validated(&mut self, canonical: PathBuf, meta: &fs::Metadata) -> String {
+        let id = match self.by_path.get(&canonical) {
+            Some(existing) => existing.clone(),
+            None => {
+                self.next_id += 1;
+                let id = format!("{:x}", self.next_id);
+                self.by_path.insert(canonical.clone(), id.clone());
+                self.by_id.insert(id.clone(), canonical);
+                id
+            }
+        };
+        format!("{ORIGIN}/{id}?v={}", version_token(meta))
+    }
+
+    fn lookup(&self, id: &str) -> Option<PathBuf> {
+        self.by_id.get(id).cloned()
+    }
+}
+
+fn global_registry() -> &'static RwLock<ArtworkRegistry> {
+    static REGISTRY: OnceLock<RwLock<ArtworkRegistry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| RwLock::new(ArtworkRegistry::default()))
+}
+
+pub(crate) fn mime_for_path(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        _ => None,
+    }
+}
+
+fn validate_artwork_file(path: &Path) -> Option<(PathBuf, fs::Metadata)> {
+    let canonical = fs::canonicalize(path).ok()?;
+    mime_for_path(&canonical)?;
+    let meta = fs::metadata(&canonical).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_COVER_BYTES {
+        return None;
+    }
+    Some((canonical, meta))
+}
+
+fn version_token(meta: &fs::Metadata) -> String {
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{mtime_ns}-{}", meta.len())
+}
+
+fn extract_valid_id(uri_path: &str) -> Option<&str> {
+    let id = uri_path.strip_prefix('/')?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(id)
+}
+
+fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(status)
+        .header(header::CACHE_CONTROL, CACHE_NO_STORE)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Vec::new())
+        .expect("valid empty HTTP response")
+}
+
+/// Registers an image file and returns its versioned `vesper-art` URL.
+pub fn artwork_url_for_file(path: &Path) -> Option<String> {
+    let (canonical, meta) = validate_artwork_file(path)?;
+    let mut guard = global_registry().write().ok()?;
+    Some(guard.register_validated(canonical, &meta))
+}
+
+fn handle_request_with(
+    registry: &RwLock<ArtworkRegistry>,
+    request: &Request<Vec<u8>>,
+) -> Response<Vec<u8>> {
+    let is_head = match *request.method() {
+        Method::GET => false,
+        Method::HEAD => true,
+        _ => return empty_response(StatusCode::METHOD_NOT_ALLOWED),
+    };
+
+    let Some(id) = extract_valid_id(request.uri().path()) else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+
+    let path = registry.read().ok().and_then(|guard| guard.lookup(id));
+    let Some(path) = path else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+
+    let Some(mime) = mime_for_path(&path) else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+
+    let Ok(file) = fs::File::open(&path) else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+    let Ok(meta) = file.metadata() else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_COVER_BYTES {
+        return empty_response(StatusCode::NOT_FOUND);
+    }
+
+    let cache_control = if request
+        .uri()
+        .query()
+        .is_some_and(|q| q.starts_with("v=") && q.len() > 2)
+    {
+        CACHE_IMMUTABLE
+    } else {
+        CACHE_NO_CACHE
+    };
+
+    if is_head {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::CONTENT_LENGTH, meta.len())
+            .header(header::CACHE_CONTROL, cache_control)
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(Vec::new())
+            .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR));
+    }
+
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    if file
+        .take(MAX_COVER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return empty_response(StatusCode::NOT_FOUND);
+    }
+    if bytes.is_empty() || bytes.len() as u64 > MAX_COVER_BYTES {
+        return empty_response(StatusCode::NOT_FOUND);
+    }
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_LENGTH, bytes.len())
+        .header(header::CACHE_CONTROL, cache_control)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(bytes)
+        .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+/// Serves registered artwork off the main thread for Tauri's async URI scheme protocol.
+pub fn handle_protocol_request<R: tauri::Runtime>(
+    _ctx: tauri::UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let response = handle_request_with(global_registry(), &request);
+        responder.respond(response);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, SystemTime};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "vesper_art_test_{}_{}_{}",
+                std::process::id(),
+                tag,
+                n
+            ));
+            fs::create_dir_all(&dir).expect("create temp dir");
+            Self(dir)
+        }
+
+        fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
+            let path = self.0.join(name);
+            fs::write(&path, bytes).expect("write temp file");
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn register_in(registry: &RwLock<ArtworkRegistry>, path: &Path) -> Option<String> {
+        let (canonical, meta) = validate_artwork_file(path)?;
+        let mut guard = registry.write().ok()?;
+        Some(guard.register_validated(canonical, &meta))
+    }
+
+    fn get_request(uri: &str) -> Request<Vec<u8>> {
+        Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .body(Vec::new())
+            .expect("valid request")
+    }
+
+    #[test]
+    fn produces_versioned_url_and_serves_registered_image() {
+        let dir = TempDir::new("serve");
+        let payload = b"\x89PNG\r\n\x1a\nfake-png-bytes";
+        let file = dir.write("cover.png", payload);
+        let registry = RwLock::new(ArtworkRegistry::default());
+
+        let url = register_in(&registry, &file).expect("valid png");
+        assert!(url.starts_with("http://vesper-art.localhost/"), "{url}");
+        assert!(url.contains("?v="), "{url}");
+        assert!(!url.contains("cover.png"), "URL must not leak path: {url}");
+
+        // Same unmodified file reuses the exact same URL.
+        assert_eq!(register_in(&registry, &file).as_deref(), Some(url.as_str()));
+
+        let resp = handle_request_with(&registry, &get_request(&url));
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers().get(header::CONTENT_TYPE).unwrap(), "image/png");
+        assert_eq!(
+            resp.headers().get(header::CACHE_CONTROL).unwrap(),
+            CACHE_IMMUTABLE
+        );
+        assert_eq!(
+            resp.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+            "nosniff"
+        );
+        assert_eq!(resp.body().as_slice(), payload);
+
+        // WebView2 passes reverted scheme URIs to the handler; path and query still match.
+        let reverted_uri = url.replacen("http://vesper-art.localhost", "vesper-art://localhost", 1);
+        let reverted = handle_request_with(&registry, &get_request(&reverted_uri));
+        assert_eq!(reverted.status(), StatusCode::OK);
+        assert_eq!(reverted.body().as_slice(), payload);
+
+        // HEAD returns headers without body.
+        let head_req = Request::builder()
+            .method(Method::HEAD)
+            .uri(&url)
+            .body(Vec::new())
+            .unwrap();
+        let head = handle_request_with(&registry, &head_req);
+        assert_eq!(head.status(), StatusCode::OK);
+        assert_eq!(
+            head.headers().get(header::CONTENT_LENGTH).unwrap(),
+            &payload.len().to_string()
+        );
+        assert!(head.body().is_empty());
+    }
+
+    #[test]
+    fn url_version_changes_when_file_size_or_mtime_changes() {
+        let dir = TempDir::new("version");
+        let file = dir.write("hero.jpg", b"first-image-data");
+        let registry = RwLock::new(ArtworkRegistry::default());
+
+        let url1 = register_in(&registry, &file).unwrap();
+        let (base1, ver1) = url1.split_once("?v=").unwrap();
+
+        // Changing size updates the version while keeping the same opaque ID.
+        fs::write(&file, b"second-image-data-longer").unwrap();
+        let url2 = register_in(&registry, &file).unwrap();
+        let (base2, ver2) = url2.split_once("?v=").unwrap();
+        assert_eq!(base1, base2);
+        assert_ne!(ver1, ver2);
+
+        // Changing only mtime (same byte length) also updates the version.
+        let later = SystemTime::now() + Duration::from_secs(10);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let url3 = register_in(&registry, &file).unwrap();
+        let (base3, ver3) = url3.split_once("?v=").unwrap();
+        assert_eq!(base2, base3);
+        assert_ne!(ver2, ver3);
+    }
+
+    #[test]
+    fn rejects_unknown_ids_directory_listing_and_traversal_attempts() {
+        let dir = TempDir::new("security");
+        let registered = dir.write("allowed.jpg", b"allowed");
+        let _secret = dir.write("secret.jpg", b"secret");
+        let registry = RwLock::new(ArtworkRegistry::default());
+
+        let valid_url = register_in(&registry, &registered).unwrap();
+        let valid_path = valid_url
+            .strip_prefix(ORIGIN)
+            .unwrap()
+            .split('?')
+            .next()
+            .unwrap();
+
+        let rejected_uris = [
+            "http://vesper-art.localhost/",
+            "http://vesper-art.localhost/deadbeef?v=1-1",
+            "http://vesper-art.localhost/../secret.jpg",
+            "http://vesper-art.localhost/..%2Fsecret.jpg",
+            "http://vesper-art.localhost/secret.jpg",
+            &format!("http://vesper-art.localhost{valid_path}/../secret.jpg"),
+            &format!("http://vesper-art.localhost{valid_path}/extra"),
+        ];
+
+        for uri in rejected_uris {
+            let resp = handle_request_with(&registry, &get_request(uri));
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND, "URI must be rejected: {uri}");
+            assert!(resp.body().is_empty(), "Rejected URI returned body: {uri}");
+        }
+
+        let post_req = Request::builder()
+            .method(Method::POST)
+            .uri(&valid_url)
+            .body(Vec::new())
+            .unwrap();
+        let post_resp = handle_request_with(&registry, &post_req);
+        assert_eq!(post_resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[test]
+    fn serves_expected_mime_types_and_enforces_extension_and_size_limits() {
+        let dir = TempDir::new("mime");
+        let registry = RwLock::new(ArtworkRegistry::default());
+
+        let cases = [
+            ("a.jpg", "image/jpeg"),
+            ("b.jpeg", "image/jpeg"),
+            ("c.JPG", "image/jpeg"),
+            ("d.png", "image/png"),
+            ("e.webp", "image/webp"),
+            ("f.bmp", "image/bmp"),
+        ];
+
+        for (name, expected_mime) in cases {
+            let file = dir.write(name, b"img-bytes");
+            let url = register_in(&registry, &file).expect(name);
+            let resp = handle_request_with(&registry, &get_request(&url));
+            assert_eq!(resp.status(), StatusCode::OK, "{name}");
+            assert_eq!(
+                resp.headers().get(header::CONTENT_TYPE).unwrap(),
+                expected_mime,
+                "{name}"
+            );
+        }
+
+        for disallowed in ["page.html", "vector.svg", "notes.txt", "noext"] {
+            let file = dir.write(disallowed, b"not-allowed");
+            assert!(
+                register_in(&registry, &file).is_none(),
+                "Extension must be rejected: {disallowed}"
+            );
+        }
+
+        // Empty and oversized files are rejected at registration time.
+        let empty = dir.write("empty.png", b"");
+        assert!(register_in(&registry, &empty).is_none());
+
+        let too_big = dir.write("huge.png", &vec![0u8; MAX_COVER_BYTES as usize + 1]);
+        assert!(register_in(&registry, &too_big).is_none());
+
+        // Growing a registered file past the limit or deleting it yields 404 on serve.
+        let dynamic = dir.write("dynamic.png", b"small");
+        let url = register_in(&registry, &dynamic).unwrap();
+        fs::write(&dynamic, vec![1u8; MAX_COVER_BYTES as usize + 1]).unwrap();
+        assert_eq!(
+            handle_request_with(&registry, &get_request(&url)).status(),
+            StatusCode::NOT_FOUND
+        );
+        fs::remove_file(&dynamic).unwrap();
+        assert_eq!(
+            handle_request_with(&registry, &get_request(&url)).status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+}
