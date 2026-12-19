@@ -1612,9 +1612,10 @@ mod tests {
         }
 
         let resolved = resolve_lnk_shortcut(&lnk).expect("resolve .lnk");
+        // Windows may write a short path (RUNNER~1) in full
         assert_eq!(
-            normalize_windows_path(&resolved.target_path),
-            normalize_windows_path(&exe.to_string_lossy())
+            fs::canonicalize(&resolved.target_path).unwrap(),
+            fs::canonicalize(&exe).unwrap()
         );
         assert_eq!(
             resolved.arguments.as_deref(),

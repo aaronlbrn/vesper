@@ -1590,6 +1590,8 @@ mod tests {
         assert_eq!(r1[0].state, UpdateState::Downloading);
 
         // Steam finishes writing updated byte count at t0 + 4s (4000 bytes over 4s = 1000 B/s).
+        // The file has its first size again: only its date tells them apart, and it moves by steps.
+        std::thread::sleep(Duration::from_millis(50));
         fs::write(
             &manifest_path,
             steam_acf(&SteamUpdateManifest {

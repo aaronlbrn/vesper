@@ -8,7 +8,7 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "test": "npm run test:ui && npm run test:rust",
-    "test:ui": "node --test tests/",
+    "test:ui": "node --test",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
