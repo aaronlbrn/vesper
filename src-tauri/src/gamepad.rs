@@ -240,6 +240,44 @@ impl GuideTap {
     }
 }
 
+/// Long enough not to be a press meant for the game.
+const CREATE_HOLD: Duration = Duration::from_millis(900);
+
+/// Recognises the Create / View button held alone, once per press.
+#[derive(Default)]
+struct CreateHold {
+    /// Start of the press, `None` once used or joined by another button
+    since: Option<Instant>,
+    held: bool,
+}
+
+impl CreateHold {
+    fn update(&mut self, pad: &PadButtons, now: Instant) -> bool {
+        if !pad.connected || !pad.create {
+            *self = Self::default();
+            return false;
+        }
+        if !self.held {
+            *self = Self {
+                since: Some(now),
+                held: true,
+            };
+        }
+        let others = PadButtons {
+            create: false,
+            ..pad.clone()
+        };
+        if others.any_pressed() {
+            self.since = None;
+        }
+        if self.since.is_some_and(|since| now - since >= CREATE_HOLD) {
+            self.since = None;
+            return true;
+        }
+        false
+    }
+}
+
 static PLAYSTATION_LAST: AtomicBool = AtomicBool::new(false);
 
 /// Brand of the controller last seen, for the icons shown at startup. `None` before any controller.
@@ -303,6 +341,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
         let mut last_wake: Option<Instant> = None;
         let mut last_awake: Option<Instant> = None;
         let mut guide_tap = GuideTap::default();
+        let mut create_hold = CreateHold::default();
 
         loop {
             let fg = is_vesper_foreground();
@@ -318,6 +357,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
             let now = Instant::now();
 
             let guide_tapped = guide_tap.update(&cur, now);
+            let create_held = create_hold.update(&cur, now);
             let lt_on = lt_hyst.update(cur.lt, cur.connected);
             let rt_on = rt_hyst.update(cur.rt, cur.connected);
 
@@ -349,6 +389,9 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
             }
 
             if !fg {
+                if create_held {
+                    crate::save_clip_in_game(&app);
+                }
                 // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake.
                 // During a game LB+RB+Menu belongs to the game.
                 let combo = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle
@@ -899,6 +942,31 @@ mod tests {
             lb: other,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn create_counts_once_when_held_alone() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let held = PadButtons {
+            connected: true,
+            create: true,
+            ..Default::default()
+        };
+        let mut hold = CreateHold::default();
+        assert!(!hold.update(&held, at(0)));
+        assert!(!hold.update(&held, at(500)));
+        assert!(hold.update(&held, at(950)));
+        assert!(!hold.update(&held, at(2000)));
+        // With another button, it belongs to the game
+        hold.update(&pad(false, false), at(2100));
+        assert!(!hold.update(&held, at(2200)));
+        let both = PadButtons {
+            confirm: true,
+            ..held.clone()
+        };
+        assert!(!hold.update(&both, at(2400)));
+        assert!(!hold.update(&held, at(4000)));
     }
 
     #[test]

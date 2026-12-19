@@ -228,6 +228,10 @@ pub fn set_active(active: bool, title: Option<String>, monitor: Option<isize>) {
             return;
         };
         mgr.active_game = active;
+        // A failed start is tried again with the next game
+        if !active && matches!(mgr.available, Some(Err(_))) {
+            mgr.available = None;
+        }
         if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
             mgr.game_title = t;
         } else if !active {

@@ -120,6 +120,19 @@ pub fn toggle_mute() -> Result<VolumeState, String> {
     })
 }
 
+/// Windows sound of a thing done, or refused. Played without waiting for its end.
+pub fn notify(done: bool) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::w;
+        use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC};
+        let sound = if done { w!("SystemAsterisk") } else { w!("SystemHand") };
+        let _ = PlaySoundW(sound, None, SND_ALIAS | SND_ASYNC);
+    }
+    #[cfg(not(windows))]
+    let _ = done;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

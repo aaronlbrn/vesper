@@ -66,7 +66,8 @@
   ];
   const LIBRARY_SORTS = [
     { id: 'recent', label: 'Récents d’abord' },
-    { id: 'name', label: 'De A à Z' }
+    { id: 'name', label: 'De A à Z' },
+    { id: 'played', label: 'Les plus joués' }
   ];
   const STANDARD_RESOLUTIONS = ['native', '3840x2160', '2560x1440', '1920x1080'];
   const DPI_OPTIONS = [0, 100, 125, 150, 175, 200, 225];
@@ -201,6 +202,10 @@
       lyricsLoading: false,
       activeLyricIndex: -1
     },
+    play: { sessions: [], shops: {} }, // temps de jeu (play.rs)
+    clips: null, // clips et captures, du plus récent au plus ancien
+    clipStatus: null,
+    viewer: null, // clip affiché en grand
     pointer: false, // la manette sert de souris dans les boutiques
     updates: [], // téléchargements et mises à jour des boutiques
     activeFilter: 'all',
@@ -393,7 +398,9 @@
   }
 
   function sortLibrary(list) {
-    return state.librarySort === 'name' ? list.slice().sort(byTitle) : list;
+    if (state.librarySort === 'name') return list.slice().sort(byTitle);
+    if (state.librarySort === 'played') return list.slice().sort((a, b) => playedSeconds(b.id) - playedSeconds(a.id));
+    return list;
   }
 
   function getVisibleItems() {
@@ -1635,9 +1642,14 @@
 
   function detailsHtml(game) {
     const progress = achievementsOfGame(game.id);
-    const achievements = progress
-      ? `<p class="details-sub">${progress.unlocked} succès sur ${progress.total}</p>`
-      : '';
+    const played = playedSeconds(game.id);
+    const achievements = [
+      played >= 60 && `${formatPlayed(played)} de jeu`,
+      progress && `${progress.unlocked} succès sur ${progress.total}`
+    ]
+      .filter(Boolean)
+      .map((text) => `<p class="details-sub">${text}</p>`)
+      .join('');
     const d = game.details;
     if (!d) return achievements;
     const line = [...(d.genres || []), d.year].filter(Boolean).join(' · ');
@@ -1800,6 +1812,7 @@
     if (page === 'sound') return getSoundItems();
     if (page === 'output') return getOutputItems();
     if (page === 'pad') return getPadItems();
+    if (page === 'clips') return getClipItems();
     const items = [];
     if (state.tvStatus && state.tvStatus.pending_crash_recovery) {
       items.push({ label: 'Restaurer', sub: 'Remettre le Bureau en place', run: recoverDesktop });
@@ -1835,6 +1848,16 @@
             }
           ]
         : []),
+      ...(resumeTitle || gp.clips_enabled
+        ? [
+            {
+              label: 'Clips',
+              sub: resumeTitle && gp.clips_enabled ? `Garder les ${clipLength()}` : 'Vidéos et captures',
+              keepOpen: Boolean(resumeTitle),
+              run: () => (resumeTitle ? showQuickPage('clips') : openClips())
+            }
+          ]
+        : []),
       ...(state.updates.length
         ? [{ label: 'Mises à jour', sub: updatesSummary(), run: () => openSettings('updates') }]
         : []),
@@ -1866,6 +1889,256 @@
     return items;
   }
 
+  /* Clips et captures (clips/) */
+
+  function clipLength() {
+    const seconds = state.globalProfile.clips_seconds || 60;
+    return seconds < 60 ? `${seconds} dernières secondes` : seconds === 60 ? '60 dernières secondes' : `${seconds / 60} dernières minutes`;
+  }
+
+  function getClipItems() {
+    const { clips_enabled: enabled } = state.globalProfile;
+    return [
+      enabled
+        ? { label: 'Enregistrer le clip', sub: `Les ${clipLength()}`, keepOpen: true, run: saveClip }
+        : {
+            label: 'Activer les clips',
+            sub: 'Pour garder les meilleurs moments',
+            run: () => openSettings('global', 'clips')
+          },
+      { label: 'Prendre une capture', sub: 'Revient au jeu, puis prend l’image', run: takeScreenshot },
+      { label: 'Voir mes clips', sub: 'Vidéos et captures', run: openClips }
+    ];
+  }
+
+  async function saveClip() {
+    showToast('Enregistrement du clip…');
+    try {
+      clipSaved(await invokeBackend('clip_save'));
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  async function takeScreenshot() {
+    try {
+      clipSaved(await invokeBackend('clip_screenshot'));
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  function clipSaved(clip) {
+    if (!clip) return;
+    if (state.clips) state.clips = [clip, ...state.clips.filter((c) => c.id !== clip.id)];
+    if (state.settings.mode === 'clips') renderSettings();
+    showToast(clip.kind === 'video' ? `Clip enregistré : ${formatDuration(clip.duration_ms / 1000)}.` : 'Capture enregistrée.');
+  }
+
+  async function openClips() {
+    openSettings('clips');
+    try {
+      state.clips = (await invokeBackend('clips_list')) || [];
+    } catch (err) {
+      state.clips = [];
+      showToast(String(err), true);
+    }
+    if (state.settings.mode === 'clips') refreshSettings();
+  }
+
+  function formatDuration(seconds) {
+    const total = Math.round(seconds || 0);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  }
+
+  function formatMoment(unix) {
+    return new Date(unix * 1000).toLocaleString('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
+  function getClipSettings() {
+    const { clips } = state;
+    const part = (label, list) => ({
+      label: `${label} (${list.length})`,
+      rows: list.map((clip) => ({
+        label: clip.game,
+        hint: formatMoment(clip.created),
+        wide: clip.thumb || '',
+        text: clip.kind === 'video' ? formatDuration(clip.duration_ms / 1000) : formatBytes(clip.size),
+        run: () => openViewer(clip.id)
+      }))
+    });
+    if (!clips) return [{ label: 'Clips', note: 'Recherche des clips…', rows: [] }];
+    const parts = [
+      part('Vidéos', clips.filter((c) => c.kind === 'video')),
+      part('Captures', clips.filter((c) => c.kind === 'image'))
+    ].filter((p) => p.rows.length);
+    if (parts.length) return parts;
+    return [
+      {
+        label: 'Clips',
+        note: state.globalProfile.clips_enabled
+          ? 'Aucun clip pour le moment. En jeu, gardez le bouton Create appuyé une seconde, ou passez par le bouton PS.'
+          : 'Aucun clip pour le moment. L’enregistrement est désactivé.',
+        rows: [{ label: 'Réglages des clips', run: () => openSettings('global', 'clips') }]
+      }
+    ];
+  }
+
+  function openViewer(id) {
+    state.viewer = { id };
+    renderViewer();
+  }
+
+  function closeViewer() {
+    if (!state.viewer) return;
+    state.viewer = null;
+    const el = document.getElementById('clipViewer');
+    el.classList.remove('open');
+    el.innerHTML = ''; // arrête la vidéo
+  }
+
+  // Les clips de la même sorte, dans l'ordre de la liste
+  function viewerClips() {
+    const clip = state.clips.find((c) => c.id === state.viewer.id);
+    return { clip, list: clip ? state.clips.filter((c) => c.kind === clip.kind) : [] };
+  }
+
+  function renderViewer() {
+    const { clip } = viewerClips();
+    if (!clip) {
+      closeViewer();
+      return;
+    }
+    const isVideo = clip.kind === 'video';
+    const el = document.getElementById('clipViewer');
+    el.innerHTML = `
+      ${
+        isVideo
+          ? `<video src="${escapeHtml(clip.path)}" poster="${escapeHtml(clip.thumb || '')}" autoplay></video>`
+          : `<img src="${escapeHtml(clip.path)}" alt="Capture de ${escapeHtml(clip.game)}" />`
+      }
+      <div class="clip-bar">
+        <div class="clip-title"><strong>${escapeHtml(clip.game)}</strong><span>${formatMoment(clip.created)}</span></div>
+        ${isVideo ? '<div class="clip-progress"><span class="set-bar"><span></span></span><span class="clip-time"></span></div>' : ''}
+        ${padHintsHtml([
+          ...(isVideo ? [['confirm', 'Lecture, pause'], ['dpad', 'Reculer, avancer']] : []),
+          ['lb rb', 'Précédent, suivant'],
+          ['north', 'Ouvrir le dossier'],
+          ['west', 'Supprimer'],
+          ['cancel', 'Retour']
+        ])}
+      </div>`;
+    el.classList.add('open');
+    const video = el.querySelector('video');
+    if (video) {
+      const total = () => (Number.isFinite(video.duration) ? video.duration : clip.duration_ms / 1000) || 0;
+      const show = () => {
+        el.querySelector('.set-bar span').style.width = `${total() ? (video.currentTime * 100) / total() : 0}%`;
+        el.querySelector('.clip-time').textContent = `${formatDuration(video.currentTime)} / ${formatDuration(total())}`;
+      };
+      video.ontimeupdate = show;
+      video.onloadedmetadata = show;
+      video.onerror = () => showToast('Cette vidéo ne peut pas être lue ici. Elle reste dans le dossier Vidéos, Vesper.', true);
+      const bar = () => el.classList.toggle('playing', !video.paused);
+      video.onplay = bar;
+      video.onpause = bar;
+      video.onclick = () => viewerAction('confirm');
+      show();
+    }
+    refreshGlyphs();
+  }
+
+  function viewerAction(action) {
+    const { clip, list } = viewerClips();
+    const video = document.querySelector('#clipViewer video');
+    if (action === 'cancel') closeViewer();
+    else if (action === 'confirm' && video) {
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    } else if ((action === 'left' || action === 'right') && video) {
+      video.currentTime = Math.max(0, video.currentTime + (action === 'right' ? 5 : -5));
+    } else if (['lb', 'rb', 'lt', 'rt', 'left', 'right'].includes(action)) {
+      const next = list[list.indexOf(clip) + (['rb', 'rt', 'right'].includes(action) ? 1 : -1)];
+      if (next) openViewer(next.id);
+    } else if (action === 'north') {
+      invokeBackend('clip_reveal', { id: clip.id }).catch((err) => showToast(String(err), true));
+    } else if (action === 'west') {
+      if (video) video.pause();
+      openConfirmModal({
+        title: clip.kind === 'video' ? 'Supprimer ce clip ?' : 'Supprimer cette capture ?',
+        message: 'Le fichier va dans la corbeille de Windows.',
+        confirmLabel: 'Supprimer',
+        onConfirm: () => deleteClip(clip)
+      });
+    }
+  }
+
+  async function deleteClip(clip) {
+    closeViewer(); // Windows refuse de supprimer une vidéo en cours de lecture
+    try {
+      await invokeBackend('clip_delete', { id: clip.id });
+      state.clips = state.clips.filter((c) => c.id !== clip.id);
+    } catch (err) {
+      showToast(String(err), true);
+    }
+    if (state.settings.mode === 'clips') refreshSettings();
+  }
+
+  /* Temps de jeu (play.rs) */
+
+  async function loadPlayTime() {
+    try {
+      const play = await invokeBackend('play_time');
+      if (!play) return;
+      state.play = play;
+      renderHeroDetails();
+      if (state.settings.mode === 'profile') refreshSettings();
+    } catch (_) {}
+  }
+
+  // Steam compte aussi ce qui est joué sans Vesper : le plus grand des deux est le bon
+  function playedSeconds(gameId) {
+    const followed = state.play.sessions.reduce((sum, s) => sum + (s.game_id === gameId ? s.seconds : 0), 0);
+    return Math.max(followed, state.play.shops[gameId] || 0);
+  }
+
+  function formatPlayed(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 10 && minutes % 60 ? `${hours} h ${String(minutes % 60).padStart(2, '0')}` : `${hours.toLocaleString('fr-FR')} h`;
+  }
+
+  function playedThisWeek() {
+    const since = Date.now() / 1000 - 7 * 24 * 3600;
+    return state.play.sessions.reduce((sum, s) => sum + (s.start >= since ? s.seconds : 0), 0);
+  }
+
+  function getPlayTimeRows() {
+    const last = new Map();
+    state.play.sessions.forEach((s) => last.set(s.game_id, s));
+    // Un jeu désinstallé garde son temps de jeu
+    const gone = [...last.values()].filter((s) => !state.games.some((g) => g.id === s.game_id));
+    return [...state.games, ...gone.map((s) => ({ id: s.game_id, title: s.title }))]
+      .map((game) => ({ game, seconds: playedSeconds(game.id) }))
+      .filter(({ seconds }) => seconds >= 60)
+      .sort((a, b) => b.seconds - a.seconds)
+      .map(({ game, seconds }) => {
+        const session = last.get(game.id);
+        return {
+          label: game.title,
+          hint: session ? `Dernière partie : ${formatPlayed(session.seconds)}, le ${formatMoment(session.start)}` : '',
+          poster: game.cover_data_url || '',
+          text: formatPlayed(seconds)
+        };
+      });
+  }
+
   function getPadItems() {
     return [
       {
@@ -1882,11 +2155,9 @@
   // Jamais dans un jeu : le mode s'arrête de lui-même quand un jeu ou Vesper passe devant
   async function setPointer(on) {
     try {
-      const active = await invokeBackend('set_pointer', { on });
-      if (active) {
-        await invokeBackend('show_launcher');
-        showToast(POINTER_HELP);
-      }
+      // Afficher la fenêtre qui attend met aussi la souris en marche
+      await (on ? invokeBackend('show_launcher') : invokeBackend('set_pointer', { on: false }));
+      if (on) showToast(POINTER_HELP);
     } catch (err) {
       showToast(String(err), true);
     }
@@ -2822,6 +3093,31 @@
         ]
       },
       {
+        label: 'Clips',
+        note: state.clipStatus && !state.clipStatus.available ? state.clipStatus.message : '',
+        rows: [
+          setting('clips_enabled', {
+            id: 'clips',
+            label: 'Garder les derniers instants de jeu',
+            hint: 'Tout l’écran du jeu, en mémoire : rien n’est écrit tant que vous n’enregistrez pas de clip',
+            toggle: true
+          }),
+          setting('clips_seconds', {
+            label: 'Durée d’un clip',
+            options: [30, 60, 120, 300].map((v) => ({ value: v, label: v < 60 ? `${v} s` : `${v / 60} min` }))
+          }),
+          setting('clips_height', {
+            label: 'Qualité',
+            options: [
+              { value: 1080, label: '1080p' },
+              { value: 1440, label: '1440p' },
+              { value: 2160, label: '4K' }
+            ]
+          }),
+          { label: 'Voir mes clips', hint: 'En jeu : bouton Create gardé appuyé une seconde, ou bouton PS puis Clips', run: openClips }
+        ]
+      },
+      {
         label: 'Émulation',
         note: 'Vos jeux de consoles, lancés avec les émulateurs de ce PC.',
         rows: getEmulationRows()
@@ -3091,6 +3387,13 @@
         note: loading || (games.length ? '' : 'Aucun succès trouvé. Les comptes pris en charge sont dans Comptes.'),
         rows: games.map(achievementGameRow)
       },
+      {
+        label: 'Temps de jeu',
+        note: getPlayTimeRows().length
+          ? 'Jeux lancés depuis Vesper. Pour Steam, le total est celui de Steam.'
+          : 'Le temps passé dans les jeux lancés depuis Vesper apparaîtra ici.',
+        rows: getPlayTimeRows()
+      },
       { label: 'Comptes', rows: getAccountRows() },
       {
         label: 'Image et nom',
@@ -3254,6 +3557,8 @@
       if (complete) lines += `<p>${complete} jeu${complete > 1 ? 'x terminés' : ' terminé'} à 100 %</p>`;
       if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
     }
+    const week = playedThisWeek();
+    if (week >= 60) lines += `<p>${formatPlayed(week)} de jeu ces 7 derniers jours</p>`;
     return `
       <span class="settings-avatar" style="background:${color}">${avatarHtml()}</span>
       <h2>${escapeHtml(name)}</h2>
@@ -3277,6 +3582,7 @@
     if (st.mode === 'achievements') return getAchievementCategories();
     if (st.mode === 'music') return getMusicSettings();
     if (st.mode === 'updates') return getUpdatesSettings();
+    if (st.mode === 'clips') return getClipSettings();
     const game = settingsGame();
     return game ? getGameSettings(game) : [];
   }
@@ -3300,7 +3606,7 @@
       gameId,
       category: cat,
       row: 0,
-      zone: mode === 'updates' || (mode === 'music' && cat === 0) ? 'rows' : 'categories',
+      zone: mode === 'updates' || mode === 'clips' || (mode === 'music' && cat === 0) ? 'rows' : 'categories',
       playerFocus: state.music.now ? 'toggle' : 'open',
       picker: null
     };
@@ -3313,12 +3619,26 @@
     renderSettings();
     renderSettingsPicker();
     document.body.classList.add('settings-open');
-    if (mode === 'global') refreshHardware();
+    if (mode === 'global') {
+      refreshHardware();
+      refreshClipStatus();
+    }
     if (mode === 'profile') loadAchievements();
     if (mode === 'music') loadMusicScreen();
   }
 
+  // Dit si la carte graphique sait enregistrer
+  async function refreshClipStatus() {
+    try {
+      state.clipStatus = await invokeBackend('clips_status');
+    } catch (_) {
+      return;
+    }
+    if (state.settings.mode === 'global') refreshSettings();
+  }
+
   function closeSettings() {
+    closeViewer();
     state.settings.mode = null;
     state.settings.picker = null;
     document.getElementById('settingsPicker').classList.remove('open');
@@ -3347,6 +3667,7 @@
     const { mode, progress } = state.settings;
     if (mode === 'global') return '<h2>Réglages</h2>';
     if (mode === 'updates') return '<h2>Mises à jour</h2>';
+    if (mode === 'clips') return '<h2>Clips</h2>';
     if (mode === 'profile') return profileHeadHtml();
     if (mode === 'music') return isMusicPlayerCategory() ? '<h2>Musique</h2>' : `<h2>Musique</h2>${nowPlayingHtml()}`;
     const game = mode === 'game' ? settingsGame() : state.games.find((g) => g.id === progress.library_id);
@@ -3367,8 +3688,8 @@
       const text = row.options ? (option ? option.label : 'Non défini') : row.text;
       if (text) end = `<span class="set-value">${escapeHtml(text)}</span>`;
     }
-    const shape = row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
-    const image = row.poster || row.cover || row.icon;
+    const shape = row.wide != null ? 'wide' : row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
+    const image = row.wide || row.poster || row.cover || row.icon;
     const thumb = shape
       ? `<span class="set-thumb ${shape}">${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" />` : ''}</span>`
       : '';
@@ -4840,6 +5161,10 @@
       launchScreenAction(action);
       return;
     }
+    if (state.viewer && !state.confirmModal.open) {
+      viewerAction(action);
+      return;
+    }
     if (window.VesperKeyboard.handle(action)) {
       if (window.VesperKeyboard.isOpen()) refreshGlyphs();
       return;
@@ -5121,6 +5446,13 @@
         return;
       }
 
+      if (state.viewer && !state.confirmModal.open) {
+        e.preventDefault();
+        const action = e.key === 'Delete' ? 'west' : SETTINGS_KEYS[e.key];
+        if (action) withFeedback(action, () => viewerAction(action));
+        return;
+      }
+
       if (state.launchModeModal.open) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -5250,6 +5582,14 @@
       window.__TAURI__.event.listen('vesper://pointer', (ev) => {
         state.pointer = Boolean(ev && ev.payload && ev.payload.active);
         if (state.quickMenu.open) renderQuickMenu();
+      });
+
+      window.__TAURI__.event.listen('vesper://played', loadPlayTime);
+
+      window.__TAURI__.event.listen('vesper://clip', (ev) => {
+        if (!ev || !ev.payload) return;
+        if (ev.payload.Ok) clipSaved(ev.payload.Ok);
+        else if (ev.payload.Err) showToast(ev.payload.Err, true);
       });
 
       window.__TAURI__.event.listen('vesper://updates', (ev) => {
@@ -5423,6 +5763,7 @@
         applyBootstrap(payload);
         refreshMusic();
         refreshBattery();
+        loadPlayTime();
         applyUpdates(await invokeBackend('game_updates'));
         setInterval(refreshBattery, 60000);
       } catch (err) {

@@ -44,7 +44,7 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 }
 
 pub(crate) use crate::switcher::pids_where;
-pub use native::{front_pid, process_path, put_in_front};
+pub use native::{front_pid, monitor_of, process_path, put_in_front};
 
 /// Splash screens and tool windows are smaller than the game itself.
 fn largest(windows: &[(isize, i64)]) -> isize {
@@ -130,6 +130,11 @@ mod native {
     }
 
     /// Nearly the whole screen. A game that lost its exclusive fullscreen is minimised by Windows.
+    /// Screen showing this window.
+    pub fn monitor_of(handle: isize) -> isize {
+        unsafe { MonitorFromWindow(HWND(handle as *mut _), MONITOR_DEFAULTTONEAREST).0 as isize }
+    }
+
     pub fn fills_screen(handle: isize) -> bool {
         let hwnd = HWND(handle as *mut _);
         unsafe {
@@ -228,6 +233,9 @@ mod native {
     }
     pub fn process_path(_pid: u32) -> Option<String> {
         None
+    }
+    pub fn monitor_of(_handle: isize) -> isize {
+        0
     }
     pub fn fills_screen(_handle: isize) -> bool {
         false

@@ -353,7 +353,7 @@ impl SteamFiles {
 }
 
 /// Steam lists the accounts used on this PC; the last one is marked "MostRecent".
-fn current_steam_account(loginusers: &str) -> Option<u64> {
+pub(crate) fn current_steam_account(loginusers: &str) -> Option<u64> {
     let mut account = None;
     let mut first = None;
     for line in loginusers.lines() {

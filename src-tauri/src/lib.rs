@@ -15,6 +15,7 @@ pub mod lyrics;
 pub mod media;
 pub mod mixer;
 pub mod official;
+pub mod play;
 pub mod playstation;
 pub mod pointer;
 pub mod power;
@@ -524,6 +525,126 @@ fn pad_haptic(kind: String) {
     if let Some(kind) = haptics::Haptic::from_name(&kind) {
         haptics::play(kind);
     }
+}
+
+/// Game whose last seconds are kept, to save them as a clip. The first one shown keeps its place.
+static RECORDED: Mutex<Option<String>> = Mutex::new(None);
+
+pub(crate) fn record_game(app: &AppHandle, title: &str, monitor: isize) {
+    let mut recorded = RECORDED.lock().unwrap_or_else(|e| e.into_inner());
+    if recorded.as_deref().is_some_and(|t| t != title) {
+        return;
+    }
+    if recorded.is_none() {
+        // The game is there: the controller belongs to it
+        let _ = pointer::set_active(app, false);
+    }
+    *recorded = Some(title.to_string());
+    clips::set_active(true, Some(title.to_string()), Some(monitor));
+}
+
+pub(crate) fn stop_recording(title: &str) {
+    let mut recorded = RECORDED.lock().unwrap_or_else(|e| e.into_inner());
+    if recorded.as_deref() == Some(title) {
+        *recorded = None;
+        clips::set_active(false, None, None);
+    }
+}
+
+/// Starting and stopping the recording takes a moment: never on the thread of the interface.
+fn configure_clips(app: &AppHandle) {
+    static ORDER: Mutex<()> = Mutex::new(());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _order = ORDER.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(profile) = app
+            .state::<AppState>()
+            .persisted
+            .lock()
+            .map(|p| p.global_profile.clone())
+        else {
+            return;
+        };
+        clips::configure(clips::ClipOptions {
+            enabled: profile.clips_enabled,
+            seconds: profile.clips_seconds,
+            height: profile.clips_height,
+            folder: clips_folder(&app),
+            ..Default::default()
+        });
+    });
+}
+
+fn clips_folder(app: &AppHandle) -> std::path::PathBuf {
+    app.path()
+        .video_dir()
+        .map(|videos| videos.join("Vesper"))
+        .unwrap_or_else(|_| clips::ClipOptions::default().folder)
+}
+
+/// Create held during a game. Nothing is drawn over the game: a sound tells how it went.
+pub(crate) fn save_clip_in_game(app: &AppHandle) {
+    let app = app.clone();
+    // Waits for a recording that is starting: not on the thread that reads the controller
+    std::thread::spawn(move || {
+        let recording = RECORDED.lock().is_ok_and(|recorded| recorded.is_some());
+        let enabled = app
+            .state::<AppState>()
+            .persisted
+            .lock()
+            .is_ok_and(|p| p.global_profile.clips_enabled);
+        if !recording || !enabled {
+            return;
+        }
+        let saved = clips::save_clip();
+        volume::notify(saved.is_ok());
+        let _ = app.emit("vesper://clip", saved);
+    });
+}
+
+#[tauri::command(async)]
+fn clips_status() -> clips::ClipStatus {
+    clips::status()
+}
+
+#[tauri::command(async)]
+fn clips_list(app: AppHandle) -> Vec<clips::Clip> {
+    clips::list(&clips_folder(&app))
+}
+
+#[tauri::command(async)]
+fn clip_save() -> Result<clips::Clip, String> {
+    clips::save_clip()
+}
+
+/// The game has to be back on screen first: the picture is the one of the whole screen.
+#[tauri::command(async)]
+fn clip_screenshot(app: AppHandle) -> Result<clips::Clip, String> {
+    if !bring_game_back(&app) {
+        return Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string());
+    }
+    std::thread::sleep(Duration::from_millis(900));
+    if gamepad::is_vesper_foreground() {
+        return Err("Le jeu n’est pas revenu à l’écran : rien n’a été enregistré.".to_string());
+    }
+    let saved = clips::screenshot();
+    volume::notify(saved.is_ok());
+    saved
+}
+
+#[tauri::command(async)]
+fn clip_delete(id: String, app: AppHandle) -> Result<(), String> {
+    clips::delete(&clips_folder(&app), &id)
+}
+
+#[tauri::command(async)]
+fn clip_reveal(id: String, app: AppHandle) -> Result<(), String> {
+    clips::reveal(&clips_folder(&app), &id)
+}
+
+#[tauri::command(async)]
+fn play_time() -> play::PlayTime {
+    play::play_time()
 }
 
 /// The controller moves the mouse in the windows of the launchers, until Vesper or a game is back.
@@ -1107,6 +1228,7 @@ fn save_global_profile(
     save_state(&guard)?;
     haptics::set_enabled(guard.global_profile.menu_vibrations);
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
+    configure_clips(&app);
     schedule_tv_change(&app, change);
     Ok(guard.clone())
 }
@@ -1457,6 +1579,7 @@ async fn launch_installed_game(
             *last = Some(watch_target.clone());
         }
         launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
+        play::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
             if let Ok(mut guard) = state.active_game_title.lock() {
@@ -2213,6 +2336,7 @@ pub fn run() {
             artwork_protocol::SCHEME,
             artwork_protocol::handle_protocol_request,
         )
+        .register_asynchronous_uri_scheme_protocol(clips::SCHEME, clips::handle_clip_protocol)
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if should_focus_on_second_instance(&args) {
                 if let Some(win) = app.get_webview_window("tv") {
@@ -2256,6 +2380,7 @@ pub fn run() {
             });
             tv_watch::start(app.handle().clone());
             updates::start(app.handle().clone());
+            configure_clips(app.handle());
             spawn_first_scan(app.handle().clone(), sgdb_key.clone());
             covers::start_auto_refresh(app.handle().clone());
             Ok(())
@@ -2292,6 +2417,13 @@ pub fn run() {
             pad_battery,
             pad_haptic,
             set_pointer,
+            clips_status,
+            clips_list,
+            clip_save,
+            clip_screenshot,
+            clip_delete,
+            clip_reveal,
+            play_time,
             get_volume,
             change_volume,
             toggle_mute,

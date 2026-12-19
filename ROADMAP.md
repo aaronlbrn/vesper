@@ -6,7 +6,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## En cours
 
-*(Aucune tâche en cours — Lots 4, 5 et 6 terminés et compilés en release)*
+*(Aucune tâche en cours — tout est compilé en release)*
 
 ## Prochaines étapes
 
@@ -15,6 +15,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Attend l'utilisateur
 
+- 🙋 **Tester sur la vraie télé** (rien de ceci n'a été essayé en vrai) : écran de lancement et passage du jeu devant, vibrations et sons des menus, souris à la manette dans les boutiques, volumes par application et sortie du son, mises à jour en direct, clips (à activer dans *Réglages > Clips*) et temps de jeu. Ensuite : fusion de `lot-2-fluidite-et-jeux` dans `main`.
 - 🙋 **Tester le Lot 4 avec la vraie télé** (allumée, puis en veille) : Bureau → Télé, son sur la télé, puis retour au Bureau et vérification de la position des écrans.
 - 🙋 **Tester le Lot 6** : lancer un jeu depuis le Bureau (modale Télé / Bureau), lancer depuis la Télé (direct sans question), tester la recherche (`/`), les favoris, la vue grille (`G`), les raccourcis `Ctrl+Alt+T` / `Ctrl+Alt+B` et les nouveaux launchers.
 - 🙋 **Tester le Lot 5** : ajouter un jeu à la main, analyser un dossier, lancer et fermer un jeu depuis la télé, fermer Vesper avec la croix en mode Télé.
@@ -25,6 +26,12 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Confort console (19/12)** :
+  - **Clips et captures** ([clips/](src-tauri/src/clips/mod.rs)) : les dernières 30 s à 5 min gardées en mémoire, enregistrées avec Create gardé appuyé ou le bouton PS. Capture de l'écran par Windows et encodage par la carte graphique, sans rien toucher au jeu. Désactivés par défaut.
+  - **Temps de jeu** ([play.rs](src-tauri/src/play.rs)) : parties lancées depuis Vesper, plus le total de Steam ; profil, fiche du jeu et tri « Les plus joués ».
+  - **Mises à jour en direct** ([updates.rs](src-tauri/src/updates.rs)) : Steam, Epic et Riot. Les autres boutiques n'écrivent rien de fiable sur le PC.
+  - **Écran de lancement** ([launch.rs](src-tauri/src/launch.rs)), **souris à la manette** ([pointer.rs](src-tauri/src/pointer.rs)), **vibrations** ([haptics.rs](src-tauri/src/haptics.rs)), **sons des menus** ([sounds.js](src/js/sounds.js)), **volumes par application** ([mixer.rs](src-tauri/src/mixer.rs)).
+  - **Fluidité** : accueil par rangées, jaquettes en une seule passe ([covers.rs](src-tauri/src/covers.rs)), copie de secours des réglages.
 - ✅ **Lot 6 — Choix Bureau/Télé au lancement, nouveaux launchers, navigation & raccourcis globaux (19/12)** :
   - **Lancement Bureau / Télé** ([lib.rs](src-tauri/src/lib.rs), [app.js](src/js/app.js)) : depuis le Bureau, modale manette/clavier/souris pour choisir *Télé* ou *Bureau* (aucune question si déjà en mode Télé) ; bascule + profil par jeu en une seule passe ; préférence configurable dans *Réglages > Lancement*.
   - **Nouveaux launchers & dossiers surveillés** ([stores/mod.rs](src-tauri/src/stores/mod.rs)) : détection EA App, Ubisoft Connect, Battle.net, Riot Client et Rockstar Games Launcher (sans doublons) ; détection en arrière-plan des nouveaux jeux dans les dossiers surveillés avec badge sur `+ Ajouter un jeu`.

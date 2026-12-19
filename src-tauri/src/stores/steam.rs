@@ -1,5 +1,5 @@
 use super::{path_mtime_unix, DetectedGame, LaunchTarget, StoreConnector};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -272,9 +272,65 @@ fn find_steam_cover(steam_root: &Path, appid: &str) -> Option<PathBuf> {
     None
 }
 
+/// Game id -> seconds played, as counted by Steam for the account last used on this PC.
+pub fn play_time() -> HashMap<String, u64> {
+    let read = || {
+        let root = locate_steam_root()?;
+        let users = fs::read_to_string(root.join("config").join("loginusers.vdf")).ok()?;
+        let account = crate::achievements::current_steam_account(&users)?;
+        let file = root
+            .join("userdata")
+            .join(account.to_string())
+            .join("config")
+            .join("localconfig.vdf");
+        fs::read_to_string(file).ok()
+    };
+    read().map(|f| parse_play_time(&f)).unwrap_or_default()
+}
+
+/// The file has other lists named "apps": only Software > Valve > Steam > apps counts minutes.
+fn parse_play_time(localconfig: &str) -> HashMap<String, u64> {
+    let mut times = HashMap::new();
+    let mut path: Vec<String> = Vec::new();
+    let mut name = String::new();
+    for line in localconfig.lines() {
+        match line.trim() {
+            "{" => path.push(std::mem::take(&mut name)),
+            "}" => {
+                path.pop();
+            }
+            _ => match extract_quoted_tokens(line).as_slice() {
+                [section] => name = section.to_ascii_lowercase(),
+                [key, value] if key.eq_ignore_ascii_case("playtime") => {
+                    if let [.., steam, apps, appid] = path.as_slice() {
+                        if steam == "steam" && apps == "apps" {
+                            let minutes = value.parse::<u64>().unwrap_or(0);
+                            times.insert(format!("steam:{appid}"), minutes * 60);
+                        }
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+    times
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "reads the Steam files of this PC"]
+    fn real_play_time() {
+        println!("{} games", play_time().len());
+    }
+
+    #[test]
+    fn reads_the_minutes_counted_by_steam() {
+        let file = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\"Valve\"\n\t{\n\t\"Steam\"\n\t{\n\t\"apps\"\n\t{\n\t\"570\"\n\t{\n\t\"LastPlayed\"\t\"9\"\n\t\"Playtime\"\t\"90\"\n\t\"cloud\"\n\t{\n\t}\n\t}\n\t\"730\"\n\t{\n\t}\n\t}\n\t}\n\t}\n\t}\n\t\"other\"\n\t{\n\t\"apps\"\n\t{\n\t\"10\"\n\t{\n\t\"playtime\"\t\"5\"\n\t}\n\t}\n\t}\n}";
+        assert_eq!(parse_play_time(file), HashMap::from([("steam:570".to_string(), 5400)]));
+    }
 
     #[test]
     fn parses_steam_acf_manifest() {
