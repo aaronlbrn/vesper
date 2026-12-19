@@ -1,5 +1,6 @@
+use crate::artwork_protocol::artwork_url_for_file;
 use crate::official::{fetch_official, GameDetails, RemoteImage};
-use crate::stores::{image_file_to_data_url, DetectedGame};
+use crate::stores::DetectedGame;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -447,7 +448,7 @@ pub fn apply_chosen_artwork(
 
     let agent = build_http_agent();
     let data_url = download_image_to_cache(&agent, url, &cache_dir, &kind.stem(game_id))
-        .and_then(|saved| image_file_to_data_url(&saved))
+        .and_then(|saved| artwork_url_for_file(&saved))
         .ok_or_else(|| "Échec du téléchargement de l'image SteamGridDB.".to_string())?;
     update_record(game_id, |record| {
         record
@@ -615,7 +616,7 @@ fn refresh_game(
         }
         if let Some(data_url) =
             download_image_to_cache(agent, &image.url, &cache_dir, &kind.stem(&game.id))
-                .and_then(|file| image_file_to_data_url(&file))
+                .and_then(|file| artwork_url_for_file(&file))
         {
             event.set(kind, data_url);
             versions.push((kind, image.version));
@@ -626,7 +627,7 @@ fn refresh_game(
     if event.cover_data_url.is_none() && game.cover_data_url.is_none() {
         event.cover_data_url = build_fallback_cover_urls(game).iter().find_map(|url| {
             download_image_to_cache(agent, url, &cache_dir, &sanitize_id(&game.id))
-                .and_then(|file| image_file_to_data_url(&file))
+                .and_then(|file| artwork_url_for_file(&file))
         });
     }
 

@@ -105,15 +105,16 @@ pub fn populate_game_covers(game: &mut DetectedGame) {
     // User-chosen cover image on a manual game takes priority over cached store/SGDB grids.
     if game.store_id == "manual" {
         if let Some(ref p) = game.cover_path {
-            if let Some(data_url) = image_file_to_data_url(Path::new(p)) {
-                game.cover_data_url = Some(data_url);
+            if let Some(url) = crate::artwork_protocol::artwork_url_for_file(Path::new(p)) {
+                game.cover_data_url = Some(url);
             }
         }
     }
 
     // 1. Prefer the pictures saved by Vesper
     let cached = |kind| {
-        crate::covers::cached_art_file(&game.id, kind).and_then(|f| image_file_to_data_url(&f))
+        crate::covers::cached_art_file(&game.id, kind)
+            .and_then(|f| crate::artwork_protocol::artwork_url_for_file(&f))
     };
     let (poster, hero, logo) = (
         cached(ArtKind::Poster),
@@ -131,10 +132,10 @@ pub fn populate_game_covers(game: &mut DetectedGame) {
         game.cover_data_url = game
             .cover_path
             .as_deref()
-            .and_then(|p| image_file_to_data_url(Path::new(p)))
+            .and_then(|p| crate::artwork_protocol::artwork_url_for_file(Path::new(p)))
             .or_else(|| {
                 crate::covers::cached_cover_file_for_id(&game.id)
-                    .and_then(|f| image_file_to_data_url(&f))
+                    .and_then(|f| crate::artwork_protocol::artwork_url_for_file(&f))
             });
     }
 }
