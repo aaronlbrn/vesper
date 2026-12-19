@@ -11,30 +11,31 @@ pub struct PadEventPayload {
 }
 
 #[derive(Debug, Clone, Default)]
-struct PadButtons {
-    connected: bool,
-    brand: &'static str,
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-    confirm: bool,
-    cancel: bool,
-    west: bool,
-    north: bool,
-    lb: bool,
-    rb: bool,
-    menu: bool,
-    guide: bool,
+pub(crate) struct PadButtons {
+    pub(crate) connected: bool,
+    pub(crate) brand: &'static str,
+    pub(crate) up: bool,
+    pub(crate) down: bool,
+    pub(crate) left: bool,
+    pub(crate) right: bool,
+    pub(crate) confirm: bool,
+    pub(crate) cancel: bool,
+    pub(crate) west: bool,
+    pub(crate) north: bool,
+    pub(crate) lb: bool,
+    pub(crate) rb: bool,
+    pub(crate) menu: bool,
+    pub(crate) guide: bool,
 }
 
 impl PadButtons {
-    fn merge(&mut self, other: &PadButtons) {
+    pub(crate) fn merge(&mut self, other: &PadButtons) {
         if !other.connected {
             return;
         }
         self.connected = true;
-        if other.brand == "playstation" || self.brand.is_empty() {
+        // The icons follow the controller being used, not the ones merely connected
+        if other.any_pressed() || self.brand.is_empty() {
             self.brand = other.brand;
         }
         self.up |= other.up;
@@ -51,7 +52,7 @@ impl PadButtons {
         self.guide |= other.guide;
     }
 
-    fn any_pressed(&self) -> bool {
+    pub(crate) fn any_pressed(&self) -> bool {
         self.up
             || self.down
             || self.left
@@ -72,6 +73,9 @@ impl PadButtons {
 }
 
 pub fn spawn_gamepad_listener(app: AppHandle) {
+    #[cfg(windows)]
+    crate::playstation::start();
+
     thread::spawn(move || {
         #[cfg(windows)]
         unsafe {
@@ -244,7 +248,11 @@ fn poll_all_controllers() -> PadButtons {
     let wgi_pad = poll_wgi_gamepad();
     combined.merge(&wgi_pad);
 
-    let raw_pad = poll_wgi_raw();
+    // Direct HID first: the paths below only serve Sony pads that could not be opened
+    let ps_pad = crate::playstation::poll();
+    combined.merge(&ps_pad);
+
+    let raw_pad = poll_wgi_raw(ps_pad.connected);
     combined.merge(&raw_pad);
 
     if !combined.connected {
@@ -368,7 +376,7 @@ fn poll_wgi_gamepad() -> PadButtons {
 }
 
 #[cfg(windows)]
-fn poll_wgi_raw() -> PadButtons {
+fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
     use windows::Gaming::Input::{GameControllerSwitchPosition, Gamepad, RawGameController};
 
     let mut out = PadButtons::default();
@@ -382,6 +390,9 @@ fn poll_wgi_raw() -> PadButtons {
         };
         let vid = raw.HardwareVendorId().unwrap_or(0);
 
+        if vid == 0x054C && skip_sony {
+            continue;
+        }
         if vid != 0x054C {
             if let Ok(gp) = Gamepad::FromGameController(&raw) {
                 if gp.GetCurrentReading().is_ok() {
@@ -401,10 +412,9 @@ fn poll_wgi_raw() -> PadButtons {
         let mut sws = vec![GameControllerSwitchPosition::Center; sw_len];
         let mut axes = vec![0.5f64; ax_len];
 
-        if raw
-            .GetCurrentReading(&mut btns, &mut sws, &mut axes)
-            .is_err()
-        {
+        // A zero timestamp means that nothing was ever received: a listed but silent controller must
+        // neither count as connected (it would disable the WinMM fallback) nor be read as "all axes at 0"
+        if !matches!(raw.GetCurrentReading(&mut btns, &mut sws, &mut axes), Ok(ts) if ts > 0) {
             continue;
         }
 
