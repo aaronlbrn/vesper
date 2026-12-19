@@ -4,6 +4,7 @@ pub mod covers;
 pub mod displays;
 pub mod gamepad;
 pub mod hardware;
+pub mod playstation;
 pub mod settings;
 pub mod stores;
 pub mod switcher;
