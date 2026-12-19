@@ -201,6 +201,7 @@
       lyricsLoading: false,
       activeLyricIndex: -1
     },
+    updates: [], // téléchargements et mises à jour des boutiques
     activeFilter: 'all',
     searchQuery: '',
     selectedIndex: 0,
@@ -605,6 +606,9 @@
     }
     avatar.style.background = state.profile.color;
     document.getElementById('btnMusic').hidden = !state.music.installed;
+    const updatesBtn = document.getElementById('btnUpdates');
+    updatesBtn.hidden = !state.updates.length;
+    updatesBtn.textContent = `Mises à jour (${state.updates.length})`;
     avatar.title = `Profil de ${state.profile.name}`;
     avatar.setAttribute('aria-label', avatar.title);
 
@@ -1619,6 +1623,7 @@
     document.getElementById('btnPlay').classList.toggle('starting', Boolean(starting));
     document.getElementById('btnGameOptions').style.display = '';
     renderHeroDetails();
+    renderHeroUpdate();
   }
 
   function renderHeroDetails() {
@@ -1682,6 +1687,7 @@
     }
     chosen.classList.add('selected');
     chosen.setAttribute('aria-selected', 'true');
+    decorateUpdates();
   }
 
   function cardHtml(item, idx) {
@@ -1790,6 +1796,8 @@
     const { page, resumeTitle, volume } = state.quickMenu;
     if (page === 'power') return getPowerItems(isTv);
     if (page === 'music') return getMusicItems();
+    if (page === 'sound') return getSoundItems();
+    if (page === 'output') return getOutputItems();
     const items = [];
     if (state.tvStatus && state.tvStatus.pending_crash_recovery) {
       items.push({ label: 'Restaurer', sub: 'Remettre le Bureau en place', run: recoverDesktop });
@@ -1805,20 +1813,16 @@
       isTv
         ? { label: 'Bureau', sub: 'Rallumer les écrans', run: toggleTvModeHardware }
         : { label: 'Télé', sub: 'Image et son sur la télé', run: toggleTvModeHardware },
-      volume
-        ? {
-            label: 'Volume',
-            sub: volume.muted ? 'Son coupé' : `${volume.percent} %`,
-            level: volume.muted ? 0 : volume.percent,
-            adjust: (delta) => changeVolume('change_volume', { delta: delta * VOLUME_STEP }),
-            keepOpen: true,
-            run: () => changeVolume('toggle_mute')
-          }
-        : {
-            label: 'Son',
-            sub: gp.audio_device_id === 'tv_auto' ? 'Télé' : findAudioName(gp.audio_device_id),
-            run: () => openSettings('global', 'audio')
-          },
+      {
+        label: 'Son',
+        sub: !volume ? 'Volumes et sortie' : volume.muted ? 'Son coupé' : `${volume.percent} %`,
+        ...(volume && {
+          level: volume.muted ? 0 : volume.percent,
+          adjust: (delta) => changeVolume('change_volume', { delta: delta * VOLUME_STEP })
+        }),
+        keepOpen: true,
+        run: () => showQuickPage('sound')
+      },
       ...(state.music.installed
         ? [
             {
@@ -1829,11 +1833,19 @@
             }
           ]
         : []),
-      {
-        label: 'Image',
-        sub: `${formatRes(gp.resolution)}, ${formatHz(gp.refresh_hz)}`,
-        run: () => openSettings('global', 'resolution')
-      },
+      ...(state.updates.length
+        ? [{ label: 'Mises à jour', sub: updatesSummary(), run: () => openSettings('updates') }]
+        : []),
+      // Pendant un jeu, la place va à ce qui sert en jouant
+      ...(resumeTitle
+        ? []
+        : [
+            {
+              label: 'Image',
+              sub: `${formatRes(gp.resolution)}, ${formatHz(gp.refresh_hz)}`,
+              run: () => openSettings('global', 'resolution')
+            }
+          ]),
       {
         label: 'Manette',
         sub: state.padBattery
@@ -1849,6 +1861,231 @@
       }
     );
     return items;
+  }
+
+  /* Son : volume général, sortie, puis chaque application */
+
+  function getSoundItems() {
+    const { volume, sound } = state.quickMenu;
+    const current = sound && sound.outputs.find((o) => o.current);
+    return [
+      {
+        label: 'Volume général',
+        sub: !volume ? 'Indisponible' : volume.muted ? 'Son coupé' : `${volume.percent} %`,
+        ...(volume && {
+          level: volume.muted ? 0 : volume.percent,
+          adjust: (delta) => changeVolume('change_volume', { delta: delta * VOLUME_STEP }),
+          confirmLabel: volume.muted ? 'Remettre le son' : 'Couper le son'
+        }),
+        keepOpen: true,
+        run: () => changeVolume('toggle_mute')
+      },
+      {
+        label: 'Sortie',
+        sub: current ? current.name : 'Recherche…',
+        confirmLabel: 'Changer de sortie',
+        keepOpen: true,
+        run: () => sound && showQuickPage('output')
+      },
+      ...((sound && sound.sessions) || []).map((app) => ({
+        label: app.name,
+        sub: app.muted ? 'Son coupé' : `${app.volume} %`,
+        level: app.muted ? 0 : app.volume,
+        adjust: (delta) => changeAppSound('sound_app_volume', { id: app.id, delta: delta * VOLUME_STEP }),
+        confirmLabel: app.muted ? 'Remettre le son' : 'Couper le son',
+        keepOpen: true,
+        run: () => changeAppSound('sound_app_mute', { id: app.id })
+      }))
+    ];
+  }
+
+  function getOutputItems() {
+    const { sound } = state.quickMenu;
+    return sound.outputs.map((output) => ({
+      label: output.name,
+      sub: output.current ? 'Utilisée en ce moment' : 'Envoyer le son ici',
+      keepOpen: true,
+      run: () => selectSoundOutput(output)
+    }));
+  }
+
+  async function loadSound() {
+    const menu = state.quickMenu;
+    try {
+      const sound = await invokeBackend('sound_mixer');
+      if (!sound || state.quickMenu !== menu) return;
+      menu.sound = sound;
+    } catch (err) {
+      showToast(String(err), true);
+    }
+    if (menu.open) renderQuickMenu();
+  }
+
+  async function changeAppSound(command, args) {
+    const menu = state.quickMenu;
+    try {
+      const app = await invokeBackend(command, args);
+      if (!app || !menu.sound) return;
+      menu.sound.sessions = menu.sound.sessions.map((s) => (s.id === app.id ? { ...s, ...app, kind: s.kind } : s));
+      if (menu.open) renderQuickMenu();
+    } catch (err) {
+      // L'application s'est fermée entre-temps
+      showToast(String(err), true);
+      loadSound();
+    }
+  }
+
+  async function selectSoundOutput(output) {
+    try {
+      await invokeBackend('sound_select_output', { id: output.id });
+      showToast(`Son envoyé sur ${output.name}.`);
+      if (state.quickMenu.open) showQuickPage('sound');
+      const volume = await invokeBackend('get_volume');
+      state.quickMenu.volume = volume || state.quickMenu.volume;
+      if (state.quickMenu.open) renderQuickMenu();
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  /* Téléchargements et mises à jour des jeux, suivis en direct (updates.rs) */
+
+  const UPDATE_LABELS = {
+    queued: 'En attente',
+    downloading: 'Téléchargement',
+    paused: 'En pause',
+    installing: 'Installation',
+    available: 'Mise à jour disponible'
+  };
+  const isUpdating = (update) => update.state === 'downloading' || update.state === 'installing';
+
+  // Un même jeu peut être connu par deux boutiques : le nom les rapproche
+  function gameOfUpdate(update) {
+    const title = normalizeText(update.title);
+    return (
+      state.games.find((g) => g.id === update.game_id) ||
+      state.games.find((g) => !isEmulated(g) && normalizeText(g.title) === title) ||
+      null
+    );
+  }
+
+  function updateOfGame(game) {
+    return state.updates.find((u) => gameOfUpdate(u) === game) || null;
+  }
+
+  function formatBytes(bytes) {
+    const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1000 && unit < units.length - 1) {
+      value /= 1000;
+      unit += 1;
+    }
+    return `${value.toLocaleString('fr-FR', { maximumFractionDigits: value < 10 && unit > 1 ? 1 : 0 })} ${units[unit]}`;
+  }
+
+  function remainingTime({ downloaded, total, speed }) {
+    if (!speed || !total || downloaded == null || downloaded >= total) return '';
+    const minutes = Math.ceil((total - downloaded) / speed / 60);
+    if (minutes < 60) return `${minutes} min`;
+    return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+  }
+
+  function updateText(update) {
+    const percent = update.progress == null ? '' : `${Math.floor(update.progress * 100)} %`;
+    const speed = update.state === 'downloading' && update.speed ? `${formatBytes(update.speed)}/s` : '';
+    const left = update.state === 'downloading' ? remainingTime(update) : '';
+    return [UPDATE_LABELS[update.state], percent, speed, left && `encore ${left}`].filter(Boolean).join(' · ');
+  }
+
+  function updatesSummary() {
+    const active = state.updates.filter(isUpdating);
+    if (!active.length) return plural(state.updates.length, 'jeu').replace(/jeus$/, 'jeux');
+    const [first] = active;
+    const percent = first.progress == null ? UPDATE_LABELS[first.state] : `${Math.floor(first.progress * 100)} %`;
+    return `${first.title} : ${percent}`;
+  }
+
+  // Sur la jaquette : une barre pendant le téléchargement, sinon un mot
+  function decorateUpdates() {
+    document.querySelectorAll('#gameRail .poster-update').forEach((el) => el.remove());
+    if (!state.updates.length) return;
+    const items = getVisibleItems();
+    const cards = document.getElementById('gameRail').children;
+    state.updates.forEach((update) => {
+      const game = gameOfUpdate(update);
+      const index = game ? items.findIndex((item) => item.game === game) : -1;
+      if (index < 0 || !cards[index]) return;
+      const share = update.progress == null ? null : Math.floor(update.progress * 100);
+      const word = share != null && update.state !== 'available' ? `${share} %` : update.state === 'available' ? 'Mise à jour' : UPDATE_LABELS[update.state];
+      cards[index].insertAdjacentHTML(
+        'beforeend',
+        `<span class="poster-update">${escapeHtml(word)}${
+          share != null && update.state !== 'available' ? `<i><b style="width:${share}%"></b></i>` : ''
+        }</span>`
+      );
+    });
+  }
+
+  function renderHeroUpdate() {
+    const current = getVisibleItems()[state.selectedIndex];
+    const update = current && updateOfGame(current.game);
+    const tag = document.getElementById('heroUpdate');
+    tag.hidden = !update;
+    tag.textContent = update ? updateText(update) : '';
+  }
+
+  function applyUpdates(updates) {
+    const before = state.updates;
+    state.updates = updates || [];
+    const done = before.filter((old) => isUpdating(old) && !state.updates.some((u) => u.game_id === old.game_id));
+    done.forEach((old) => showToast(old.new_install ? `${old.title} est installé.` : `${old.title} est à jour.`));
+    renderHeader();
+    decorateUpdates();
+    renderHeroUpdate();
+    if (state.quickMenu.open && state.quickMenu.page === 'main') renderQuickMenu();
+    if (state.settings.mode === 'updates') renderSettings();
+    if (done.some((old) => old.new_install)) refreshLibraryQuietly();
+  }
+
+  // Un jeu vient d'être installé : il rejoint la bibliothèque tout seul
+  async function refreshLibraryQuietly() {
+    try {
+      const payload = await invokeBackend('rescan_library');
+      if (payload) applyLibrarySettingsUpdate(payload);
+    } catch (_) {}
+  }
+
+  async function openStoreDownloads(update) {
+    const store = state.stores.find((s) => s.id === update.store);
+    try {
+      await invokeBackend('open_store_downloads', { store: update.store });
+      showToast(`Ouverture de ${store ? store.name : 'la boutique'}…`);
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  function getUpdatesSettings() {
+    return [
+      {
+        label: 'Mises à jour',
+        note: state.updates.length
+          ? 'Vesper lit l’avancement des boutiques. Pour lancer ou arrêter un téléchargement, ouvrez la boutique.'
+          : 'Aucun téléchargement en cours. Steam, Epic Games et Riot sont suivis en direct.',
+        rows: state.updates.map((update) => {
+          const game = gameOfUpdate(update);
+          const size = update.total ? formatBytes(update.total) : '';
+          return {
+            label: update.title,
+            hint: [updateText(update), size].filter(Boolean).join(' · '),
+            poster: game ? game.cover_data_url || '' : null,
+            share: update.state === 'available' ? null : update.progress,
+            run: () => openStoreDownloads(update)
+          };
+        })
+      }
+    ];
   }
 
   function getPowerItems(isTv) {
@@ -1901,6 +2138,7 @@
     renderQuickMenu();
     syncMusicProgressTicker();
     if (page === 'music') refreshMusic();
+    if (page === 'sound') loadSound();
   }
 
   async function runPowerAction(action) {
@@ -1991,6 +2229,12 @@
     fill('get_volume', (volume) => {
       menu.volume = volume;
     });
+    fill('game_screen_rate', (hz) => {
+      showToast(
+        `Ce jeu a fait passer la télé à ${hz} Hz : choisissez « Fenêtré plein écran » dans ses réglages vidéo.`,
+        true
+      );
+    });
     fill('resumable_game', (title) => {
       const item = menu.page === 'main' && menu.index > 0 ? getQuickItems()[menu.index] : null;
       menu.resumeTitle = title;
@@ -2033,11 +2277,10 @@
       })
       .join('');
     const current = items[state.quickMenu.index];
-    const muted = state.quickMenu.volume && state.quickMenu.volume.muted;
     document.getElementById('quickMenuHints').innerHTML = `${
       current && current.adjust ? '<span>Haut et bas pour régler</span>' : ''
     }${padHintsHtml([
-      ['confirm', current && current.adjust && state.quickMenu.page === 'main' ? (muted ? 'Remettre le son' : 'Couper le son') : 'Choisir'],
+      ['confirm', (current && current.confirmLabel) || 'Choisir'],
       ['cancel', state.quickMenu.page === 'main' ? 'Fermer' : 'Retour']
     ])}`;
     refreshGlyphs();
@@ -2053,8 +2296,9 @@
   }
 
   function quickMenuBack() {
-    if (state.quickMenu.page === 'main') closeQuickMenu();
-    else showQuickPage('main');
+    const { page } = state.quickMenu;
+    if (page === 'main') closeQuickMenu();
+    else showQuickPage(page === 'output' ? 'sound' : 'main');
   }
 
   function moveQuickMenu(delta) {
@@ -2986,9 +3230,9 @@
     `;
   }
 
-  function progressHtml({ unlocked, total }) {
+  function progressHtml({ unlocked, total, text }) {
     const share = total ? Math.min(100, (unlocked * 100) / total) : 0;
-    return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${unlocked} / ${total}</span></span>`;
+    return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${text || `${unlocked} / ${total}`}</span></span>`;
   }
 
   function settingsGame() {
@@ -3001,6 +3245,7 @@
     if (st.mode === 'profile') return getProfileSettings();
     if (st.mode === 'achievements') return getAchievementCategories();
     if (st.mode === 'music') return getMusicSettings();
+    if (st.mode === 'updates') return getUpdatesSettings();
     const game = settingsGame();
     return game ? getGameSettings(game) : [];
   }
@@ -3024,7 +3269,7 @@
       gameId,
       category: cat,
       row: 0,
-      zone: mode === 'music' && cat === 0 ? 'rows' : 'categories',
+      zone: mode === 'updates' || (mode === 'music' && cat === 0) ? 'rows' : 'categories',
       playerFocus: state.music.now ? 'toggle' : 'open',
       picker: null
     };
@@ -3070,6 +3315,7 @@
   function settingsHeadHtml() {
     const { mode, progress } = state.settings;
     if (mode === 'global') return '<h2>Réglages</h2>';
+    if (mode === 'updates') return '<h2>Mises à jour</h2>';
     if (mode === 'profile') return profileHeadHtml();
     if (mode === 'music') return isMusicPlayerCategory() ? '<h2>Musique</h2>' : `<h2>Musique</h2>${nowPlayingHtml()}`;
     const game = mode === 'game' ? settingsGame() : state.games.find((g) => g.id === progress.library_id);
@@ -3083,6 +3329,8 @@
       end = '<span class="switch" aria-hidden="true"></span>';
     } else if (row.progress) {
       end = progressHtml(row.progress);
+    } else if (row.share != null) {
+      end = progressHtml({ unlocked: row.share * 100, total: 100, text: `${Math.floor(row.share * 100)} %` });
     } else {
       const option = row.options && row.options.find((o) => o.value === row.value);
       const text = row.options ? (option ? option.label : 'Non défini') : row.text;
@@ -4684,6 +4932,7 @@
     document.getElementById('nextRow').onclick = () => changeHomeRow(1);
     document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
     document.getElementById('btnProfile').onclick = () => openSettings('profile');
+    document.getElementById('btnUpdates').onclick = () => openSettings('updates');
     document.getElementById('btnMusic').onclick = () => openSettings('music');
     document.getElementById('btnGameOptions').onclick = () => openSettings('game');
     // Entrée agit sur le choix de Vesper, pas sur le dernier bouton cliqué à la souris
@@ -4967,6 +5216,10 @@
         }
       });
 
+      window.__TAURI__.event.listen('vesper://updates', (ev) => {
+        if (ev) applyUpdates(ev.payload);
+      });
+
       window.__TAURI__.event.listen('vesper://launch', (ev) => {
         if (ev && ev.payload) applyLaunchState(ev.payload);
       });
@@ -5134,6 +5387,7 @@
         applyBootstrap(payload);
         refreshMusic();
         refreshBattery();
+        applyUpdates(await invokeBackend('game_updates'));
         setInterval(refreshBattery, 60000);
       } catch (err) {
         showToast(`Erreur au chargement : ${err}`, true);

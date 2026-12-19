@@ -232,6 +232,13 @@ pub(crate) fn emit_tv_error(app: &AppHandle, message: &str) {
     );
 }
 
+/// A sound output chosen in the quick menu wins over the one of the settings.
+fn keep_chosen_output(profile: &mut GlobalTvProfile) {
+    if mixer::manual_choice().is_some() {
+        profile.audio_device_id = "keep".to_string();
+    }
+}
+
 fn position_window_on_tv(app: &AppHandle, profile: &GlobalTvProfile) {
     if let Some(win) = app.get_webview_window("tv") {
         let _ = win.show();
@@ -250,6 +257,7 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     let state = app.state::<AppState>();
     let _guard =
         TransitionGuard::try_acquire(&state.transition_in_progress, app, "Passage sur la Télé…")?;
+    mixer::clear_manual_choice();
 
     let profile = {
         let guard = state
@@ -288,6 +296,7 @@ pub fn restore_desktop_internal(
 
     state.watchdog.cancel();
     launch::cancel();
+    mixer::clear_manual_choice();
     clear_active_game_title(app);
 
     let notes = match restore_desktop_snapshot() {
@@ -338,13 +347,14 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: String) -> Result<TvMod
         return Ok(status);
     }
 
-    let global_profile = {
+    let mut global_profile = {
         let guard = state
             .persisted
             .lock()
             .map_err(|_| "State lock poisoned".to_string())?;
         guard.global_profile.clone()
     };
+    keep_chosen_output(&mut global_profile);
 
     let result = enter_tv_mode(&global_profile, None);
 
@@ -665,6 +675,51 @@ fn change_volume(delta: i32) -> Result<volume::VolumeState, String> {
 #[tauri::command(async)]
 fn toggle_mute() -> Result<volume::VolumeState, String> {
     volume::toggle_mute()
+}
+
+#[derive(Serialize)]
+struct SoundMixer {
+    sessions: Vec<mixer::AppSound>,
+    outputs: Vec<mixer::SoundOutput>,
+}
+
+/// Volume of each application, and the outputs that can be chosen.
+#[tauri::command(async)]
+fn sound_mixer(state: State<'_, AppState>) -> Result<SoundMixer, String> {
+    let game = state
+        .watchdog
+        .running_target()
+        .and_then(|target| switcher::find_game_pids(&target).first().copied());
+    Ok(SoundMixer {
+        sessions: mixer::sessions(game)?,
+        outputs: mixer::outputs()?,
+    })
+}
+
+#[tauri::command(async)]
+fn sound_app_volume(id: String, delta: i32) -> Result<mixer::AppSound, String> {
+    mixer::change(&id, delta)
+}
+
+#[tauri::command(async)]
+fn sound_app_mute(id: String) -> Result<mixer::AppSound, String> {
+    mixer::toggle_mute(&id)
+}
+
+/// Until the next change of screen, this output is kept, even when a game closes.
+#[tauri::command(async)]
+fn sound_select_output(id: String) -> Result<mixer::SoundOutput, String> {
+    mixer::select_output(&id)
+}
+
+#[tauri::command]
+fn game_updates() -> Vec<updates::GameUpdate> {
+    updates::current()
+}
+
+#[tauri::command(async)]
+fn open_store_downloads(store: String) -> Result<(), String> {
+    updates::open_downloads(&store)
 }
 
 /// Sleep or shutdown. The desk is given back first, so that the PC wakes up on its own screens.
@@ -1025,6 +1080,9 @@ fn save_global_profile(
     }
 
     let change = TvChange::between(&guard.global_profile, &profile);
+    if change.sound {
+        mixer::clear_manual_choice();
+    }
     guard.global_profile = profile;
     save_state(&guard)?;
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
@@ -1253,7 +1311,7 @@ async fn launch_installed_game(
             )
         };
 
-        let (global_profile, game_override, explicit_manual_install_dir, watched_folders) = {
+        let (mut global_profile, game_override, explicit_manual_install_dir, watched_folders) = {
             let persisted = state
                 .persisted
                 .lock()
@@ -1305,6 +1363,7 @@ async fn launch_installed_game(
 
         match action {
             LaunchTvAction::ActivateTvAndLaunch => {
+                mixer::clear_manual_choice();
                 let _guard = TransitionGuard::try_acquire(
                     &state.transition_in_progress,
                     &app,
@@ -1334,6 +1393,7 @@ async fn launch_installed_game(
                         "Le PC vient de repasser sur le Bureau : relancez le jeu.".to_string(),
                     );
                 }
+                keep_chosen_output(&mut global_profile);
                 if let Err(err) = enter_tv_mode(&global_profile, game_override.as_ref()) {
                     emit_tv_error(&app, &err);
                     return Err(err);
@@ -2173,6 +2233,7 @@ pub fn run() {
                 let _ = audio_app.emit("vesper://tv-audio", late);
             });
             tv_watch::start(app.handle().clone());
+            updates::start(app.handle().clone());
             spawn_first_scan(app.handle().clone(), sgdb_key.clone());
             covers::start_auto_refresh(app.handle().clone());
             Ok(())
@@ -2210,6 +2271,12 @@ pub fn run() {
             get_volume,
             change_volume,
             toggle_mute,
+            sound_mixer,
+            sound_app_volume,
+            sound_app_mute,
+            sound_select_output,
+            game_updates,
+            open_store_downloads,
             music_state,
             music_open,
             music_control,

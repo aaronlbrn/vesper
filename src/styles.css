@@ -742,6 +742,42 @@ button:focus-visible {
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
 }
 
+/* Mise à jour en cours ou disponible, en bas de la jaquette */
+.poster-update {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 2.2rem 0.7rem 0.6rem;
+  background: linear-gradient(transparent, rgba(8, 10, 14, 0.92) 55%);
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.poster-update i {
+  display: block;
+  height: 0.35rem;
+  margin-top: 0.4rem;
+  border-radius: 0.2rem;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+
+.poster-update b {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+.hero-update {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-update[hidden] {
+  display: none;
+}
+
 /* Sans image : le nom du jeu */
 .poster-name {
   position: absolute;
@@ -1439,6 +1475,11 @@ button:focus-visible {
   transform: translateY(8px);
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s var(--ease);
+}
+
+/* Le menu PS occupe le bas de l’écran */
+body:has(.quick-menu.open) .toast {
+  bottom: 11.5rem;
 }
 
 .toast.visible {
