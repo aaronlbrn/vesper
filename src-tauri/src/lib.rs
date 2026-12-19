@@ -296,6 +296,30 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     Ok(status)
 }
 
+/// TV mode asked from the controller, a shortcut or the tray, with Vesper hidden: a failure must be heard
+/// and seen, since the message is written in the window.
+pub(crate) fn wake_tv(app: &AppHandle) {
+    if app.state::<AppState>().transition_in_progress.load(Ordering::SeqCst) {
+        return;
+    }
+    if activate_tv_mode_internal(app).is_err() {
+        volume::notify(false);
+        bring_vesper_to_front(app);
+        // The controller only vibrates once Vesper is in front
+        std::thread::sleep(Duration::from_millis(400));
+        haptics::play(haptics::Haptic::Error);
+    }
+}
+
+/// Gives the desk back, then leaves. If that fails Vesper stays open, so that it can be tried again.
+pub(crate) fn quit_internal(app: &AppHandle) -> Result<(), String> {
+    if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+        restore_desktop_internal(app, false)?;
+    }
+    app.exit(0);
+    Ok(())
+}
+
 /// Shared Desktop restore routine used by UI, System Tray menu, close handler, watchdog, and clean exit.
 pub fn restore_desktop_internal(
     app: &AppHandle,

@@ -1,5 +1,4 @@
-use crate::{activate_tv_mode_internal, restore_desktop_internal, AppState};
-use std::sync::atomic::Ordering;
+use crate::{quit_internal, restore_desktop_internal, volume, wake_tv};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
@@ -32,7 +31,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
             "switch_tv" => {
                 let app_handle = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    let _ = activate_tv_mode_internal(&app_handle);
+                    wake_tv(&app_handle);
                 });
             }
             "open_window" => {
@@ -50,18 +49,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
             }
             "quit" => {
                 let app_handle = app.clone();
-                let need_restore = app
-                    .state::<AppState>()
-                    .tv_mode_active
-                    .load(Ordering::SeqCst);
-                if need_restore {
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let _ = restore_desktop_internal(&app_handle, false);
-                        app_handle.exit(0);
-                    });
-                } else {
-                    app.exit(0);
-                }
+                tauri::async_runtime::spawn_blocking(move || {
+                    if quit_internal(&app_handle).is_err() {
+                        volume::notify(false);
+                    }
+                });
             }
             _ => {}
         })

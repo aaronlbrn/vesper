@@ -320,6 +320,8 @@ pub(crate) fn keep_screen_awake() {
     }
 }
 
+const REFUSAL_REMINDER: Duration = Duration::from_secs(600);
+
 /// Does the Guide / PS button, pressed away from Vesper at the desk, belong to something else?
 fn wake_belongs_to_game() -> bool {
     crate::play::is_playing() || crate::running_game::is_game_in_front()
@@ -354,6 +356,7 @@ fn listen(app: AppHandle) {
     let mut lt_repeat = HoldRepeat::default();
     let mut rt_repeat = HoldRepeat::default();
     let mut last_wake: Option<Instant> = None;
+    let mut last_refusal: Option<Instant> = None;
     let mut last_awake: Option<Instant> = None;
     let mut guide_tap = GuideTap::default();
     let mut create_hold = CreateHold::default();
@@ -426,13 +429,18 @@ fn listen(app: AppHandle) {
                 {
                     if wake_belongs_to_game() {
                         crate::logs::info("Réveil à la manette ignoré : un jeu est en cours sur le Bureau");
+                        // The button also serves the game: told once, not at every press
+                        if last_refusal.is_none_or(|t| t.elapsed() >= REFUSAL_REMINDER) {
+                            last_refusal = Some(now);
+                            crate::volume::notify(false);
+                        }
                         prev = cur;
                         continue;
                     }
                     // Takes seconds: the controller must still be read meanwhile
                     let app = app.clone();
                     thread::spawn(move || {
-                        let _ = crate::activate_tv_mode_internal(&app);
+                        crate::wake_tv(&app);
                     });
                 }
             }

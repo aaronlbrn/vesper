@@ -31,18 +31,11 @@ pub(crate) fn log_frontend_error(message: String) {
     logs::error(format!("Interface : {message}"));
 }
 
-/// The desk is given back first; if that fails Vesper stays open, so that it can be tried again.
 #[tauri::command]
 pub(crate) async fn quit_vesper(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
-            restore_desktop_internal(&app, false)?;
-        }
-        app.exit(0);
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    tauri::async_runtime::spawn_blocking(move || quit_internal(&app))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
 /// Looks for new games in the watched folders, without delaying the caller, and tells the interface.

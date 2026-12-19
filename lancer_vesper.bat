@@ -2,8 +2,8 @@
 setlocal
 cd /d "%~dp0"
 
-REM Lance le binaire le plus recent entre release et debug
-powershell -NoProfile -Command "$rel = Get-Item 'src-tauri\target\release\vesper.exe' -ErrorAction SilentlyContinue; $dbg = Get-Item 'src-tauri\target\debug\vesper.exe' -ErrorAction SilentlyContinue; if ($rel -and (-not $dbg -or $rel.LastWriteTime -ge $dbg.LastWriteTime)) { Start-Process $rel.FullName } elseif ($dbg) { Start-Process $dbg.FullName } else { exit 1 }"
+REM Lance Vesper installe, ou une compilation plus recente de ce dossier
+powershell -NoProfile -Command "$best = $null; foreach ($p in @(\"$env:LOCALAPPDATA\Vesper\vesper.exe\", 'src-tauri\target\release\vesper.exe', 'src-tauri\target\debug\vesper.exe')) { $f = Get-Item $p -ErrorAction SilentlyContinue; if ($f -and (-not $best -or $f.LastWriteTime -gt $best.LastWriteTime.AddMinutes(1))) { $best = $f } }; if ($best) { Start-Process $best.FullName } else { exit 1 }"
 
 if errorlevel 1 (
   echo Compilation de Vesper en cours...

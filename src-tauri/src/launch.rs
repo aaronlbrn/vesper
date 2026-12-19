@@ -215,7 +215,7 @@ const GUARDS: &[&str] = &[
     "easyanticheat", "easyanticheat_eos", "start_protected_game", "beservice", "consent",
 ];
 
-fn stem(path: &str) -> String {
+pub(crate) fn stem(path: &str) -> String {
     let file = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
     file.strip_suffix(".exe").map(str::to_string).unwrap_or(file)
 }

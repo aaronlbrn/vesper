@@ -36,7 +36,6 @@ export const state = {
     hdr_mode: 'on',
     dpi_scale: 150,
     audio_device_id: 'tv_auto',
-    mute_notifications: true,
     after_game_close: 'vesper_tv',
     custom_playnite_path: null,
     steamgriddb_api_key: null,

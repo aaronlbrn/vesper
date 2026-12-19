@@ -46,11 +46,22 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 pub(crate) use crate::switcher::pids_where;
 pub use native::{front_pid, monitor_of, process_path, put_in_front};
 
-/// Does a game, even one started without Vesper, fill the screen in front? Launchers, browsers and the
-/// Windows desktop are not games.
+/// Often in fullscreen, without being games
+const NOT_GAMES: &[&str] = &[
+    "vlc", "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64", "mpv", "mpvnet", "potplayer", "potplayermini",
+    "potplayermini64", "wmplayer", "microsoft.media.player", "video.ui", "kodi", "plex", "plex htpc",
+    "stremio", "stremio-shell-ng", "jellyfinmediaplayer", "jellyfin desktop", "spotify", "discord", "powerpnt", "obs64",
+];
+
+fn may_be_a_game(path: &str) -> bool {
+    !crate::launch::accepts_pointer(path) && !NOT_GAMES.contains(&crate::launch::stem(path).as_str())
+}
+
+/// Does a game, even one started without Vesper, fill the screen in front? Launchers, browsers, video
+/// players and the Windows desktop are not games.
 pub fn is_game_in_front() -> bool {
     native::front_fills_screen()
-        && native::process_path(front_pid()).is_none_or(|path| !crate::launch::accepts_pointer(&path))
+        && native::process_path(front_pid()).is_none_or(|path| may_be_a_game(&path))
 }
 
 /// Splash screens and tool windows are smaller than the game itself.
@@ -287,6 +298,14 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn videos_and_browsers_in_fullscreen_are_not_games() {
+        for app in ["vlc", "Discord", "chrome", "explorer", "Microsoft.Media.Player"] {
+            assert!(!may_be_a_game(&format!(r"C:\Apps\{app}.exe")), "{app}");
+        }
+        assert!(may_be_a_game(r"D:\Games\Hades\Hades2.exe"));
+    }
 
     #[test]
     fn the_game_is_its_largest_window() {

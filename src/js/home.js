@@ -195,6 +195,8 @@ export function changeHomeRow(delta) {
 }
 
 export function renderStage() {
+  // Une console disparaît avec son dernier jeu : son onglet ne peut pas rester ouvert
+  if (!getStoreFilters().some((f) => f.id === state.activeFilter)) state.activeFilter = 'all';
   const items = getVisibleItems();
   keepChoice(items);
   renderHeader();

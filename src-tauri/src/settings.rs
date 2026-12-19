@@ -27,9 +27,6 @@ pub struct GlobalTvProfile {
     pub dpi_scale: u32,
     /// Audio device id, "tv_auto" (output of the target display) or "keep"
     pub audio_device_id: String,
-    /// Legacy compatibility field (kept for existing settings.json files)
-    #[serde(default = "default_true")]
-    pub mute_notifications: bool,
     /// "vesper_tv" | "restore_desktop"
     pub after_game_close: String,
     /// Optional custom path to Playnite.FullscreenApp.exe
@@ -101,7 +98,6 @@ impl Default for GlobalTvProfile {
             hdr_mode: "on".to_string(),
             dpi_scale: 150,
             audio_device_id: crate::audio::TV_AUTO.to_string(),
-            mute_notifications: true,
             after_game_close: "vesper_tv".to_string(),
             custom_playnite_path: None,
             steamgriddb_api_key: None,
@@ -513,7 +509,6 @@ mod tests {
         let parsed: PersistedState =
             serde_json::from_str(legacy_json).expect("legacy settings.json must parse");
         assert_eq!(parsed.global_profile.button_style, "playstation");
-        assert!(parsed.global_profile.mute_notifications);
         assert!(parsed.global_profile.guide_wake_enabled);
         assert_eq!(parsed.global_profile.desktop_launch_mode, "ask");
         assert!(parsed.global_profile.global_hotkeys_enabled);

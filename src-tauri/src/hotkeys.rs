@@ -3,7 +3,7 @@
 //! Windows delivers `WM_HOTKEY` to the thread that registered the shortcut, hence a dedicated thread
 //! with its own message loop. Switching screens is done on yet another thread, so that the loop never blocks.
 
-use crate::{activate_tv_mode_internal, restore_desktop_internal, AppState};
+use crate::{restore_desktop_internal, wake_tv, AppState};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -170,11 +170,13 @@ fn run_action(app: &AppHandle, action: HotkeyAction) {
     if !should_run(action, tv_active, switching) {
         return;
     }
-    let _ = match action {
-        HotkeyAction::SwitchToTv => activate_tv_mode_internal(app),
+    match action {
+        HotkeyAction::SwitchToTv => wake_tv(app),
         // As from the tray, Vesper leaves with the TV; a window opened on the desk stays there.
-        HotkeyAction::RestoreDesktop => restore_desktop_internal(app, tv_active),
-    };
+        HotkeyAction::RestoreDesktop => {
+            let _ = restore_desktop_internal(app, tv_active);
+        }
+    }
 }
 
 #[cfg(test)]

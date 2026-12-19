@@ -10,8 +10,8 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Prochaines étapes
 
-- ⏳ **Lot 4 — Intégration Streaming (Sunshine / Moonlight) & Packaging `.exe`** :
-  - Profil dédié aux sessions distantes Sunshine/Moonlight et installateur Windows léger (`nsis`).
+- ⏳ **Lot 4 — Intégration Streaming (Sunshine / Moonlight)** :
+  - Profil dédié aux sessions distantes Sunshine/Moonlight.
 
 ## Attend l'utilisateur
 
@@ -27,6 +27,13 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Corrections du 2e audit (20/12)** :
+  - **Quitter depuis l'icône** ([tray.rs](src-tauri/src/tray.rs)) : Vesper reste ouvert si les écrans du Bureau ne reviennent pas.
+  - **Échec audible et visible** ([lib.rs](src-tauri/src/lib.rs)) : télé absente au bouton PS, au raccourci ou à l'icône, Vesper fait un son, vibre et affiche le message. Appui ignoré pendant un jeu : un son, au plus toutes les 10 minutes.
+  - **Lecteurs vidéo en plein écran** ([running_game.rs](src-tauri/src/running_game.rs)) : ils ne bloquent plus le bouton PS.
+  - **Installateur** : `npm run build`, dans `src-tauri/target/release/bundle/nsis`.
+  - **Tests** : lancement, passage sur la télé, ajout de jeux et assistant ; lancés par GitHub à chaque envoi ([tests.yml](.github/workflows/tests.yml)).
+  - Bibliothèque : plus de plantage quand la console affichée perd son dernier jeu.
 - ✅ **Corrections de l'audit (19/12)** :
   - **Fuite de ressources** ([gamepad.rs](src-tauri/src/gamepad.rs)) : l'ancienne lecture des manettes de Windows (`joyGetPosEx`) est retirée, un test surveille qu'elle ne revienne pas.
   - **Bouton PS / Guide pendant un jeu sur le Bureau** : ignoré si un jeu tourne ou remplit l'écran ([running_game.rs](src-tauri/src/running_game.rs)). `Ctrl+Alt+T` et l'icône près de l'horloge marchent toujours.
