@@ -74,19 +74,29 @@ pub struct TvErrorEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchTvAction {
     KeepDesktop,
+    ActivateTvAndLaunch,
     KeepCurrentTv,
     ApplyGameOverride,
 }
 
 /// Pure decision rule for TV switching when launching a game.
-/// Per-game overrides only apply when TV mode is already active.
-pub fn decide_launch_tv_action(tv_mode_active: bool, has_override: bool) -> LaunchTvAction {
-    if !tv_mode_active {
-        LaunchTvAction::KeepDesktop
-    } else if has_override {
-        LaunchTvAction::ApplyGameOverride
+/// - When TV mode is already active: never ask; keep current TV or apply per-game override.
+/// - When on Desktop: switch to TV only if explicitly requested, otherwise stay on Desktop.
+pub fn decide_launch_tv_action(
+    tv_mode_active: bool,
+    requested_tv: bool,
+    has_override: bool,
+) -> LaunchTvAction {
+    if tv_mode_active {
+        if has_override {
+            LaunchTvAction::ApplyGameOverride
+        } else {
+            LaunchTvAction::KeepCurrentTv
+        }
+    } else if requested_tv {
+        LaunchTvAction::ActivateTvAndLaunch
     } else {
-        LaunchTvAction::KeepCurrentTv
+        LaunchTvAction::KeepDesktop
     }
 }
 
@@ -167,6 +177,19 @@ fn emit_tv_error(app: &AppHandle, message: &str) {
     );
 }
 
+fn position_window_on_tv(app: &AppHandle, profile: &GlobalTvProfile) {
+    if let Some(win) = app.get_webview_window("tv") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        // A fullscreen window does not move: leave fullscreen, go to the TV, then fill it.
+        let (x, y) = switcher::tv_position(profile).unwrap_or((0, 0));
+        let _ = win.set_fullscreen(false);
+        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
+        let _ = win.set_fullscreen(true);
+        let _ = win.set_focus();
+    }
+}
+
 /// Shared TV activation routine used by UI button, System Tray menu, and Background Guide/PS button wake.
 pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String> {
     let state = app.state::<AppState>();
@@ -192,17 +215,7 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     };
 
     state.tv_mode_active.store(true, Ordering::SeqCst);
-
-    if let Some(win) = app.get_webview_window("tv") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        // A fullscreen window does not move: leave fullscreen, go to the TV, then fill it.
-        let (x, y) = switcher::tv_position(&profile).unwrap_or((0, 0));
-        let _ = win.set_fullscreen(false);
-        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
-        let _ = win.set_fullscreen(true);
-        let _ = win.set_focus();
-    }
+    position_window_on_tv(app, &profile);
 
     let status = current_tv_status(&state, notes);
     let _ = app.emit("vesper://tv-state", status.clone());
@@ -559,7 +572,11 @@ async fn hide_to_tray(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn launch_installed_game(game_id: String, app: AppHandle) -> Result<LibraryPayload, String> {
+async fn launch_installed_game(
+    game_id: String,
+    target_mode: Option<String>,
+    app: AppHandle,
+) -> Result<LibraryPayload, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
 
@@ -603,28 +620,55 @@ async fn launch_installed_game(game_id: String, app: AppHandle) -> Result<Librar
             )
         };
 
+        let requested_tv = target_mode.as_deref() == Some("tv");
         let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
-        let action = decide_launch_tv_action(tv_active, game_override.is_some());
+        let action = decide_launch_tv_action(tv_active, requested_tv, game_override.is_some());
 
-        if action == LaunchTvAction::ApplyGameOverride {
-            let _guard = TransitionGuard::try_acquire(
-                &state.transition_in_progress,
-                &app,
-                "Application du profil Télé du jeu…",
-            )?;
-            if !state.tv_mode_active.load(Ordering::SeqCst) {
-                return Err("Le PC vient de repasser sur le Bureau : relancez le jeu.".to_string());
+        match action {
+            LaunchTvAction::ActivateTvAndLaunch => {
+                let _guard = TransitionGuard::try_acquire(
+                    &state.transition_in_progress,
+                    &app,
+                    "Passage sur la Télé…",
+                )?;
+                let notes = match enter_tv_mode(&global_profile, game_override.as_ref()) {
+                    Ok(n) => n,
+                    Err(err) => {
+                        let status = current_tv_status(&state, Vec::new());
+                        let _ = app.emit("vesper://tv-state", status);
+                        emit_tv_error(&app, &err);
+                        return Err(err);
+                    }
+                };
+                state.tv_mode_active.store(true, Ordering::SeqCst);
+                position_window_on_tv(&app, &global_profile);
+                let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
             }
-            if let Err(err) = enter_tv_mode(&global_profile, game_override.as_ref()) {
-                emit_tv_error(&app, &err);
-                return Err(err);
+            LaunchTvAction::ApplyGameOverride => {
+                let _guard = TransitionGuard::try_acquire(
+                    &state.transition_in_progress,
+                    &app,
+                    "Application du profil Télé du jeu…",
+                )?;
+                if !state.tv_mode_active.load(Ordering::SeqCst) {
+                    return Err(
+                        "Le PC vient de repasser sur le Bureau : relancez le jeu.".to_string(),
+                    );
+                }
+                if let Err(err) = enter_tv_mode(&global_profile, game_override.as_ref()) {
+                    emit_tv_error(&app, &err);
+                    return Err(err);
+                }
             }
+            LaunchTvAction::KeepCurrentTv | LaunchTvAction::KeepDesktop => {}
         }
 
         let resolved_exe = match launch_game_target(&target) {
             Ok(exe) => exe,
             Err(launch_err) => {
-                if action == LaunchTvAction::ApplyGameOverride {
+                let applied_override = action == LaunchTvAction::ApplyGameOverride
+                    || (action == LaunchTvAction::ActivateTvAndLaunch && game_override.is_some());
+                if applied_override {
                     let _ = enter_tv_mode(&global_profile, None);
                     if let Some(win) = app.get_webview_window("tv") {
                         let _ = win.show();
@@ -692,7 +736,7 @@ async fn launch_installed_game(game_id: String, app: AppHandle) -> Result<Librar
 }
 
 #[tauri::command]
-async fn launch_playnite(app: AppHandle) -> Result<(), String> {
+async fn launch_playnite(target_mode: Option<String>, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let global_profile = {
@@ -707,6 +751,10 @@ async fn launch_playnite(app: AppHandle) -> Result<(), String> {
             global_profile.custom_playnite_path.as_deref(),
         )
         .ok_or_else(|| "Playnite Fullscreen introuvable sur ce PC.".to_string())?;
+
+        if target_mode.as_deref() == Some("tv") && !state.tv_mode_active.load(Ordering::SeqCst) {
+            activate_tv_mode_internal(&app)?;
+        }
 
         let parent_dir = std::path::Path::new(&exe)
             .parent()
@@ -1289,12 +1337,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn launch_tv_action_only_applies_override_when_tv_is_already_active() {
-        assert_eq!(decide_launch_tv_action(false, false), LaunchTvAction::KeepDesktop);
-        assert_eq!(decide_launch_tv_action(false, true), LaunchTvAction::KeepDesktop);
-        assert_eq!(decide_launch_tv_action(true, false), LaunchTvAction::KeepCurrentTv);
+    fn launch_tv_action_respects_tv_state_requested_mode_and_overrides() {
+        // On Desktop: stay on desktop unless TV launch is explicitly requested
         assert_eq!(
-            decide_launch_tv_action(true, true),
+            decide_launch_tv_action(false, false, false),
+            LaunchTvAction::KeepDesktop
+        );
+        assert_eq!(
+            decide_launch_tv_action(false, false, true),
+            LaunchTvAction::KeepDesktop
+        );
+        assert_eq!(
+            decide_launch_tv_action(false, true, false),
+            LaunchTvAction::ActivateTvAndLaunch
+        );
+        assert_eq!(
+            decide_launch_tv_action(false, true, true),
+            LaunchTvAction::ActivateTvAndLaunch
+        );
+
+        // Already in TV mode: never re-activate, apply override only when present
+        assert_eq!(
+            decide_launch_tv_action(true, false, false),
+            LaunchTvAction::KeepCurrentTv
+        );
+        assert_eq!(
+            decide_launch_tv_action(true, true, false),
+            LaunchTvAction::KeepCurrentTv
+        );
+        assert_eq!(
+            decide_launch_tv_action(true, false, true),
+            LaunchTvAction::ApplyGameOverride
+        );
+        assert_eq!(
+            decide_launch_tv_action(true, true, true),
             LaunchTvAction::ApplyGameOverride
         );
     }

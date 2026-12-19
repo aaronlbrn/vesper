@@ -77,7 +77,8 @@
       steamgriddb_api_key: null,
       setup_completed: false,
       guide_wake_enabled: true,
-      start_with_windows: false
+      start_with_windows: false,
+      desktop_launch_mode: 'ask'
     },
     setupOpen: false,
     setupStep: 0, // 0: Écran, 1: Résolution, 2: Hz, 3: HDR, 4: Prêt
@@ -118,6 +119,12 @@
       confirmLabel: 'Confirmer',
       focusIndex: 0,
       onConfirm: null
+    },
+    launchModeModal: {
+      open: false,
+      kind: null, // 'game' | 'playnite'
+      game: null,
+      focusIndex: 0
     },
     detectedPadBrand: null, // 'xbox' | 'playstation' | null
     activeFilter: 'recent',
@@ -507,6 +514,134 @@
       .replace(/'/g, '&#39;');
   }
 
+  async function executeLaunchGame(g, targetMode) {
+    if (!g) return;
+    if (!hasTauri) {
+      if (targetMode === 'tv') {
+        state.tvStatus.tv_mode_active = true;
+        renderStage();
+      }
+      const where = targetMode === 'tv' || state.tvStatus.tv_mode_active ? 'sur la Télé' : 'sur le Bureau';
+      showToast(`Aperçu navigateur : lancement simulé de ${g.title} ${where}`);
+      return;
+    }
+
+    try {
+      if (targetMode !== 'tv') {
+        showToast(`Démarrage de ${g.title} via ${g.store_name}…`);
+      }
+      const updatedLib = await invokeBackend('launch_installed_game', {
+        gameId: g.id,
+        targetMode: targetMode || null
+      });
+      if (updatedLib && Array.isArray(updatedLib.games)) {
+        state.games = updatedLib.games;
+        state.selectedIndex = 0;
+        renderStage();
+      }
+      if (targetMode === 'tv') {
+        showToast(`Démarrage de ${g.title} sur la Télé…`);
+      }
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  async function executeLaunchPlaynite(targetMode) {
+    if (!hasTauri) {
+      if (targetMode === 'tv') {
+        state.tvStatus.tv_mode_active = true;
+        renderStage();
+      }
+      const where = targetMode === 'tv' || state.tvStatus.tv_mode_active ? 'sur la Télé' : 'sur le Bureau';
+      showToast(`Aperçu navigateur : ouverture simulée de Playnite Fullscreen ${where}`);
+      return;
+    }
+    try {
+      await invokeBackend('launch_playnite', { targetMode: targetMode || null });
+      showToast('Ouverture de Playnite Fullscreen…');
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  function openLaunchModeModal(kind, game) {
+    state.launchModeModal = {
+      open: true,
+      kind,
+      game: game || null,
+      focusIndex: 0
+    };
+    renderLaunchModeModal();
+    document.getElementById('launchModeModal').classList.add('open');
+  }
+
+  function closeLaunchModeModal() {
+    state.launchModeModal.open = false;
+    state.launchModeModal.kind = null;
+    state.launchModeModal.game = null;
+    document.getElementById('launchModeModal').classList.remove('open');
+  }
+
+  async function confirmLaunchModeChoice(mode) {
+    const { kind, game } = state.launchModeModal;
+    closeLaunchModeModal();
+    if (kind === 'playnite') {
+      await executeLaunchPlaynite(mode);
+    } else if (kind === 'game' && game) {
+      await executeLaunchGame(game, mode);
+    }
+  }
+
+  function renderLaunchModeModal() {
+    const body = document.getElementById('launchModeModalBody');
+    const lm = state.launchModeModal;
+    const gp = state.globalProfile;
+    const disp = findDisplay(gp.target_display);
+    const dispName = disp ? disp.label.split(' — ')[0] : 'Télé';
+    const isPlaynite = lm.kind === 'playnite';
+    const title = isPlaynite ? 'Ouvrir Playnite Fullscreen' : `Lancer « ${lm.game ? lm.game.title : ''} »`;
+    const sub = isPlaynite
+      ? 'Vous êtes actuellement sur le Bureau. Où voulez-vous ouvrir Playnite ?'
+      : 'Vous êtes actuellement sur le Bureau. Où voulez-vous jouer ?';
+    const tvDesc = isPlaynite
+      ? `${dispName} · ${formatRes(gp.resolution)} · ${formatHz(gp.refresh_hz)} · ${findAudioName(gp.audio_device_id)}`
+      : `${dispName} · ${effectivePresetForGame(lm.game.id).text}`;
+
+    body.innerHTML = `
+      <div>
+        <h2 class="setup-title" style="margin-top: 0;">${escapeHtml(title)}</h2>
+        <p class="setup-sub">${escapeHtml(sub)}</p>
+      </div>
+      <div class="setup-options">
+        <button type="button" class="setup-choice ${lm.focusIndex === 0 ? 'focused-row' : ''}" id="btnLaunchChoiceTv">
+          <div>
+            <div style="font-weight: 600; font-size: 0.96rem;">Lancer sur la Télé</div>
+            <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(tvDesc)}</div>
+          </div>
+          <span class="setup-badge ok">Télé</span>
+        </button>
+        <button type="button" class="setup-choice ${lm.focusIndex === 1 ? 'focused-row' : ''}" id="btnLaunchChoiceDesktop">
+          <div>
+            <div style="font-weight: 600; font-size: 0.96rem;">Lancer sur le Bureau</div>
+            <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">Conserve vos écrans et votre sortie audio actuels</div>
+          </div>
+          <span class="setup-badge">Bureau</span>
+        </button>
+      </div>
+      <div class="modal-footer" style="margin-top: 1rem;">
+        <span class="mono" style="font-size: 0.74rem; color: var(--ink-muted);">↑↓ Choisir · A / Entrée Valider · B / Échap Annuler</span>
+        <div class="modal-footer-actions">
+          <button type="button" class="btn-secondary btn-compact" id="btnLaunchChoiceCancel">Annuler</button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnLaunchChoiceTv').onclick = () => confirmLaunchModeChoice('tv');
+    document.getElementById('btnLaunchChoiceDesktop').onclick = () => confirmLaunchModeChoice('desktop');
+    document.getElementById('btnLaunchChoiceCancel').onclick = closeLaunchModeModal;
+  }
+
   async function activatePrimaryAction() {
     if (state.busyMessage) return;
     const items = getVisibleItems();
@@ -519,35 +654,30 @@
     }
 
     const g = current.game;
-    if (!hasTauri) {
-      showToast(`Aperçu navigateur : lancement simulé de ${g.title} (${g.store_name})`);
+    if (state.tvStatus && state.tvStatus.tv_mode_active) {
+      await executeLaunchGame(g, null);
       return;
     }
 
-    try {
-      showToast(`Démarrage de ${g.title} via ${g.store_name}…`);
-      const updatedLib = await invokeBackend('launch_installed_game', { gameId: g.id });
-      if (updatedLib && Array.isArray(updatedLib.games)) {
-        state.games = updatedLib.games;
-        state.selectedIndex = 0;
-        renderStage();
-      }
-    } catch (err) {
-      showToast(String(err), true);
+    const modePref = state.globalProfile.desktop_launch_mode || 'ask';
+    if (modePref === 'tv' || modePref === 'desktop') {
+      await executeLaunchGame(g, modePref);
+    } else {
+      openLaunchModeModal('game', g);
     }
   }
 
   async function triggerPlaynite() {
     if (state.busyMessage) return;
-    if (!hasTauri) {
-      showToast('Aperçu navigateur : ouverture simulée de Playnite Fullscreen');
+    if (state.tvStatus && state.tvStatus.tv_mode_active) {
+      await executeLaunchPlaynite(null);
       return;
     }
-    try {
-      await invokeBackend('launch_playnite');
-      showToast('Ouverture de Playnite Fullscreen…');
-    } catch (err) {
-      showToast(String(err), true);
+    const modePref = state.globalProfile.desktop_launch_mode || 'ask';
+    if (modePref === 'tv' || modePref === 'desktop') {
+      await executeLaunchPlaynite(modePref);
+    } else {
+      openLaunchModeModal('playnite', null);
     }
   }
 
@@ -682,6 +812,22 @@
             : 'Revenir à l’accueil Télé Vesper',
         step: (d) => {
           gp.after_game_close = cycleOption(['vesper_tv', 'restore_desktop'], gp.after_game_close, d);
+        }
+      },
+      {
+        label: 'Lancement d’un jeu depuis le Bureau',
+        value:
+          gp.desktop_launch_mode === 'tv'
+            ? 'Basculer automatiquement sur la Télé'
+            : gp.desktop_launch_mode === 'desktop'
+              ? 'Lancer sur le Bureau sans demander'
+              : 'Demander (Télé ou Bureau)',
+        step: (d) => {
+          gp.desktop_launch_mode = cycleOption(
+            ['ask', 'tv', 'desktop'],
+            gp.desktop_launch_mode || 'ask',
+            d
+          );
         }
       },
       {
@@ -2066,6 +2212,18 @@
     if (now - state.lastInputStamp < 85) return;
     state.lastInputStamp = now;
 
+    if (state.launchModeModal.open) {
+      if (action === 'cancel') {
+        closeLaunchModeModal();
+      } else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+        state.launchModeModal.focusIndex = state.launchModeModal.focusIndex === 0 ? 1 : 0;
+        renderLaunchModeModal();
+      } else if (action === 'confirm') {
+        confirmLaunchModeChoice(state.launchModeModal.focusIndex === 0 ? 'tv' : 'desktop');
+      }
+      return;
+    }
+
     if (state.confirmModal.open) {
       if (action === 'cancel') {
         closeConfirmModal();
@@ -2174,6 +2332,9 @@
     document.getElementById('confirmModal').onclick = (e) => {
       if (e.target && e.target.id === 'confirmModal') closeConfirmModal();
     };
+    document.getElementById('launchModeModal').onclick = (e) => {
+      if (e.target && e.target.id === 'launchModeModal') closeLaunchModeModal();
+    };
 
     document.getElementById('btnPlay').onclick = activatePrimaryAction;
     document.getElementById('footPlay').onclick = activatePrimaryAction;
@@ -2227,7 +2388,8 @@
       if (document.activeElement && document.activeElement.tagName === 'INPUT') {
         if (e.key === 'Escape') {
           document.activeElement.blur();
-          if (state.confirmModal.open) closeConfirmModal();
+          if (state.launchModeModal.open) closeLaunchModeModal();
+          else if (state.confirmModal.open) closeConfirmModal();
           else if (state.libraryModal.open) closeLibraryModal();
           else closeDrawer();
         }
@@ -2236,6 +2398,26 @@
       if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreenWindow();
+        return;
+      }
+
+      if (state.launchModeModal.open) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeLaunchModeModal();
+        } else if (
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight'
+        ) {
+          e.preventDefault();
+          state.launchModeModal.focusIndex = state.launchModeModal.focusIndex === 0 ? 1 : 0;
+          renderLaunchModeModal();
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          confirmLaunchModeChoice(state.launchModeModal.focusIndex === 0 ? 'tv' : 'desktop');
+        }
         return;
       }
 

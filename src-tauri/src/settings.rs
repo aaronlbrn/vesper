@@ -45,6 +45,9 @@ pub struct GlobalTvProfile {
     /// Start Vesper silently in the Windows tray at login
     #[serde(default)]
     pub start_with_windows: bool,
+    /// Behavior when launching a game while on Desktop: "ask" | "tv" | "desktop"
+    #[serde(default = "default_desktop_launch_mode")]
+    pub desktop_launch_mode: String,
     /// Format of this profile, see `migrate_profile`
     #[serde(default)]
     pub profile_version: u32,
@@ -54,6 +57,10 @@ const PROFILE_VERSION: u32 = 1;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_desktop_launch_mode() -> String {
+    "ask".to_string()
 }
 
 impl Default for GlobalTvProfile {
@@ -75,6 +82,7 @@ impl Default for GlobalTvProfile {
             setup_completed: false,
             guide_wake_enabled: true,
             start_with_windows: false,
+            desktop_launch_mode: default_desktop_launch_mode(),
             profile_version: PROFILE_VERSION,
         }
     }
@@ -222,6 +230,7 @@ mod tests {
         assert_eq!(p.button_style, "xbox");
         assert_eq!(p.hdr_mode, "on");
         assert_eq!(p.refresh_hz, 120);
+        assert_eq!(p.desktop_launch_mode, "ask");
     }
 
     #[test]
@@ -294,6 +303,7 @@ mod tests {
         assert_eq!(parsed.global_profile.button_style, "playstation");
         assert!(parsed.global_profile.mute_notifications);
         assert!(parsed.global_profile.guide_wake_enabled);
+        assert_eq!(parsed.global_profile.desktop_launch_mode, "ask");
         assert_eq!(
             parsed
                 .game_overrides
