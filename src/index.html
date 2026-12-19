@@ -32,6 +32,9 @@
           <span id="topPadGlyph" class="pad-glyph"></span>
           <span id="topPadLabel">Boutons Xbox</span>
         </button>
+        <button type="button" class="header-btn" id="btnAddGame" title="Ajouter un jeu sans lanceur, analyser un dossier ou gérer les jeux masqués">
+          + Ajouter un jeu
+        </button>
         <button type="button" class="header-btn" id="btnRescan" title="Rechercher les jeux installés (Steam, Epic, Xbox, GOG)">
           Actualiser
         </button>
@@ -88,6 +91,7 @@
           <button type="button" class="store-tab" data-filter="epic">Epic Games</button>
           <button type="button" class="store-tab" data-filter="xbox">Xbox</button>
           <button type="button" class="store-tab" data-filter="gog">GOG</button>
+          <button type="button" class="store-tab" data-filter="manual">Ajoutés</button>
           <span class="bumper-hint" data-pad-btn="rb"></span>
         </div>
         <span id="railPos" class="rail-count mono">0 / 0</span>
@@ -145,6 +149,28 @@
   <div id="setupModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé">
     <div class="setup-panel">
       <div id="setupBody"></div>
+    </div>
+  </div>
+
+  <!-- Fenêtre de gestion des jeux ajoutés, dossiers surveillés et jeux masqués -->
+  <div id="libraryModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Ajouter et gérer des jeux">
+    <div class="setup-panel library-panel">
+      <div id="libraryModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Fenêtre de confirmation sobre (retrait d'un jeu manuel sans supprimer du disque) -->
+  <div id="confirmModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Confirmation">
+    <div class="setup-panel confirm-panel">
+      <div id="confirmModalBody"></div>
+    </div>
+  </div>
+
+  <!-- État occupé pendant un changement d'écran / audio -->
+  <div id="busyOverlay" class="busy-overlay" role="status" aria-live="assertive" aria-hidden="true">
+    <div class="busy-card">
+      <span class="busy-spinner" aria-hidden="true"></span>
+      <span id="busyMessage">Passage sur la Télé…</span>
     </div>
   </div>
 

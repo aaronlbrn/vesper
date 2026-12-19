@@ -6,7 +6,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## En cours
 
-- 🔨 **Lot 5 — Allers-retours fluides & jeux ajoutés à la main** : fermeture, retour automatique, surveillance des jeux, instance unique, bouton « Ajouter un jeu » et dossiers surveillés.
+*(Aucune tâche en cours — Lots 4 et 5 terminés et compilés)*
 
 ## Prochaines étapes
 
@@ -16,6 +16,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 ## Attend l'utilisateur
 
 - 🙋 **Tester le Lot 4 avec la vraie télé** (allumée, puis en veille) : Bureau → Télé, son sur la télé, puis retour au Bureau et vérification de la position des écrans.
+- 🙋 **Tester le Lot 5** : ajouter un jeu à la main, analyser un dossier, lancer et fermer un jeu depuis la télé, fermer Vesper avec la croix en mode Télé.
 - 🙋 **Tester le Lot 3** :
   1. Lancer [lancer_vesper.bat](lancer_vesper.bat), puis fermer la fenêtre (`×`) ou appuyer sur `B` / `○` : Vesper se met en veille dans la barre des tâches Windows (icône près de l'horloge).
   2. Depuis le bureau Windows, appuyer sur le bouton **Xbox Guide**, le bouton **PS** (DualSense/DualShock) ou le combo **`LB + RB + Menu`** : Vesper bascule automatiquement sur la Télé et s'ouvre en plein écran.
@@ -23,6 +24,11 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Lot 5 — Allers-retours fluides & jeux ajoutés à la main (19/12)** :
+  - **Allers-retours** ([lib.rs](src-tauri/src/lib.rs)) : la croix rend le bureau, une seule instance, bascule sans figer la fenêtre, plus de bascule surprise depuis le bureau, surveillance du jeu pendant 10 minutes au démarrage.
+  - **Jeux sans launcher** ([manual.rs](src-tauri/src/stores/manual.rs)) : ajout d'un `.exe` ou `.lnk`, dossiers surveillés avec validation, jeux masqués, onglet « Ajoutés ».
+  - Réglages sans effet retirés de l'interface (notifications, VRR).
+  - Vérifications : 39 tests OK, compilation sans avertissement.
 - ✅ **Lot 4 — Bascule fiable (19/12)** :
   - **Bon écran** ([displays.rs](src-tauri/src/displays.rs)) : la télé est reconnue par son identifiant matériel et non plus par `\\.\DISPLAYn` ; le résultat est vérifié, et le bureau est remis si la télé ne s'allume pas.
   - **Disposition gardée** ([switcher.rs](src-tauri/src/switcher.rs)) : sauvegarde exacte (position, résolution, Hz, rotation, échelle, HDR), restauration vérifiée et réessayée, copie permanente `last_desktop.json`. La disposition Télé n'est jamais enregistrée dans Windows : un redémarrage ramène le bureau.

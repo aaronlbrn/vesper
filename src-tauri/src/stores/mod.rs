@@ -1,20 +1,24 @@
 pub mod epic;
 pub mod gog;
+pub mod manual;
 pub mod playnite;
 pub mod steam;
 pub mod xbox;
 
+use crate::settings::ManualGameEntry;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
-const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -44,6 +48,8 @@ pub struct DetectedGame {
     pub cover_data_url: Option<String>,
     pub hero_data_url: Option<String>,
     pub last_played_unix: u64,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,50 +84,99 @@ pub fn registered_connectors() -> Vec<Box<dyn StoreConnector>> {
     ]
 }
 
+pub fn populate_game_covers(game: &mut DetectedGame) {
+    // User-chosen cover image on a manual game takes priority over cached store/SGDB grids.
+    if game.store_id == "manual" {
+        if let Some(ref p) = game.cover_path {
+            if let Some(data_url) = image_file_to_data_url(Path::new(p)) {
+                game.cover_data_url = Some(data_url);
+            }
+        }
+    }
+
+    // 1. Prefer previously downloaded high-res 16:9 cover & hero in Vesper's cache
+    if game.cover_data_url.is_none() {
+        if let Some(cached) = crate::covers::cached_cover_file_for_id(&game.id) {
+            game.cover_data_url = image_file_to_data_url(&cached);
+        }
+    }
+    if let Some(cached_hero) = crate::covers::cached_hero_file_for_id(&game.id) {
+        game.hero_data_url = image_file_to_data_url(&cached_hero);
+    }
+
+    // 2. Otherwise use local store cache image if available
+    if game.cover_data_url.is_none() {
+        if let Some(ref p) = game.cover_path {
+            game.cover_data_url = image_file_to_data_url(Path::new(p));
+        }
+    }
+}
+
+pub fn sort_games_in_place(games: &mut [DetectedGame]) {
+    games.sort_by(|a, b| {
+        b.last_played_unix
+            .cmp(&a.last_played_unix)
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+}
+
+/// Recomputes visible (non-hidden) game counts per store summary.
+pub fn recompute_store_summaries(library: &mut LibraryPayload) {
+    for summary in &mut library.stores {
+        summary.count = library
+            .games
+            .iter()
+            .filter(|g| !g.hidden && g.store_id == summary.id)
+            .count();
+    }
+}
+
+/// Applies hidden IDs to a library and refreshes per-store visible counts.
+pub fn apply_hidden_ids(library: &mut LibraryPayload, hidden_game_ids: &[String]) {
+    let hidden_set: HashSet<&str> = hidden_game_ids.iter().map(|s| s.as_str()).collect();
+    for game in &mut library.games {
+        game.hidden = hidden_set.contains(game.id.as_str());
+    }
+    recompute_store_summaries(library);
+}
+
 pub fn scan_all_stores(
     local_last_played: &HashMap<String, u64>,
     custom_playnite_path: Option<&str>,
+    manual_games: &[ManualGameEntry],
+    hidden_game_ids: &[String],
 ) -> LibraryPayload {
-    let connectors = registered_connectors();
+    let mut connectors = registered_connectors();
+    connectors.push(Box::new(manual::ManualConnector::new(manual_games.to_vec())));
+
+    let hidden_set: HashSet<&str> = hidden_game_ids.iter().map(|s| s.as_str()).collect();
     let mut stores = Vec::with_capacity(connectors.len());
     let mut all_games = Vec::new();
 
     for connector in connectors {
         let mut detected = connector.scan();
-        stores.push(StoreSummary {
-            id: connector.id().to_string(),
-            name: connector.name().to_string(),
-            count: detected.len(),
-        });
 
         for game in &mut detected {
+            game.hidden = hidden_set.contains(game.id.as_str());
             if let Some(&recorded_ts) = local_last_played.get(&game.id) {
                 if recorded_ts > game.last_played_unix {
                     game.last_played_unix = recorded_ts;
                 }
             }
-            // 1. Prefer previously downloaded high-res 16:9 cover & hero in Vesper's cache
-            if let Some(cached) = crate::covers::cached_cover_file_for_id(&game.id) {
-                game.cover_data_url = image_file_to_data_url(&cached);
-            }
-            if let Some(cached_hero) = crate::covers::cached_hero_file_for_id(&game.id) {
-                game.hero_data_url = image_file_to_data_url(&cached_hero);
-            }
-            // 2. Otherwise use local store cache image if available
-            if game.cover_data_url.is_none() {
-                if let Some(ref p) = game.cover_path {
-                    game.cover_data_url = image_file_to_data_url(Path::new(p));
-                }
-            }
+            populate_game_covers(game);
         }
+
+        let visible_count = detected.iter().filter(|g| !g.hidden).count();
+        stores.push(StoreSummary {
+            id: connector.id().to_string(),
+            name: connector.name().to_string(),
+            count: visible_count,
+        });
+
         all_games.extend(detected);
     }
 
-    all_games.sort_by(|a, b| {
-        b.last_played_unix
-            .cmp(&a.last_played_unix)
-            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-    });
+    sort_games_in_place(&mut all_games);
 
     let playnite_path = playnite::detect_playnite_fullscreen(custom_playnite_path);
     LibraryPayload {
@@ -132,41 +187,157 @@ pub fn scan_all_stores(
     }
 }
 
-pub fn launch_game_target(target: &LaunchTarget) -> Result<(), String> {
+/// Launches a game target. For executables / `.lnk` shortcuts, returns `Ok(Some(resolved_exe_path))`
+/// so the watchdog tracks the actual game executable.
+pub fn launch_game_target(target: &LaunchTarget) -> Result<Option<String>, String> {
     match target {
         LaunchTarget::ProtocolUri { uri } => {
             if !is_allowed_uri(uri) {
-                return Err(format!("Unsupported store protocol URI: {uri}"));
+                return Err(format!("Protocole de boutique non pris en charge : {uri}"));
             }
-            Command::new("explorer.exe")
-                .arg(uri)
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map_err(|e| format!("Failed to launch store URI: {e}"))?;
-            Ok(())
+            let mut cmd = Command::new("explorer.exe");
+            cmd.arg(uri);
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            cmd.spawn()
+                .map_err(|e| format!("Impossible de lancer le jeu via sa boutique : {e}"))?;
+            Ok(None)
         }
         LaunchTarget::Executable {
             path,
             args,
             working_dir,
         } => {
-            let exe_path = Path::new(path);
-            if !exe_path.is_file() {
-                return Err(format!("Executable not found: {path}"));
+            let requested = Path::new(path);
+            if !requested.is_file() {
+                return Err(format!(
+                    "Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé."
+                ));
             }
-            let mut cmd = Command::new(exe_path);
-            cmd.args(args);
-            if let Some(dir) = working_dir {
-                if Path::new(dir).is_dir() {
-                    cmd.current_dir(dir);
+
+            let (actual_exe, actual_args, actual_wd) = if manual::is_lnk_path(requested) {
+                let resolved = manual::resolve_lnk_shortcut(requested)?;
+                let target_path = Path::new(&resolved.target_path);
+                if !target_path.is_file() {
+                    return Err(format!(
+                        "La cible du raccourci est introuvable : {}. Le jeu a peut-être été déplacé ou supprimé.",
+                        resolved.target_path
+                    ));
                 }
-            } else if let Some(parent) = exe_path.parent() {
-                cmd.current_dir(parent);
+                if !manual::is_exe_path(target_path) {
+                    return Err(format!(
+                        "Le raccourci ne pointe pas vers un exécutable (.exe) : {}.",
+                        resolved.target_path
+                    ));
+                }
+                let eff_args = if args.is_empty() {
+                    resolved
+                        .arguments
+                        .as_deref()
+                        .map(manual::parse_command_args)
+                        .unwrap_or_default()
+                } else {
+                    args.clone()
+                };
+                let eff_wd = working_dir
+                    .clone()
+                    .filter(|d| !d.trim().is_empty())
+                    .or(resolved.working_dir);
+                (resolved.target_path, eff_args, eff_wd)
+            } else if manual::is_exe_path(requested) {
+                (path.clone(), args.clone(), working_dir.clone())
+            } else {
+                return Err(format!(
+                    "Format non pris en charge : {path}. Seuls les fichiers .exe et .lnk peuvent être lancés."
+                ));
+            };
+
+            let exe_path = Path::new(&actual_exe);
+            let mut cmd = Command::new(exe_path);
+            cmd.args(&actual_args);
+            let resolved_wd = actual_wd
+                .as_deref()
+                .filter(|d| Path::new(d).is_dir())
+                .map(Path::new)
+                .or_else(|| exe_path.parent());
+            if let Some(dir) = resolved_wd {
+                cmd.current_dir(dir);
             }
-            cmd.spawn()
-                .map_err(|e| format!("Failed to start executable: {e}"))?;
-            Ok(())
+
+            match cmd.spawn() {
+                Ok(_) => Ok(Some(actual_exe)),
+                Err(e) => {
+                    // Windows ERROR_ELEVATION_REQUIRED (740): retry via ShellExecuteW("runas")
+                    #[cfg(windows)]
+                    if e.raw_os_error() == Some(740) {
+                        shell_execute_elevated(exe_path, &actual_args, resolved_wd)?;
+                        return Ok(Some(actual_exe));
+                    }
+                    Err(format!("Impossible de lancer le jeu : {e}"))
+                }
+            }
         }
+    }
+}
+
+#[cfg(windows)]
+fn shell_execute_elevated(
+    exe_path: &Path,
+    args: &[String],
+    working_dir: Option<&Path>,
+) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
+    let file_w: Vec<u16> = exe_path
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let params_str = manual::format_windows_command_line(args);
+    let params_w: Vec<u16> = params_str
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let dir_w: Option<Vec<u16>> = working_dir.map(|d| {
+        d.to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect()
+    });
+
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb_w.as_ptr()),
+            PCWSTR(file_w.as_ptr()),
+            if params_str.is_empty() {
+                PCWSTR::null()
+            } else {
+                PCWSTR(params_w.as_ptr())
+            },
+            dir_w
+                .as_ref()
+                .map(|v| PCWSTR(v.as_ptr()))
+                .unwrap_or(PCWSTR::null()),
+            SW_SHOWNORMAL,
+        )
+    };
+
+    let code = res.0 as isize;
+    if code > 32 {
+        Ok(())
+    } else if code == 5 || code == 1223 {
+        Err(
+            "Lancement annulé ou refusé par le contrôle de compte d’utilisateur Windows (UAC)."
+                .to_string(),
+        )
+    } else {
+        Err(format!(
+            "Impossible de lancer le jeu en mode administrateur (code Windows {code})."
+        ))
     }
 }
 
@@ -305,5 +476,77 @@ pub mod win_reg {
             let _ = RegCloseKey(hkey);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_game(id: &str, store_id: &str, store_name: &str, title: &str) -> DetectedGame {
+        DetectedGame {
+            id: id.to_string(),
+            store_id: store_id.to_string(),
+            store_name: store_name.to_string(),
+            title: title.to_string(),
+            install_dir: String::new(),
+            launch_target: LaunchTarget::ProtocolUri {
+                uri: "steam://rungameid/1".to_string(),
+            },
+            cover_path: None,
+            remote_cover_url: None,
+            cover_data_url: None,
+            hero_data_url: None,
+            last_played_unix: 0,
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn hiding_and_unhiding_games_updates_flags_and_store_counts() {
+        let mut lib = LibraryPayload {
+            games: vec![
+                sample_game("steam:1", "steam", "Steam", "Game A"),
+                sample_game("steam:2", "steam", "Steam", "Game B"),
+                sample_game("manual:celeste-1", "manual", "Ajoutés", "Celeste"),
+            ],
+            stores: vec![
+                StoreSummary {
+                    id: "steam".to_string(),
+                    name: "Steam".to_string(),
+                    count: 2,
+                },
+                StoreSummary {
+                    id: "manual".to_string(),
+                    name: "Ajoutés".to_string(),
+                    count: 1,
+                },
+            ],
+            playnite_installed: false,
+            playnite_path: None,
+        };
+
+        apply_hidden_ids(&mut lib, &["steam:1".to_string(), "manual:celeste-1".to_string()]);
+        assert!(lib.games[0].hidden);
+        assert!(!lib.games[1].hidden);
+        assert!(lib.games[2].hidden);
+        assert_eq!(lib.stores[0].count, 1);
+        assert_eq!(lib.stores[1].count, 0);
+
+        apply_hidden_ids(&mut lib, &[]);
+        assert!(lib.games.iter().all(|g| !g.hidden));
+        assert_eq!(lib.stores[0].count, 2);
+        assert_eq!(lib.stores[1].count, 1);
+    }
+
+    #[test]
+    fn launch_missing_executable_returns_clear_french_error() {
+        let err = launch_game_target(&LaunchTarget::Executable {
+            path: r"Z:\does_not_exist\missing_game.exe".to_string(),
+            args: Vec::new(),
+            working_dir: None,
+        })
+        .unwrap_err();
+        assert!(err.contains("introuvable"));
     }
 }

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 
 /// Serializes every switch: UI, tray, controller and game watchdog may all ask at the same time.
 static SWITCH_LOCK: Mutex<()> = Mutex::new(());
@@ -210,18 +210,6 @@ pub fn enter_tv_mode(
     Ok(notes)
 }
 
-/// Re-applies TV settings during a TV session (after a game changed them). Does nothing on the desk.
-pub fn apply_effective_tv_settings(
-    eff: &EffectiveTvSettings,
-    notes: &mut Vec<String>,
-) -> Result<(), String> {
-    let _guard = lock_switch();
-    if !TV_SESSION.load(Ordering::SeqCst) {
-        return Err("Le mode Télé n’est plus actif".to_string());
-    }
-    apply_tv_settings(eff, notes)
-}
-
 /// Only the topology is mandatory: an unsupported refresh rate or HDR must not prevent playing.
 fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Result<(), String> {
     let name = eff.target_display_name.as_deref();
@@ -343,27 +331,129 @@ fn restore_locked() -> Result<Vec<String>, String> {
     Ok(notes)
 }
 
+/// Watchdog phase distinguishing waiting for a launcher/update from an actively running game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WatchdogPhase {
+    #[default]
+    Idle,
+    Waiting,
+    Running,
+}
+
+#[derive(Debug, Default)]
+struct WatchdogInner {
+    generation: u64,
+    phase: WatchdogPhase,
+}
+
+/// Generation-scoped coordinator so each launch cancels any prior watcher,
+/// and controller Guide-wake stays available while waiting for slow launchers.
+#[derive(Debug, Default)]
+pub struct WatchdogState {
+    inner: std::sync::Mutex<WatchdogInner>,
+}
+
+impl WatchdogState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Starts a new watchdog generation in the `Waiting` phase, cancelling any earlier watcher.
+    pub fn begin_waiting(&self) -> u64 {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.generation = guard.generation.wrapping_add(1);
+        if guard.generation == 0 {
+            guard.generation = 1;
+        }
+        guard.phase = WatchdogPhase::Waiting;
+        guard.generation
+    }
+
+    /// Transitions the matching generation to `Running`. Returns `false` if superseded/cancelled.
+    pub fn mark_running(&self, gen: u64) -> bool {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.generation != gen {
+            return false;
+        }
+        guard.phase = WatchdogPhase::Running;
+        true
+    }
+
+    /// Finishes the matching generation and resets to `Idle`. Returns `false` if superseded/cancelled.
+    pub fn finish(&self, gen: u64) -> bool {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.generation != gen {
+            return false;
+        }
+        guard.phase = WatchdogPhase::Idle;
+        true
+    }
+
+    /// Cancels any active watcher immediately.
+    pub fn cancel(&self) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.generation = guard.generation.wrapping_add(1);
+        if guard.generation == 0 {
+            guard.generation = 1;
+        }
+        guard.phase = WatchdogPhase::Idle;
+    }
+
+    /// Returns true if `gen` is still the active watcher generation.
+    pub fn is_current(&self, gen: u64) -> bool {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.generation == gen
+    }
+
+    /// Returns true ONLY once a game process has been observed running (not while waiting).
+    pub fn is_game_running(&self) -> bool {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.phase == WatchdogPhase::Running
+    }
+
+    pub fn phase(&self) -> WatchdogPhase {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.phase
+    }
+}
+
+/// Target watched by the process exit watchdog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchTarget {
+    /// Any process whose executable resides strictly inside this folder.
+    Folder(String),
+    /// Only processes matching this exact executable path (used for shared/root folders).
+    ExactExe(String),
+}
+
+const WATCHDOG_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
+const WATCHDOG_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
 /// Lightweight anti-cheat-safe watchdog: watches only process exit (no memory access/injection).
 pub fn spawn_game_watchdog(
     app: AppHandle,
-    install_dir: String,
+    target: WatchTarget,
     game_title: String,
     global_profile: GlobalTvProfile,
-    active_flag: Arc<AtomicBool>,
-) {
-    active_flag.store(true, Ordering::SeqCst);
+    watchdog_state: Arc<WatchdogState>,
+) -> u64 {
+    let gen = watchdog_state.begin_waiting();
+
     thread::spawn(move || {
-        let install_lower = install_dir.to_ascii_lowercase();
         let start = Instant::now();
         let mut tracked_pids: Vec<u32> = Vec::new();
 
-        // Phase 1: wait up to 45 seconds for a process launched from the game's install_dir
-        while start.elapsed() < Duration::from_secs(45) {
-            if !active_flag.load(Ordering::SeqCst) {
+        // Phase 1: wait up to 10 minutes for the game process (launchers/updates can be slow).
+        // WatchdogPhase stays `Waiting` here so controller wake remains functional.
+        while start.elapsed() < WATCHDOG_WAIT_TIMEOUT {
+            if !watchdog_state.is_current(gen) {
                 return;
             }
-            thread::sleep(Duration::from_secs(2));
-            let found = find_pids_in_folder(&install_lower);
+            thread::sleep(WATCHDOG_POLL_INTERVAL);
+            if !watchdog_state.is_current(gen) {
+                return;
+            }
+            let found = find_pids_for_target(&target);
             if !found.is_empty() {
                 tracked_pids = found;
                 break;
@@ -371,20 +461,29 @@ pub fn spawn_game_watchdog(
         }
 
         if tracked_pids.is_empty() {
-            active_flag.store(false, Ordering::SeqCst);
+            if watchdog_state.finish(gen) {
+                crate::clear_active_game_title(&app);
+            }
+            return;
+        }
+
+        if !watchdog_state.mark_running(gen) {
             return;
         }
 
         // Phase 2: wait until all tracked game processes exit (normal exit OR crash)
         loop {
-            if !active_flag.load(Ordering::SeqCst) {
+            if !watchdog_state.is_current(gen) {
                 return;
             }
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(WATCHDOG_POLL_INTERVAL);
+            if !watchdog_state.is_current(gen) {
+                return;
+            }
             let still_running = tracked_pids.iter().any(|&pid| is_pid_alive(pid));
             if !still_running {
-                // Re-check folder once in case a launcher stub handed off to the main game binary
-                let more = find_pids_in_folder(&install_lower);
+                // Re-check once in case a launcher stub handed off to the main game binary
+                let more = find_pids_for_target(&target);
                 if more.is_empty() {
                     break;
                 }
@@ -392,35 +491,19 @@ pub fn spawn_game_watchdog(
             }
         }
 
-        active_flag.store(false, Ordering::SeqCst);
+        if !watchdog_state.finish(gen) {
+            return;
+        }
 
-        // Phase 3: restore either Desktop or Global TV profile and refocus Vesper
-        let status = if global_profile.after_game_close == "restore_desktop" {
-            let notes = restore_desktop_snapshot().unwrap_or_default();
-            TvModeStatus {
-                tv_mode_active: false,
-                pending_crash_recovery: false,
-                active_game_title: None,
-                last_actions: notes,
-            }
+        // Phase 3: route through AppState single source of truth
+        if global_profile.after_game_close == "restore_desktop" {
+            let _ = crate::restore_desktop_internal(&app, false);
         } else {
-            let mut notes = vec![format!("{game_title} fermé — retour à l’accueil Télé")];
-            let eff = EffectiveTvSettings::from_profile(&global_profile, None);
-            let _ = apply_effective_tv_settings(&eff, &mut notes);
-            if let Some(win) = app.get_webview_window("tv") {
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
-            TvModeStatus {
-                tv_mode_active: has_pending_recovery_snapshot(),
-                pending_crash_recovery: false,
-                active_game_title: None,
-                last_actions: notes,
-            }
-        };
-
-        let _ = app.emit("vesper://tv-state", status);
+            let _ = crate::return_to_tv_home_internal(&app, &game_title);
+        }
     });
+
+    gen
 }
 
 pub fn parse_resolution_pair(res: &str) -> Option<(u32, u32)> {
@@ -445,8 +528,48 @@ pub fn parse_resolution_pair(res: &str) -> Option<(u32, u32)> {
     }
 }
 
+/// Normalizes a Windows path for case-insensitive boundary comparisons.
+pub fn normalize_windows_path(path: &str) -> String {
+    let trimmed = path.trim().replace('/', "\\");
+    let stripped = trimmed.strip_prefix(r"\\?\").unwrap_or(&trimmed);
+    let mut normalized = stripped.to_ascii_lowercase();
+    while normalized.len() > 3 && normalized.ends_with('\\') {
+        normalized.pop();
+    }
+    normalized
+}
+
+/// Checks whether `process_path` resides strictly inside `folder_path` with a path separator boundary.
+/// Prevents `"C:\Games\Foo"` from matching `"C:\Games\Foo2\game.exe"`.
+pub fn process_path_matches_folder(process_path: &str, folder_path: &str) -> bool {
+    let proc_norm = normalize_windows_path(process_path);
+    let folder_norm = normalize_windows_path(folder_path);
+    if proc_norm.is_empty() || folder_norm.is_empty() {
+        return false;
+    }
+    if !proc_norm.starts_with(&folder_norm) {
+        return false;
+    }
+    if folder_norm.ends_with('\\') {
+        return proc_norm.len() > folder_norm.len();
+    }
+    proc_norm.as_bytes().get(folder_norm.len()) == Some(&b'\\')
+}
+
+/// Matches a running process executable path against a `WatchTarget`.
+pub fn process_path_matches_target(process_path: &str, target: &WatchTarget) -> bool {
+    match target {
+        WatchTarget::Folder(dir) => process_path_matches_folder(process_path, dir),
+        WatchTarget::ExactExe(exe) => {
+            let proc_norm = normalize_windows_path(process_path);
+            let exe_norm = normalize_windows_path(exe);
+            !proc_norm.is_empty() && proc_norm == exe_norm
+        }
+    }
+}
+
 #[cfg(windows)]
-fn find_pids_in_folder(install_dir_lower: &str) -> Vec<u32> {
+fn find_pids_for_target(target: &WatchTarget) -> Vec<u32> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -458,7 +581,10 @@ fn find_pids_in_folder(install_dir_lower: &str) -> Vec<u32> {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
-    if install_dir_lower.is_empty() {
+    let empty = match target {
+        WatchTarget::Folder(s) | WatchTarget::ExactExe(s) => s.trim().is_empty(),
+    };
+    if empty {
         return Vec::new();
     }
 
@@ -487,9 +613,8 @@ fn find_pids_in_folder(install_dir_lower: &str) -> Vec<u32> {
                         )
                         .is_ok()
                         {
-                            let path_low =
-                                String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
-                            if path_low.starts_with(install_dir_lower) {
+                            let proc_path = String::from_utf16_lossy(&buf[..len as usize]);
+                            if process_path_matches_target(&proc_path, target) {
                                 pids.push(pid);
                             }
                         }
@@ -507,7 +632,7 @@ fn find_pids_in_folder(install_dir_lower: &str) -> Vec<u32> {
 }
 
 #[cfg(not(windows))]
-fn find_pids_in_folder(_install_dir_lower: &str) -> Vec<u32> {
+fn find_pids_for_target(_target: &WatchTarget) -> Vec<u32> {
     Vec::new()
 }
 
@@ -561,6 +686,82 @@ mod tests {
         assert_eq!(eff.refresh_hz, 60);
         assert_eq!(eff.hdr_mode, "off");
         assert_eq!(eff.audio_device_id, global.audio_device_id);
+    }
+
+    #[test]
+    fn path_boundary_matching_avoids_prefix_collisions() {
+        assert!(process_path_matches_folder(
+            r"C:\Games\Foo\game.exe",
+            r"C:\Games\Foo"
+        ));
+        assert!(process_path_matches_folder(
+            r"c:\games\foo\Binaries\Win64\game.exe",
+            r"C:\Games\Foo\"
+        ));
+        assert!(process_path_matches_folder(
+            r"\\?\C:\Games\Foo\game.exe",
+            r"C:/Games/Foo"
+        ));
+        assert!(!process_path_matches_folder(
+            r"C:\Games\Foo2\game.exe",
+            r"C:\Games\Foo"
+        ));
+        assert!(!process_path_matches_folder(
+            r"C:\Games\Foo.exe",
+            r"C:\Games\Foo"
+        ));
+        assert!(!process_path_matches_folder(r"C:\Games\Foo", r"C:\Games\Foo"));
+        assert!(!process_path_matches_folder(r"C:\Games\Foo\game.exe", ""));
+    }
+
+    #[test]
+    fn exact_exe_target_matches_only_that_executable() {
+        let target = WatchTarget::ExactExe(r"C:\Users\Alice\Desktop\Celeste.exe".to_string());
+        assert!(process_path_matches_target(
+            r"c:\users\alice\desktop\celeste.exe",
+            &target
+        ));
+        assert!(process_path_matches_target(
+            r"\\?\C:/Users/Alice/Desktop/Celeste.exe",
+            &target
+        ));
+        assert!(!process_path_matches_target(
+            r"C:\Users\Alice\Desktop\Other.exe",
+            &target
+        ));
+    }
+
+    #[test]
+    fn watchdog_generations_cancel_prior_launch_and_distinguish_waiting_from_running() {
+        let wd = WatchdogState::new();
+        assert_eq!(wd.phase(), WatchdogPhase::Idle);
+        assert!(!wd.is_game_running());
+
+        let gen_a = wd.begin_waiting();
+        assert_eq!(wd.phase(), WatchdogPhase::Waiting);
+        assert!(!wd.is_game_running());
+        assert!(wd.is_current(gen_a));
+
+        // Launching game B cancels watcher A
+        let gen_b = wd.begin_waiting();
+        assert_ne!(gen_a, gen_b);
+        assert!(!wd.is_current(gen_a));
+        assert!(wd.is_current(gen_b));
+        assert!(!wd.mark_running(gen_a));
+        assert!(!wd.finish(gen_a));
+        assert_eq!(wd.phase(), WatchdogPhase::Waiting);
+
+        // Game B enters running phase -> controller wake should now see game running
+        assert!(wd.mark_running(gen_b));
+        assert_eq!(wd.phase(), WatchdogPhase::Running);
+        assert!(wd.is_game_running());
+
+        // Manual cancel clears running state and invalidates gen_b
+        wd.cancel();
+        assert_eq!(wd.phase(), WatchdogPhase::Idle);
+        assert!(!wd.is_game_running());
+        assert!(!wd.is_current(gen_b));
+        assert!(!wd.finish(gen_b));
     }
 
     fn snapshot(mode: &str) -> DesktopSnapshot {

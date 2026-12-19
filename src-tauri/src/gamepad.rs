@@ -1,5 +1,4 @@
 use serde::Serialize;
-use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -104,7 +103,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                         .lock()
                         .map(|p| p.global_profile.guide_wake_enabled)
                         .unwrap_or(true);
-                    let game_running = state.watchdog_active.load(Ordering::SeqCst);
+                    let game_running = state.watchdog.is_game_running();
 
                     if wake_enabled && !game_running {
                         last_wake = Instant::now();

@@ -121,6 +121,7 @@ pub fn parse_epic_item_json(
         cover_data_url: None,
         hero_data_url: None,
         last_played_unix: last_played,
+        hidden: false,
     })
 }
 

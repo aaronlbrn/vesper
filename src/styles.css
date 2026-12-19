@@ -808,6 +808,328 @@ button:focus-visible {
   background: #1f1417;
 }
 
+/* État occupé lors des transitions Bureau <-> Télé */
+.busy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 10, 14, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease);
+}
+
+.busy-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.busy-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.4rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.busy-spinner {
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: var(--ink);
+  animation: vesper-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes vesper-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Modale d'ajout / gestion des jeux manuels, dossiers surveillés et jeux masqués */
+.library-panel {
+  width: min(94vw, 720px);
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+
+.confirm-panel {
+  width: min(92vw, 480px);
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.modal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-tab {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  padding: 0.4rem 0.78rem;
+  border-radius: 0.45rem;
+  border: 1px solid transparent;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.modal-tab:hover {
+  color: var(--ink);
+}
+
+.modal-tab.active {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--line-strong);
+  font-weight: 500;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.form-label {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.form-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.form-row .form-input {
+  flex: 1;
+}
+
+.form-input {
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.78rem;
+  border-radius: 0.45rem;
+  background: rgba(11, 13, 17, 0.78);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.85rem;
+  user-select: text;
+}
+
+.form-input.mono {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+.form-input:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.modal-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+
+.modal-list-item.focused-row {
+  background: var(--surface-hover);
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.modal-item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-item-title {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-item-sub {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  margin-top: 0.14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.btn-compact {
+  height: 2.25rem;
+  padding: 0 0.82rem;
+  font-size: 0.8rem;
+  border-radius: 0.48rem;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.6rem;
+  padding: 0 1.1rem;
+  border-radius: 0.55rem;
+  background: var(--alert-bg);
+  border: 1px solid rgba(224, 82, 82, 0.55);
+  color: #ffd5d5;
+  font-size: 0.86rem;
+  font-weight: 500;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.btn-danger:hover,
+.btn-danger.focused-row {
+  background: rgba(224, 82, 82, 0.28);
+  border-color: var(--alert);
+}
+
+.btn-secondary.focused-row,
+.btn-play.focused-row,
+.btn-danger.focused-row {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.candidate-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.72rem 0.85rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.candidate-row:hover,
+.candidate-row.focused-row {
+  background: var(--surface-hover);
+  border-color: var(--ink);
+}
+
+.candidate-row.focused-row {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.candidate-check {
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 0.28rem;
+  border: 1.5px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  color: var(--bg);
+  background: transparent;
+}
+
+.candidate-check.checked {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.modal-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1.1rem;
+}
+
+.modal-note {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.modal-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.setting-row.danger-row .setting-v {
+  color: #f39a9a;
+}
+
 @media (max-width: 1024px) {
   .tv-stage {
     padding: 1.25rem 1.5rem 1.25rem;

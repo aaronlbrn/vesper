@@ -100,6 +100,7 @@ impl StoreConnector for XboxConnector {
                     cover_data_url: None,
                     hero_data_url: None,
                     last_played_unix: path_mtime_unix(content_dir),
+                    hidden: false,
                 });
             }
         }
