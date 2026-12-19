@@ -606,6 +606,20 @@ fn pick_mode(modes: &[(u32, u32, u32)], res: (u32, u32), hz: u32) -> Option<(u32
         .or_else(|| rates().min_by_key(|m| m.2))
 }
 
+/// Refresh rate in use on an active screen.
+pub fn current_hz(mon: &Monitor) -> Option<u32> {
+    use windows::Win32::Graphics::Gdi::*;
+
+    let dev: Vec<u16> = mon.gdi_name.as_deref()?.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut mode = DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    unsafe { EnumDisplaySettingsW(PCWSTR(dev.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode) }
+        .as_bool()
+        .then_some(mode.dmDisplayFrequency)
+}
+
 /// `res == None` / `hz == 0` mean "native for this screen".
 pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<String, String> {
     use windows::Win32::Graphics::Gdi::*;

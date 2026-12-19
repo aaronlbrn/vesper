@@ -614,8 +614,16 @@
     const el = document.getElementById('appleLyrics');
     if (!el) return;
     el.innerHTML = lyricsBodyHtml();
-    const activeEl = el.querySelector('.lyric-line.active');
-    if (activeEl) activeEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+    scrollToActiveLyric('auto');
+  }
+
+  // Seul le panneau des paroles défile, jamais l'écran autour
+  function scrollToActiveLyric(behavior) {
+    const panel = document.getElementById('appleLyrics');
+    const line = panel && panel.querySelector('.lyric-line.active');
+    if (!line) return;
+    const offset = line.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.scrollTo({ top: panel.scrollTop + offset - (panel.clientHeight - line.offsetHeight) / 2, behavior });
   }
 
   function updateActiveLyricLine(posMs) {
@@ -630,14 +638,17 @@
       if (data.lines[i].time_ms <= posMs + 180) active = i;
       else break;
     }
-    if (active === music.activeLyricIndex) return;
+    const shown = music.activeLyricIndex;
+    if (active === shown) return;
+    // La position relue dans Windows peut reculer un peu : ne pas revenir une ligne en arrière pour ça
+    if (active === shown - 1 && data.lines[shown] && data.lines[shown].time_ms - posMs < 900) return;
     music.activeLyricIndex = active;
     container.querySelectorAll('.lyric-line').forEach((el, idx) => {
       el.classList.toggle('active', idx === active);
       el.classList.toggle('past', idx < active);
     });
-    const activeEl = active >= 0 ? container.querySelector(`[data-lyric-idx="${active}"]`) : null;
-    if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (active >= 0) scrollToActiveLyric('smooth');
+    else container.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function loadMusicLyrics(force) {
@@ -731,7 +742,10 @@
   function applyMusicState(music) {
     if (!music) return;
     const prevKey = currentLyricsKey(state.music.now);
-    const before = JSON.stringify([state.music.installed, state.music.now, state.music.volume]);
+    // La position avance toute seule : elle ne doit pas reconstruire l'écran, qui perdrait le défilement
+    const shown = () =>
+      JSON.stringify([state.music.installed, state.music.now && { ...state.music.now, position_ms: 0 }, state.music.volume]);
+    const before = shown();
     Object.assign(state.music, music);
     state.music.syncedAt = Date.now();
     const nextKey = currentLyricsKey(state.music.now);
@@ -741,7 +755,7 @@
       state.music.activeLyricIndex = -1;
     }
     syncMusicProgressTicker();
-    if (JSON.stringify([state.music.installed, state.music.now, state.music.volume]) === before) {
+    if (shown() === before) {
       updateMusicProgressDom();
       return;
     }
@@ -2777,7 +2791,10 @@
     focusSettings();
     refreshGlyphs();
     syncMusicProgressTicker();
-    if (category.player && state.music.showLyrics) loadMusicLyrics(false);
+    if (category.player && state.music.showLyrics) {
+      loadMusicLyrics(false);
+      scrollToActiveLyric('auto');
+    }
   }
 
   // Un écran, une sortie audio ou un raccourci a changé : garder le choix en cours et la saisie

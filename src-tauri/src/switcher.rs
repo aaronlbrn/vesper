@@ -170,6 +170,18 @@ pub fn tv_position(global: &GlobalTvProfile) -> Option<(i32, i32)> {
     tv.is_active().then_some((tv.x, tv.y))
 }
 
+/// Refresh rate of the TV at this moment.
+fn tv_hz(global: &GlobalTvProfile) -> Option<u32> {
+    let tv = resolve_target(&global.target_display, None).ok()?;
+    displays::current_hz(&tv)
+}
+
+/// Without a wish of its own, a game in exclusive fullscreen gets from Windows the lowest rate of the TV
+/// (24 Hz in 4K), and runs at that many images per second with V-Sync.
+fn rate_was_lowered(expected: Option<u32>, now: Option<u32>) -> Option<u32> {
+    now.filter(|hz| expected.is_some_and(|wanted| wanted >= 48 && *hz > 0 && hz * 2 <= wanted))
+}
+
 /// False only when Windows positively reports the TV as gone or turned off.
 pub fn tv_is_on(global: &GlobalTvProfile) -> bool {
     displays::list_monitors().is_err() || tv_position(global).is_some()
@@ -495,6 +507,8 @@ pub fn spawn_game_watchdog(
     watchdog_state.watch(gen, &target);
 
     thread::spawn(move || {
+        let expected_hz = tv_hz(&global_profile);
+        let mut lowered_hz = None;
         let start = Instant::now();
         let mut tracked_pids: Vec<u32> = Vec::new();
 
@@ -543,6 +557,7 @@ pub fn spawn_game_watchdog(
             if !watchdog_state.is_current(gen) {
                 return;
             }
+            lowered_hz = rate_was_lowered(expected_hz, tv_hz(&global_profile)).or(lowered_hz);
             let still_running = tracked_pids.iter().any(|&pid| is_pid_alive(pid));
             if !still_running {
                 let gone_since = Instant::now();
@@ -573,10 +588,13 @@ pub fn spawn_game_watchdog(
         if global_profile.after_game_close == "restore_desktop" {
             let _ = crate::restore_desktop_internal(&app, false);
         } else {
-            let _ = crate::return_to_tv_home_internal(
-                &app,
-                format!("{game_title} fermé — retour à l’accueil Télé"),
-            );
+            let note = match lowered_hz {
+                Some(hz) => format!(
+                    "{game_title} a fait passer la Télé à {hz} Hz : choisissez « Fenêtré plein écran » dans ses réglages vidéo"
+                ),
+                None => format!("{game_title} fermé — retour à l’accueil Télé"),
+            };
+            let _ = crate::return_to_tv_home_internal(&app, note);
         }
     });
 
@@ -751,6 +769,16 @@ fn is_pid_alive(_pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_a_game_that_slows_the_tv_down() {
+        assert_eq!(rate_was_lowered(Some(120), Some(24)), Some(24));
+        assert_eq!(rate_was_lowered(Some(120), Some(60)), Some(60));
+        assert_eq!(rate_was_lowered(Some(120), Some(119)), None);
+        assert_eq!(rate_was_lowered(Some(60), Some(50)), None);
+        assert_eq!(rate_was_lowered(Some(120), None), None);
+        assert_eq!(rate_was_lowered(None, Some(24)), None);
+    }
 
     #[test]
     fn parses_resolution_strings_cleanly() {
