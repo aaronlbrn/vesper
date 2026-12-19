@@ -224,12 +224,7 @@ pub fn launch_game_target(target: &LaunchTarget) -> Result<Option<String>, Strin
             if !is_allowed_uri(uri) {
                 return Err(format!("Protocole de boutique non pris en charge : {uri}"));
             }
-            let mut cmd = Command::new("explorer.exe");
-            cmd.arg(uri);
-            #[cfg(windows)]
-            cmd.creation_flags(CREATE_NO_WINDOW);
-            cmd.spawn()
-                .map_err(|e| format!("Impossible de lancer le jeu via sa boutique : {e}"))?;
+            open_uri(uri)?;
             Ok(None)
         }
         LaunchTarget::Executable {
@@ -368,6 +363,58 @@ fn shell_execute_elevated(
             "Impossible de lancer le jeu en mode administrateur (code Windows {code})."
         ))
     }
+}
+
+/// `explorer.exe` only serves `shell:` paths: it parses `=` and `,` as its own switches, so a store
+/// link with a query string (Epic, EA) would open the Documents folder instead of the game.
+#[cfg(windows)]
+fn open_uri(uri: &str) -> Result<(), String> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    if uri.to_ascii_lowercase().starts_with("shell:") {
+        return Command::new("explorer.exe")
+            .arg(uri)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Impossible de lancer le jeu via sa boutique : {e}"));
+    }
+
+    let uri_w: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
+    let code = unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let res = ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(uri_w.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        if com.is_ok() {
+            CoUninitialize();
+        }
+        res.0 as isize
+    };
+    match code {
+        33.. => Ok(()),
+        // SE_ERR_NOASSOC / SE_ERR_ASSOCINCOMPLETE
+        27 | 31 => Err(
+            "Le lanceur de ce jeu n’est pas installé ou n’est plus associé à ses liens dans Windows."
+                .to_string(),
+        ),
+        _ => Err(format!(
+            "Impossible de lancer le jeu via sa boutique (code Windows {code})."
+        )),
+    }
+}
+
+#[cfg(not(windows))]
+fn open_uri(_uri: &str) -> Result<(), String> {
+    Err("Lancement disponible uniquement sous Windows.".to_string())
 }
 
 fn is_allowed_uri(uri: &str) -> bool {
