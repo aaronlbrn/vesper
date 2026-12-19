@@ -10,16 +10,29 @@ pub mod tray;
 use covers::{apply_chosen_artwork, list_sgdb_artworks_for_game, CoverReadyEvent, SgdbChoicesPayload};
 use hardware::{probe_hardware, HardwareSnapshot};
 use serde::Serialize;
-use settings::{load_state, save_state, GameTvOverride, GlobalTvProfile, PersistedState};
+use settings::{
+    load_state, save_state, GameTvOverride, GlobalTvProfile, ManualGameEntry, PersistedState,
+};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use stores::{launch_game_target, scan_all_stores, LaunchTarget, LibraryPayload};
+use stores::manual::{
+    choose_watch_target, generate_manual_game_id, is_lnk_path, manual_entry_to_detected_game,
+    resolve_lnk_shortcut, scan_folder_for_candidates, suggest_title_from_path,
+    validate_manual_game_input, validate_watched_folder, FolderScanResult, ManualGameInput,
+    PickedGameFile,
+};
+use stores::{
+    apply_hidden_ids, launch_game_target, populate_game_covers, recompute_store_summaries,
+    scan_all_stores, sort_games_in_place, LaunchTarget, LibraryPayload,
+};
 use switcher::{
-    enter_tv_mode, has_pending_recovery_snapshot, restore_desktop_snapshot, spawn_game_watchdog,
-    TvModeStatus, WatchTarget, WatchdogState,
+    enter_tv_mode, has_pending_recovery_snapshot, normalize_windows_path, restore_desktop_snapshot,
+    spawn_game_watchdog, TvModeStatus, WatchTarget, WatchdogState,
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 
 pub struct AppState {
     pub persisted: Mutex<PersistedState>,
@@ -36,6 +49,12 @@ pub struct BootstrapPayload {
     pub hardware: HardwareSnapshot,
     pub settings: PersistedState,
     pub tv_status: TvModeStatus,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LibrarySettingsUpdate {
+    pub library: LibraryPayload,
+    pub settings: PersistedState,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -324,6 +343,8 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
         let fresh_lib = scan_all_stores(
             &persisted.local_last_played,
             persisted.global_profile.custom_playnite_path.as_deref(),
+            &persisted.manual_games,
+            &persisted.hidden_game_ids,
         );
 
         {
@@ -453,9 +474,22 @@ async fn apply_sgdb_artwork(
             if let Some(target) = lib.games.iter_mut().find(|g| g.id == game_id) {
                 if let Some(ref c) = ev.cover_data_url {
                     target.cover_data_url = Some(c.clone());
+                    if kind != "hero" && target.store_id == "manual" {
+                        target.cover_path = None;
+                    }
                 }
                 if let Some(ref h) = ev.hero_data_url {
                     target.hero_data_url = Some(h.clone());
+                }
+            }
+        }
+        if kind != "hero" {
+            if let Ok(mut persisted) = state.persisted.lock() {
+                if let Some(entry) = persisted.manual_games.iter_mut().find(|m| m.id == game_id) {
+                    if entry.cover_path.is_some() {
+                        entry.cover_path = None;
+                        let _ = save_state(&persisted);
+                    }
                 }
             }
         }
@@ -522,7 +556,7 @@ async fn launch_installed_game(game_id: String, app: AppHandle) -> Result<Librar
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
 
-        let (target, install_dir, title) = {
+        let (target, install_dir, title, is_manual) = {
             let lib = state
                 .library
                 .lock()
@@ -536,17 +570,29 @@ async fn launch_installed_game(game_id: String, app: AppHandle) -> Result<Librar
                 g.launch_target.clone(),
                 g.install_dir.clone(),
                 g.title.clone(),
+                g.store_id == "manual",
             )
         };
 
-        let (global_profile, game_override) = {
+        let (global_profile, game_override, explicit_manual_install_dir, watched_folders) = {
             let persisted = state
                 .persisted
                 .lock()
                 .map_err(|_| "State lock poisoned".to_string())?;
+            let manual_dir = if is_manual {
+                persisted
+                    .manual_games
+                    .iter()
+                    .find(|m| m.id == game_id)
+                    .and_then(|m| m.install_dir.clone())
+            } else {
+                Some(install_dir.clone())
+            };
             (
                 persisted.global_profile.clone(),
                 persisted.game_overrides.get(&game_id).cloned(),
+                manual_dir,
+                persisted.watched_folders.clone(),
             )
         };
 
@@ -565,25 +611,36 @@ async fn launch_installed_game(game_id: String, app: AppHandle) -> Result<Librar
             }
         }
 
-        if let Err(launch_err) = launch_game_target(&target) {
-            if action == LaunchTvAction::ApplyGameOverride {
-                let _ = enter_tv_mode(&global_profile, None);
-                if let Some(win) = app.get_webview_window("tv") {
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
+        let resolved_exe = match launch_game_target(&target) {
+            Ok(exe) => exe,
+            Err(launch_err) => {
+                if action == LaunchTvAction::ApplyGameOverride {
+                    let _ = enter_tv_mode(&global_profile, None);
+                    if let Some(win) = app.get_webview_window("tv") {
+                        let _ = win.show();
+                        let _ = win.unminimize();
+                        let _ = win.set_focus();
+                    }
                 }
+                return Err(launch_err);
             }
-            return Err(launch_err);
-        }
+        };
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
+            let watch_target = match resolved_exe {
+                Some(ref exe_path) => choose_watch_target(
+                    exe_path,
+                    explicit_manual_install_dir.as_deref(),
+                    &watched_folders,
+                ),
+                None => WatchTarget::Folder(install_dir),
+            };
             if let Ok(mut guard) = state.active_game_title.lock() {
                 *guard = Some(title.clone());
             }
             spawn_game_watchdog(
                 app.clone(),
-                WatchTarget::Folder(install_dir),
+                watch_target,
                 title,
                 global_profile,
                 Arc::clone(&state.watchdog),
@@ -672,6 +729,439 @@ async fn launch_playnite(app: AppHandle) -> Result<(), String> {
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+#[tauri::command]
+async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFile>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Choisir un jeu (.exe ou .lnk)")
+            .add_filter("Jeux et raccourcis", &["exe", "lnk"])
+            .blocking_pick_file();
+
+        let Some(file_path) = picked else {
+            return Ok(None);
+        };
+        let path_buf = file_path
+            .into_path()
+            .map_err(|_| "Chemin de fichier non valide.".to_string())?;
+
+        let suggested_title = suggest_title_from_path(&path_buf);
+        let (suggested_arguments, suggested_working_dir) = if is_lnk_path(&path_buf) {
+            match resolve_lnk_shortcut(&path_buf) {
+                Ok(resolved) => (resolved.arguments, resolved.working_dir),
+                Err(_) => (None, None),
+            }
+        } else {
+            (None, None)
+        };
+
+        Ok(Some(PickedGameFile {
+            path: path_buf.to_string_lossy().to_string(),
+            suggested_title,
+            suggested_arguments,
+            suggested_working_dir,
+        }))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn pick_cover_image(app: AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Choisir une image de jaquette")
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
+            .blocking_pick_file();
+
+        let Some(file_path) = picked else {
+            return Ok(None);
+        };
+        let path_buf = file_path
+            .into_path()
+            .map_err(|_| "Chemin d’image non valide.".to_string())?;
+        Ok(Some(path_buf.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn pick_watched_folder(app: AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Choisir un dossier de jeux à analyser")
+            .blocking_pick_folder();
+
+        let Some(folder_path) = picked else {
+            return Ok(None);
+        };
+        let path_buf = folder_path
+            .into_path()
+            .map_err(|_| "Chemin de dossier non valide.".to_string())?;
+        Ok(Some(path_buf.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn add_manual_game(
+    input: ManualGameInput,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    add_manual_games_batch(vec![input], app).await
+}
+
+#[tauri::command]
+async fn add_manual_games_batch(
+    inputs: Vec<ManualGameInput>,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if inputs.is_empty() {
+            return Err("Aucun jeu sélectionné.".to_string());
+        }
+
+        let mut validated = Vec::with_capacity(inputs.len());
+        for raw in &inputs {
+            validated.push(validate_manual_game_input(raw)?);
+        }
+
+        let state = app.state::<AppState>();
+        let mut new_entries = Vec::with_capacity(validated.len());
+
+        let (updated_settings, sgdb_key) = {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+
+            for item in validated {
+                let existing_ids: Vec<String> = persisted
+                    .manual_games
+                    .iter()
+                    .map(|g| g.id.clone())
+                    .collect();
+                let id = generate_manual_game_id(&item.title, &existing_ids);
+                let entry = ManualGameEntry {
+                    id,
+                    title: item.title,
+                    exe_path: item.exe_path,
+                    arguments: item.arguments,
+                    working_dir: item.working_dir,
+                    cover_path: item.cover_path,
+                    install_dir: item.install_dir,
+                };
+                persisted.manual_games.push(entry.clone());
+                new_entries.push(entry);
+            }
+
+            save_state(&persisted)?;
+            let key = persisted.global_profile.steamgriddb_api_key.clone();
+            (persisted.clone(), key)
+        };
+
+        let updated_library = {
+            let mut lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            for entry in &new_entries {
+                let mut detected = manual_entry_to_detected_game(entry);
+                populate_game_covers(&mut detected);
+                lib.games.push(detected);
+            }
+            sort_games_in_place(&mut lib.games);
+            recompute_store_summaries(&mut lib);
+            lib.clone()
+        };
+
+        covers::spawn_missing_covers_fetcher(
+            app.clone(),
+            Arc::clone(&state.library),
+            sgdb_key,
+            false,
+        );
+
+        Ok(LibrarySettingsUpdate {
+            library: updated_library,
+            settings: updated_settings,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn update_manual_game(
+    id: String,
+    input: ManualGameInput,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let valid = validate_manual_game_input(&input)?;
+        let state = app.state::<AppState>();
+
+        let (updated_entry, updated_settings, sgdb_key) = {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            let entry = persisted
+                .manual_games
+                .iter_mut()
+                .find(|m| m.id == id)
+                .ok_or_else(|| "Jeu manuel introuvable.".to_string())?;
+            entry.title = valid.title;
+            entry.exe_path = valid.exe_path;
+            entry.arguments = valid.arguments;
+            entry.working_dir = valid.working_dir;
+            entry.cover_path = valid.cover_path;
+            entry.install_dir = valid.install_dir;
+            let cloned_entry = entry.clone();
+            save_state(&persisted)?;
+            let key = persisted.global_profile.steamgriddb_api_key.clone();
+            (cloned_entry, persisted.clone(), key)
+        };
+
+        let updated_library = {
+            let mut lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            let mut rebuilt = manual_entry_to_detected_game(&updated_entry);
+            if let Some(&ts) = updated_settings.local_last_played.get(&updated_entry.id) {
+                rebuilt.last_played_unix = ts;
+            }
+            rebuilt.hidden = updated_settings.hidden_game_ids.contains(&updated_entry.id);
+            populate_game_covers(&mut rebuilt);
+
+            if let Some(existing) = lib.games.iter_mut().find(|g| g.id == updated_entry.id) {
+                *existing = rebuilt;
+            } else {
+                lib.games.push(rebuilt);
+            }
+            sort_games_in_place(&mut lib.games);
+            recompute_store_summaries(&mut lib);
+            lib.clone()
+        };
+
+        covers::spawn_missing_covers_fetcher(
+            app.clone(),
+            Arc::clone(&state.library),
+            sgdb_key,
+            false,
+        );
+
+        Ok(LibrarySettingsUpdate {
+            library: updated_library,
+            settings: updated_settings,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn remove_manual_game(
+    id: String,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+
+        let updated_settings = {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            let before = persisted.manual_games.len();
+            persisted.manual_games.retain(|m| m.id != id);
+            if persisted.manual_games.len() == before {
+                return Err("Jeu manuel introuvable.".to_string());
+            }
+            persisted.game_overrides.remove(&id);
+            persisted.hidden_game_ids.retain(|hid| hid != &id);
+            persisted.local_last_played.remove(&id);
+            save_state(&persisted)?;
+            persisted.clone()
+        };
+
+        let updated_library = {
+            let mut lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            lib.games.retain(|g| g.id != id);
+            recompute_store_summaries(&mut lib);
+            lib.clone()
+        };
+
+        Ok(LibrarySettingsUpdate {
+            library: updated_library,
+            settings: updated_settings,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn set_game_hidden(
+    game_id: String,
+    hidden: bool,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+
+        let updated_settings = {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            if hidden {
+                if !persisted.hidden_game_ids.contains(&game_id) {
+                    persisted.hidden_game_ids.push(game_id.clone());
+                }
+            } else {
+                persisted.hidden_game_ids.retain(|id| id != &game_id);
+            }
+            save_state(&persisted)?;
+            persisted.clone()
+        };
+
+        let updated_library = {
+            let mut lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            apply_hidden_ids(&mut lib, &updated_settings.hidden_game_ids);
+            lib.clone()
+        };
+
+        Ok(LibrarySettingsUpdate {
+            library: updated_library,
+            settings: updated_settings,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn unhide_all_games(app: AppHandle) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let updated_settings = {
+            let mut persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            persisted.hidden_game_ids.clear();
+            save_state(&persisted)?;
+            persisted.clone()
+        };
+
+        let updated_library = {
+            let mut lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            apply_hidden_ids(&mut lib, &[]);
+            lib.clone()
+        };
+
+        Ok(LibrarySettingsUpdate {
+            library: updated_library,
+            settings: updated_settings,
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn add_watched_folder(folder: String, app: AppHandle) -> Result<PersistedState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let valid_folder = validate_watched_folder(&folder)?;
+        let norm_new = normalize_windows_path(&valid_folder);
+        let state = app.state::<AppState>();
+
+        let mut persisted = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        let exists = persisted
+            .watched_folders
+            .iter()
+            .any(|f| normalize_windows_path(f) == norm_new);
+        if !exists {
+            persisted.watched_folders.push(valid_folder);
+            save_state(&persisted)?;
+        }
+        Ok(persisted.clone())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn remove_watched_folder(folder: String, app: AppHandle) -> Result<PersistedState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let norm_target = normalize_windows_path(&folder);
+        let state = app.state::<AppState>();
+
+        let mut persisted = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        persisted
+            .watched_folders
+            .retain(|f| normalize_windows_path(f) != norm_target);
+        save_state(&persisted)?;
+        Ok(persisted.clone())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn scan_watched_folder(
+    folder: String,
+    app: AppHandle,
+) -> Result<FolderScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let valid_folder = validate_watched_folder(&folder)?;
+        let state = app.state::<AppState>();
+
+        let known_games = {
+            let lib = state
+                .library
+                .lock()
+                .map_err(|_| "Library lock poisoned".to_string())?;
+            lib.games.clone()
+        };
+        let watched_folders = {
+            let persisted = state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?;
+            persisted.watched_folders.clone()
+        };
+
+        scan_folder_for_candidates(Path::new(&valid_folder), &known_games, &watched_folders)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 pub fn run() {
     let start_in_tray = std::env::args().any(|a| a == "--tray");
     let mut persisted = load_state();
@@ -680,6 +1170,8 @@ pub fn run() {
     let initial_library = scan_all_stores(
         &persisted.local_last_played,
         persisted.global_profile.custom_playnite_path.as_deref(),
+        &persisted.manual_games,
+        &persisted.hidden_game_ids,
     );
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
 
@@ -747,6 +1239,18 @@ pub fn run() {
             hide_to_tray,
             launch_installed_game,
             launch_playnite,
+            pick_game_file,
+            pick_cover_image,
+            pick_watched_folder,
+            add_manual_game,
+            add_manual_games_batch,
+            update_manual_game,
+            remove_manual_game,
+            set_game_hidden,
+            unhide_all_games,
+            add_watched_folder,
+            remove_watched_folder,
+            scan_watched_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Vesper");

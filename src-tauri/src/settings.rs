@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Global TV profile applied when switching from Desktop to TV.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,7 +23,8 @@ pub struct GlobalTvProfile {
     pub dpi_scale: u32,
     /// Audio device id or "keep"
     pub audio_device_id: String,
-    /// Silence Windows notifications while in TV mode
+    /// Legacy compatibility field (kept for existing settings.json files)
+    #[serde(default = "default_true")]
     pub mute_notifications: bool,
     /// "vesper_tv" | "restore_desktop"
     pub after_game_close: String,
@@ -77,7 +78,8 @@ pub struct GameTvOverride {
     /// Some("on") | Some("off") | Some("keep") | None (inherit)
     pub hdr_mode: Option<String>,
     pub audio_device_id: Option<String>,
-    /// Some(true) | Some(false) | None (inherit)
+    /// Legacy compatibility field (kept for existing settings.json files)
+    #[serde(default)]
     pub vrr_fullscreen_hint: Option<bool>,
 }
 
@@ -91,6 +93,22 @@ impl GameTvOverride {
     }
 }
 
+/// Persisted user-added game without a store launcher (.exe or .lnk).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManualGameEntry {
+    pub id: String,
+    pub title: String,
+    pub exe_path: String,
+    #[serde(default)]
+    pub arguments: Option<String>,
+    #[serde(default)]
+    pub working_dir: Option<String>,
+    #[serde(default)]
+    pub cover_path: Option<String>,
+    #[serde(default)]
+    pub install_dir: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedState {
     pub global_profile: GlobalTvProfile,
@@ -98,6 +116,12 @@ pub struct PersistedState {
     pub game_overrides: HashMap<String, GameTvOverride>,
     #[serde(default)]
     pub local_last_played: HashMap<String, u64>,
+    #[serde(default)]
+    pub manual_games: Vec<ManualGameEntry>,
+    #[serde(default)]
+    pub hidden_game_ids: Vec<String>,
+    #[serde(default)]
+    pub watched_folders: Vec<String>,
 }
 
 pub fn settings_file_path() -> PathBuf {
@@ -107,28 +131,45 @@ pub fn settings_file_path() -> PathBuf {
     base.join("com.vesper.tv").join("settings.json")
 }
 
-pub fn load_state() -> PersistedState {
-    let path = settings_file_path();
+pub fn load_state_from_path(path: &Path) -> PersistedState {
     let Ok(raw) = fs::read_to_string(path) else {
         return PersistedState::default();
     };
     serde_json::from_str(&raw).unwrap_or_default()
 }
 
-pub fn save_state(state: &PersistedState) -> Result<(), String> {
-    let path = settings_file_path();
+pub fn save_state_to_path(path: &Path, state: &PersistedState) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create settings folder: {e}"))?;
+            .map_err(|e| format!("Impossible de créer le dossier des réglages : {e}"))?;
     }
     let json = serde_json::to_string_pretty(state)
-        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Failed to write settings file: {e}"))
+        .map_err(|e| format!("Impossible de sérialiser les réglages : {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Impossible d'écrire settings.json : {e}"))
+}
+
+pub fn load_state() -> PersistedState {
+    load_state_from_path(&settings_file_path())
+}
+
+pub fn save_state(state: &PersistedState) -> Result<(), String> {
+    save_state_to_path(&settings_file_path(), state)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_file(name: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir()
+            .join(format!("vesper_settings_test_{}_{}", std::process::id(), nonce))
+            .join(name)
+    }
 
     #[test]
     fn default_global_profile_has_valid_button_and_hdr_values() {
@@ -144,5 +185,80 @@ mod tests {
         assert!(ov.is_empty());
         ov.refresh_hz = Some(60);
         assert!(!ov.is_empty());
+    }
+
+    #[test]
+    fn deserializes_legacy_settings_json_without_new_fields() {
+        let legacy_json = r#"{
+            "global_profile": {
+                "button_style": "playstation",
+                "target_display": "\\\\.\\DISPLAY2",
+                "multi_monitor_mode": "tv_only",
+                "resolution": "3840x2160",
+                "refresh_hz": 120,
+                "hdr_mode": "on",
+                "dpi_scale": 150,
+                "audio_device_id": "keep",
+                "mute_notifications": true,
+                "after_game_close": "vesper_tv",
+                "custom_playnite_path": null
+            },
+            "game_overrides": {
+                "steam:1245620": {
+                    "resolution": "2560x1440",
+                    "refresh_hz": 60,
+                    "hdr_mode": "off",
+                    "audio_device_id": null,
+                    "vrr_fullscreen_hint": true
+                }
+            },
+            "local_last_played": {
+                "steam:1245620": 1734301200
+            }
+        }"#;
+
+        let parsed: PersistedState =
+            serde_json::from_str(legacy_json).expect("legacy settings.json must parse");
+        assert_eq!(parsed.global_profile.button_style, "playstation");
+        assert!(parsed.global_profile.mute_notifications);
+        assert!(parsed.global_profile.guide_wake_enabled);
+        assert_eq!(
+            parsed
+                .game_overrides
+                .get("steam:1245620")
+                .and_then(|o| o.vrr_fullscreen_hint),
+            Some(true)
+        );
+        assert!(parsed.manual_games.is_empty());
+        assert!(parsed.hidden_game_ids.is_empty());
+        assert!(parsed.watched_folders.is_empty());
+    }
+
+    #[test]
+    fn persists_manual_games_hidden_ids_and_watched_folders_round_trip() {
+        let path = unique_temp_file("settings.json");
+        let mut state = PersistedState::default();
+        state.manual_games.push(ManualGameEntry {
+            id: "manual:celeste-1".to_string(),
+            title: "Celeste".to_string(),
+            exe_path: r"D:\Jeux\Celeste\Celeste.exe".to_string(),
+            arguments: Some(r#"-fullscreen --profile "Salon 1""#.to_string()),
+            working_dir: Some(r"D:\Jeux\Celeste".to_string()),
+            cover_path: Some(r"D:\Images\celeste.png".to_string()),
+            install_dir: Some(r"D:\Jeux\Celeste".to_string()),
+        });
+        state.hidden_game_ids.push("steam:999".to_string());
+        state.watched_folders.push(r"D:\Jeux".to_string());
+
+        save_state_to_path(&path, &state).expect("save to temp dir");
+        let loaded = load_state_from_path(&path);
+
+        assert_eq!(loaded.manual_games, state.manual_games);
+        assert_eq!(loaded.hidden_game_ids, vec!["steam:999".to_string()]);
+        assert_eq!(loaded.watched_folders, vec![r"D:\Jeux".to_string()]);
+
+        if let Some(dir) = path.parent() {
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 }

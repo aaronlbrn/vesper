@@ -374,10 +374,20 @@ pub fn spawn_missing_covers_fetcher(
             .filter(|k| !k.is_empty());
 
         for game in games {
+            if game.hidden {
+                continue;
+            }
+            let has_user_manual_cover = game.store_id == "manual"
+                && game
+                    .cover_path
+                    .as_deref()
+                    .map(|p| Path::new(p).is_file())
+                    .unwrap_or(false);
             let has_cached_grid = cached_cover_file_for_id(&game.id).is_some();
             let has_cached_hero = cached_hero_file_for_id(&game.id).is_some();
 
-            let need_grid = !has_cached_grid || (force_sgdb_upgrade && clean_key.is_some());
+            let need_grid = !has_user_manual_cover
+                && (!has_cached_grid || (force_sgdb_upgrade && clean_key.is_some()));
             let need_hero = clean_key.is_some() && (!has_cached_hero || force_sgdb_upgrade);
 
             if !need_grid && !need_hero {
