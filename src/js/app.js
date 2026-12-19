@@ -185,9 +185,9 @@
       connecting: false,
       showLyrics: (() => {
         try {
-          return localStorage.getItem('vesper.music.lyrics') === '1';
+          return localStorage.getItem('vesper.music.lyrics') !== '0';
         } catch (_) {
-          return false;
+          return true;
         }
       })(),
       lyricsKey: null,
@@ -846,7 +846,7 @@
               <button type="button" class="apple-btn ${focus === 'previous' ? 'focused-row' : ''}" data-player-action="previous" aria-label="Piste précédente">${MUSIC_ICONS.prev}</button>
               <button type="button" class="apple-btn primary ${focus === 'toggle' ? 'focused-row' : ''}" data-player-action="toggle" aria-label="${now.playing ? 'Pause' : 'Lecture'}">${now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play}</button>
               <button type="button" class="apple-btn ${focus === 'next' ? 'focused-row' : ''}" data-player-action="next" aria-label="Piste suivante">${MUSIC_ICONS.next}</button>
-              <button type="button" class="apple-btn small ${showLyrics ? 'active-toggle' : ''} ${focus === 'lyrics' ? 'focused-row' : ''}" data-player-action="lyrics" aria-label="Paroles" aria-pressed="${showLyrics}">${MUSIC_ICONS.lyrics}</button>
+              <button type="button" class="apple-btn pill ${showLyrics ? 'active-toggle' : ''} ${focus === 'lyrics' ? 'focused-row' : ''}" data-player-action="lyrics" aria-label="Paroles" aria-pressed="${showLyrics}">${MUSIC_ICONS.lyrics}<span>Paroles</span></button>
             </div>
             ${volHtml}
           </div>

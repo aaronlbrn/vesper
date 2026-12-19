@@ -1909,20 +1909,29 @@ button:disabled {
   height: 2.4rem;
 }
 
-.apple-player.has-lyrics .apple-btn.small {
-  width: 3.6rem;
-  height: 3.6rem;
+.apple-btn.pill {
+  width: auto;
+  height: 3.8rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
 }
 
-.apple-btn.small {
-  width: 4.2rem;
-  height: 4.2rem;
-  color: rgba(255, 255, 255, 0.7);
+.apple-btn.pill svg {
+  width: 1.45rem;
+  height: 1.45rem;
 }
 
-.apple-btn.small svg {
-  width: 1.8rem;
-  height: 1.8rem;
+.apple-player.has-lyrics .apple-btn.pill {
+  width: auto;
+  height: 3.4rem;
+  padding: 0 1rem;
+  font-size: 0.92rem;
 }
 
 .apple-btn.active-toggle {
