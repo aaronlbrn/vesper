@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="sorcier-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#317a6a"/>
+      <stop offset="58%" stop-color="#1c4d43"/>
+      <stop offset="100%" stop-color="#0c2924"/>
+    </radialGradient>
+    <linearGradient id="sorcier-hat" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#406cc2"/>
+      <stop offset="54%" stop-color="#254385"/>
+      <stop offset="100%" stop-color="#132552"/>
+    </linearGradient>
+    <linearGradient id="sorcier-beard" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="58%" stop-color="#dfe6f0"/>
+      <stop offset="100%" stop-color="#aab6c9"/>
+    </linearGradient>
+    <linearGradient id="sorcier-gold" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffe582"/>
+      <stop offset="55%" stop-color="#e3a930"/>
+      <stop offset="100%" stop-color="#996610"/>
+    </linearGradient>
+    <linearGradient id="sorcier-skin" x1="25%" y1="15%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#f7cfb0"/>
+      <stop offset="65%" stop-color="#e3b18d"/>
+      <stop offset="100%" stop-color="#bd8562"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Fond forêt mystique -->
+  <rect width="256" height="256" fill="url(#sorcier-bg)"/>
+  <circle cx="128" cy="126" r="90" fill="#a1f5db" opacity="0.1"/>
+  <!-- Étincelles magiques -->
+  <path d="M54 64 L57 72 L65 75 L57 78 L54 86 L51 78 L43 75 L51 72 Z" fill="#ffe282" opacity="0.78"/>
+  <path d="M202 72 L204 78 L210 80 L204 82 L202 88 L200 82 L194 80 L200 78 Z" fill="#ffe282" opacity="0.68"/>
+
+  <!-- Cape / Robe de mage -->
+  <path d="M50 256 C56 206 82 184 128 184 C174 184 200 206 206 256 Z" fill="url(#sorcier-hat)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M74 202 L94 256 M182 202 L162 256" stroke="url(#sorcier-gold)" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Visage plus aéré sous le bord du chapeau -->
+  <path d="M76 110 C76 88 180 88 180 110 L178 164 C178 184 156 196 128 196 C100 196 78 184 78 164 Z" fill="url(#sorcier-skin)" stroke="#161a23" stroke-width="4.2"/>
+  <!-- Ombre douce sous le chapeau -->
+  <path d="M76 108 Q128 118 180 108 L180 122 Q128 130 76 122 Z" fill="#8f5a3e" opacity="0.34"/>
+
+  <!-- Cheveux argentés latéraux -->
+  <path d="M68 114 C61 136 63 158 76 168 C78 152 80 134 82 116 Z" fill="url(#sorcier-beard)" stroke="#161a23" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M188 114 C195 136 193 158 180 168 C178 152 176 134 174 116 Z" fill="#c4cfe0" stroke="#161a23" stroke-width="3.6" stroke-linejoin="round"/>
+
+  <!-- Grande barbe argentée fluide en couches -->
+  <path d="M76 160 C74 198 94 236 128 250 C162 236 182 198 180 160 C162 168 144 172 128 172 C112 172 94 168 76 160 Z" fill="url(#sorcier-beard)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M148 168 C164 166 174 162 180 160 C182 198 162 236 128 250 C144 228 154 200 148 168 Z" fill="#b0bdd1" opacity="0.65"/>
+  <path d="M100 190 C104 208 110 222 118 232 M128 186 C128 206 128 224 128 238 M152 190 C148 208 142 222 136 232" fill="none" stroke="#96a5bd" stroke-width="2.8" stroke-linecap="round"/>
+
+  <!-- Yeux sages et pétillants -->
+  <g>
+    <ellipse cx="102" cy="139" rx="11.5" ry="12" fill="#fffdf8" stroke="#161a23" stroke-width="3.2"/>
+    <circle cx="103" cy="140" r="7.4" fill="#db8c1e"/>
+    <circle cx="103" cy="140" r="3.9" fill="#141720"/>
+    <circle cx="99.5" cy="136" r="3.1" fill="#ffffff"/>
+    <circle cx="106" cy="143" r="1.4" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <ellipse cx="154" cy="139" rx="11.5" ry="12" fill="#fffdf8" stroke="#161a23" stroke-width="3.2"/>
+    <circle cx="153" cy="140" r="7.4" fill="#db8c1e"/>
+    <circle cx="153" cy="140" r="3.9" fill="#141720"/>
+    <circle cx="149.5" cy="136" r="3.1" fill="#ffffff"/>
+    <circle cx="156" cy="143" r="1.4" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Sourcils broussailleux expressifs -->
+  <path d="M84 126 C92 117 109 118 118 125 C107 127 94 129 84 126 Z" fill="#ffffff" stroke="#161a23" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M172 126 C164 117 147 118 138 125 C149 127 162 129 172 126 Z" fill="#e2e8f2" stroke="#161a23" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- Moustache généreuse & nez rond -->
+  <path d="M128 164 C112 156 91 162 82 174 C98 180 116 178 128 171 C140 178 158 180 174 174 C165 162 144 156 128 164 Z" fill="#ffffff" stroke="#161a23" stroke-width="3.6" stroke-linejoin="round"/>
+  <ellipse cx="128" cy="156" rx="11" ry="8.5" fill="#e8a982" stroke="#161a23" stroke-width="3.2"/>
+  <ellipse cx="124" cy="153" rx="3.5" ry="2" fill="#ffe1cc" opacity="0.78"/>
+
+  <!-- Chapeau pointu légèrement rehaussé pour dégager le regard -->
+  <path d="M46 108 C68 90 188 90 210 108 C194 122 164 118 128 116 C92 118 62 122 46 108 Z" fill="url(#sorcier-hat)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M78 98 C86 64 106 34 138 23 C158 17 172 29 162 45 C154 41 146 43 144 51 C156 64 168 82 178 98 C150 90 106 90 78 98 Z" fill="url(#sorcier-hat)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Pli d'étoffe + lumière sur le cône -->
+  <path d="M88 90 C96 64 112 42 134 31 C120 46 110 68 104 88 Z" fill="#6390eb" opacity="0.45"/>
+  <path d="M138 64 C148 64 156 68 162 74" fill="none" stroke="#152857" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+  <!-- Ruban & boucle laiton -->
+  <path d="M80 92 C108 84 148 84 176 92 L178 102 C148 94 108 94 78 102 Z" fill="url(#sorcier-gold)" stroke="#161a23" stroke-width="3.2" stroke-linejoin="round"/>
+  <rect x="117" y="83" width="22" height="19" rx="4" fill="#ffe47d" stroke="#161a23" stroke-width="3.2"/>
+  <rect x="123" y="89" width="10" height="7" rx="1.5" fill="#254385"/>
+  <!-- Étoile brodée -->
+  <path d="M126 51 L128.5 57 L135 58.5 L129.5 62.5 L131 69 L126 65.5 L121 69 L122.5 62.5 L117 58.5 L123.5 57 Z" fill="#ffe282"/>
+</svg>

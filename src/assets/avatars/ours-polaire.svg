@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="ours-polaire-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#3e9cc2"/>
+      <stop offset="58%" stop-color="#226487"/>
+      <stop offset="100%" stop-color="#10344d"/>
+    </radialGradient>
+    <linearGradient id="ours-polaire-fur" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="58%" stop-color="#eaf1f8"/>
+      <stop offset="100%" stop-color="#bcd0e4"/>
+    </linearGradient>
+    <linearGradient id="ours-polaire-muzzle" x1="25%" y1="15%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#d2e2f0"/>
+    </linearGradient>
+    <linearGradient id="ours-polaire-scarf" x1="15%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#e8584a"/>
+      <stop offset="58%" stop-color="#bf312c"/>
+      <stop offset="100%" stop-color="#851d1e"/>
+    </linearGradient>
+    <clipPath id="ours-polaire-head-clip">
+      <path d="M128 62 C166 62 192 90 194 132 C194 170 166 193 128 193 C90 193 62 170 62 132 C64 90 90 62 128 62 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond polaire aurore -->
+  <rect width="256" height="256" fill="url(#ours-polaire-bg)"/>
+  <path d="M0 78 Q90 36 172 64 T256 48 L256 96 Q172 114 90 88 T0 120 Z" fill="#8cf5eb" opacity="0.13"/>
+  <circle cx="56" cy="62" r="3" fill="#ffffff" opacity="0.5"/>
+  <circle cx="200" cy="70" r="2.6" fill="#ffffff" opacity="0.45"/>
+  <circle cx="182" cy="44" r="2" fill="#ffffff" opacity="0.38"/>
+
+  <!-- Épaules massives -->
+  <path d="M48 256 C54 206 80 184 128 184 C176 184 202 206 208 256 Z" fill="url(#ours-polaire-fur)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M148 186 C182 190 200 212 206 256 L160 256 C162 226 156 202 148 186 Z" fill="#a6c0d9" opacity="0.62"/>
+
+  <!-- Écharpe tricotée corail -->
+  <path d="M74 187 C96 204 160 204 182 187 C184 205 170 219 128 220 C86 219 72 205 74 187 Z" fill="url(#ours-polaire-scarf)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M142 206 L166 202 L173 244 L144 246 Z" fill="url(#ours-polaire-scarf)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M146 220 L169 217 M148 232 L171 229" stroke="#ffdfa6" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M90 204 Q128 214 166 204" fill="none" stroke="#851d1e" stroke-width="2.6" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- Oreilles rondes -->
+  <circle cx="80" cy="74" r="22" fill="url(#ours-polaire-fur)" stroke="#161a23" stroke-width="4.5"/>
+  <circle cx="81" cy="76" r="11" fill="#c7d8e8"/>
+  <circle cx="176" cy="74" r="22" fill="#d3e2f0" stroke="#161a23" stroke-width="4.5"/>
+  <circle cx="175" cy="76" r="11" fill="#a8c1d9"/>
+
+  <!-- Tête douce et ronde d'ours polaire -->
+  <path d="M128 62 C166 62 192 90 194 132 C194 170 166 193 128 193 C90 193 62 170 62 132 C64 90 90 62 128 62 Z" fill="url(#ours-polaire-fur)"/>
+
+  <g clip-path="url(#ours-polaire-head-clip)">
+    <path d="M164 66 C196 88 202 138 186 176 C168 192 146 196 128 196 L128 180 C158 174 176 150 176 118 C176 94 172 78 164 66 Z" fill="#a6c0d9" opacity="0.68"/>
+    <ellipse cx="83" cy="148" rx="12" ry="7" fill="#f5a6a6" opacity="0.34"/>
+    <ellipse cx="173" cy="148" rx="12" ry="7" fill="#f5a6a6" opacity="0.28"/>
+  </g>
+
+  <path d="M128 62 C166 62 192 90 194 132 C194 170 166 193 128 193 C90 193 62 170 62 132 C64 90 90 62 128 62 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Sourcils amicaux -->
+  <path d="M84 106 C92 100 103 100 110 105" fill="none" stroke="#62809e" stroke-width="3.8" stroke-linecap="round"/>
+  <path d="M172 106 C164 100 153 100 146 105" fill="none" stroke="#53708c" stroke-width="3.8" stroke-linecap="round"/>
+
+  <!-- Yeux chaleureux légèrement plus grands et centrés -->
+  <g>
+    <circle cx="97" cy="122" r="12" fill="#171b24"/>
+    <circle cx="97.5" cy="122.5" r="8.6" fill="#2d5580"/>
+    <circle cx="97.5" cy="122.5" r="5.2" fill="#12151e"/>
+    <circle cx="93.5" cy="118.5" r="3.8" fill="#ffffff"/>
+    <circle cx="101" cy="126.5" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <circle cx="159" cy="122" r="12" fill="#171b24"/>
+    <circle cx="158.5" cy="122.5" r="8.6" fill="#2d5580"/>
+    <circle cx="158.5" cy="122.5" r="5.2" fill="#12151e"/>
+    <circle cx="154.5" cy="118.5" r="3.8" fill="#ffffff"/>
+    <circle cx="162" cy="126.5" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Museau bombé sculpté -->
+  <ellipse cx="128" cy="154" rx="34" ry="26" fill="url(#ours-polaire-muzzle)" stroke="#161a23" stroke-width="3.6"/>
+  <path d="M148 134 C162 142 164 166 146 176 C138 180 130 180 128 180 L128 172 C142 170 152 161 153 148 C153 142 151 138 148 134 Z" fill="#b0c8de" opacity="0.62"/>
+
+  <!-- Grosse truffe d'ours -->
+  <path d="M111 144 C111 136 145 136 145 144 C145 153 136 159 128 159 C120 159 111 153 111 144 Z" fill="#1c212e"/>
+  <ellipse cx="122" cy="142" rx="5.5" ry="2.4" fill="#ffffff" opacity="0.5"/>
+  <path d="M128 159 L128 167 M114 167 C119 174 126 172 128 167 C130 172 137 174 142 167" fill="none" stroke="#161a23" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

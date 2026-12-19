@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="ninja-bg" cx="35%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#51899e"/>
+      <stop offset="58%" stop-color="#2c5666"/>
+      <stop offset="100%" stop-color="#142b36"/>
+    </radialGradient>
+    <linearGradient id="ninja-cloth" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#3d485e"/>
+      <stop offset="55%" stop-color="#252c3b"/>
+      <stop offset="100%" stop-color="#131722"/>
+    </linearGradient>
+    <linearGradient id="ninja-red" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#f24e46"/>
+      <stop offset="55%" stop-color="#c92c2c"/>
+      <stop offset="100%" stop-color="#85181c"/>
+    </linearGradient>
+    <linearGradient id="ninja-skin" x1="25%" y1="15%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#f7cfa9"/>
+      <stop offset="65%" stop-color="#e3b088"/>
+      <stop offset="100%" stop-color="#bf865e"/>
+    </linearGradient>
+    <clipPath id="ninja-head-clip">
+      <path d="M128 56 C168 56 194 86 194 128 C194 168 166 196 128 196 C90 196 62 168 62 128 C62 86 88 56 128 56 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond brume acier -->
+  <rect width="256" height="256" fill="url(#ninja-bg)"/>
+  <circle cx="128" cy="116" r="84" fill="#dff5fa" opacity="0.14"/>
+  <path d="M0 196 Q128 170 256 198 L256 256 L0 256 Z" fill="#0d1e26" opacity="0.45"/>
+
+  <!-- Pans du bandeau flottants fluides (bien à l'intérieur du cercle inscrit) -->
+  <path d="M180 86 C194 78 208 82 216 96 C204 97 194 98 184 96 Z" fill="url(#ninja-red)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M182 95 C198 96 208 108 210 124 C198 118 188 110 182 103 Z" fill="#a62124" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Tunique / Épaules croisées -->
+  <path d="M52 256 C58 208 82 186 128 186 C174 186 198 208 204 256 Z" fill="url(#ninja-cloth)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M84 194 L128 236 L172 194" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90 192 L128 228 L166 192" fill="none" stroke="#db3b3b" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Poignée de sabre dans le dos -->
+  <path d="M62 172 L80 196 L68 204 L50 180 Z" fill="#2e3545" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <line x1="62" y1="182" x2="72" y2="194" stroke="#db3b3b" stroke-width="3.2"/>
+
+  <!-- Cagoule / Tête -->
+  <path d="M128 56 C168 56 194 86 194 128 C194 168 166 196 128 196 C90 196 62 168 62 128 C62 86 88 56 128 56 Z" fill="url(#ninja-cloth)"/>
+
+  <g clip-path="url(#ninja-head-clip)">
+    <path d="M72 80 C88 60 116 54 138 60 C112 66 90 80 74 106 C67 96 67 88 72 80 Z" fill="#60708f" opacity="0.48"/>
+    <path d="M168 62 C198 84 202 138 186 176 C168 194 146 198 128 198 L128 182 C158 176 176 150 176 120 C176 94 173 76 168 62 Z" fill="#0d1018" opacity="0.55"/>
+
+    <!-- Bandeau vermillon avec pli tissu -->
+    <path d="M58 80 C98 72 158 72 198 80 L198 103 C158 95 98 95 58 103 Z" fill="url(#ninja-red)" stroke="#161a23" stroke-width="3.6"/>
+    <path d="M68 85 C104 79 144 79 178 84" fill="none" stroke="#ff887d" stroke-width="2.6" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Plis du masque inférieur -->
+    <path d="M72 162 Q128 179 184 162" fill="none" stroke="#131722" stroke-width="3.6" stroke-linecap="round" opacity="0.7"/>
+    <path d="M84 177 Q128 190 172 177" fill="none" stroke="#4d5a73" stroke-width="2.6" stroke-linecap="round" opacity="0.45"/>
+  </g>
+
+  <!-- Ouverture du visage agrandie pour meilleure lisibilité à 40 px -->
+  <path d="M72 112 C96 103 160 103 184 112 C186 134 175 149 154 150 L128 147 L102 150 C81 149 70 134 72 112 Z" fill="url(#ninja-skin)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M73 114 C97 106 159 106 183 114 L182 121 C158 115 98 115 74 121 Z" fill="#a66e4a" opacity="0.42"/>
+
+  <path d="M128 56 C168 56 194 86 194 128 C194 168 166 196 128 196 C90 196 62 168 62 128 C62 86 88 56 128 56 Z" fill="none" stroke="#161a23" stroke-width="4.5"/>
+
+  <!-- Sourcils concentrés -->
+  <path d="M80 116 L116 123" stroke="#191d26" stroke-width="5.4" stroke-linecap="round"/>
+  <path d="M176 116 L140 123" stroke="#191d26" stroke-width="5.4" stroke-linecap="round"/>
+
+  <!-- Yeux acier déterminés -->
+  <g>
+    <path d="M82 127 C93 120 110 122 116 132 C109 141 91 141 82 127 Z" fill="#ffffff" stroke="#161a23" stroke-width="3.2" stroke-linejoin="round"/>
+    <circle cx="101" cy="131" r="8" fill="#2d4c6e"/>
+    <circle cx="101" cy="131" r="4.4" fill="#12151e"/>
+    <circle cx="97.5" cy="127.5" r="3" fill="#ffffff"/>
+    <circle cx="104.5" cy="134" r="1.4" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <path d="M174 127 C163 120 146 122 140 132 C147 141 165 141 174 127 Z" fill="#ffffff" stroke="#161a23" stroke-width="3.2" stroke-linejoin="round"/>
+    <circle cx="155" cy="131" r="8" fill="#2d4c6e"/>
+    <circle cx="155" cy="131" r="4.4" fill="#12151e"/>
+    <circle cx="151.5" cy="127.5" r="3" fill="#ffffff"/>
+    <circle cx="158.5" cy="134" r="1.4" fill="#ffffff" opacity="0.88"/>
+  </g>
+</svg>

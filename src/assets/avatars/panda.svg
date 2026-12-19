@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="panda-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#3e9c72"/>
+      <stop offset="58%" stop-color="#266b4e"/>
+      <stop offset="100%" stop-color="#133b2a"/>
+    </radialGradient>
+    <linearGradient id="panda-white" x1="22%" y1="12%" x2="84%" y2="94%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#f2eee4"/>
+      <stop offset="100%" stop-color="#d2cabd"/>
+    </linearGradient>
+    <linearGradient id="panda-dark" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#3e4657"/>
+      <stop offset="55%" stop-color="#232833"/>
+      <stop offset="100%" stop-color="#141720"/>
+    </linearGradient>
+    <linearGradient id="panda-iris" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#4d2f18"/>
+      <stop offset="55%" stop-color="#965e32"/>
+      <stop offset="100%" stop-color="#dea166"/>
+    </linearGradient>
+    <clipPath id="panda-head-clip">
+      <path d="M128 66 C168 66 194 92 196 129 L202 138 L195 145 C192 176 165 195 128 195 C91 195 64 176 61 145 L54 138 L60 129 C62 92 88 66 128 66 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond bambou épuré -->
+  <rect width="256" height="256" fill="url(#panda-bg)"/>
+  <circle cx="128" cy="128" r="90" fill="#b2f5ce" opacity="0.1"/>
+  <g fill="#113626" opacity="0.34">
+    <rect x="34" y="18" width="12" height="222" rx="4"/>
+    <rect x="210" y="28" width="12" height="212" rx="4"/>
+    <path d="M46 86 Q68 72 78 80 Q64 92 46 90 Z"/>
+    <path d="M210 102 Q188 88 178 96 Q192 108 210 106 Z"/>
+  </g>
+
+  <!-- Épaules noires + plastron blanc avec ombre de tête -->
+  <path d="M52 256 C58 208 82 186 128 186 C174 186 198 208 204 256 Z" fill="url(#panda-dark)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M96 191 C102 222 112 242 128 256 C144 242 154 222 160 191 Z" fill="url(#panda-white)"/>
+  <path d="M138 192 L160 191 C154 222 144 242 128 256 C138 238 142 214 138 192 Z" fill="#c7bfb0" opacity="0.6"/>
+  <!-- Ombre portée sous le menton -->
+  <path d="M98 191 Q128 212 158 191 L156 206 Q128 222 100 206 Z" fill="#7d8491" opacity="0.35"/>
+
+  <!-- Oreilles rondes -->
+  <circle cx="77" cy="76" r="24" fill="url(#panda-dark)" stroke="#161a23" stroke-width="4.5"/>
+  <path d="M62 67 C67 59 77 56 85 59" fill="none" stroke="#5f6b82" stroke-width="3.6" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="179" cy="76" r="24" fill="#1c202a" stroke="#161a23" stroke-width="4.5"/>
+
+  <!-- Tête avec joues douces -->
+  <path d="M128 66 C168 66 194 92 196 129 L202 138 L195 145 C192 176 165 195 128 195 C91 195 64 176 61 145 L54 138 L60 129 C62 92 88 66 128 66 Z" fill="url(#panda-white)"/>
+
+  <g clip-path="url(#panda-head-clip)">
+    <!-- Ombre sculptée droite -->
+    <path d="M168 70 C198 92 206 142 188 178 C170 194 146 198 128 198 L128 182 C158 176 178 152 180 120 C180 96 175 80 168 70 Z" fill="#c4bcb0" opacity="0.68"/>
+    <!-- Taches oculaires iconiques inclinées -->
+    <ellipse cx="95" cy="127" rx="22" ry="26" transform="rotate(-16 95 127)" fill="url(#panda-dark)"/>
+    <ellipse cx="161" cy="127" rx="22" ry="26" transform="rotate(16 161 127)" fill="url(#panda-dark)"/>
+    <!-- Joues rosées douces -->
+    <ellipse cx="78" cy="158" rx="11.5" ry="6.5" fill="#f29999" opacity="0.48"/>
+    <ellipse cx="178" cy="158" rx="11.5" ry="6.5" fill="#f29999" opacity="0.4"/>
+  </g>
+
+  <path d="M128 66 C168 66 194 92 196 129 L202 138 L195 145 C192 176 165 195 128 195 C91 195 64 176 61 145 L54 138 L60 129 C62 92 88 66 128 66 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M120 66 C123 57 129 56 132 65 C136 59 141 61 140 67" fill="#ffffff" stroke="#161a23" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Yeux noisette chaleureux -->
+  <g>
+    <circle cx="98.5" cy="125" r="12.5" fill="#fffdf8" stroke="#141720" stroke-width="2.6"/>
+    <circle cx="99.5" cy="125.5" r="8.8" fill="url(#panda-iris)"/>
+    <circle cx="99.5" cy="125.5" r="5" fill="#13161f"/>
+    <circle cx="95.5" cy="121" r="3.6" fill="#ffffff"/>
+    <circle cx="103.5" cy="129.5" r="1.6" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <circle cx="157.5" cy="125" r="12.5" fill="#fffdf8" stroke="#141720" stroke-width="2.6"/>
+    <circle cx="156.5" cy="125.5" r="8.8" fill="url(#panda-iris)"/>
+    <circle cx="156.5" cy="125.5" r="5" fill="#13161f"/>
+    <circle cx="152.5" cy="121" r="3.6" fill="#ffffff"/>
+    <circle cx="160.5" cy="129.5" r="1.6" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Museau bombé & truffe -->
+  <ellipse cx="128" cy="158" rx="26" ry="18" fill="#ffffff" opacity="0.65"/>
+  <path d="M115 150 C115 144 141 144 141 150 C141 157 134 162 128 162 C122 162 115 157 115 150 Z" fill="#1c2029"/>
+  <ellipse cx="124" cy="148.5" rx="4.4" ry="2" fill="#ffffff" opacity="0.48"/>
+  <path d="M128 162 L128 170 M114 170 C119 177 126 175 128 170 C130 175 137 177 142 170" fill="none" stroke="#161a23" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Brin de bambou tenu au coin du sourire -->
+  <path d="M142 171 L168 183" stroke="#3c8a4b" stroke-width="4" stroke-linecap="round"/>
+  <path d="M164 181 C172 173 184 174 186 181 C178 187 169 187 164 181 Z" fill="#63c76a" stroke="#161a23" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

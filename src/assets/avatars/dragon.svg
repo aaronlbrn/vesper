@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="dragon-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#8c392b"/>
+      <stop offset="56%" stop-color="#541e1a"/>
+      <stop offset="100%" stop-color="#240b0e"/>
+    </radialGradient>
+    <linearGradient id="dragon-scale" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#38b384"/>
+      <stop offset="54%" stop-color="#1e7d5d"/>
+      <stop offset="100%" stop-color="#0f4737"/>
+    </linearGradient>
+    <linearGradient id="dragon-scale-hi" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#52cc9c"/>
+      <stop offset="100%" stop-color="#218563"/>
+    </linearGradient>
+    <linearGradient id="dragon-gold" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#fce37e"/>
+      <stop offset="55%" stop-color="#e3ad3b"/>
+      <stop offset="100%" stop-color="#a36c16"/>
+    </linearGradient>
+    <linearGradient id="dragon-horn" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#faf0da"/>
+      <stop offset="60%" stop-color="#d6be92"/>
+      <stop offset="100%" stop-color="#8f754d"/>
+    </linearGradient>
+    <linearGradient id="dragon-iris" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#c93514"/>
+      <stop offset="50%" stop-color="#fa9120"/>
+      <stop offset="100%" stop-color="#ffef82"/>
+    </linearGradient>
+    <clipPath id="dragon-head-clip">
+      <path d="M128 66 L160 76 L186 108 L182 144 L164 168 C154 184 142 192 128 192 C114 192 102 184 92 168 L74 144 L70 108 L96 76 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond volcanique braise -->
+  <rect width="256" height="256" fill="url(#dragon-bg)"/>
+  <circle cx="128" cy="126" r="88" fill="#ff9a59" opacity="0.1"/>
+  <circle cx="54" cy="72" r="3" fill="#ffc261" opacity="0.7"/>
+  <circle cx="202" cy="82" r="2.5" fill="#ff944d" opacity="0.6"/>
+  <circle cx="192" cy="48" r="2" fill="#ffe180" opacity="0.6"/>
+
+  <!-- Buste & épaules écailleuses -->
+  <path d="M52 256 C58 208 84 184 128 184 C172 184 198 208 204 256 Z" fill="url(#dragon-scale)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Plaques ventrales dorées -->
+  <path d="M96 186 L160 186 L166 256 L90 256 Z" fill="url(#dragon-gold)" stroke="#161a23" stroke-width="3.6"/>
+  <path d="M94 210 Q128 219 162 210 M92 232 Q128 241 164 232" fill="none" stroke="#8a5712" stroke-width="3" stroke-linecap="round"/>
+  <!-- Ombre portée sous le menton -->
+  <path d="M98 186 Q128 206 158 186 L156 200 Q128 214 100 200 Z" fill="#6e410d" opacity="0.38"/>
+
+  <!-- Crêtes latérales (oreilles de dragon) -->
+  <path d="M74 114 L42 94 L54 122 L40 138 L70 144 Z" fill="url(#dragon-gold)" stroke="#161a23" stroke-width="4.2" stroke-linejoin="round"/>
+  <path d="M182 114 L214 94 L202 122 L216 138 L186 144 Z" fill="#c48e29" stroke="#161a23" stroke-width="4.2" stroke-linejoin="round"/>
+
+  <!-- Cornes nobles recourbées -->
+  <path d="M94 82 C76 62 70 40 84 26 C94 36 106 54 114 72 Z" fill="url(#dragon-horn)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M82 52 C88 47 95 47 100 50 M88 64 C95 60 102 60 107 63" fill="none" stroke="#8a7048" stroke-width="2.6" stroke-linecap="round"/>
+
+  <path d="M162 82 C180 62 186 40 172 26 C162 36 150 54 142 72 Z" fill="#bda477" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M174 52 C168 47 161 47 156 50 M168 64 C161 60 154 60 149 63" fill="none" stroke="#755d3a" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- Crête dorée centrale -->
+  <path d="M119 72 L128 44 L137 72 Z" fill="url(#dragon-gold)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+
+  <!-- Tête de dragon facettée et puissante -->
+  <path d="M128 66 L160 76 L186 108 L182 144 L164 168 C154 184 142 192 128 192 C114 192 102 184 92 168 L74 144 L70 108 L96 76 Z" fill="url(#dragon-scale)"/>
+
+  <g clip-path="url(#dragon-head-clip)">
+    <!-- Plan frontal lumineux haut-gauche -->
+    <path d="M74 106 L98 76 L128 68 L128 130 L80 132 Z" fill="#5fd6a6" opacity="0.32"/>
+    <!-- Écailles frontales en chevron -->
+    <path d="M114 88 L128 98 L142 88 M112 104 L128 114 L144 104" fill="none" stroke="#12543e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.65"/>
+    <!-- Ombre côté droit -->
+    <path d="M156 72 L190 106 L186 152 L162 184 L128 194 L128 176 C152 170 168 148 170 118 C170 98 164 82 156 72 Z" fill="#0b3629" opacity="0.54"/>
+    <!-- Mâchoire inférieure dorée -->
+    <path d="M88 164 C106 172 150 172 168 164 L162 194 L94 194 Z" fill="url(#dragon-gold)"/>
+  </g>
+
+  <path d="M128 66 L160 76 L186 108 L182 144 L164 168 C154 184 142 192 128 192 C114 192 102 184 92 168 L74 144 L70 108 L96 76 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Arcades sourcilières sculptées et fières -->
+  <path d="M70 106 C88 100 108 106 120 120" fill="none" stroke="#124736" stroke-width="7" stroke-linecap="round"/>
+  <path d="M186 106 C168 100 148 106 136 120" fill="none" stroke="#0b3327" stroke-width="7" stroke-linecap="round"/>
+  <path d="M76 104 C90 101 104 105 114 114" fill="none" stroke="#75e6b8" stroke-width="2.4" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- Yeux de dragon ardents -->
+  <g>
+    <path d="M80 118 C92 110 110 114 116 127 C108 138 87 137 80 118 Z" fill="#fffdf6" stroke="#161a23" stroke-width="3.4" stroke-linejoin="round"/>
+    <circle cx="100" cy="125" r="9.2" fill="url(#dragon-iris)"/>
+    <ellipse cx="100" cy="125" rx="3.2" ry="7.6" fill="#14161e"/>
+    <circle cx="96" cy="120.5" r="3.2" fill="#ffffff"/>
+    <circle cx="104" cy="129.5" r="1.5" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <path d="M176 118 C164 110 146 114 140 127 C148 138 169 137 176 118 Z" fill="#fffdf6" stroke="#161a23" stroke-width="3.4" stroke-linejoin="round"/>
+    <circle cx="156" cy="125" r="9.2" fill="url(#dragon-iris)"/>
+    <ellipse cx="156" cy="125" rx="3.2" ry="7.6" fill="#14161e"/>
+    <circle cx="152" cy="120.5" r="3.2" fill="#ffffff"/>
+    <circle cx="160" cy="129.5" r="1.5" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Museau large reptilien + narines + crocs -->
+  <path d="M90 154 C96 140 112 136 128 136 C144 136 160 140 166 154 C170 164 158 174 128 174 C98 174 86 164 90 154 Z" fill="url(#dragon-scale-hi)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M128 137 C144 137 159 141 165 154 C168 163 156 172 128 172 Z" fill="#155c45" opacity="0.35"/>
+  <ellipse cx="111" cy="153" rx="4.6" ry="3" transform="rotate(-24 111 153)" fill="#161a23"/>
+  <ellipse cx="145" cy="153" rx="4.6" ry="3" transform="rotate(24 145 153)" fill="#161a23"/>
+  <!-- Petit reflet de braise sur le museau -->
+  <path d="M102 145 C109 140 119 139 128 139" fill="none" stroke="#8df0c5" stroke-width="2.6" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- Crocs blancs fiers -->
+  <path d="M100 170 L106 183 L112 172 Z" fill="#fffdf6" stroke="#161a23" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M156 170 L150 183 L144 172 Z" fill="#fffdf6" stroke="#161a23" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

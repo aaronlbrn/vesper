@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="pingouin-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#6894d6"/>
+      <stop offset="58%" stop-color="#3c609c"/>
+      <stop offset="100%" stop-color="#1d335c"/>
+    </radialGradient>
+    <linearGradient id="pingouin-dark" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#3a475e"/>
+      <stop offset="54%" stop-color="#212938"/>
+      <stop offset="100%" stop-color="#121721"/>
+    </linearGradient>
+    <linearGradient id="pingouin-white" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#e8eff7"/>
+      <stop offset="100%" stop-color="#bdd0e3"/>
+    </linearGradient>
+    <linearGradient id="pingouin-beak" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffad45"/>
+      <stop offset="55%" stop-color="#eb751c"/>
+      <stop offset="100%" stop-color="#b3470a"/>
+    </linearGradient>
+    <linearGradient id="pingouin-scarf" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#48c99f"/>
+      <stop offset="58%" stop-color="#239474"/>
+      <stop offset="100%" stop-color="#115946"/>
+    </linearGradient>
+    <clipPath id="pingouin-body-clip">
+      <path d="M128 54 C166 54 190 82 190 126 C190 148 184 166 178 176 C194 196 202 224 204 256 L52 256 C54 224 62 196 78 176 C72 166 66 148 66 126 C66 82 90 54 128 54 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond givré pervenche -->
+  <rect width="256" height="256" fill="url(#pingouin-bg)"/>
+  <circle cx="128" cy="126" r="90" fill="#d9eeff" opacity="0.14"/>
+  <circle cx="52" cy="68" r="4" fill="#ffffff" opacity="0.52"/>
+  <circle cx="204" cy="82" r="3.5" fill="#ffffff" opacity="0.48"/>
+  <circle cx="188" cy="50" r="2.2" fill="#ffffff" opacity="0.42"/>
+  <circle cx="64" cy="106" r="2.5" fill="#ffffff" opacity="0.38"/>
+
+  <!-- Houppe de plumes au sommet -->
+  <path d="M118 56 C116 42 124 34 130 46 C135 36 144 40 140 56" fill="#2e3a4f" stroke="#161a23" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Silhouette sculptée de manchot (tête ronde + cou doux + épaules) -->
+  <path d="M128 54 C166 54 190 82 190 126 C190 148 184 166 178 176 C194 196 202 224 204 256 L52 256 C54 224 62 196 78 176 C72 166 66 148 66 126 C66 82 90 54 128 54 Z" fill="url(#pingouin-dark)"/>
+
+  <g clip-path="url(#pingouin-body-clip)">
+    <!-- Reflet satiné glacé haut-gauche -->
+    <path d="M74 82 C90 60 114 54 136 58 C110 66 88 86 78 116 C70 102 70 90 74 82 Z" fill="#687fa3" opacity="0.58"/>
+    <!-- Masque blanc en cœur + ventre neigeux -->
+    <path d="M128 106 C140 86 170 86 178 116 C184 138 176 164 164 176 C178 198 182 228 182 256 L74 256 C74 228 78 198 92 176 C80 164 72 138 78 116 C86 86 116 86 128 106 Z" fill="url(#pingouin-white)"/>
+    <!-- Touches dorées sur les joues façon manchot empereur -->
+    <ellipse cx="84" cy="144" rx="10" ry="14" transform="rotate(-14 84 144)" fill="#ffd173" opacity="0.58"/>
+    <ellipse cx="172" cy="144" rx="10" ry="14" transform="rotate(14 172 144)" fill="#ebb552" opacity="0.5"/>
+    <!-- Ombre côté droit -->
+    <path d="M168 62 C198 88 206 162 206 256 L156 256 C168 212 174 162 174 116 C174 90 172 72 168 62 Z" fill="#0f1420" opacity="0.28"/>
+    <!-- Ailerons repliés intégrés au buste -->
+    <path d="M54 196 C68 202 76 226 74 256 L46 256 Z" fill="#2c374c" stroke="#161a23" stroke-width="3.6"/>
+    <path d="M202 196 C188 202 180 226 182 256 L210 256 Z" fill="#171d29" stroke="#161a23" stroke-width="3.6"/>
+  </g>
+
+  <path d="M128 54 C166 54 190 82 190 126 C190 148 184 166 178 176 C194 196 202 224 204 256 L52 256 C54 224 62 196 78 176 C72 166 66 148 66 126 C66 82 90 54 128 54 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Écharpe menthe-émeraude bien nouée -->
+  <path d="M74 174 C98 192 158 192 182 174 C184 192 168 208 128 209 C88 208 72 192 74 174 Z" fill="url(#pingouin-scarf)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M90 194 L112 198 L104 244 L78 240 Z" fill="url(#pingouin-scarf)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M85 215 L108 218 M82 227 L106 230" stroke="#fff0b8" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Yeux vifs et joyeux -->
+  <g>
+    <circle cx="99" cy="125" r="12.5" fill="#171b24"/>
+    <circle cx="99.5" cy="125.5" r="8.6" fill="#2d4970"/>
+    <circle cx="99.5" cy="125.5" r="5.2" fill="#11141c"/>
+    <circle cx="95.5" cy="121" r="4" fill="#ffffff"/>
+    <circle cx="103" cy="129.5" r="1.8" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <circle cx="157" cy="125" r="12.5" fill="#171b24"/>
+    <circle cx="156.5" cy="125.5" r="8.6" fill="#2d4970"/>
+    <circle cx="156.5" cy="125.5" r="5.2" fill="#11141c"/>
+    <circle cx="152.5" cy="121" r="4" fill="#ffffff"/>
+    <circle cx="160" cy="129.5" r="1.8" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Bec mandarine sculpté -->
+  <path d="M107 142 C116 134 140 134 149 142 C146 156 137 165 128 166 C119 165 110 156 107 142 Z" fill="url(#pingouin-beak)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M109 144 C119 152 137 152 147 144" fill="none" stroke="#8c3207" stroke-width="2.6" stroke-linecap="round"/>
+  <ellipse cx="122" cy="141" rx="7" ry="2.6" fill="#ffe1a8" opacity="0.75"/>
+</svg>

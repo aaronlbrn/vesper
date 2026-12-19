@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="renard-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#226b67"/>
+      <stop offset="58%" stop-color="#144848"/>
+      <stop offset="100%" stop-color="#0a272b"/>
+    </radialGradient>
+    <linearGradient id="renard-fur" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#fa8c3e"/>
+      <stop offset="52%" stop-color="#e35f24"/>
+      <stop offset="100%" stop-color="#b33912"/>
+    </linearGradient>
+    <linearGradient id="renard-fur-dark" x1="15%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#c94a1c"/>
+      <stop offset="100%" stop-color="#87290d"/>
+    </linearGradient>
+    <linearGradient id="renard-cream" x1="25%" y1="10%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#fff9ed"/>
+      <stop offset="65%" stop-color="#f2dec0"/>
+      <stop offset="100%" stop-color="#d4b78e"/>
+    </linearGradient>
+    <linearGradient id="renard-ear-in" x1="30%" y1="10%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#f7dac0"/>
+      <stop offset="100%" stop-color="#cc8d6c"/>
+    </linearGradient>
+    <linearGradient id="renard-iris" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#196346"/>
+      <stop offset="52%" stop-color="#33b57a"/>
+      <stop offset="100%" stop-color="#8cf7bd"/>
+    </linearGradient>
+    <clipPath id="renard-head-clip">
+      <path d="M128 68 C160 68 182 88 189 120 L198 131 L190 139 C197 148 194 160 182 167 L170 171 L172 178 C158 187 143 193 128 193 C113 193 98 187 84 178 L86 171 L74 167 C62 160 59 148 66 139 L58 131 L67 120 C74 88 96 68 128 68 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond forêt boréale -->
+  <rect width="256" height="256" fill="url(#renard-bg)"/>
+  <circle cx="128" cy="126" r="90" fill="#6ee0c4" opacity="0.09"/>
+  <path d="M0 198 Q128 170 256 202 L256 256 L0 256 Z" fill="#071b1e" opacity="0.45"/>
+
+  <!-- Buste & Épaules avec fourrure fluide -->
+  <path d="M54 256 C60 212 84 186 128 186 C172 186 196 212 202 256 Z" fill="url(#renard-fur)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M142 188 C174 192 194 214 200 256 L156 256 C158 230 152 206 142 188 Z" fill="url(#renard-fur-dark)" opacity="0.65"/>
+  <!-- Plastron crème touffu relié au menton -->
+  <path d="M94 188 C96 214 106 238 128 250 C150 238 160 214 162 188 Z" fill="url(#renard-cream)" stroke="#161a23" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M136 189 L162 188 C160 214 150 238 128 250 C138 232 142 210 136 189 Z" fill="#cfb28a" opacity="0.55"/>
+  <!-- Ombre portée de la tête sur le cou -->
+  <path d="M96 188 C112 202 144 202 160 188 L158 202 C142 212 114 212 98 202 Z" fill="#8f5d38" opacity="0.32"/>
+
+  <!-- Oreilles grandes et alertes -->
+  <path d="M72 110 C62 82 63 50 75 34 C94 42 110 60 118 80 Z" fill="url(#renard-fur)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M75 34 C69 47 67 62 69 76 C78 67 88 61 98 58 C90 47 82 39 75 34 Z" fill="#251f26"/>
+  <path d="M78 98 C75 81 76 63 82 52 C93 60 103 73 108 86 Z" fill="url(#renard-ear-in)"/>
+  <path d="M78 94 C85 88 94 86 102 88" fill="none" stroke="#fff7eb" stroke-width="4.2" stroke-linecap="round"/>
+
+  <path d="M184 110 C194 82 193 50 181 34 C162 42 146 60 138 80 Z" fill="url(#renard-fur-dark)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M181 34 C187 47 189 62 187 76 C178 67 168 61 158 58 C166 47 174 39 181 34 Z" fill="#1e1820"/>
+  <path d="M178 98 C181 81 180 63 174 52 C163 60 153 73 148 86 Z" fill="#c28263"/>
+  <path d="M178 94 C171 88 162 86 154 88" fill="none" stroke="#e8ccb3" stroke-width="3.6" stroke-linecap="round"/>
+
+  <!-- Tête avec touffes de joues intégrées au tracé exact -->
+  <path d="M128 68 C160 68 182 88 189 120 L198 131 L190 139 C197 148 194 160 182 167 L170 171 L172 178 C158 187 143 193 128 193 C113 193 98 187 84 178 L86 171 L74 167 C62 160 59 148 66 139 L58 131 L67 120 C74 88 96 68 128 68 Z" fill="url(#renard-fur)"/>
+
+  <g clip-path="url(#renard-head-clip)">
+    <!-- Lumière dorée haut-gauche -->
+    <path d="M80 82 C98 70 122 69 138 75 C118 81 96 94 80 114 C72 102 74 90 80 82 Z" fill="#ffb875" opacity="0.58"/>
+    <!-- Ombre côté droit -->
+    <path d="M164 72 C194 86 204 128 196 168 C180 184 152 195 128 195 L128 180 C158 172 176 148 178 116 C178 94 172 80 164 72 Z" fill="#942d0d" opacity="0.46"/>
+    <!-- Masque crème des joues et du menton -->
+    <path d="M52 138 C70 131 92 136 106 149 C114 156 121 161 128 161 C135 161 142 156 150 149 C164 136 186 131 204 138 L204 202 L52 202 Z" fill="url(#renard-cream)"/>
+    <!-- Ombre douce sur la joue crème droite -->
+    <path d="M150 149 C164 136 186 131 204 138 L204 198 L128 198 L128 182 C154 178 172 164 180 149 C170 145 159 146 150 149 Z" fill="#c9a980" opacity="0.55"/>
+    <!-- Pont nasal orangé sculptural -->
+    <path d="M113 130 C118 114 122 104 128 102 C134 104 138 114 143 130 C139 146 135 156 128 158 C121 156 117 146 113 130 Z" fill="#e8672a" opacity="0.42"/>
+    <path d="M123 108 C121 122 121 136 123 148" fill="none" stroke="#ffba7a" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  </g>
+
+  <!-- Contour exact de la tête + mèche frontale -->
+  <path d="M128 68 C160 68 182 88 189 120 L198 131 L190 139 C197 148 194 160 182 167 L170 171 L172 178 C158 187 143 193 128 193 C113 193 98 187 84 178 L86 171 L74 167 C62 160 59 148 66 139 L58 131 L67 120 C74 88 96 68 128 68 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M117 69 C121 58 128 55 131 66 C135 59 141 60 140 69" fill="#f5833b" stroke="#161a23" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Sourcils rusés -->
+  <path d="M82 108 C92 101 104 102 113 109" fill="none" stroke="#361d17" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M174 108 C164 101 152 102 143 109" fill="none" stroke="#291511" stroke-width="4.2" stroke-linecap="round"/>
+
+  <!-- Yeux en amande émeraude très expressifs -->
+  <g>
+    <path d="M84 126 C88 111 108 111 114 126 C110 141 89 141 84 126 Z" fill="#fffaf2" stroke="#161a23" stroke-width="3.5" stroke-linejoin="round"/>
+    <ellipse cx="100" cy="126.5" rx="9.5" ry="11" fill="url(#renard-iris)"/>
+    <ellipse cx="100.5" cy="126.5" rx="4.2" ry="7.2" fill="#131720"/>
+    <path d="M82 123 C88 110 108 110 115 123" fill="none" stroke="#161a23" stroke-width="4.4" stroke-linecap="round"/>
+    <circle cx="96" cy="121.5" r="3.6" fill="#ffffff"/>
+    <circle cx="104.5" cy="131.5" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <path d="M142 126 C148 111 168 111 172 126 C167 141 146 141 142 126 Z" fill="#fffaf2" stroke="#161a23" stroke-width="3.5" stroke-linejoin="round"/>
+    <ellipse cx="156" cy="126.5" rx="9.5" ry="11" fill="url(#renard-iris)"/>
+    <ellipse cx="155.5" cy="126.5" rx="4.2" ry="7.2" fill="#131720"/>
+    <path d="M141 123 C148 110 168 110 174 123" fill="none" stroke="#161a23" stroke-width="4.4" stroke-linecap="round"/>
+    <circle cx="151.5" cy="121.5" r="3.6" fill="#ffffff"/>
+    <circle cx="160" cy="131.5" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Truffe sculptée & sourire malicieux -->
+  <path d="M114 155 C114 148 142 148 142 155 C142 163 134 169 128 169 C122 169 114 163 114 155 Z" fill="#1b1f29"/>
+  <ellipse cx="123" cy="153.5" rx="4.6" ry="2.2" fill="#ffffff" opacity="0.48"/>
+  <path d="M128 168 L128 175 M113 174 C119 181 126 179 128 175 C130 179 137 181 143 174" fill="none" stroke="#161a23" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="95" cy="160" r="1.8" fill="#a88460"/>
+  <circle cx="102" cy="166" r="1.8" fill="#a88460"/>
+  <circle cx="161" cy="160" r="1.8" fill="#a88460"/>
+  <circle cx="154" cy="166" r="1.8" fill="#a88460"/>
+</svg>

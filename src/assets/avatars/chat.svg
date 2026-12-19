@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="chat-bg" cx="32%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#d4614a"/>
+      <stop offset="58%" stop-color="#a33c2e"/>
+      <stop offset="100%" stop-color="#5e1e1a"/>
+    </radialGradient>
+    <linearGradient id="chat-fur" x1="20%" y1="12%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#4c5569"/>
+      <stop offset="55%" stop-color="#313746"/>
+      <stop offset="100%" stop-color="#1c202b"/>
+    </linearGradient>
+    <linearGradient id="chat-cream" x1="25%" y1="10%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#fffaf2"/>
+      <stop offset="65%" stop-color="#efe3d2"/>
+      <stop offset="100%" stop-color="#cfbda3"/>
+    </linearGradient>
+    <linearGradient id="chat-iris" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#c97214"/>
+      <stop offset="55%" stop-color="#f2aa2c"/>
+      <stop offset="100%" stop-color="#ffe680"/>
+    </linearGradient>
+    <linearGradient id="chat-ear-in" x1="20%" y1="10%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#f5b8ac"/>
+      <stop offset="100%" stop-color="#bf746b"/>
+    </linearGradient>
+    <clipPath id="chat-head-clip">
+      <path d="M128 70 C164 70 190 95 192 130 L200 139 L191 146 C188 177 162 196 128 196 C94 196 68 177 65 146 L56 139 L64 130 C66 95 92 70 128 70 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond terre cuite chaleureux -->
+  <rect width="256" height="256" fill="url(#chat-bg)"/>
+  <circle cx="128" cy="128" r="90" fill="#ffd9a8" opacity="0.1"/>
+  <path d="M0 198 Q128 172 256 202 L256 256 L0 256 Z" fill="#3b1211" opacity="0.4"/>
+
+  <!-- Buste -->
+  <path d="M60 256 C66 212 88 191 128 191 C168 191 190 212 196 256 Z" fill="url(#chat-fur)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M100 194 C102 222 112 242 128 252 C144 242 154 222 156 194 Z" fill="url(#chat-cream)"/>
+  <path d="M134 195 L156 194 C154 222 144 242 128 252 C137 235 140 215 134 195 Z" fill="#c7b297" opacity="0.55"/>
+
+  <!-- Collier corail & grelot or -->
+  <path d="M87 190 C104 205 152 205 169 190 C167 202 158 212 128 213 C98 212 89 202 87 190 Z" fill="#e65345" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <circle cx="128" cy="217" r="10.5" fill="#f7c143" stroke="#161a23" stroke-width="3.5"/>
+  <circle cx="124.5" cy="213.5" r="3.2" fill="#fff5bd" opacity="0.85"/>
+  <line x1="122" y1="221" x2="134" y2="221" stroke="#996312" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!-- Oreilles félines avec petites touffes -->
+  <path d="M69 112 C62 84 64 52 77 38 C96 46 110 63 117 80 Z" fill="url(#chat-fur)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M77 98 C74 81 75 64 82 54 C94 61 103 72 108 85 Z" fill="url(#chat-ear-in)"/>
+  <path d="M75 93 C83 89 92 88 101 90" fill="none" stroke="#fff2eb" stroke-width="3.8" stroke-linecap="round"/>
+
+  <path d="M187 112 C194 84 192 52 179 38 C160 46 146 63 139 80 Z" fill="#232835" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M179 98 C182 81 181 64 174 54 C162 61 153 72 148 85 Z" fill="#b8736a"/>
+  <path d="M181 93 C173 89 164 88 155 90" fill="none" stroke="#e8c3ba" stroke-width="3.4" stroke-linecap="round"/>
+
+  <!-- Tête avec joues touffues exactes -->
+  <path d="M128 70 C164 70 190 95 192 130 L200 139 L191 146 C188 177 162 196 128 196 C94 196 68 177 65 146 L56 139 L64 130 C66 95 92 70 128 70 Z" fill="url(#chat-fur)"/>
+
+  <g clip-path="url(#chat-head-clip)">
+    <path d="M74 90 C90 73 118 69 138 75 C115 81 92 95 76 120 C68 108 69 98 74 90 Z" fill="#707d99" opacity="0.48"/>
+    <path d="M128 70 L128 95 M116 72 L120 93 M140 72 L136 93" stroke="#1a1e28" stroke-width="4.4" stroke-linecap="round" opacity="0.6"/>
+    <path d="M168 76 C196 96 202 144 186 178 C170 194 146 198 128 198 L128 184 C158 176 176 150 176 120 C176 98 173 85 168 76 Z" fill="#131720" opacity="0.5"/>
+    <!-- Masque blanc tuxedo -->
+    <path d="M128 133 C136 133 141 141 147 148 C159 151 175 155 188 165 C176 186 153 198 128 198 C103 198 80 186 68 165 C81 155 97 151 109 148 C115 141 120 133 128 133 Z" fill="url(#chat-cream)"/>
+    <path d="M147 148 C159 151 175 155 188 165 C176 186 153 198 128 198 L128 184 C148 183 163 174 170 161 C163 156 155 152 147 148 Z" fill="#cbb69d" opacity="0.58"/>
+  </g>
+
+  <path d="M128 70 C164 70 190 95 192 130 L200 139 L191 146 C188 177 162 196 128 196 C94 196 68 177 65 146 L56 139 L64 130 C66 95 92 70 128 70 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Yeux félins or-ambre -->
+  <g>
+    <path d="M82 126 C86 111 108 110 114 125 C111 140 88 141 82 126 Z" fill="#fffdf7" stroke="#161a23" stroke-width="3.5" stroke-linejoin="round"/>
+    <ellipse cx="99" cy="126" rx="10.5" ry="12" fill="url(#chat-iris)"/>
+    <ellipse cx="99" cy="126" rx="3.8" ry="8.5" fill="#13161e"/>
+    <path d="M80 123 C86 110 108 110 116 123" fill="none" stroke="#161a23" stroke-width="4.2" stroke-linecap="round"/>
+    <circle cx="94.5" cy="121" r="3.6" fill="#ffffff"/>
+    <circle cx="104" cy="131" r="1.6" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <path d="M142 125 C148 110 170 111 174 126 C168 141 145 140 142 125 Z" fill="#fffdf7" stroke="#161a23" stroke-width="3.5" stroke-linejoin="round"/>
+    <ellipse cx="157" cy="126" rx="10.5" ry="12" fill="url(#chat-iris)"/>
+    <ellipse cx="157" cy="126" rx="3.8" ry="8.5" fill="#13161e"/>
+    <path d="M140 123 C148 110 170 110 176 123" fill="none" stroke="#161a23" stroke-width="4.2" stroke-linecap="round"/>
+    <circle cx="152.5" cy="121" r="3.6" fill="#ffffff"/>
+    <circle cx="162" cy="131" r="1.6" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Nez rose & sourire complice -->
+  <path d="M119 149 C119 144 137 144 137 149 C137 154 132 159 128 159 C124 159 119 154 119 149 Z" fill="#ed8a8a" stroke="#161a23" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="125" cy="148" rx="3.2" ry="1.5" fill="#ffe0e0" opacity="0.85"/>
+  <path d="M128 159 L128 167 M114 166 C118 174 126 173 128 167 C130 173 138 174 142 166" fill="none" stroke="#161a23" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Moustaches fines -->
+  <g stroke="#161a23" stroke-width="2.8" stroke-linecap="round">
+    <path d="M84 157 L52 152"/>
+    <path d="M83 165 L54 168"/>
+    <path d="M172 157 L204 152"/>
+    <path d="M173 165 L202 168"/>
+  </g>
+</svg>

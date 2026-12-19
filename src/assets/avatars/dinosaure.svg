@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="dinosaure-bg" cx="35%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#eb7d4f"/>
+      <stop offset="58%" stop-color="#b54c28"/>
+      <stop offset="100%" stop-color="#662411"/>
+    </radialGradient>
+    <linearGradient id="dinosaure-skin" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#4bc2b3"/>
+      <stop offset="54%" stop-color="#298c84"/>
+      <stop offset="100%" stop-color="#155755"/>
+    </linearGradient>
+    <linearGradient id="dinosaure-frill" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#3ca89d"/>
+      <stop offset="58%" stop-color="#227570"/>
+      <stop offset="100%" stop-color="#124747"/>
+    </linearGradient>
+    <linearGradient id="dinosaure-belly" x1="25%" y1="10%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#fff4d6"/>
+      <stop offset="65%" stop-color="#e8d1a0"/>
+      <stop offset="100%" stop-color="#c2a670"/>
+    </linearGradient>
+    <linearGradient id="dinosaure-horn" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#fff9eb"/>
+      <stop offset="58%" stop-color="#e8d7b0"/>
+      <stop offset="100%" stop-color="#b0996d"/>
+    </linearGradient>
+    <linearGradient id="dinosaure-iris" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#c97614"/>
+      <stop offset="52%" stop-color="#f7c23b"/>
+      <stop offset="100%" stop-color="#fff2a0"/>
+    </linearGradient>
+    <clipPath id="dinosaure-frill-clip">
+      <path d="M128 36 C168 36 202 64 208 106 C210 126 202 146 186 156 L70 156 C54 146 46 126 48 106 C54 64 88 36 128 36 Z"/>
+    </clipPath>
+    <clipPath id="dinosaure-head-clip">
+      <path d="M128 74 C162 74 184 96 184 132 C184 166 160 194 128 194 C96 194 72 166 72 132 C72 96 94 74 128 74 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond crépuscule préhistorique abricot -->
+  <rect width="256" height="256" fill="url(#dinosaure-bg)"/>
+  <circle cx="128" cy="126" r="92" fill="#ffe0b8" opacity="0.14"/>
+  <path d="M0 202 Q128 176 256 206 L256 256 L0 256 Z" fill="#45170b" opacity="0.42"/>
+
+  <!-- Épaules robustes de Tricératops -->
+  <path d="M52 256 C58 208 82 184 128 184 C174 184 198 208 204 256 Z" fill="url(#dinosaure-skin)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M94 188 L162 188 L168 256 L88 256 Z" fill="url(#dinosaure-belly)" stroke="#161a23" stroke-width="3.6"/>
+  <path d="M92 212 Q128 221 164 212 M90 234 Q128 243 166 234" fill="none" stroke="#ad915e" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Pointes osseuses autour de la grande collerette (dans le cercle inscrit) -->
+  <g fill="url(#dinosaure-horn)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round">
+    <path d="M119 42 L128 24 L137 42 Z"/>
+    <path d="M84 52 L82 32 L100 44 Z"/>
+    <path d="M172 52 L174 32 L156 44 Z"/>
+    <path d="M56 76 L46 60 L68 64 Z"/>
+    <path d="M200 76 L210 60 L188 64 Z"/>
+    <path d="M48 112 L34 104 L52 94 Z"/>
+    <path d="M208 112 L222 104 L204 94 Z"/>
+  </g>
+
+  <!-- Grande collerette sculptée de Tricératops -->
+  <path d="M128 36 C168 36 202 64 208 106 C210 126 202 146 186 156 L70 156 C54 146 46 126 48 106 C54 64 88 36 128 36 Z" fill="url(#dinosaure-frill)"/>
+
+  <g clip-path="url(#dinosaure-frill-clip)">
+    <!-- Lumière haut-gauche sur la collerette -->
+    <path d="M54 96 C66 56 98 38 134 40 C104 48 80 72 68 108 Z" fill="#7be0d3" opacity="0.45"/>
+    <!-- Motifs tribaux/naturels dorés-corail sur la collerette -->
+    <ellipse cx="86" cy="74" rx="14" ry="9" transform="rotate(-28 86 74)" fill="#f29559" opacity="0.72"/>
+    <ellipse cx="170" cy="74" rx="14" ry="9" transform="rotate(28 170 74)" fill="#d67840" opacity="0.68"/>
+    <circle cx="66" cy="112" r="8" fill="#f29559" opacity="0.65"/>
+    <circle cx="190" cy="112" r="8" fill="#c76b36" opacity="0.6"/>
+    <!-- Ombre côté droit de la collerette -->
+    <path d="M162 40 C200 58 214 104 204 156 L166 156 C182 126 186 90 176 60 C172 52 167 45 162 40 Z" fill="#0d3838" opacity="0.48"/>
+  </g>
+
+  <path d="M128 36 C168 36 202 64 208 106 C210 126 202 146 186 156 L70 156 C54 146 46 126 48 106 C54 64 88 36 128 36 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Tête centrale du Tricératops -->
+  <path d="M128 74 C162 74 184 96 184 132 C184 166 160 194 128 194 C96 194 72 166 72 132 C72 96 94 74 128 74 Z" fill="url(#dinosaure-skin)"/>
+
+  <g clip-path="url(#dinosaure-head-clip)">
+    <path d="M78 96 C92 78 114 74 136 78 C112 84 94 98 84 122 C76 112 74 104 78 96 Z" fill="#82e6d9" opacity="0.5"/>
+    <path d="M162 80 C188 98 192 144 176 174 C160 190 144 196 128 196 L128 182 C154 176 168 154 168 124 C168 104 166 90 162 80 Z" fill="#104747" opacity="0.48"/>
+    <!-- Mâchoire inférieure sable -->
+    <path d="M88 164 C106 176 150 176 168 164 C162 186 146 196 128 196 C110 196 94 186 88 164 Z" fill="url(#dinosaure-belly)"/>
+  </g>
+
+  <path d="M128 74 C162 74 184 96 184 132 C184 166 160 194 128 194 C96 194 72 166 72 132 C72 96 94 74 128 74 Z" fill="none" stroke="#161a23" stroke-width="4.5"/>
+
+  <!-- Deux grandes cornes frontales recourbées vers le haut -->
+  <path d="M98 92 C86 76 76 62 78 46 C92 54 104 68 112 84 Z" fill="url(#dinosaure-horn)" stroke="#161a23" stroke-width="4.2" stroke-linejoin="round"/>
+  <path d="M158 92 C170 76 180 62 178 46 C164 54 152 68 144 84 Z" fill="#cfc09b" stroke="#161a23" stroke-width="4.2" stroke-linejoin="round"/>
+
+  <!-- Arcades & grands yeux chaleureux -->
+  <path d="M80 108 C90 100 104 100 112 108" fill="none" stroke="#14524f" stroke-width="5.2" stroke-linecap="round"/>
+  <path d="M176 108 C166 100 152 100 144 108" fill="none" stroke="#0f403f" stroke-width="5.2" stroke-linecap="round"/>
+
+  <g>
+    <circle cx="97" cy="124" r="14.5" fill="#fffdf6" stroke="#161a23" stroke-width="3.5"/>
+    <circle cx="99" cy="125" r="9.6" fill="url(#dinosaure-iris)"/>
+    <circle cx="99.5" cy="125" r="5" fill="#13161f"/>
+    <circle cx="94.5" cy="120" r="3.8" fill="#ffffff"/>
+    <circle cx="103.5" cy="129.5" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <circle cx="159" cy="124" r="14.5" fill="#fffdf6" stroke="#161a23" stroke-width="3.5"/>
+    <circle cx="157" cy="125" r="9.6" fill="url(#dinosaure-iris)"/>
+    <circle cx="156.5" cy="125" r="5" fill="#13161f"/>
+    <circle cx="152.5" cy="120" r="3.8" fill="#ffffff"/>
+    <circle cx="161.5" cy="129.5" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Bec / Museau de Tricératops + corne nasale centrale -->
+  <path d="M98 156 C104 140 152 140 158 156 C160 168 148 176 128 176 C108 176 96 168 98 156 Z" fill="url(#dinosaure-skin)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <!-- Corne nasale iconique -->
+  <path d="M118 148 L128 122 L138 148 C132 152 124 152 118 148 Z" fill="url(#dinosaure-horn)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M128 124 L137 148 C134 150 131 151 128 151 Z" fill="#bfa97c" opacity="0.5"/>
+  <!-- Narines & sourire franc -->
+  <ellipse cx="109" cy="156" rx="3.8" ry="2.4" transform="rotate(-20 109 156)" fill="#161a23"/>
+  <ellipse cx="147" cy="156" rx="3.8" ry="2.4" transform="rotate(20 147 156)" fill="#161a23"/>
+  <path d="M106 169 C116 180 140 180 150 169" fill="none" stroke="#161a23" stroke-width="3.6" stroke-linecap="round"/>
+</svg>

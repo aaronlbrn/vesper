@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="fantome-bg" cx="35%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#60448c"/>
+      <stop offset="58%" stop-color="#372459"/>
+      <stop offset="100%" stop-color="#180e2e"/>
+    </radialGradient>
+    <linearGradient id="fantome-sheet" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#faffff"/>
+      <stop offset="54%" stop-color="#d2f0ed"/>
+      <stop offset="100%" stop-color="#87c2c7"/>
+    </linearGradient>
+    <linearGradient id="fantome-shadow" x1="25%" y1="10%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#76b8bf"/>
+      <stop offset="100%" stop-color="#407485"/>
+    </linearGradient>
+    <radialGradient id="fantome-wisp" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#e8ffff"/>
+      <stop offset="55%" stop-color="#6cf0e8"/>
+      <stop offset="100%" stop-color="#2299a8" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="fantome-body-clip">
+      <path d="M128 40 C166 40 190 70 192 114 C194 148 206 184 198 214 C188 220 176 202 162 214 C148 226 138 206 124 220 C110 208 98 226 84 214 C72 204 60 218 54 206 C64 176 62 146 64 114 C66 70 90 40 128 40 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond crépuscule spectral -->
+  <rect width="256" height="256" fill="url(#fantome-bg)"/>
+  <circle cx="128" cy="124" r="92" fill="#88f7f0" opacity="0.11"/>
+  <!-- Feux follets -->
+  <circle cx="52" cy="76" r="14" fill="url(#fantome-wisp)" opacity="0.78"/>
+  <circle cx="52" cy="76" r="4.5" fill="#e8ffff"/>
+  <circle cx="204" cy="90" r="11" fill="url(#fantome-wisp)" opacity="0.68"/>
+  <circle cx="204" cy="90" r="3.5" fill="#e8ffff"/>
+
+  <!-- Ombre flottante -->
+  <ellipse cx="128" cy="236" rx="54" ry="8.5" fill="#0f0821" opacity="0.58"/>
+
+  <!-- Petits bras flottants fluides et symétriques -->
+  <path d="M68 128 C46 132 36 150 47 163 C56 169 68 159 73 147 Z" fill="url(#fantome-sheet)" stroke="#161a23" stroke-width="4.2" stroke-linejoin="round"/>
+  <path d="M188 128 C210 132 220 150 209 163 C200 169 188 159 183 147 Z" fill="#a8d8d8" stroke="#161a23" stroke-width="4.2" stroke-linejoin="round"/>
+
+  <!-- Drapé spectral évasé et vivant -->
+  <path d="M128 40 C166 40 190 70 192 114 C194 148 206 184 198 214 C188 220 176 202 162 214 C148 226 138 206 124 220 C110 208 98 226 84 214 C72 204 60 218 54 206 C64 176 62 146 64 114 C66 70 90 40 128 40 Z" fill="url(#fantome-sheet)"/>
+
+  <g clip-path="url(#fantome-body-clip)">
+    <!-- Reflet opalescent haut-gauche -->
+    <path d="M72 76 C86 50 114 42 138 46 C110 54 88 76 76 112 C68 98 68 86 72 76 Z" fill="#ffffff" opacity="0.88"/>
+    <!-- Ombre sculptée droite + plis souples du voile -->
+    <path d="M164 44 C198 68 208 138 202 224 L156 224 C168 182 174 140 174 104 C174 76 170 58 164 44 Z" fill="url(#fantome-shadow)" opacity="0.52"/>
+    <path d="M96 168 C90 186 86 202 84 218" fill="none" stroke="#85bcc2" stroke-width="3.6" stroke-linecap="round" opacity="0.68"/>
+    <path d="M154 166 C160 184 164 200 164 216" fill="none" stroke="#6aa3ad" stroke-width="3.6" stroke-linecap="round" opacity="0.68"/>
+    <path d="M124 176 C122 192 122 206 124 220" fill="none" stroke="#85bcc2" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+    <!-- Lueur douce aux joues -->
+    <ellipse cx="82" cy="142" rx="11" ry="6.5" fill="#7be8e4" opacity="0.48"/>
+    <ellipse cx="174" cy="142" rx="11" ry="6.5" fill="#7be8e4" opacity="0.4"/>
+  </g>
+
+  <path d="M128 40 C166 40 190 70 192 114 C194 148 206 184 198 214 C188 220 176 202 162 214 C148 226 138 206 124 220 C110 208 98 226 84 214 C72 204 60 218 54 206 C64 176 62 146 64 114 C66 70 90 40 128 40 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Mèche spectrale recourbée au sommet -->
+  <path d="M120 41 C124 29 135 25 144 32 C137 35 135 40 136 43" fill="#f5ffff" stroke="#161a23" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Sourcils malicieux -->
+  <path d="M84 99 C94 93 105 94 111 100" fill="none" stroke="#2a4859" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M172 99 C162 93 151 94 145 100" fill="none" stroke="#213c4a" stroke-width="3.6" stroke-linecap="round"/>
+
+  <!-- Yeux sombres habités d'éclats spectraux -->
+  <g>
+    <ellipse cx="100" cy="120" rx="14" ry="18" fill="#171b29" stroke="#161a23" stroke-width="2.5"/>
+    <circle cx="101" cy="121" r="6.4" fill="#5cf2eb"/>
+    <circle cx="95.5" cy="113" r="4.3" fill="#ffffff"/>
+    <circle cx="105" cy="127" r="2" fill="#bdfffc"/>
+  </g>
+  <g>
+    <ellipse cx="156" cy="120" rx="14" ry="18" fill="#171b29" stroke="#161a23" stroke-width="2.5"/>
+    <circle cx="155" cy="121" r="6.4" fill="#5cf2eb"/>
+    <circle cx="150.5" cy="113" r="4.3" fill="#ffffff"/>
+    <circle cx="160" cy="127" r="2" fill="#bdfffc"/>
+  </g>
+
+  <!-- Sourire espiègle -->
+  <path d="M112 147 C117 159 139 159 144 147 C136 150 120 150 112 147 Z" fill="#1a2233" stroke="#161a23" stroke-width="3" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="astronaute-bg" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#203b73"/>
+      <stop offset="56%" stop-color="#122147"/>
+      <stop offset="100%" stop-color="#080f24"/>
+    </radialGradient>
+    <linearGradient id="astronaute-suit" x1="18%" y1="10%" x2="86%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="58%" stop-color="#e3eaf2"/>
+      <stop offset="100%" stop-color="#a5b6cc"/>
+    </linearGradient>
+    <linearGradient id="astronaute-interior" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#1b2b4a"/>
+      <stop offset="100%" stop-color="#2c446e"/>
+    </linearGradient>
+    <linearGradient id="astronaute-skin" x1="25%" y1="12%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#f7cfb0"/>
+      <stop offset="65%" stop-color="#e3ad86"/>
+      <stop offset="100%" stop-color="#bd845e"/>
+    </linearGradient>
+    <linearGradient id="astronaute-orange" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#fa7d3c"/>
+      <stop offset="100%" stop-color="#b83e12"/>
+    </linearGradient>
+    <linearGradient id="astronaute-glass" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#a3e8ff" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#3a8ee6" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#ffcf70" stop-opacity="0.22"/>
+    </linearGradient>
+    <clipPath id="astronaute-helmet-clip">
+      <circle cx="128" cy="118" r="68"/>
+    </clipPath>
+    <clipPath id="astronaute-visor-clip">
+      <path d="M128 74 C159 74 179 94 179 122 C179 149 159 166 128 166 C97 166 77 149 77 122 C77 94 97 74 128 74 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond spatial profond -->
+  <rect width="256" height="256" fill="url(#astronaute-bg)"/>
+  <circle cx="128" cy="118" r="96" fill="#63a1ff" opacity="0.1"/>
+  <!-- Planète annelée et étoiles -->
+  <circle cx="52" cy="68" r="10" fill="#4b89bd" opacity="0.6"/>
+  <ellipse cx="52" cy="68" rx="18" ry="4.5" transform="rotate(-22 52 68)" fill="none" stroke="#a6d0ff" stroke-width="2" opacity="0.6"/>
+  <circle cx="198" cy="54" r="2.8" fill="#ffffff" opacity="0.8"/>
+  <circle cx="212" cy="96" r="2" fill="#ffe6a3" opacity="0.72"/>
+  <circle cx="44" cy="116" r="2.2" fill="#ffffff" opacity="0.6"/>
+  <circle cx="176" cy="36" r="1.8" fill="#9ec9ff" opacity="0.7"/>
+
+  <!-- Sac dorsal -->
+  <rect x="66" y="156" width="124" height="62" rx="18" fill="#899cb3" stroke="#161a23" stroke-width="4.5"/>
+
+  <!-- Combinaison / épaules -->
+  <path d="M46 256 C52 206 76 184 128 184 C180 184 204 206 210 256 Z" fill="url(#astronaute-suit)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M62 214 L84 202 L92 224 L66 238 Z" fill="url(#astronaute-orange)" stroke="#161a23" stroke-width="3"/>
+  <path d="M194 214 L172 202 L164 224 L190 238 Z" fill="#c74b1a" stroke="#161a23" stroke-width="3"/>
+  <rect x="96" y="208" width="64" height="38" rx="9" fill="#d0dae6" stroke="#161a23" stroke-width="3.6"/>
+  <rect x="105" y="217" width="22" height="16" rx="4" fill="#1e365c" stroke="#161a23" stroke-width="2.4"/>
+  <circle cx="142" cy="222" r="4.2" fill="#eb503d"/>
+  <circle cx="142" cy="234" r="4.2" fill="#3cd69b"/>
+
+  <!-- Anneau de cou métallique -->
+  <ellipse cx="128" cy="186" rx="48" ry="12" fill="#3a4c66" stroke="#161a23" stroke-width="4"/>
+
+  <!-- Modules latéraux du casque -->
+  <rect x="50" y="102" width="16" height="36" rx="7" fill="url(#astronaute-orange)" stroke="#161a23" stroke-width="4"/>
+  <rect x="190" y="102" width="16" height="36" rx="7" fill="#c44718" stroke="#161a23" stroke-width="4"/>
+
+  <!-- Casque rond blanc -->
+  <circle cx="128" cy="118" r="68" fill="url(#astronaute-suit)"/>
+
+  <g clip-path="url(#astronaute-helmet-clip)">
+    <path d="M66 96 C78 64 108 50 140 54 C110 62 84 82 72 114 Z" fill="#ffffff" opacity="0.82"/>
+    <path d="M164 56 C196 80 202 134 182 168 C164 186 144 190 128 190 L128 176 C158 172 180 148 182 116 C182 90 176 70 164 56 Z" fill="#899db8" opacity="0.55"/>
+    <path d="M116 48 L140 48 L137 68 L119 68 Z" fill="#2d63b8"/>
+  </g>
+
+  <circle cx="128" cy="118" r="68" fill="none" stroke="#161a23" stroke-width="4.5"/>
+
+  <!-- Intérieur du casque + Exploratrice/Explorateur au regard vif derrière la visière vitrée -->
+  <path d="M128 74 C159 74 179 94 179 122 C179 149 159 166 128 166 C97 166 77 149 77 122 C77 94 97 74 128 74 Z" fill="url(#astronaute-interior)"/>
+
+  <g clip-path="url(#astronaute-visor-clip)">
+    <!-- Visage chaleureux éclairé par l'écran du casque -->
+    <ellipse cx="128" cy="128" rx="38" ry="42" fill="url(#astronaute-skin)" stroke="#161a23" stroke-width="3.2"/>
+    <!-- Ombre côté droit du visage -->
+    <path d="M148 92 C166 106 168 144 150 164 L128 168 L128 158 C146 154 156 138 156 118 C156 106 153 98 148 92 Z" fill="#b07651" opacity="0.45"/>
+    <!-- Mèche de cheveux châtains dynamiques sous la cagoule interne -->
+    <path d="M88 112 C90 86 112 78 134 80 C156 82 168 94 168 114 C158 102 146 98 134 102 C128 96 116 98 108 106 C100 100 92 104 88 112 Z" fill="#3a2c38" stroke="#161a23" stroke-width="3" stroke-linejoin="round"/>
+
+    <!-- Sourcils enthousiastes -->
+    <path d="M101 112 C107 107 115 107 120 111" fill="none" stroke="#2c2029" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M155 112 C149 107 141 107 136 111" fill="none" stroke="#2c2029" stroke-width="3.2" stroke-linecap="round"/>
+
+    <!-- Yeux brillants émerveillés -->
+    <g>
+      <circle cx="110" cy="124" r="9.5" fill="#ffffff" stroke="#161a23" stroke-width="2.6"/>
+      <circle cx="111" cy="124.5" r="6.2" fill="#2d6cb5"/>
+      <circle cx="111" cy="124.5" r="3.4" fill="#121620"/>
+      <circle cx="108" cy="121" r="2.7" fill="#ffffff"/>
+      <circle cx="113.5" cy="127" r="1.2" fill="#ffffff"/>
+    </g>
+    <g>
+      <circle cx="146" cy="124" r="9.5" fill="#ffffff" stroke="#161a23" stroke-width="2.6"/>
+      <circle cx="145" cy="124.5" r="6.2" fill="#2d6cb5"/>
+      <circle cx="145" cy="124.5" r="3.4" fill="#121620"/>
+      <circle cx="142" cy="121" r="2.7" fill="#ffffff"/>
+      <circle cx="147.5" cy="127" r="1.2" fill="#ffffff"/>
+    </g>
+
+    <!-- Joues douces & sourire confiant -->
+    <ellipse cx="99" cy="138" rx="6.5" ry="3.8" fill="#eb8a7a" opacity="0.45"/>
+    <ellipse cx="157" cy="138" rx="6.5" ry="3.8" fill="#eb8a7a" opacity="0.4"/>
+    <path d="M118 144 C123 151 133 151 138 144" fill="none" stroke="#161a23" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- Petit micro latéral dans le casque -->
+    <path d="M174 146 C162 150 150 150 144 148" fill="none" stroke="#242c3b" stroke-width="3.2" stroke-linecap="round"/>
+    <circle cx="143" cy="148" r="3.5" fill="#3a4c66" stroke="#161a23" stroke-width="2"/>
+
+    <!-- Teinte de verre + reflets spéculaires nets sur la visière bombée -->
+    <rect x="74" y="72" width="108" height="98" fill="url(#astronaute-glass)"/>
+    <path d="M84 104 C90 84 112 78 134 80 C116 86 100 96 92 116 C86 114 82 110 84 104 Z" fill="#ffffff" opacity="0.58"/>
+    <path d="M150 154 C160 150 168 142 172 132" fill="none" stroke="#ffe49e" stroke-width="3.8" stroke-linecap="round" opacity="0.55"/>
+  </g>
+
+  <path d="M128 74 C159 74 179 94 179 122 C179 149 159 166 128 166 C97 166 77 149 77 122 C77 94 97 74 128 74 Z" fill="none" stroke="#161a23" stroke-width="4.2"/>
+</svg>

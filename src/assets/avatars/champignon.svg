@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="champignon-bg" cx="35%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#6b9448"/>
+      <stop offset="58%" stop-color="#406128"/>
+      <stop offset="100%" stop-color="#1d3311"/>
+    </radialGradient>
+    <linearGradient id="champignon-cap" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#f5704c"/>
+      <stop offset="50%" stop-color="#cf3d2d"/>
+      <stop offset="100%" stop-color="#851c1c"/>
+    </linearGradient>
+    <linearGradient id="champignon-stem" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#fff9ed"/>
+      <stop offset="60%" stop-color="#ebd8ba"/>
+      <stop offset="100%" stop-color="#c2a782"/>
+    </linearGradient>
+    <linearGradient id="champignon-gill" x1="25%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#9e7c55"/>
+      <stop offset="100%" stop-color="#d6b990"/>
+    </linearGradient>
+    <clipPath id="champignon-cap-clip">
+      <path d="M38 134 C44 96 74 44 126 38 C176 34 210 88 218 134 C194 148 164 154 128 154 C92 154 62 148 38 134 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond sous-bois enchanté -->
+  <rect width="256" height="256" fill="url(#champignon-bg)"/>
+  <circle cx="128" cy="126" r="90" fill="#ddfa9e" opacity="0.1"/>
+  <circle cx="54" cy="64" r="3.4" fill="#fff4b8" opacity="0.65"/>
+  <circle cx="202" cy="70" r="2.8" fill="#fff4b8" opacity="0.58"/>
+  <circle cx="48" cy="184" r="2.4" fill="#d7ff99" opacity="0.5"/>
+  <path d="M0 212 Q128 186 256 212 L256 256 L0 256 Z" fill="#17290e" opacity="0.52"/>
+
+  <!-- Pied fuselé organique du lutin sylvestre -->
+  <path d="M88 140 C86 174 72 214 70 256 L186 256 C184 214 170 174 168 140 Z" fill="url(#champignon-stem)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Ombre portée sous le chapeau et côté droit -->
+  <path d="M86 142 C110 156 146 156 170 142 L171 164 C146 174 110 174 85 164 Z" fill="#b08e66" opacity="0.56"/>
+  <path d="M148 146 L168 140 C170 174 184 214 186 256 L144 256 C156 222 154 182 148 146 Z" fill="#b08e66" opacity="0.5"/>
+
+  <!-- Collerette de feuilles de fougère et mousse -->
+  <path d="M64 224 C82 206 106 216 128 228 C150 216 174 206 192 224 C182 246 156 256 128 248 C100 256 74 246 64 224 Z" fill="#3a7d44" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M86 234 L116 228 M170 234 L140 228" stroke="#85cf74" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- Lamelles détaillées sous le chapeau -->
+  <ellipse cx="128" cy="136" rx="86" ry="24" fill="url(#champignon-gill)" stroke="#161a23" stroke-width="4.2"/>
+  <g stroke="#705436" stroke-width="2.2" opacity="0.6">
+    <line x1="62" y1="138" x2="86" y2="148"/>
+    <line x1="80" y1="142" x2="100" y2="152"/>
+    <line x1="102" y1="145" x2="112" y2="155"/>
+    <line x1="154" y1="145" x2="144" y2="155"/>
+    <line x1="176" y1="142" x2="156" y2="152"/>
+    <line x1="194" y1="138" x2="170" y2="148"/>
+  </g>
+
+  <!-- Chapeau en cloche sylvestre originale (pointe douce asymétrique, écailles naturelles) -->
+  <path d="M38 134 C44 96 74 44 126 38 C176 34 210 88 218 134 C194 148 164 154 128 154 C92 154 62 148 38 134 Z" fill="url(#champignon-cap)"/>
+
+  <g clip-path="url(#champignon-cap-clip)">
+    <!-- Reflet velouté pêche haut-gauche -->
+    <path d="M52 108 C64 64 96 42 132 42 C100 54 78 80 64 118 C55 116 50 113 52 108 Z" fill="#ffa380" opacity="0.58"/>
+    <!-- Ombre côté droit du chapeau -->
+    <path d="M162 44 C202 68 220 106 220 140 C196 152 166 156 128 156 L128 142 C166 138 190 118 190 86 C190 68 178 52 162 44 Z" fill="#691218" opacity="0.52"/>
+    <!-- Écailles/flocons botaniques crème irréguliers (style gravure nature, non géométriques) -->
+    <path d="M84 74 C92 66 106 68 108 77 C104 86 90 88 82 82 Z" fill="#fff4db"/>
+    <path d="M138 60 C150 54 166 60 164 70 C158 78 142 78 136 70 Z" fill="#fff1d2"/>
+    <path d="M174 96 C184 92 194 98 192 108 C184 114 174 110 172 102 Z" fill="#e6cfa8"/>
+    <path d="M62 110 C70 104 82 108 80 117 C74 123 62 121 60 115 Z" fill="#fff4db"/>
+    <path d="M116 106 C126 100 142 104 140 114 C132 120 118 118 114 111 Z" fill="#fff1d2"/>
+    <circle cx="152" cy="126" r="5" fill="#ebd6b2"/>
+    <!-- Petite goutte de rosée sur le rebord gauche -->
+    <ellipse cx="76" cy="94" rx="3.2" ry="4.5" transform="rotate(-15 76 94)" fill="#ffffff" opacity="0.55"/>
+  </g>
+
+  <path d="M38 134 C44 96 74 44 126 38 C176 34 210 88 218 134 C194 148 164 154 128 154 C92 154 62 148 38 134 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Visage forestier tendre et vif -->
+  <ellipse cx="90" cy="196" rx="9" ry="5.5" fill="#f0957d" opacity="0.5"/>
+  <ellipse cx="166" cy="196" rx="9" ry="5.5" fill="#f0957d" opacity="0.42"/>
+
+  <!-- Yeux profonds lumineux -->
+  <g>
+    <ellipse cx="104" cy="180" rx="11.5" ry="13.5" fill="#181c26"/>
+    <ellipse cx="104.5" cy="181" rx="8.2" ry="9.8" fill="#543822"/>
+    <circle cx="104.5" cy="181" r="5" fill="#12151e"/>
+    <circle cx="100.5" cy="175" r="3.8" fill="#ffffff"/>
+    <circle cx="108" cy="185" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <ellipse cx="152" cy="180" rx="11.5" ry="13.5" fill="#181c26"/>
+    <ellipse cx="151.5" cy="181" rx="8.2" ry="9.8" fill="#543822"/>
+    <circle cx="151.5" cy="181" r="5" fill="#12151e"/>
+    <circle cx="147.5" cy="175" r="3.8" fill="#ffffff"/>
+    <circle cx="155" cy="185" r="1.7" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <path d="M119 194 C124 202 132 202 137 194" fill="none" stroke="#161a23" stroke-width="3.4" stroke-linecap="round"/>
+</svg>

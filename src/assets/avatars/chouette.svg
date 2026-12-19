@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="chouette-bg" cx="35%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#2e5894"/>
+      <stop offset="58%" stop-color="#1b3661"/>
+      <stop offset="100%" stop-color="#0d1c36"/>
+    </radialGradient>
+    <linearGradient id="chouette-brown" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#b57a4f"/>
+      <stop offset="54%" stop-color="#875232"/>
+      <stop offset="100%" stop-color="#542e1a"/>
+    </linearGradient>
+    <linearGradient id="chouette-wing" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#784629"/>
+      <stop offset="100%" stop-color="#452312"/>
+    </linearGradient>
+    <linearGradient id="chouette-cream" x1="25%" y1="15%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#fff6e3"/>
+      <stop offset="65%" stop-color="#ebd5b3"/>
+      <stop offset="100%" stop-color="#ccb085"/>
+    </linearGradient>
+    <linearGradient id="chouette-iris" x1="30%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#c46610"/>
+      <stop offset="50%" stop-color="#f5a524"/>
+      <stop offset="100%" stop-color="#ffe570"/>
+    </linearGradient>
+    <linearGradient id="chouette-beak" x1="25%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#f7c24a"/>
+      <stop offset="100%" stop-color="#c77a18"/>
+    </linearGradient>
+    <clipPath id="chouette-body-clip">
+      <path d="M128 56 C168 56 194 84 194 128 C194 150 186 168 182 178 C200 198 206 226 206 256 L50 256 C50 226 56 198 74 178 C70 168 62 150 62 128 C62 84 88 56 128 56 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Fond nuit étoilée -->
+  <rect width="256" height="256" fill="url(#chouette-bg)"/>
+  <circle cx="128" cy="126" r="90" fill="#82b8ff" opacity="0.09"/>
+  <!-- Croissant de lune dégagé à gauche -->
+  <path d="M46 60 A12 12 0 1 0 60 74 A9.5 9.5 0 1 1 46 60 Z" fill="#fae6a8" opacity="0.65"/>
+  <circle cx="204" cy="64" r="2.8" fill="#dcebff" opacity="0.6"/>
+  <circle cx="212" cy="96" r="2" fill="#dcebff" opacity="0.45"/>
+  <circle cx="52" cy="108" r="1.9" fill="#dcebff" opacity="0.45"/>
+
+  <!-- Aigrettes plumeuses (oreilles de hibou/chouette) -->
+  <path d="M74 94 C62 72 60 46 72 34 L84 48 L92 41 C102 50 110 60 116 70 Z" fill="url(#chouette-brown)" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M182 94 C194 72 196 46 184 34 L172 48 L164 41 C154 50 146 60 140 70 Z" fill="#6b3e24" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Silhouette ample de chouette (tête ronde + épaules emplumées) -->
+  <path d="M128 56 C168 56 194 84 194 128 C194 150 186 168 182 178 C200 198 206 226 206 256 L50 256 C50 226 56 198 74 178 C70 168 62 150 62 128 C62 84 88 56 128 56 Z" fill="url(#chouette-brown)"/>
+
+  <g clip-path="url(#chouette-body-clip)">
+    <!-- Lumière haut-gauche sur la tête -->
+    <path d="M74 78 C92 60 116 56 138 62 C110 68 88 86 74 114 C68 100 68 88 74 78 Z" fill="#d19569" opacity="0.55"/>
+    <!-- Ombre côté droit -->
+    <path d="M168 62 C198 88 210 156 208 256 L158 256 C172 204 176 154 176 118 C176 92 173 74 168 62 Z" fill="#422212" opacity="0.52"/>
+
+    <!-- Poitrail crème bombé -->
+    <path d="M76 186 C96 174 160 174 180 186 C188 208 190 232 188 256 L68 256 C66 232 68 208 76 186 Z" fill="url(#chouette-cream)"/>
+    <path d="M150 180 C164 182 174 184 180 186 C188 208 190 232 188 256 L152 256 C158 230 158 204 150 180 Z" fill="#c2a072" opacity="0.55"/>
+    <!-- Ombre portée sous la tête -->
+    <path d="M84 178 Q128 198 172 178 L174 192 Q128 210 82 192 Z" fill="#8f643e" opacity="0.32"/>
+
+    <!-- Chevrons de plumes sur le poitrail -->
+    <g fill="none" stroke="#855336" stroke-width="3.2" stroke-linecap="round" opacity="0.68">
+      <path d="M98 204 Q107 213 116 204"/>
+      <path d="M119 204 Q128 213 137 204"/>
+      <path d="M140 204 Q149 213 158 204"/>
+      <path d="M88 224 Q97 233 106 224"/>
+      <path d="M109 224 Q118 233 127 224"/>
+      <path d="M130 224 Q139 233 148 224"/>
+      <path d="M151 224 Q160 233 169 224"/>
+      <path d="M100 244 Q109 253 118 244"/>
+      <path d="M121 244 Q130 253 139 244"/>
+      <path d="M142 244 Q151 253 160 244"/>
+    </g>
+
+    <!-- Ailes repliées sur les épaules -->
+    <path d="M50 184 C70 190 82 216 80 256 L44 256 Z" fill="url(#chouette-wing)" stroke="#161a23" stroke-width="3.8"/>
+    <path d="M206 184 C186 190 174 216 176 256 L212 256 Z" fill="#3d2010" stroke="#161a23" stroke-width="3.8"/>
+    <path d="M60 212 C68 216 74 224 74 234 M196 212 C188 216 182 224 182 234" fill="none" stroke="#a86d48" stroke-width="2.6" stroke-linecap="round" opacity="0.5"/>
+  </g>
+
+  <path d="M128 56 C168 56 194 84 194 128 C194 150 186 168 182 178 C200 198 206 226 206 256 L50 256 C50 226 56 198 74 178 C70 168 62 150 62 128 C62 84 88 56 128 56 Z" fill="none" stroke="#161a23" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Disque facial en cœur -->
+  <path d="M128 96 C140 80 166 78 180 96 C192 112 188 144 170 160 C156 172 138 178 128 182 C118 178 100 172 86 160 C68 144 64 112 76 96 C90 78 116 80 128 96 Z" fill="url(#chouette-cream)" stroke="#161a23" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M168 92 C188 106 187 142 168 159 C155 170 139 176 128 179 L128 164 C150 158 168 140 172 114 C173 105 171 97 168 92 Z" fill="#c9ad85" opacity="0.5"/>
+
+  <!-- Sourcils plumeux -->
+  <path d="M74 96 C92 86 112 90 124 104" fill="none" stroke="#59321d" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M182 96 C164 86 144 90 132 104" fill="none" stroke="#452413" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M76 95 C92 87 110 90 121 101" fill="none" stroke="#fae6c8" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M180 95 C164 87 146 90 135 101" fill="none" stroke="#e5c89e" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- Grands yeux sages ambrés -->
+  <g>
+    <circle cx="99" cy="126" r="20" fill="#1b1f29" stroke="#161a23" stroke-width="3.5"/>
+    <circle cx="99" cy="126" r="16.5" fill="url(#chouette-iris)"/>
+    <circle cx="100" cy="126" r="9" fill="#13161f"/>
+    <path d="M81 119 C88 105 110 105 117 119" fill="none" stroke="#161a23" stroke-width="3.8" stroke-linecap="round"/>
+    <circle cx="93" cy="119" r="4.8" fill="#ffffff"/>
+    <circle cx="106" cy="133" r="2.2" fill="#ffffff" opacity="0.88"/>
+  </g>
+  <g>
+    <circle cx="157" cy="126" r="20" fill="#1b1f29" stroke="#161a23" stroke-width="3.5"/>
+    <circle cx="157" cy="126" r="16.5" fill="url(#chouette-iris)"/>
+    <circle cx="156" cy="126" r="9" fill="#13161f"/>
+    <path d="M139 119 C146 105 168 105 175 119" fill="none" stroke="#161a23" stroke-width="3.8" stroke-linecap="round"/>
+    <circle cx="151" cy="119" r="4.8" fill="#ffffff"/>
+    <circle cx="164" cy="133" r="2.2" fill="#ffffff" opacity="0.88"/>
+  </g>
+
+  <!-- Bec crochu sculpté -->
+  <path d="M128 134 C136 134 141 142 139 152 C136 161 131 167 128 170 C125 167 120 161 117 152 C115 142 120 134 128 134 Z" fill="url(#chouette-beak)" stroke="#161a23" stroke-width="3.8" stroke-linejoin="round"/>
+  <path d="M128 136 C134 137 137 144 136 152 C134 159 130 164 128 167 L128 136 Z" fill="#b56810" opacity="0.45"/>
+  <path d="M124 140 C123 144 123 149 125 153" fill="none" stroke="#fff4c7" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+</svg>

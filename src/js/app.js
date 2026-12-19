@@ -50,6 +50,11 @@
   };
 
   const PROFILE_KEY = 'vesper.profile';
+  // Images de profil fournies avec Vesper (src/assets/avatars)
+  const AVATARS = [
+    'renard', 'chat', 'chouette', 'panda', 'loup', 'ours-polaire', 'pieuvre', 'grenouille', 'dragon',
+    'robot', 'astronaute', 'ninja', 'fantome', 'sorcier', 'champignon', 'dinosaure', 'requin', 'pingouin'
+  ];
   const PROFILE_COLORS = [
     { name: 'Bleu', value: '#7db4ff' },
     { name: 'Vert', value: '#6fd3a5' },
@@ -166,6 +171,21 @@
     profile: loadProfile(),
     achievements: null, // { games, recent, retro_user… }, voir achievements.rs
     retroAccount: { user: '', api_key: '' },
+    emulation: {
+      settings: { emulators: {}, folders: [] },
+      found: { emulators: [], folders: [] },
+      systems: [], // { id, name }
+      searching: false
+    },
+    music: {
+      installed: false,
+      now: null, // morceau en cours, null quand Spotify est fermé
+      volume: null,
+      account: null, // { client_id, connected, name, error }
+      playlists: null,
+      loading: false,
+      connecting: false
+    },
     activeFilter: 'all',
     searchQuery: '',
     selectedIndex: 0,
@@ -184,11 +204,12 @@
 
   // Profil local : rien n'est envoyé en ligne
   function loadProfile() {
-    const profile = { name: 'Joueur', color: PROFILE_COLORS[0].value };
+    const profile = { name: 'Joueur', color: PROFILE_COLORS[0].value, avatar: null };
     try {
       const saved = JSON.parse(localStorage.getItem(PROFILE_KEY)) || {};
       if (typeof saved.name === 'string' && saved.name.trim()) profile.name = saved.name;
       if (PROFILE_COLORS.some((c) => c.value === saved.color)) profile.color = saved.color;
+      if (typeof saved.avatar === 'string') profile.avatar = saved.avatar;
     } catch (_) {}
     return profile;
   }
@@ -444,8 +465,14 @@
     document.querySelector('.tv-stage').classList.toggle('header-focus', inHeader);
 
     const avatar = document.getElementById('btnProfile');
-    avatar.textContent = (state.profile.name.trim()[0] || 'J').toUpperCase();
+    const face = avatarHtml();
+    // Sans recréer l'image à chaque déplacement
+    if (avatar.dataset.face !== face) {
+      avatar.dataset.face = face;
+      avatar.innerHTML = face;
+    }
     avatar.style.background = state.profile.color;
+    document.getElementById('btnMusic').hidden = !state.music.installed;
     avatar.title = `Profil de ${state.profile.name}`;
     avatar.setAttribute('aria-label', avatar.title);
 
@@ -465,7 +492,353 @@
 
   function getHeaderButtons() {
     const recovery = document.querySelector('.recovery-banner.visible [data-nav]');
-    return Array.from(document.querySelectorAll('#tvHeader [data-nav]')).concat(recovery || []);
+    return Array.from(document.querySelectorAll('#tvHeader [data-nav]:not([hidden])')).concat(recovery || []);
+  }
+
+  function avatarSrc(avatar) {
+    if (!avatar) return null;
+    if (avatar.startsWith('game:')) {
+      const game = state.games.find((g) => g.id === avatar.slice(5));
+      return (game && game.cover_data_url) || null;
+    }
+    return AVATARS.includes(avatar) ? `assets/avatars/${avatar}.svg` : null;
+  }
+
+  // Image du profil, ou l'initiale du nom
+  function avatarHtml() {
+    const src = avatarSrc(state.profile.avatar);
+    return src
+      ? `<img src="${escapeHtml(src)}" alt="" />`
+      : escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase());
+  }
+
+  function avatarChoices() {
+    const drawn = AVATARS.map((name) => ({ value: name, thumb: avatarSrc(name) }));
+    const games = getVisibleGames()
+      .filter((g) => g.cover_data_url)
+      .slice(0, 24)
+      .map((g) => ({ value: `game:${g.id}`, thumb: g.cover_data_url, label: g.title }));
+    return [{ value: null, label: 'Initiale du nom' }, ...drawn, ...games];
+  }
+
+  /* =========================================================
+     MUSIQUE (SPOTIFY)
+     ========================================================= */
+
+  let musicTimer = null;
+
+  // Le morceau en cours n'est suivi que lorsqu'il est affiché
+  function musicIsShown() {
+    return (state.quickMenu.open && state.quickMenu.page === 'music') || state.settings.mode === 'music';
+  }
+
+  function applyMusicState(music) {
+    if (!music) return;
+    const before = JSON.stringify([state.music.installed, state.music.now, state.music.volume]);
+    Object.assign(state.music, music);
+    if (JSON.stringify([state.music.installed, state.music.now, state.music.volume]) === before) return;
+    renderHeader();
+    if (state.quickMenu.open) renderQuickMenu();
+    if (state.settings.mode === 'music') document.getElementById('settingsHead').innerHTML = settingsHeadHtml();
+  }
+
+  async function refreshMusic() {
+    clearTimeout(musicTimer);
+    if (!hasTauri) return;
+    try {
+      applyMusicState(await invokeBackend('music_state'));
+    } catch (_) {}
+    clearTimeout(musicTimer);
+    if (musicIsShown()) musicTimer = setTimeout(refreshMusic, 1500);
+  }
+
+  async function musicCommand(command, args) {
+    try {
+      applyMusicState(await invokeBackend(command, args));
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+
+  function nowPlayingHtml() {
+    const { now } = state.music;
+    if (!now) return '';
+    const share = now.duration_ms ? Math.min(100, (now.position_ms * 100) / now.duration_ms) : 0;
+    return `
+      <div class="now-playing">
+        <span class="now-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : ''}</span>
+        <div class="now-text">
+          <strong>${escapeHtml(now.title)}</strong>
+          <span>${escapeHtml(now.artist)}</span>
+          <span class="quick-level"><i style="width:${share}%"></i></span>
+        </div>
+      </div>`;
+  }
+
+  function getMusicItems() {
+    const { now, volume } = state.music;
+    const playlists = { label: 'Playlists', sub: 'Choisir la musique', run: () => openSettings('music') };
+    if (!now) {
+      return [
+        {
+          label: 'Ouvrir Spotify',
+          sub: 'En arrière-plan',
+          keepOpen: true,
+          run: () => {
+            showToast('Ouverture de Spotify…');
+            musicCommand('music_open');
+          }
+        },
+        playlists
+      ];
+    }
+    const control = (action) => () => musicCommand('music_control', { action });
+    return [
+      {
+        label: now.playing ? 'Pause' : 'Lecture',
+        sub: now.playing ? 'En cours' : 'En pause',
+        keepOpen: true,
+        run: control('toggle')
+      },
+      { label: 'Précédent', sub: 'Morceau d’avant', keepOpen: true, run: control('previous') },
+      { label: 'Suivant', sub: 'Morceau d’après', keepOpen: true, run: control('next') },
+      ...(volume == null
+        ? []
+        : [
+            {
+              label: 'Volume musique',
+              sub: `${volume} %`,
+              level: volume,
+              adjust: (delta) => musicCommand('music_volume', { delta: delta * VOLUME_STEP }),
+              keepOpen: true,
+              run: () => {}
+            }
+          ]),
+      playlists
+    ];
+  }
+
+  async function loadMusicScreen() {
+    if (!hasTauri) return;
+    const { music } = state;
+    refreshMusic();
+    try {
+      music.account = await invokeBackend('spotify_account');
+      if (state.settings.mode === 'music') refreshSettings();
+      if (!music.account.connected) return;
+      music.loading = true;
+      refreshMusicSettings();
+      music.playlists = await invokeBackend('spotify_playlists');
+      music.account.error = null;
+    } catch (err) {
+      if (music.account) music.account.error = String(err);
+    } finally {
+      music.loading = false;
+      refreshMusicSettings();
+    }
+  }
+
+  function refreshMusicSettings() {
+    if (state.settings.mode === 'music') refreshSettings();
+  }
+
+  async function connectSpotify() {
+    const { music } = state;
+    if (music.connecting) {
+      await invokeBackend('spotify_cancel');
+      return;
+    }
+    music.connecting = true;
+    refreshMusicSettings();
+    showToast('Terminez la connexion dans le navigateur.');
+    try {
+      music.account = await invokeBackend('spotify_connect');
+      showToast('Spotify est connecté.');
+    } catch (err) {
+      showToast(String(err), true);
+    } finally {
+      music.connecting = false;
+      refreshMusicSettings();
+    }
+    if (music.account && music.account.connected) await loadMusicScreen();
+  }
+
+  async function playPlaylist(playlist) {
+    showToast(`Lecture de ${playlist.name}…`);
+    await musicCommand('spotify_play', { uri: playlist.uri });
+  }
+
+  function getMusicSettings() {
+    const { account, playlists, loading, connecting } = state.music;
+    const connected = Boolean(account && account.connected);
+    const note = !connected
+      ? 'Connectez Spotify dans Compte pour voir vos playlists ici. Sans compte, vous pouvez déjà piloter Spotify depuis le menu PS.'
+      : account.error || (loading && !playlists ? 'Recherche de vos playlists…' : playlists && !playlists.length ? 'Aucune playlist.' : '');
+    const accountRows = [
+      {
+        label: 'Client ID Spotify',
+        hint: 'À créer sur developer.spotify.com avec votre compte Premium',
+        text: account && account.client_id ? 'Enregistré' : 'Aucun',
+        input: {
+          current: (account && account.client_id) || '',
+          maxLength: 32,
+          note: `32 caractères. Dans l’application créée sur developer.spotify.com, déclarez l’adresse de retour ${
+            (account && account.redirect_uri) || ''
+          }`,
+          save: async (value) => {
+            state.music.account = await invokeBackend('spotify_set_client_id', { id: value });
+            state.music.playlists = null;
+          }
+        }
+      }
+    ];
+    if (account && account.client_id && !connected) {
+      accountRows.push({
+        label: connecting ? 'Annuler la connexion' : 'Se connecter',
+        hint: connecting ? 'En attente du navigateur…' : 'Ouvre la page de Spotify dans votre navigateur',
+        run: connectSpotify
+      });
+    }
+    if (connected) {
+      accountRows.push({
+        label: 'Se déconnecter',
+        hint: account.name ? `Connecté avec ${account.name}` : 'Connecté',
+        danger: true,
+        run: async () => {
+          state.music.account = await invokeBackend('spotify_disconnect');
+          state.music.playlists = null;
+          renderSettings();
+        }
+      });
+    }
+    return [
+      {
+        label: 'Playlists',
+        note,
+        rows: ((connected && playlists) || []).map((p) => ({
+          label: p.name,
+          hint: [p.owner, p.tracks ? plural(p.tracks, 'titre') : ''].filter(Boolean).join(' · '),
+          cover: p.image || '',
+          run: () => playPlaylist(p)
+        }))
+      },
+      { label: 'Compte', rows: accountRows }
+    ];
+  }
+
+  /* =========================================================
+     JEUX ÉMULÉS
+     ========================================================= */
+
+  async function saveEmulation(change) {
+    const { emulation } = state;
+    const settings = JSON.parse(JSON.stringify(emulation.settings));
+    change(settings);
+    const update = await invokeBackend('save_emulation', { settings });
+    applyLibrarySettingsUpdate(update);
+    if (state.settings.mode) renderSettings();
+  }
+
+  async function searchEmulation() {
+    const { emulation } = state;
+    if (emulation.searching) return;
+    emulation.searching = true;
+    refreshSettings();
+    try {
+      const update = await invokeBackend('emulation_search');
+      applyLibrarySettingsUpdate(update);
+      const { emulators, folders } = emulation.found;
+      showToast(`${plural(emulators.length, 'émulateur')} et ${plural(folders.length, 'dossier')} de jeux trouvés.`);
+    } catch (err) {
+      showToast(String(err), true);
+    } finally {
+      emulation.searching = false;
+      if (state.settings.mode === 'global') refreshSettings();
+    }
+  }
+
+  function getEmulationRows() {
+    const { settings, found, systems, searching } = state.emulation;
+    const nameOf = (id) => (systems.find((s) => s.id === id) || { name: id }).name;
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    const rows = [
+      {
+        label: searching ? 'Recherche en cours…' : 'Chercher mes émulateurs et mes jeux',
+        hint: 'Parcourt les disques de ce PC, sans rien modifier',
+        run: searchEmulation
+      }
+    ];
+    systems.forEach(({ id, name }) => {
+      const chosen = settings.emulators[id] || '';
+      const choices = found.emulators.filter((e) => e.systems.includes(id));
+      if (chosen && !choices.some((e) => same(e.path, chosen))) {
+        choices.push({ name: chosen.split('\\').pop(), path: chosen });
+      }
+      const count = state.stores.find((s) => s.id === `emu-${id}`);
+      const inFolders = found.folders.some((f) => f.systems.includes(id));
+      if (!choices.length && !inFolders) return;
+      rows.push({
+        label: name,
+        hint: !choices.length
+          ? 'Des jeux sont là, mais aucun émulateur n’a été trouvé'
+          : count && count.count
+            ? plural(count.count, 'jeu').replace(/jeus$/, 'jeux')
+            : 'Aucun jeu pour le moment',
+        value: chosen,
+        options: [
+          ...choices.map((e) => ({ value: e.path, label: e.name, sub: e.path })),
+          { value: '', label: 'Aucun', sub: 'Ne pas afficher ces jeux' }
+        ],
+        choose: (path) =>
+          saveEmulation((s) => {
+            if (path) s.emulators[id] = path;
+            else delete s.emulators[id];
+          })
+      });
+    });
+    const folders = found.folders.slice();
+    settings.folders.forEach((path) => {
+      if (!folders.some((f) => same(f.path, path))) folders.unshift({ path, count: 0, systems: [] });
+    });
+    folders.forEach((folder) => {
+      const on = settings.folders.some((path) => same(path, folder.path));
+      rows.push({
+        label: folder.path,
+        hint: folder.count
+          ? `${plural(folder.count, 'fichier')}, ${folder.systems.map(nameOf).join(', ')}`
+          : 'Dossier ajouté à la main',
+        toggle: true,
+        value: on,
+        run: () =>
+          saveEmulation((s) => {
+            s.folders = s.folders.filter((path) => !same(path, folder.path));
+            if (!on) s.folders.push(folder.path);
+          })
+      });
+    });
+    rows.push(
+      {
+        label: 'Ajouter un dossier de jeux…',
+        run: async () => {
+          const path = await invokeBackend('pick_watched_folder');
+          if (path) await saveEmulation((s) => s.folders.push(path));
+        }
+      },
+      {
+        label: 'Ajouter un émulateur…',
+        run: async () => {
+          const emulator = await invokeBackend('pick_emulator');
+          if (!emulator) return;
+          await saveEmulation((s) => {
+            emulator.systems.forEach((id) => {
+              s.emulators[id] = emulator.path;
+            });
+          });
+          showToast(`${emulator.name} : ${emulator.systems.map(nameOf).join(', ')}.`);
+        }
+      }
+    );
+    return rows;
   }
 
   // Batterie de la manette, quand elle la donne
@@ -806,6 +1179,7 @@
     const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
     const { page, resumeTitle, volume } = state.quickMenu;
     if (page === 'power') return getPowerItems(isTv);
+    if (page === 'music') return getMusicItems();
     const items = [];
     if (state.tvStatus && state.tvStatus.pending_crash_recovery) {
       items.push({ label: 'Restaurer', sub: 'Remettre le Bureau en place', run: recoverDesktop });
@@ -835,6 +1209,16 @@
             sub: gp.audio_device_id === 'tv_auto' ? 'Télé' : findAudioName(gp.audio_device_id),
             run: () => openSettings('global', 'audio')
           },
+      ...(state.music.installed
+        ? [
+            {
+              label: 'Musique',
+              sub: state.music.now ? state.music.now.title : 'Spotify',
+              keepOpen: true,
+              run: () => showQuickPage('music')
+            }
+          ]
+        : []),
       {
         label: 'Image',
         sub: `${formatRes(gp.resolution)}, ${formatHz(gp.refresh_hz)}`,
@@ -905,6 +1289,7 @@
     state.quickMenu.page = page;
     state.quickMenu.index = 0;
     renderQuickMenu();
+    if (page === 'music') refreshMusic();
   }
 
   async function runPowerAction(action) {
@@ -982,6 +1367,7 @@
     if (!hasTauri) return;
     const menu = state.quickMenu;
     refreshBattery();
+    refreshMusic();
     // Chaque réponse arrive quand elle peut, sans déplacer un choix déjà fait
     const fill = async (command, apply) => {
       try {
@@ -1008,6 +1394,9 @@
 
   function renderQuickMenu() {
     const items = getQuickItems();
+    // La musique change toute seule : le nombre de choix aussi
+    state.quickMenu.index = Math.min(state.quickMenu.index, items.length - 1);
+    document.getElementById('quickMenuTop').innerHTML = state.quickMenu.page === 'music' ? nowPlayingHtml() : '';
     document.getElementById('quickMenuItems').innerHTML = items
       .map((item, idx) => {
         const level =
@@ -1020,7 +1409,7 @@
     document.getElementById('quickMenuHints').innerHTML = `${
       current && current.adjust ? '<span>Haut et bas pour régler</span>' : ''
     }${padHintsHtml([
-      ['confirm', current && current.adjust ? (muted ? 'Remettre le son' : 'Couper le son') : 'Choisir'],
+      ['confirm', current && current.adjust && state.quickMenu.page === 'main' ? (muted ? 'Remettre le son' : 'Couper le son') : 'Choisir'],
       ['cancel', state.quickMenu.page === 'main' ? 'Fermer' : 'Retour']
     ])}`;
     refreshGlyphs();
@@ -1372,7 +1761,8 @@
   const ARTWORK_KINDS = {
     poster: { list: 'grids', cols: 3, max: 24 },
     hero: { list: 'heroes', cols: 1, max: 12 },
-    logo: { list: 'logos', cols: 2, max: 16 }
+    logo: { list: 'logos', cols: 2, max: 16 },
+    avatar: { cols: 4 }
   };
   const EMPTY_OVERRIDE = {
     resolution: null,
@@ -1489,6 +1879,11 @@
           }),
           { label: 'Activer ou quitter le plein écran', hint: 'Aussi avec la touche F11', run: toggleFullscreenWindow }
         ]
+      },
+      {
+        label: 'Émulation',
+        note: 'Vos jeux de consoles, lancés avec les émulateurs de ce PC.',
+        rows: getEmulationRows()
       },
       {
         label: 'Bibliothèque',
@@ -1721,9 +2116,22 @@
       },
       { label: 'Comptes', rows: getAccountRows() },
       {
-        label: 'Nom et couleur',
+        label: 'Image et nom',
         note: 'Ce profil reste sur ce PC.',
         rows: [
+          {
+            id: 'avatar',
+            label: 'Image de profil',
+            hint: 'Un dessin ou la jaquette d’un de vos jeux',
+            artwork: 'avatar',
+            images: avatarChoices,
+            choose: (image) => {
+              state.profile.avatar = image.value;
+              saveProfile();
+              renderHeader();
+              if (state.settings.mode) renderSettings();
+            }
+          },
           {
             label: 'Nom',
             text: state.profile.name,
@@ -1739,6 +2147,7 @@
           },
           {
             label: 'Couleur',
+            hint: 'Derrière l’initiale de votre nom',
             value: state.profile.color,
             options: PROFILE_COLORS.map((c) => ({ value: c.value, label: c.name, color: c.value })),
             set: (value) => {
@@ -1869,7 +2278,7 @@
       if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
     }
     return `
-      <span class="settings-avatar" style="background:${color}">${escapeHtml((name.trim()[0] || 'J').toUpperCase())}</span>
+      <span class="settings-avatar" style="background:${color}">${avatarHtml()}</span>
       <h2>${escapeHtml(name)}</h2>
       ${lines}
     `;
@@ -1889,6 +2298,7 @@
     if (st.mode === 'global') return getGlobalSettings();
     if (st.mode === 'profile') return getProfileSettings();
     if (st.mode === 'achievements') return getAchievementCategories();
+    if (st.mode === 'music') return getMusicSettings();
     const game = settingsGame();
     return game ? getGameSettings(game) : [];
   }
@@ -1925,6 +2335,7 @@
     document.body.classList.add('settings-open');
     if (mode === 'global') refreshHardware();
     if (mode === 'profile') loadAchievements();
+    if (mode === 'music') loadMusicScreen();
   }
 
   function closeSettings() {
@@ -1950,6 +2361,7 @@
     const { mode, progress } = state.settings;
     if (mode === 'global') return '<h2>Réglages</h2>';
     if (mode === 'profile') return profileHeadHtml();
+    if (mode === 'music') return `<h2>Musique</h2>${nowPlayingHtml()}`;
     const game = mode === 'game' ? settingsGame() : state.games.find((g) => g.id === progress.library_id);
     const title = gameTitleHtml(game ? game.title : progress.title, game && game.logo_data_url);
     return mode === 'game' ? title : `${title}<p>${escapeHtml(progress.source)}</p><p>${progressHtml(progress)}</p>`;
@@ -1966,8 +2378,8 @@
       const text = row.options ? (option ? option.label : 'Non défini') : row.text;
       if (text) end = `<span class="set-value">${escapeHtml(text)}</span>`;
     }
-    const shape = row.poster != null ? 'poster' : row.icon != null ? 'icon' : '';
-    const image = row.poster || row.icon;
+    const shape = row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
+    const image = row.poster || row.cover || row.icon;
     const thumb = shape
       ? `<span class="set-thumb ${shape}">${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" />` : ''}</span>`
       : '';
@@ -2087,11 +2499,14 @@
       artwork: row.artwork,
       index: kind === 'list' ? Math.max(0, row.options.findIndex((o) => o.value === row.value)) : 0,
       cols: kind === 'artwork' ? ARTWORK_KINDS[row.artwork].cols : 1,
-      images: null
+      images: row.images ? row.images() : null
     };
+    if (row.images) {
+      picker.index = Math.max(0, picker.images.findIndex((i) => i.value === state.profile.avatar));
+    }
     state.settings.picker = picker;
     renderSettingsPicker();
-    if (kind === 'artwork') loadArtworkChoices(picker);
+    if (kind === 'artwork' && !picker.images) loadArtworkChoices(picker);
   }
 
   function closeSettingsPicker() {
@@ -2132,7 +2547,11 @@
       return `<div class="pick-images" data-kind="${picker.artwork}">${picker.images
         .map(
           (img, idx) =>
-            `<button type="button" class="pick-image" data-pick="${idx}" aria-label="Image ${idx + 1}"><img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" /></button>`
+            `<button type="button" class="pick-image" data-pick="${idx}" aria-label="${escapeHtml(img.label || `Image ${idx + 1}`)}">${
+              img.thumb
+                ? `<img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />`
+                : `<span style="background:${state.profile.color}">${escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase())}</span>`
+            }</button>`
         )
         .join('')}</div>`;
     }
@@ -2192,7 +2611,16 @@
     if (picker.kind === 'list') {
       const option = row.options[index];
       closeSettingsPicker();
-      if (option && option.value !== row.value) await changeSetting(() => row.set(option.value));
+      if (!option || option.value === row.value) return;
+      if (!row.choose) {
+        await changeSetting(() => row.set(option.value));
+        return;
+      }
+      try {
+        await row.choose(option.value);
+      } catch (err) {
+        showToast(String(err), true);
+      }
       return;
     }
     if (picker.kind === 'input') {
@@ -2210,6 +2638,10 @@
     const image = picker.images && picker.images[index];
     if (!image) return;
     closeSettingsPicker();
+    if (row.choose) {
+      row.choose(image);
+      return;
+    }
     showToast('Téléchargement de l’image…');
     try {
       await invokeBackend('apply_sgdb_artwork', { gameId, kind: picker.artwork, url: image.url });
@@ -2384,6 +2816,7 @@
       state.hiddenGameIds = update.settings.hidden_game_ids || [];
       state.favoriteGameIds = update.settings.favorite_game_ids || [];
       state.watchedFolders = update.settings.watched_folders || [];
+      applyEmulation(update.settings);
     }
     renderStage();
   }
@@ -3489,6 +3922,7 @@
     document.getElementById('btnSearch').onclick = openSearch;
     document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
     document.getElementById('btnProfile').onclick = () => openSettings('profile');
+    document.getElementById('btnMusic').onclick = () => openSettings('music');
     document.getElementById('btnGameOptions').onclick = () => openSettings('game');
     // Entrée agit sur le choix de Vesper, pas sur le dernier bouton cliqué à la souris
     document.querySelector('.tv-stage').addEventListener('click', (e) => {
@@ -3839,6 +4273,11 @@
     }
   }
 
+  function applyEmulation(settings) {
+    if (settings.emulation) state.emulation.settings = settings.emulation;
+    if (settings.emulation_found) state.emulation.found = settings.emulation_found;
+  }
+
   function applyBootstrap(payload) {
     if (!payload) return;
     if (payload.library) {
@@ -3859,7 +4298,9 @@
       state.favoriteGameIds = payload.settings.favorite_game_ids || [];
       state.watchedFolders = payload.settings.watched_folders || [];
       state.retroAccount = payload.settings.retro_account || state.retroAccount;
+      applyEmulation(payload.settings);
     }
+    if (payload.emulation_systems) state.emulation.systems = payload.emulation_systems;
     if (payload.tv_status) {
       state.tvStatus = payload.tv_status;
     }
@@ -3882,6 +4323,7 @@
       try {
         const payload = await invokeBackend('get_bootstrap_state');
         applyBootstrap(payload);
+        refreshMusic();
         refreshBattery();
         setInterval(refreshBattery, 60000);
       } catch (err) {
