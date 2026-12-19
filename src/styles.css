@@ -203,16 +203,28 @@ button:focus-visible {
 .now-playing {
   display: flex;
   align-items: center;
-  gap: 1.2rem;
+  gap: 1.35rem;
   margin-bottom: 1.6rem;
 }
 .now-art {
   flex-shrink: 0;
-  width: 5.4rem;
-  height: 5.4rem;
-  border-radius: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 6.2rem;
+  height: 6.2rem;
+  border-radius: 0.95rem;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s var(--ease);
+}
+.now-playing.is-paused .now-art {
+  transform: scale(0.92);
+}
+.now-art svg {
+  width: 2.2rem;
+  height: 2.2rem;
 }
 .now-art img {
   display: block;
@@ -222,23 +234,33 @@ button:focus-visible {
 }
 .now-text {
   min-width: 0;
-  width: 30rem;
+  flex: 1 1 auto;
+  max-width: 38rem;
   font-size: 1.05rem;
   color: var(--ink-soft);
 }
-.now-text > * {
+.now-text > strong,
+.now-text > span {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .now-text strong {
-  font-size: 1.35rem;
-  font-weight: 600;
+  font-size: 1.45rem;
+  font-weight: 700;
   color: var(--ink);
 }
 .settings-head .now-playing {
-  margin: 1.6rem 0 0;
+  margin: 1.4rem 0 0;
+}
+.settings-head .now-art {
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 0.7rem;
+}
+.settings-head .now-text strong {
+  font-size: 1.15rem;
 }
 
 .clock {
@@ -1673,6 +1695,479 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+}
+
+/* =========================================================
+   LECTEUR SPOTIFY STYLE APPLE (MENU RAPIDE & PLEIN ÉCRAN)
+   ========================================================= */
+
+.quick-panel.quick-music {
+  position: relative;
+  overflow: hidden;
+  background: rgba(12, 14, 18, 0.92);
+}
+
+.quick-panel.quick-music::before,
+.settings-view.music-view::before {
+  content: "";
+  position: absolute;
+  inset: -4rem;
+  z-index: 0;
+  background-image: var(--music-art, none);
+  background-position: center;
+  background-size: cover;
+  filter: blur(55px) saturate(1.55) brightness(0.42);
+  transform: scale(1.18);
+  opacity: 0.85;
+  pointer-events: none;
+  transition: background-image 0.5s ease;
+}
+
+.quick-panel.quick-music > *,
+.settings-view.music-view > * {
+  position: relative;
+  z-index: 1;
+}
+
+.quick-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.35rem;
+}
+
+.quick-icon svg {
+  width: 1.65rem;
+  height: 1.65rem;
+}
+
+.quick-label {
+  display: block;
+}
+
+.quick-item.quick-transport {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border-radius: 1.15rem;
+  background: rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(12px);
+}
+
+.quick-item.quick-transport .quick-icon svg {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.quick-item.quick-primary .quick-icon svg {
+  width: 2.55rem;
+  height: 2.55rem;
+}
+
+.quick-item.quick-transport.focused-row {
+  background: #ffffff;
+  color: #0b0d11;
+  transform: scale(1.03);
+}
+
+.apple-progress {
+  margin-top: 1.6rem;
+}
+
+.apple-progress.compact {
+  margin-top: 0.65rem;
+}
+
+.apple-bar {
+  position: relative;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.apple-progress.compact .apple-bar {
+  height: 0.34rem;
+}
+
+.apple-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.94);
+  transition: width 0.25s linear;
+}
+
+.apple-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.45rem;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.apple-progress.compact .apple-times {
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.settings-view.music-player-open {
+  grid-template: minmax(0, 1fr) auto / 19rem minmax(0, 1fr);
+}
+
+.settings-view.music-player-open .settings-rows {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem 2rem;
+}
+
+.apple-player {
+  width: 100%;
+  max-width: 66rem;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apple-deck {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.8rem;
+}
+
+.apple-player.has-lyrics {
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(21rem, 25rem) minmax(0, 1fr);
+  gap: 3.6rem;
+  align-items: center;
+}
+
+.apple-player.has-lyrics .apple-deck {
+  flex-direction: column;
+  gap: 1.5rem;
+  text-align: center;
+}
+
+.apple-player.has-lyrics .apple-art {
+  width: 15.5rem;
+}
+
+.apple-player.has-lyrics .apple-info {
+  width: 100%;
+  max-width: none;
+}
+
+.apple-player.has-lyrics .apple-source,
+.apple-player.has-lyrics .apple-album {
+  display: none;
+}
+
+.apple-player.has-lyrics .apple-title {
+  font-size: 1.65rem;
+  -webkit-line-clamp: 1;
+}
+
+.apple-player.has-lyrics .apple-artist {
+  font-size: 1.15rem;
+  margin-top: 0.3rem;
+}
+
+.apple-player.has-lyrics .apple-progress {
+  margin-top: 1.1rem;
+}
+
+.apple-player.has-lyrics .apple-controls {
+  gap: 1.15rem;
+  margin: 1.25rem 0 1.2rem;
+}
+
+.apple-player.has-lyrics .apple-btn {
+  width: 4.1rem;
+  height: 4.1rem;
+}
+
+.apple-player.has-lyrics .apple-btn svg {
+  width: 1.85rem;
+  height: 1.85rem;
+}
+
+.apple-player.has-lyrics .apple-btn.primary {
+  width: 5rem;
+  height: 5rem;
+}
+
+.apple-player.has-lyrics .apple-btn.primary svg {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+.apple-player.has-lyrics .apple-btn.small {
+  width: 3.6rem;
+  height: 3.6rem;
+}
+
+.apple-btn.small {
+  width: 4.2rem;
+  height: 4.2rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.apple-btn.small svg {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.apple-btn.active-toggle {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.apple-lyrics {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 28vh 1rem 38vh 0;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 14%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(transparent 0, #000 14%, #000 78%, transparent 100%);
+}
+
+.apple-lyrics::-webkit-scrollbar {
+  display: none;
+}
+
+.lyric-line {
+  font-size: 2.15rem;
+  font-weight: 700;
+  line-height: 1.28;
+  padding: 0.65rem 0;
+  color: rgba(255, 255, 255, 0.28);
+  transform-origin: left center;
+  transition: color 0.32s ease, transform 0.32s ease;
+}
+
+.lyric-line.past {
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.lyric-line.active {
+  color: #ffffff;
+  transform: scale(1.04);
+}
+
+.lyric-line.empty {
+  font-size: 1.5rem;
+  letter-spacing: 0.2em;
+}
+
+.lyrics-msg {
+  font-size: 1.55rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.lyrics-msg small {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 1rem;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.lyrics-plain {
+  white-space: pre-line;
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.apple-art {
+  flex: none;
+  width: 21rem;
+  aspect-ratio: 1;
+  border-radius: 1.55rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.58);
+  transition: transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.apple-player.is-paused .apple-art {
+  transform: scale(0.9);
+}
+
+.apple-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.apple-art svg {
+  width: 5.5rem;
+  height: 5.5rem;
+}
+
+.apple-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 34rem;
+}
+
+.apple-source {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 0.65rem;
+}
+
+.apple-title {
+  margin: 0;
+  font-size: 2.35rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.apple-artist {
+  margin: 0.5rem 0 0;
+  font-size: 1.4rem;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apple-album {
+  margin: 0.25rem 0 0;
+  font-size: 1.05rem;
+  color: rgba(255, 255, 255, 0.48);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apple-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.2rem;
+  margin: 2rem 0 1.8rem;
+}
+
+.apple-btn {
+  flex: none;
+  width: 5.2rem;
+  height: 5.2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.apple-btn svg {
+  width: 2.35rem;
+  height: 2.35rem;
+}
+
+.apple-btn.primary {
+  width: 6.4rem;
+  height: 6.4rem;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.apple-btn.primary svg {
+  width: 3.1rem;
+  height: 3.1rem;
+}
+
+.apple-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.apple-btn.focused-row {
+  background: #ffffff;
+  color: #0b0d11;
+  transform: scale(1.08);
+  box-shadow: 0 0.8rem 2.4rem rgba(0, 0, 0, 0.45);
+}
+
+.apple-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem 1.1rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.apple-volume .apple-bar {
+  flex: 1 1 auto;
+}
+
+.apple-vol-icon {
+  display: inline-flex;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.apple-vol-icon svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.apple-vol-val {
+  min-width: 3.4rem;
+  text-align: right;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.apple-volume.focused-row {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.apple-empty-actions {
+  margin-top: 2rem;
+}
+
+.apple-open-btn {
+  padding: 1rem 2rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 1.15rem;
+  font-weight: 600;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.apple-open-btn.focused-row,
+.apple-open-btn:hover {
+  background: #ffffff;
+  color: #0b0d11;
 }
 
 @media (prefers-reduced-motion: reduce) {

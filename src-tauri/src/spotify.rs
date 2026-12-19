@@ -5,6 +5,7 @@ use crate::settings::{data_dir, write_atomic};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const REDIRECT_PORT: u16 = 43821;
 /// Exact loopback Redirect URI to register in the Spotify Developer Dashboard.
@@ -22,7 +23,7 @@ pub const LIKED_SONGS_URI: &str = "spotify:collection:tracks";
 
 const ACCOUNTS_BASE: &str = "https://accounts.spotify.com";
 const API_BASE: &str = "https://api.spotify.com/v1";
-const SCOPES: &str = "playlist-read-private playlist-read-collaborative user-library-read user-read-playback-state user-modify-playback-state";
+const SCOPES: &str = "playlist-read-private playlist-read-collaborative user-library-read user-read-playback-state user-modify-playback-state user-read-recently-played";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(180);
 const DEVICE_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -61,6 +62,8 @@ struct StoredAccount {
     refresh_token_dpapi: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    last_played_at: HashMap<String, u64>,
 }
 
 struct CachedAccessToken {
@@ -1260,10 +1263,12 @@ fn finish_connect_with_code(
     store_memory_token(client_id, token_res.access_token, token_res.expires_in);
     {
         let _lock = STORAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = load_stored_from(path);
         let stored = StoredAccount {
             client_id: client_id.to_string(),
             refresh_token_dpapi: Some(encrypted_rt),
             display_name: display_name.clone(),
+            last_played_at: prev.last_played_at,
         };
         save_stored_to(path, &stored)?;
     }
@@ -1276,11 +1281,147 @@ fn finish_connect_with_code(
     })
 }
 
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Parses an ISO-8601 UTC timestamp like `2026-12-19T17:45:12.345Z` into Unix seconds.
+fn parse_iso8601_unix(ts: &str) -> Option<u64> {
+    let s = ts.trim();
+    if s.len() < 19 {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' || (bytes[10] != b'T' && bytes[10] != b't')
+        || bytes[13] != b':' || bytes[16] != b':'
+    {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: i64 = s[5..7].parse().ok()?;
+    let day: i64 = s[8..10].parse().ok()?;
+    let hour: i64 = s[11..13].parse().ok()?;
+    let minute: i64 = s[14..16].parse().ok()?;
+    let second: i64 = s[17..19].parse().ok()?;
+    if !(1970..=2999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
+        return None;
+    }
+    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    u64::try_from(secs).ok()
+}
+
+/// Normalizes a Spotify playback context URI (maps user collection URIs to `LIKED_SONGS_URI`).
+fn normalize_context_uri(uri: &str) -> Option<String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed == LIKED_SONGS_URI
+        || (trimmed.starts_with("spotify:user:") && trimmed.ends_with(":collection"))
+        || trimmed == "spotify:collection"
+    {
+        return Some(LIKED_SONGS_URI.to_string());
+    }
+    if trimmed.starts_with("spotify:playlist:") {
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
+/// Extracts the most recent `played_at` Unix timestamp per playlist/collection URI from
+/// `GET /v1/me/player/recently-played`.
+fn parse_recently_played_contexts(body: &str) -> HashMap<String, u64> {
+    let mut map: HashMap<String, u64> = HashMap::new();
+    let Ok(json) = serde_json::from_str::<Value>(body) else {
+        return map;
+    };
+    let Some(items) = json["items"].as_array() else {
+        return map;
+    };
+    for item in items {
+        let Some(uri) = item["context"]["uri"].as_str().and_then(normalize_context_uri) else {
+            continue;
+        };
+        let Some(played_at) = item["played_at"].as_str().and_then(parse_iso8601_unix) else {
+            continue;
+        };
+        map.entry(uri)
+            .and_modify(|prev| {
+                if played_at > *prev {
+                    *prev = played_at;
+                }
+            })
+            .or_insert(played_at);
+    }
+    map
+}
+
+/// Extracts the currently playing playlist/collection URI from `GET /v1/me/player`.
+fn parse_current_playback_context(body: &str) -> Option<String> {
+    if body.trim().is_empty() {
+        return None;
+    }
+    let json: Value = serde_json::from_str(body).ok()?;
+    json["context"]["uri"]
+        .as_str()
+        .and_then(normalize_context_uri)
+}
+
+/// Sorts playlists from most recently played to least recently played while preserving
+/// Spotify's original relative order for playlists without playback history.
+fn sort_playlists_by_recency(
+    playlists: &mut [Playlist],
+    recency: &HashMap<String, u64>,
+    current_uri: Option<&str>,
+) {
+    playlists.sort_by(|a, b| {
+        let score = |uri: &str| -> u64 {
+            if current_uri.is_some_and(|cur| cur == uri) {
+                u64::MAX
+            } else {
+                recency.get(uri).copied().unwrap_or(0)
+            }
+        };
+        score(&b.uri).cmp(&score(&a.uri))
+    });
+}
+
+fn record_playlist_played_at(path: &Path, uri: &str, now_unix: u64) {
+    let Some(norm) = normalize_context_uri(uri) else {
+        return;
+    };
+    let _lock = STORAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stored = load_stored_from(path);
+    if stored.client_id.is_empty() && stored.refresh_token_dpapi.is_none() {
+        return;
+    }
+    stored.last_played_at.insert(norm, now_unix);
+    let _ = save_stored_to(path, &stored);
+}
+
 fn playlists_at(path: &Path, endpoints: &ApiEndpoints) -> Result<Vec<Playlist>, String> {
     let mut results = Vec::new();
-    let owner_name = {
+    let (owner_name, mut recency) = {
         let _lock = STORAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        load_stored_from(path).display_name.unwrap_or_default()
+        let stored = load_stored_from(path);
+        (stored.display_name.unwrap_or_default(), stored.last_played_at)
     };
 
     // Include Liked Songs first if the API still allows GET /v1/me/tracks.
@@ -1319,6 +1460,28 @@ fn playlists_at(path: &Path, endpoints: &ApiEndpoints) -> Result<Vec<Playlist>, 
         }
         next_url = next;
     }
+
+    // Best-effort recency signals from Spotify: recently played tracks + active playback context.
+    let recent_url = format!("{}/me/player/recently-played?limit=50", endpoints.api_base);
+    if let Ok((_, body)) = api_request_at(path, endpoints, "GET", &recent_url, None) {
+        for (uri, ts) in parse_recently_played_contexts(&body) {
+            recency
+                .entry(uri)
+                .and_modify(|prev| {
+                    if ts > *prev {
+                        *prev = ts;
+                    }
+                })
+                .or_insert(ts);
+        }
+    }
+
+    let player_url = format!("{}/me/player", endpoints.api_base);
+    let current_uri = api_request_at(path, endpoints, "GET", &player_url, None)
+        .ok()
+        .and_then(|(_, body)| parse_current_playback_context(&body));
+
+    sort_playlists_by_recency(&mut results, &recency, current_uri.as_deref());
 
     Ok(results)
 }
@@ -1363,7 +1526,10 @@ fn play_at(
                 url_encode_form(&device_id)
             );
             match api_request_at(path, endpoints, "PUT", &play_url, Some(&payload)) {
-                Ok(_) => return Ok(()),
+                Ok(_) => {
+                    record_playlist_played_at(path, uri, now_unix_secs());
+                    return Ok(());
+                }
                 Err(ApiError::NotFound(_)) if Instant::now() < deadline => {
                     // Device just registered and may need a moment before accepting playback.
                     thread::sleep(poll_interval);
@@ -1940,6 +2106,7 @@ mod tests {
             client_id: cid.to_string(),
             refresh_token_dpapi: Some(encrypted),
             display_name: Some("Tester".to_string()),
+            ..Default::default()
         };
         save_stored_to(&path, &stored).unwrap();
         let disk_raw = fs::read_to_string(&path).unwrap();
@@ -2344,6 +2511,55 @@ mod tests {
         stop.store(true, Ordering::SeqCst);
         let _ = srv.join();
         clear_memory_token_for(cid);
+    }
+
+    #[test]
+    fn parses_iso8601_and_sorts_playlists_by_recency() {
+        assert_eq!(parse_iso8601_unix("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_iso8601_unix("2026-12-19T17:45:12.345Z"), Some(1_797_702_312));
+        assert_eq!(parse_iso8601_unix("invalid"), None);
+
+        let body = json!({
+            "items": [
+                {
+                    "played_at": "2026-12-19T18:00:00.000Z",
+                    "context": { "uri": "spotify:playlist:recent1" }
+                },
+                {
+                    "played_at": "2026-12-19T17:00:00.000Z",
+                    "context": { "uri": "spotify:playlist:older2" }
+                },
+                {
+                    "played_at": "2026-12-19T16:00:00.000Z",
+                    "context": { "uri": "spotify:playlist:recent1" }
+                },
+                {
+                    "played_at": "2026-12-19T17:30:00.000Z",
+                    "context": { "uri": "spotify:user:ziipa:collection" }
+                }
+            ]
+        })
+        .to_string();
+        let recency = parse_recently_played_contexts(&body);
+        assert_eq!(recency.get("spotify:playlist:recent1"), Some(&1_797_703_200));
+        assert_eq!(recency.get("spotify:playlist:older2"), Some(&1_797_699_600));
+        assert_eq!(recency.get(LIKED_SONGS_URI), Some(&1_797_701_400));
+
+        let mut list = vec![
+            Playlist { uri: LIKED_SONGS_URI.to_string(), name: "Titres aimés".into(), ..Default::default() },
+            Playlist { uri: "spotify:playlist:never1".into(), name: "Jamais 1".into(), ..Default::default() },
+            Playlist { uri: "spotify:playlist:older2".into(), name: "Ancienne".into(), ..Default::default() },
+            Playlist { uri: "spotify:playlist:active".into(), name: "En cours".into(), ..Default::default() },
+            Playlist { uri: "spotify:playlist:recent1".into(), name: "Récente".into(), ..Default::default() },
+            Playlist { uri: "spotify:playlist:never2".into(), name: "Jamais 2".into(), ..Default::default() },
+        ];
+
+        sort_playlists_by_recency(&mut list, &recency, Some("spotify:playlist:active"));
+        let names: Vec<&str> = list.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["En cours", "Récente", "Titres aimés", "Ancienne", "Jamais 1", "Jamais 2"]
+        );
     }
 
     #[cfg(windows)]

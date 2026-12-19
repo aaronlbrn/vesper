@@ -55,10 +55,32 @@ pub struct Found {
 
 impl Found {
     pub fn search(roots: &[PathBuf]) -> Self {
-        Self {
-            emulators: find_emulators(roots),
-            folders: find_game_folders(roots),
+        let emulators = find_emulators(roots);
+        let mut folders = find_game_folders(roots);
+        // FullDex stores its ROMs in a sibling `roms/` folder inside the emulator directory,
+        // which `find_game_folders` otherwise skips when it lives under `Emulateurs`.
+        let mut seen: HashSet<String> = folders
+            .iter()
+            .map(|f| normalize_windows_path(&f.path))
+            .collect();
+        for emu in &emulators {
+            if match_emulator_exe(&emu.path).map(|m| m.kind) != Some(EmulatorKind::Fulldex) {
+                continue;
+            }
+            let Some(roms_dir) = Path::new(&emu.path).parent().map(|p| p.join("roms")) else {
+                continue;
+            };
+            if !roms_dir.is_dir() {
+                continue;
+            }
+            for folder in find_game_folders(&[roms_dir]) {
+                let norm = normalize_windows_path(&folder.path);
+                if seen.insert(norm) {
+                    folders.push(folder);
+                }
+            }
         }
+        Self { emulators, folders }
     }
 }
 
@@ -156,6 +178,7 @@ enum EmulatorKind {
     Dolphin,
     Desmume,
     Melonds,
+    Fulldex,
     Mgba,
     Cemu,
     DuckStation,
@@ -335,6 +358,19 @@ fn match_emulator_exe(path: &str) -> Option<EmulatorMatch> {
             auto_discover: true,
         });
     }
+    if stem == "pokemon fulldex"
+        || stem == "pokemon-fulldex"
+        || stem == "fulldex"
+        || stem == "pokemon-ds-wide"
+    {
+        return Some(EmulatorMatch {
+            kind: EmulatorKind::Fulldex,
+            name: "Pokémon FullDex",
+            systems: &["ds", "gb-gbc-gba", "3ds"],
+            priority: 3,
+            auto_discover: true,
+        });
+    }
     if stem == "mgba" || stem == "mgba-qt" || stem == "mgba-sdl" {
         return Some(EmulatorMatch {
             kind: EmulatorKind::Mgba,
@@ -450,6 +486,7 @@ fn build_launch_args(emulator_path: &str, game_path: &str) -> Vec<String> {
         ],
         Some(EmulatorKind::Desmume) => vec!["--windowed-fullscreen".to_string(), game],
         Some(EmulatorKind::Melonds | EmulatorKind::Mgba) => vec!["-f".to_string(), game],
+        Some(EmulatorKind::Fulldex) => vec!["--rom".to_string(), game],
         Some(EmulatorKind::Cemu) => vec!["-f".to_string(), "-g".to_string(), game],
         Some(EmulatorKind::DuckStation | EmulatorKind::Pcsx2) => vec![
             "-batch".to_string(),
@@ -2640,6 +2677,26 @@ mod tests {
             build_launch_args(r"C:\DeSmuME_0.9.13_x64.exe", r"D:\g.nds"),
             vec!["--windowed-fullscreen", r"D:\g.nds"]
         );
+        assert_eq!(
+            emulator_for(r"A:\Emulateurs\Pokémon-Widescreen\pokemon-ds-wide\Pokemon Fulldex.exe")
+                .unwrap()
+                .name,
+            "Pokémon FullDex"
+        );
+        assert_eq!(
+            emulator_for(r"A:\Emulateurs\Pokémon-Widescreen\pokemon-ds-wide\Pokemon Fulldex.exe")
+                .unwrap()
+                .systems,
+            vec!["ds", "gb-gbc-gba", "3ds"]
+        );
+        assert_eq!(
+            build_launch_args(
+                r"A:\Emulateurs\Pokémon-Widescreen\pokemon-ds-wide\Pokemon Fulldex.exe",
+                r"D:\g.nds"
+            ),
+            vec!["--rom", r"D:\g.nds"]
+        );
+
         assert_eq!(
             build_launch_args(r"C:\melonDS.exe", r"D:\g.nds"),
             vec!["-f", r"D:\g.nds"]

@@ -62,7 +62,6 @@
     { name: 'Corail', value: '#ff9478' },
     { name: 'Gris', value: '#c9cfda' }
   ];
-  const HOME_GAMES = 12;
   const STANDARD_RESOLUTIONS = ['native', '3840x2160', '2560x1440', '1920x1080'];
   const DPI_OPTIONS = [0, 100, 125, 150, 175, 200, 225];
 
@@ -71,8 +70,6 @@
   const state = {
     games: [],
     stores: [],
-    playniteInstalled: false,
-    playnitePath: null,
     hardware: {
       displays: [
         {
@@ -180,11 +177,23 @@
     music: {
       installed: false,
       now: null, // morceau en cours, null quand Spotify est fermé
+      syncedAt: 0,
       volume: null,
       account: null, // { client_id, connected, name, error }
       playlists: null,
       loading: false,
-      connecting: false
+      connecting: false,
+      showLyrics: (() => {
+        try {
+          return localStorage.getItem('vesper.music.lyrics') === '1';
+        } catch (_) {
+          return false;
+        }
+      })(),
+      lyricsKey: null,
+      lyricsData: null,
+      lyricsLoading: false,
+      activeLyricIndex: -1
     },
     activeFilter: 'all',
     searchQuery: '',
@@ -295,11 +304,9 @@
     const words = getSearchWords();
     const home = state.screen === 'home';
     let list = visible;
-    if (home) {
-      list = visible.slice(0, HOME_GAMES);
-    } else if (state.activeFilter === 'favorites') {
+    if (!home && state.activeFilter === 'favorites') {
       list = visible.filter((g) => isFavorite(g.id));
-    } else if (state.activeFilter !== 'all') {
+    } else if (!home && state.activeFilter !== 'all') {
       list = visible.filter((g) => g.store_id === state.activeFilter);
     }
     if (!home && words.length) {
@@ -309,18 +316,12 @@
       });
     }
 
-    const items = list.map((g) => ({
+    return list.map((g) => ({
       kind: 'game',
       game: g,
       cover: g.cover_data_url || g.hero_data_url || null,
       hero: g.hero_data_url || g.cover_data_url || null
     }));
-
-    if (home && state.playniteInstalled) {
-      const firstWithHero = items.find((it) => Boolean(it.hero));
-      items.push({ kind: 'playnite', cover: null, hero: firstWithHero ? firstWithHero.hero : null });
-    }
-    return items;
   }
 
   function formatRes(res) {
@@ -522,29 +523,246 @@
   }
 
   /* =========================================================
-     MUSIQUE (SPOTIFY)
+     MUSIQUE (SPOTIFY — LECTEUR STYLE APPLE)
      ========================================================= */
 
+  const MUSIC_ICONS = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
+    prev: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 6.5v11a.8.8 0 0 1-1.25.66L12 13v4.5a.8.8 0 0 1-1.25.66l-8-5.5a.8.8 0 0 1 0-1.32l8-5.5A.8.8 0 0 1 12 6.5V11l7.75-5.16A.8.8 0 0 1 21 6.5z"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6.5v11a.8.8 0 0 0 1.25.66L12 13v4.5a.8.8 0 0 0 1.25.66l8-5.5a.8.8 0 0 0 0-1.32l-8-5.5A.8.8 0 0 0 12 6.5V11L4.25 5.84A.8.8 0 0 0 3 6.5z"/></svg>',
+    volLow: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9.5h3l4-3.5v12l-4-3.5H4z"/></svg>',
+    volHigh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 9.5h3l4-3.5v12l-4-3.5H4z" fill="currentColor" stroke="none"/><path d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+    note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+    lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 8h8M8 11.5h5"/></svg>',
+    playlists: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h8"/><path d="m16 15 5 3-5 3z" fill="currentColor" stroke="none"/></svg>'
+  };
+
   let musicTimer = null;
+  let musicProgressTimer = null;
+
+  function formatDuration(ms) {
+    const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+
+  function currentMusicPositionMs() {
+    const { now, syncedAt } = state.music;
+    if (!now) return 0;
+    let pos = now.position_ms || 0;
+    if (now.playing && syncedAt) {
+      pos += Math.max(0, Date.now() - syncedAt);
+    }
+    if (now.duration_ms > 0) pos = Math.min(pos, now.duration_ms);
+    return pos;
+  }
 
   // Le morceau en cours n'est suivi que lorsqu'il est affiché
   function musicIsShown() {
     return (state.quickMenu.open && state.quickMenu.page === 'music') || state.settings.mode === 'music';
   }
 
+  function isMusicPlayerCategory() {
+    return state.settings.mode === 'music' && state.settings.category === 0;
+  }
+
+  function currentLyricsKey(now) {
+    if (!now || !now.title || !now.artist) return null;
+    return `${now.artist}\0${now.title}\0${now.album || ''}`;
+  }
+
+  function lyricsBodyHtml() {
+    const { music } = state;
+    if (!music.now) return '<div class="lyrics-msg">Rien en lecture</div>';
+    if (music.lyricsLoading) return '<div class="lyrics-msg">Recherche des paroles…</div>';
+    const data = music.lyricsData;
+    if (!data || !data.found) {
+      return '<div class="lyrics-msg">Paroles introuvables<small>Aucune parole synchronisée pour ce titre.</small></div>';
+    }
+    if (data.instrumental) {
+      return '<div class="lyrics-msg">Morceau instrumental</div>';
+    }
+    if (Array.isArray(data.lines) && data.lines.length) {
+      const pos = currentMusicPositionMs();
+      let active = -1;
+      for (let i = 0; i < data.lines.length; i++) {
+        if (data.lines[i].time_ms <= pos + 180) active = i;
+        else break;
+      }
+      music.activeLyricIndex = active;
+      return data.lines
+        .map((line, idx) => {
+          const cls = ['lyric-line'];
+          if (idx === active) cls.push('active');
+          else if (idx < active) cls.push('past');
+          if (!line.text) cls.push('empty');
+          return `<div class="${cls.join(' ')}" data-lyric-idx="${idx}">${line.text ? escapeHtml(line.text) : '•••'}</div>`;
+        })
+        .join('');
+    }
+    if (data.plain) {
+      return `<div class="lyrics-plain">${escapeHtml(data.plain)}</div>`;
+    }
+    return '<div class="lyrics-msg">Paroles introuvables</div>';
+  }
+
+  function renderLyricsPanel() {
+    const el = document.getElementById('appleLyrics');
+    if (!el) return;
+    el.innerHTML = lyricsBodyHtml();
+    const activeEl = el.querySelector('.lyric-line.active');
+    if (activeEl) activeEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+  }
+
+  function updateActiveLyricLine(posMs) {
+    const { music } = state;
+    if (!music.showLyrics || !isMusicPlayerCategory()) return;
+    const data = music.lyricsData;
+    if (!data || !Array.isArray(data.lines) || !data.lines.length) return;
+    const container = document.getElementById('appleLyrics');
+    if (!container) return;
+    let active = -1;
+    for (let i = 0; i < data.lines.length; i++) {
+      if (data.lines[i].time_ms <= posMs + 180) active = i;
+      else break;
+    }
+    if (active === music.activeLyricIndex) return;
+    music.activeLyricIndex = active;
+    container.querySelectorAll('.lyric-line').forEach((el, idx) => {
+      el.classList.toggle('active', idx === active);
+      el.classList.toggle('past', idx < active);
+    });
+    const activeEl = active >= 0 ? container.querySelector(`[data-lyric-idx="${active}"]`) : null;
+    if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function loadMusicLyrics(force) {
+    const { music } = state;
+    if (!music.showLyrics || !isMusicPlayerCategory() || !music.now) return;
+    const key = currentLyricsKey(music.now);
+    if (!key) {
+      music.lyricsKey = null;
+      music.lyricsData = null;
+      music.lyricsLoading = false;
+      renderLyricsPanel();
+      return;
+    }
+    if (!force && key === music.lyricsKey && (music.lyricsData || music.lyricsLoading)) return;
+    music.lyricsKey = key;
+    music.lyricsData = null;
+    music.lyricsLoading = true;
+    music.activeLyricIndex = -1;
+    renderLyricsPanel();
+    if (!hasTauri) {
+      music.lyricsLoading = false;
+      renderLyricsPanel();
+      return;
+    }
+    try {
+      const res = await invokeBackend('music_lyrics', {
+        title: music.now.title || '',
+        artist: music.now.artist || '',
+        album: music.now.album || '',
+        durationMs: music.now.duration_ms || 0
+      });
+      if (music.lyricsKey !== key) return;
+      music.lyricsData = res;
+    } catch (_) {
+      if (music.lyricsKey !== key) return;
+      music.lyricsData = { found: false, instrumental: false, lines: [], plain: null };
+    } finally {
+      if (music.lyricsKey === key) {
+        music.lyricsLoading = false;
+        renderLyricsPanel();
+      }
+    }
+  }
+
+  function toggleLyricsView() {
+    state.music.showLyrics = !state.music.showLyrics;
+    try {
+      localStorage.setItem('vesper.music.lyrics', state.music.showLyrics ? '1' : '0');
+    } catch (_) {}
+    renderSettings();
+    if (state.music.showLyrics) loadMusicLyrics(false);
+    syncMusicProgressTicker();
+  }
+
+  function updateMusicProgressDom() {
+    if (!musicIsShown()) {
+      clearInterval(musicProgressTimer);
+      musicProgressTimer = null;
+      return;
+    }
+    const { now } = state.music;
+    if (!now) return;
+    const pos = currentMusicPositionMs();
+    const dur = now.duration_ms || 0;
+    const pct = dur > 0 ? Math.min(100, (pos * 100) / dur) : 0;
+    const posStr = formatDuration(pos);
+    const durStr = dur > 0 ? formatDuration(dur) : '--:--';
+    document.querySelectorAll('[data-music-fill]').forEach((el) => {
+      el.style.width = `${pct}%`;
+    });
+    document.querySelectorAll('[data-music-pos]').forEach((el) => {
+      el.textContent = posStr;
+    });
+    document.querySelectorAll('[data-music-dur]').forEach((el) => {
+      el.textContent = durStr;
+    });
+    updateActiveLyricLine(pos);
+  }
+
+  function syncMusicProgressTicker() {
+    if (musicProgressTimer) {
+      clearInterval(musicProgressTimer);
+      musicProgressTimer = null;
+    }
+    if (musicIsShown() && state.music.now && state.music.now.playing) {
+      const interval = state.music.showLyrics && isMusicPlayerCategory() ? 200 : 500;
+      musicProgressTimer = setInterval(updateMusicProgressDom, interval);
+    }
+  }
+
   function applyMusicState(music) {
     if (!music) return;
+    const prevKey = currentLyricsKey(state.music.now);
     const before = JSON.stringify([state.music.installed, state.music.now, state.music.volume]);
     Object.assign(state.music, music);
-    if (JSON.stringify([state.music.installed, state.music.now, state.music.volume]) === before) return;
+    state.music.syncedAt = Date.now();
+    const nextKey = currentLyricsKey(state.music.now);
+    if (nextKey !== prevKey) {
+      state.music.lyricsKey = null;
+      state.music.lyricsData = null;
+      state.music.activeLyricIndex = -1;
+    }
+    syncMusicProgressTicker();
+    if (JSON.stringify([state.music.installed, state.music.now, state.music.volume]) === before) {
+      updateMusicProgressDom();
+      return;
+    }
     renderHeader();
     if (state.quickMenu.open) renderQuickMenu();
-    if (state.settings.mode === 'music') document.getElementById('settingsHead').innerHTML = settingsHeadHtml();
+    if (state.settings.mode === 'music') {
+      if (isMusicPlayerCategory()) {
+        renderSettings();
+        if (state.music.showLyrics) loadMusicLyrics(false);
+      } else {
+        document.getElementById('settingsHead').innerHTML = settingsHeadHtml();
+      }
+    }
   }
 
   async function refreshMusic() {
     clearTimeout(musicTimer);
-    if (!hasTauri) return;
+    if (!hasTauri) {
+      syncMusicProgressTicker();
+      return;
+    }
     try {
       applyMusicState(await invokeBackend('music_state'));
     } catch (_) {}
@@ -563,26 +781,159 @@
   function nowPlayingHtml() {
     const { now } = state.music;
     if (!now) return '';
-    const share = now.duration_ms ? Math.min(100, (now.position_ms * 100) / now.duration_ms) : 0;
+    const pos = currentMusicPositionMs();
+    const dur = now.duration_ms || 0;
+    const share = dur > 0 ? Math.min(100, (pos * 100) / dur) : 0;
     return `
-      <div class="now-playing">
-        <span class="now-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : ''}</span>
+      <div class="now-playing ${now.playing ? '' : 'is-paused'}">
+        <span class="now-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : MUSIC_ICONS.note}</span>
         <div class="now-text">
-          <strong>${escapeHtml(now.title)}</strong>
-          <span>${escapeHtml(now.artist)}</span>
-          <span class="quick-level"><i style="width:${share}%"></i></span>
+          <strong>${escapeHtml(now.title || 'Sans titre')}</strong>
+          <span>${escapeHtml([now.artist, now.album].filter(Boolean).join(' · '))}</span>
+          <div class="apple-progress compact">
+            <div class="apple-bar"><i data-music-fill style="width:${share}%"></i></div>
+            <div class="apple-times"><span data-music-pos>${formatDuration(pos)}</span><span data-music-dur>${dur > 0 ? formatDuration(dur) : '--:--'}</span></div>
+          </div>
         </div>
       </div>`;
   }
 
+  function applePlayerHtml() {
+    const { now, volume } = state.music;
+    const focus = state.settings.zone === 'rows' ? state.settings.playerFocus || 'toggle' : null;
+    if (!now) {
+      return `
+        <div class="apple-player empty">
+          <div class="apple-art">${MUSIC_ICONS.note}</div>
+          <div class="apple-info">
+            <span class="apple-source">Spotify</span>
+            <h3 class="apple-title">Rien en lecture</h3>
+            <p class="apple-artist">Lancez Spotify ou choisissez une playlist à gauche.</p>
+            <div class="apple-empty-actions">
+              <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">Ouvrir Spotify</button>
+            </div>
+          </div>
+        </div>`;
+    }
+    const pos = currentMusicPositionMs();
+    const dur = now.duration_ms || 0;
+    const share = dur > 0 ? Math.min(100, (pos * 100) / dur) : 0;
+    const volHtml =
+      volume == null
+        ? ''
+        : `
+        <div class="apple-volume ${focus === 'volume' ? 'focused-row' : ''}" data-player-action="volume" role="slider" aria-label="Volume Spotify" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${volume}">
+          <span class="apple-vol-icon">${MUSIC_ICONS.volLow}</span>
+          <div class="apple-bar"><i style="width:${volume}%"></i></div>
+          <span class="apple-vol-icon">${MUSIC_ICONS.volHigh}</span>
+          <span class="apple-vol-val mono">${volume} %</span>
+        </div>`;
+    const showLyrics = Boolean(state.music.showLyrics);
+    return `
+      <div class="apple-player ${now.playing ? '' : 'is-paused'} ${showLyrics ? 'has-lyrics' : ''}">
+        <div class="apple-deck">
+          <div class="apple-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : MUSIC_ICONS.note}</div>
+          <div class="apple-info">
+            <span class="apple-source">Spotify</span>
+            <h3 class="apple-title">${escapeHtml(now.title || 'Sans titre')}</h3>
+            <p class="apple-artist">${escapeHtml(now.artist || '')}</p>
+            ${now.album ? `<p class="apple-album">${escapeHtml(now.album)}</p>` : ''}
+            <div class="apple-progress">
+              <div class="apple-bar"><i data-music-fill style="width:${share}%"></i></div>
+              <div class="apple-times"><span data-music-pos>${formatDuration(pos)}</span><span data-music-dur>${dur > 0 ? formatDuration(dur) : '--:--'}</span></div>
+            </div>
+            <div class="apple-controls">
+              <button type="button" class="apple-btn ${focus === 'previous' ? 'focused-row' : ''}" data-player-action="previous" aria-label="Piste précédente">${MUSIC_ICONS.prev}</button>
+              <button type="button" class="apple-btn primary ${focus === 'toggle' ? 'focused-row' : ''}" data-player-action="toggle" aria-label="${now.playing ? 'Pause' : 'Lecture'}">${now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play}</button>
+              <button type="button" class="apple-btn ${focus === 'next' ? 'focused-row' : ''}" data-player-action="next" aria-label="Piste suivante">${MUSIC_ICONS.next}</button>
+              <button type="button" class="apple-btn small ${showLyrics ? 'active-toggle' : ''} ${focus === 'lyrics' ? 'focused-row' : ''}" data-player-action="lyrics" aria-label="Paroles" aria-pressed="${showLyrics}">${MUSIC_ICONS.lyrics}</button>
+            </div>
+            ${volHtml}
+          </div>
+        </div>
+        ${showLyrics ? `<div id="appleLyrics" class="apple-lyrics">${lyricsBodyHtml()}</div>` : ''}
+      </div>`;
+  }
+
+  function runApplePlayerAction(action) {
+    if (action === 'open') {
+      showToast('Ouverture de Spotify…');
+      musicCommand('music_open');
+    } else if (action === 'lyrics') {
+      toggleLyricsView();
+    } else if (action === 'previous' || action === 'toggle' || action === 'next') {
+      musicCommand('music_control', { action });
+    }
+  }
+
+  function handleApplePlayerNav(action) {
+    const st = state.settings;
+    const { now, volume } = state.music;
+    if (!now) {
+      if (action === 'left' || action === 'cancel') {
+        st.zone = 'categories';
+        renderSettings();
+      } else if (action === 'confirm') {
+        runApplePlayerAction('open');
+      }
+      return;
+    }
+    const order = ['previous', 'toggle', 'next', 'lyrics'];
+    let cur = st.playerFocus || 'toggle';
+    if (!order.includes(cur) && cur !== 'volume') cur = 'toggle';
+    if (cur === 'volume') {
+      if (action === 'left') musicCommand('music_volume', { delta: -VOLUME_STEP });
+      else if (action === 'right') musicCommand('music_volume', { delta: VOLUME_STEP });
+      else if (action === 'up') {
+        st.playerFocus = 'toggle';
+        renderSettings();
+      } else if (action === 'cancel') {
+        st.zone = 'categories';
+        renderSettings();
+      }
+      return;
+    }
+    const idx = order.indexOf(cur);
+    if (action === 'left') {
+      if (idx > 0) {
+        st.playerFocus = order[idx - 1];
+        renderSettings();
+      } else {
+        st.zone = 'categories';
+        renderSettings();
+      }
+    } else if (action === 'right') {
+      if (idx < order.length - 1) {
+        st.playerFocus = order[idx + 1];
+        renderSettings();
+      }
+    } else if (action === 'down') {
+      if (volume != null) {
+        st.playerFocus = 'volume';
+        renderSettings();
+      }
+    } else if (action === 'confirm') {
+      runApplePlayerAction(cur);
+    } else if (action === 'cancel') {
+      st.zone = 'categories';
+      renderSettings();
+    }
+  }
+
   function getMusicItems() {
     const { now, volume } = state.music;
-    const playlists = { label: 'Playlists', sub: 'Choisir la musique', run: () => openSettings('music') };
+    const playlists = {
+      label: 'Playlists',
+      sub: 'Lecteur & playlists',
+      icon: MUSIC_ICONS.playlists,
+      run: () => openSettings('music', null, 1)
+    };
     if (!now) {
       return [
         {
           label: 'Ouvrir Spotify',
           sub: 'En arrière-plan',
+          icon: MUSIC_ICONS.play,
           keepOpen: true,
           run: () => {
             showToast('Ouverture de Spotify…');
@@ -595,19 +946,37 @@
     const control = (action) => () => musicCommand('music_control', { action });
     return [
       {
+        label: 'Précédent',
+        sub: 'Morceau d’avant',
+        icon: MUSIC_ICONS.prev,
+        transport: true,
+        keepOpen: true,
+        run: control('previous')
+      },
+      {
         label: now.playing ? 'Pause' : 'Lecture',
         sub: now.playing ? 'En cours' : 'En pause',
+        icon: now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play,
+        transport: true,
+        primary: true,
         keepOpen: true,
         run: control('toggle')
       },
-      { label: 'Précédent', sub: 'Morceau d’avant', keepOpen: true, run: control('previous') },
-      { label: 'Suivant', sub: 'Morceau d’après', keepOpen: true, run: control('next') },
+      {
+        label: 'Suivant',
+        sub: 'Morceau d’après',
+        icon: MUSIC_ICONS.next,
+        transport: true,
+        keepOpen: true,
+        run: control('next')
+      },
       ...(volume == null
         ? []
         : [
             {
-              label: 'Volume musique',
+              label: 'Volume',
               sub: `${volume} %`,
+              icon: MUSIC_ICONS.volHigh,
               level: volume,
               adjust: (delta) => musicCommand('music_volume', { delta: delta * VOLUME_STEP }),
               keepOpen: true,
@@ -666,13 +1035,20 @@
   async function playPlaylist(playlist) {
     showToast(`Lecture de ${playlist.name}…`);
     await musicCommand('spotify_play', { uri: playlist.uri });
+    if (Array.isArray(state.music.playlists)) {
+      state.music.playlists = [
+        playlist,
+        ...state.music.playlists.filter((p) => p.uri !== playlist.uri)
+      ];
+      refreshMusicSettings();
+    }
   }
 
   function getMusicSettings() {
     const { account, playlists, loading, connecting } = state.music;
     const connected = Boolean(account && account.connected);
     const note = !connected
-      ? 'Connectez Spotify dans Compte pour voir vos playlists ici. Sans compte, vous pouvez déjà piloter Spotify depuis le menu PS.'
+      ? 'Connectez Spotify dans Compte pour voir vos playlists ici. Sans compte, vous pouvez déjà piloter Spotify dans Lecteur ou depuis le menu PS.'
       : account.error || (loading && !playlists ? 'Recherche de vos playlists…' : playlists && !playlists.length ? 'Aucune playlist.' : '');
     const accountRows = [
       {
@@ -712,6 +1088,7 @@
       });
     }
     return [
+      { label: 'Lecteur', player: true, rows: [] },
       {
         label: 'Playlists',
         note,
@@ -1007,10 +1384,9 @@
     const logo = document.getElementById('heroLogo');
     const title = document.getElementById('heroTitle');
     const store = document.getElementById('heroStore');
-    const isGame = current.kind === 'game';
-    const name = isGame ? current.game.title : 'Playnite';
+    const name = current.game.title;
     // Le logo remplace le nom ; dans la bibliothèque le nom reste en texte, sur une ligne
-    const logoSrc = isGame && state.screen === 'home' ? current.game.logo_data_url : null;
+    const logoSrc = state.screen === 'home' ? current.game.logo_data_url : null;
 
     logo.hidden = !logoSrc;
     title.hidden = Boolean(logoSrc);
@@ -1022,17 +1398,12 @@
       logo.removeAttribute('src');
     }
 
-    store.textContent = isGame
-      ? current.game.store_name
-      : state.playniteInstalled
-        ? 'Toute votre bibliothèque Playnite, en plein écran'
-        : 'Playnite n’est pas installé sur ce PC';
-    document.getElementById('heroOverrideTag').hidden =
-      !isGame || !effectivePresetForGame(current.game.id).hasCustom;
-    const starting = isGame && state.launching && state.launching.id === current.game.id;
-    document.getElementById('btnPlayLabel').textContent = starting ? 'Démarrage…' : isGame ? 'Jouer' : 'Ouvrir';
+    store.textContent = current.game.store_name;
+    document.getElementById('heroOverrideTag').hidden = !effectivePresetForGame(current.game.id).hasCustom;
+    const starting = state.launching && state.launching.id === current.game.id;
+    document.getElementById('btnPlayLabel').textContent = starting ? 'Démarrage…' : 'Jouer';
     document.getElementById('btnPlay').classList.toggle('starting', Boolean(starting));
-    document.getElementById('btnGameOptions').style.display = isGame ? '' : 'none';
+    document.getElementById('btnGameOptions').style.display = '';
     renderHeroDetails();
   }
 
@@ -1077,11 +1448,7 @@
   let renderedCards = null;
 
   function renderCards(rail, items) {
-    const cards = items.map((item) =>
-      item.kind === 'playnite'
-        ? ['playnite']
-        : [item.game.id, item.game.title, isFavorite(item.game.id), item.cover]
-    );
+    const cards = items.map((item) => [item.game.id, item.game.title, isFavorite(item.game.id), item.cover]);
     const unchanged =
       renderedCards &&
       renderedCards.length === cards.length &&
@@ -1099,14 +1466,13 @@
   }
 
   function cardHtml(item, idx) {
-    const name = item.kind === 'playnite' ? 'Playnite' : item.game.title;
+    const name = item.game.title;
     const picture = item.cover
       ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" />`
       : `<span class="poster-name">${escapeHtml(name)}</span>`;
-    const star =
-      item.kind === 'game' && isFavorite(item.game.id)
-        ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Favori"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
-        : '';
+    const star = isFavorite(item.game.id)
+      ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Favori"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
+      : '';
     return `<button type="button" class="poster" data-idx="${idx}" role="option" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${star}</button>`;
   }
 
@@ -1287,8 +1653,9 @@
 
   function showQuickPage(page) {
     state.quickMenu.page = page;
-    state.quickMenu.index = 0;
+    state.quickMenu.index = page === 'music' && state.music.now ? 1 : 0;
     renderQuickMenu();
+    syncMusicProgressTicker();
     if (page === 'music') refreshMusic();
   }
 
@@ -1390,18 +1757,35 @@
   function closeQuickMenu() {
     state.quickMenu.open = false;
     document.getElementById('quickMenu').classList.remove('open');
+    syncMusicProgressTicker();
   }
 
   function renderQuickMenu() {
     const items = getQuickItems();
+    const isMusic = state.quickMenu.page === 'music';
     // La musique change toute seule : le nombre de choix aussi
     state.quickMenu.index = Math.min(state.quickMenu.index, items.length - 1);
-    document.getElementById('quickMenuTop').innerHTML = state.quickMenu.page === 'music' ? nowPlayingHtml() : '';
+    const panel = document.querySelector('#quickMenu .quick-panel');
+    if (panel) {
+      panel.classList.toggle('quick-music', isMusic);
+      const art = isMusic && state.music.now && state.music.now.art ? `url("${state.music.now.art}")` : 'none';
+      panel.style.setProperty('--music-art', art);
+    }
+    document.getElementById('quickMenuTop').innerHTML = isMusic ? nowPlayingHtml() : '';
     document.getElementById('quickMenuItems').innerHTML = items
       .map((item, idx) => {
         const level =
           item.level === undefined ? '' : `<span class="quick-level"><i style="width:${item.level}%"></i></span>`;
-        return `<button type="button" class="quick-item ${idx === state.quickMenu.index ? 'focused-row' : ''}" data-quick="${idx}">${escapeHtml(item.label)}<small>${escapeHtml(item.sub)}</small>${level}</button>`;
+        const icon = item.icon ? `<span class="quick-icon">${item.icon}</span>` : '';
+        const cls = [
+          'quick-item',
+          idx === state.quickMenu.index ? 'focused-row' : '',
+          item.transport ? 'quick-transport' : '',
+          item.primary ? 'quick-primary' : ''
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return `<button type="button" class="${cls}" data-quick="${idx}">${icon}<span class="quick-label">${escapeHtml(item.label)}</span><small>${escapeHtml(item.sub)}</small>${level}</button>`;
       })
       .join('');
     const current = items[state.quickMenu.index];
@@ -1413,6 +1797,7 @@
       ['cancel', state.quickMenu.page === 'main' ? 'Fermer' : 'Retour']
     ])}`;
     refreshGlyphs();
+    syncMusicProgressTicker();
   }
 
   // Directions dans le menu rapide, à la manette comme au clavier
@@ -1551,24 +1936,6 @@
     }
   }
 
-  async function executeLaunchPlaynite(targetMode) {
-    if (!hasTauri) {
-      if (targetMode === 'tv') {
-        state.tvStatus.tv_mode_active = true;
-        renderStage();
-      }
-      const where = targetMode === 'tv' || state.tvStatus.tv_mode_active ? 'sur la Télé' : 'sur le Bureau';
-      showToast(`Aperçu navigateur : ouverture simulée de Playnite Fullscreen ${where}`);
-      return;
-    }
-    try {
-      await invokeBackend('launch_playnite', { targetMode: targetMode || null });
-      showToast('Ouverture de Playnite Fullscreen…');
-    } catch (err) {
-      showToast(String(err), true);
-    }
-  }
-
   function openLaunchModeModal(kind, game) {
     state.launchModeModal = {
       open: true,
@@ -1590,9 +1957,7 @@
   async function confirmLaunchModeChoice(mode) {
     const { kind, game } = state.launchModeModal;
     closeLaunchModeModal();
-    if (kind === 'playnite') {
-      await executeLaunchPlaynite(mode);
-    } else if (kind === 'game' && game) {
+    if (kind === 'game' && game) {
       await executeLaunchGame(game, mode);
     }
   }
@@ -1603,14 +1968,9 @@
     const gp = state.globalProfile;
     const disp = findDisplay(gp.target_display);
     const dispName = disp ? disp.label.split(' — ')[0] : 'Télé';
-    const isPlaynite = lm.kind === 'playnite';
-    const title = isPlaynite ? 'Ouvrir Playnite Fullscreen' : `Lancer « ${lm.game ? lm.game.title : ''} »`;
-    const sub = isPlaynite
-      ? 'Vous êtes actuellement sur le Bureau. Où voulez-vous ouvrir Playnite\u00a0?'
-      : 'Vous êtes actuellement sur le Bureau. Où voulez-vous jouer\u00a0?';
-    const tvDesc = isPlaynite
-      ? `${dispName} · ${formatRes(gp.resolution)} · ${formatHz(gp.refresh_hz)} · ${findAudioName(gp.audio_device_id)}`
-      : `${dispName} · ${effectivePresetForGame(lm.game.id).text}`;
+    const title = `Lancer « ${lm.game ? lm.game.title : ''} »`;
+    const sub = 'Vous êtes actuellement sur le Bureau. Où voulez-vous jouer\u00a0?';
+    const tvDesc = `${dispName} · ${effectivePresetForGame(lm.game.id).text}`;
 
     body.innerHTML = `
       <div>
@@ -1657,11 +2017,6 @@
       return;
     }
 
-    if (current.kind === 'playnite') {
-      await triggerPlaynite();
-      return;
-    }
-
     const g = current.game;
     if (state.tvStatus && state.tvStatus.tv_mode_active) {
       await executeLaunchGame(g, null);
@@ -1673,20 +2028,6 @@
       await executeLaunchGame(g, modePref);
     } else {
       openLaunchModeModal('game', g);
-    }
-  }
-
-  async function triggerPlaynite() {
-    if (state.busyMessage || !state.playniteInstalled) return;
-    if (state.tvStatus && state.tvStatus.tv_mode_active) {
-      await executeLaunchPlaynite(null);
-      return;
-    }
-    const modePref = state.globalProfile.desktop_launch_mode || 'ask';
-    if (modePref === 'tv' || modePref === 'desktop') {
-      await executeLaunchPlaynite(modePref);
-    } else {
-      openLaunchModeModal('playnite', null);
     }
   }
 
@@ -2308,20 +2649,22 @@
     return category ? category.rows : [];
   }
 
-  // `rowId` : réglage à présélectionner
-  function openSettings(mode, rowId) {
+  // `rowId` : réglage à présélectionner ; `initialCategory` : onglet à ouvrir
+  function openSettings(mode, rowId, initialCategory) {
     let gameId = null;
     if (mode === 'game') {
       const cur = getVisibleItems()[state.selectedIndex];
       if (!cur || cur.kind !== 'game') return;
       gameId = cur.game.id;
     }
+    const cat = typeof initialCategory === 'number' ? initialCategory : 0;
     state.settings = {
       mode,
       gameId,
-      category: 0,
+      category: cat,
       row: 0,
-      zone: 'categories',
+      zone: mode === 'music' && cat === 0 ? 'rows' : 'categories',
+      playerFocus: state.music.now ? 'toggle' : 'open',
       picker: null
     };
     if (rowId) {
@@ -2343,6 +2686,12 @@
     state.settings.picker = null;
     document.getElementById('settingsPicker').classList.remove('open');
     document.body.classList.remove('settings-open');
+    const view = document.getElementById('settingsView');
+    if (view) {
+      view.classList.remove('music-view', 'music-player-open');
+      view.style.setProperty('--music-art', 'none');
+    }
+    syncMusicProgressTicker();
     if (document.activeElement) document.activeElement.blur();
   }
 
@@ -2361,7 +2710,7 @@
     const { mode, progress } = state.settings;
     if (mode === 'global') return '<h2>Réglages</h2>';
     if (mode === 'profile') return profileHeadHtml();
-    if (mode === 'music') return `<h2>Musique</h2>${nowPlayingHtml()}`;
+    if (mode === 'music') return isMusicPlayerCategory() ? '<h2>Musique</h2>' : `<h2>Musique</h2>${nowPlayingHtml()}`;
     const game = mode === 'game' ? settingsGame() : state.games.find((g) => g.id === progress.library_id);
     const title = gameTitleHtml(game ? game.title : progress.title, game && game.logo_data_url);
     return mode === 'game' ? title : `${title}<p>${escapeHtml(progress.source)}</p><p>${progressHtml(progress)}</p>`;
@@ -2404,6 +2753,15 @@
     const category = categories[st.category];
     st.row = Math.max(0, Math.min(st.row, category.rows.length - 1));
 
+    const view = document.getElementById('settingsView');
+    if (view) {
+      const isMusic = st.mode === 'music';
+      const art = isMusic && state.music.now && state.music.now.art ? `url("${state.music.now.art}")` : 'none';
+      view.classList.toggle('music-view', isMusic);
+      view.classList.toggle('music-player-open', Boolean(category.player));
+      view.style.setProperty('--music-art', art);
+    }
+
     document.getElementById('settingsHead').innerHTML = settingsHeadHtml();
     document.getElementById('settingsCategories').innerHTML =
       categories.length > 1
@@ -2411,12 +2769,15 @@
             .map((c, idx) => `<button type="button" class="set-category" data-category="${idx}">${escapeHtml(c.label)}</button>`)
             .join('')
         : '';
-    document.getElementById('settingsRows').innerHTML =
-      (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
-      category.rows.map(settingsRowHtml).join('');
+    document.getElementById('settingsRows').innerHTML = category.player
+      ? applePlayerHtml()
+      : (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
+        category.rows.map(settingsRowHtml).join('');
     document.getElementById('settingsBumpers').hidden = categories.length < 2;
     focusSettings();
     refreshGlyphs();
+    syncMusicProgressTicker();
+    if (category.player && state.music.showLyrics) loadMusicLyrics(false);
   }
 
   // Un écran, une sortie audio ou un raccourci a changé : garder le choix en cours et la saisie
@@ -2689,10 +3050,18 @@
       if (action === 'up') showSettingsCategory(st.category - 1, 'categories');
       else if (action === 'down') showSettingsCategory(st.category + 1, 'categories');
       else if (action === 'cancel') leaveSettings();
-      else if ((action === 'right' || action === 'confirm') && getSettingsRows().length) {
-        st.zone = 'rows';
-        focusSettings();
+      else if (action === 'right' || action === 'confirm') {
+        if (isMusicPlayerCategory()) {
+          st.zone = 'rows';
+          st.playerFocus = state.music.now ? 'toggle' : 'open';
+          renderSettings();
+        } else if (getSettingsRows().length) {
+          st.zone = 'rows';
+          focusSettings();
+        }
       }
+    } else if (isMusicPlayerCategory()) {
+      handleApplePlayerNav(action);
     } else if (action === 'up' || action === 'down') {
       const count = getSettingsRows().length;
       if (!count) return;
@@ -3912,7 +4281,6 @@
       else switchStoreFilter(-1);
     } else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
     else if (action === 'north') openSettings('game');
-    else if (action === 'west') triggerPlaynite();
   }
 
   function bindEvents() {
@@ -3945,13 +4313,25 @@
         const pick = e.target.closest('[data-pick]');
         if (pick) confirmSettingsPicker(Number(pick.getAttribute('data-pick')));
         else if (!e.target.closest('.settings-picker-panel')) closeSettingsPicker();
+      } else if (e.target.closest('[data-player-action]')) {
+        const target = e.target.closest('[data-player-action]');
+        const act = target.getAttribute('data-player-action');
+        state.settings.zone = 'rows';
+        state.settings.playerFocus = act;
+        if (act === 'volume') {
+          const rect = target.getBoundingClientRect();
+          const delta = e.clientX - rect.left < rect.width / 2 ? -VOLUME_STEP : VOLUME_STEP;
+          musicCommand('music_volume', { delta });
+        } else {
+          runApplePlayerAction(act);
+        }
       } else if (!btn) {
         return;
       } else if (btn.id === 'btnSettingsBack') {
         leaveSettings();
       } else if (btn.hasAttribute('data-category')) {
         showSettingsCategory(Number(btn.getAttribute('data-category')), 'categories');
-      } else {
+      } else if (btn.hasAttribute('data-row')) {
         activateSettingsRow(Number(btn.getAttribute('data-row')));
       }
     };
@@ -4163,8 +4543,6 @@
         confirmFocus();
       } else if (e.key.toLowerCase() === 'y') {
         openSettings('game');
-      } else if (e.key.toLowerCase() === 'x') {
-        triggerPlaynite();
       } else if (e.key === 'Tab' || e.key.toLowerCase() === 'm') {
         e.preventDefault();
         openSettings('global');

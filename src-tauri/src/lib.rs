@@ -8,6 +8,7 @@ pub mod emulation;
 pub mod gamepad;
 pub mod hardware;
 pub mod hotkeys;
+pub mod lyrics;
 pub mod media;
 pub mod official;
 pub mod playstation;
@@ -42,7 +43,7 @@ use stores::manual::{
 use stores::{
     apply_hidden_ids, launch_game_target, populate_game_covers, recompute_store_summaries,
     refresh_emulated,
-    scan_all_stores, sort_games_in_place, LaunchTarget, LibraryPayload,
+    scan_all_stores, sort_games_in_place, LibraryPayload,
 };
 use switcher::{
     enter_tv_mode, has_pending_recovery_snapshot, normalize_windows_path, restore_desktop_snapshot,
@@ -512,6 +513,18 @@ fn music_control(action: String) -> Result<MusicState, String> {
 fn music_volume(delta: i32) -> Result<MusicState, String> {
     media::change_app_volume(delta)?;
     Ok(MusicState::read())
+}
+
+#[tauri::command]
+async fn music_lyrics(
+    title: String,
+    artist: String,
+    album: String,
+    duration_ms: u64,
+) -> Result<lyrics::LyricsResult, String> {
+    tauri::async_runtime::spawn_blocking(move || lyrics::fetch(&title, &artist, &album, duration_ms))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))
 }
 
 #[derive(Serialize)]
@@ -1347,60 +1360,6 @@ async fn launch_installed_game(
 }
 
 #[tauri::command]
-async fn launch_playnite(target_mode: Option<String>, app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let _launch = LaunchGuard::try_acquire(&state.launching)?;
-        let global_profile = {
-            let persisted = state
-                .persisted
-                .lock()
-                .map_err(|_| "State lock poisoned".to_string())?;
-            persisted.global_profile.clone()
-        };
-
-        let exe = stores::playnite::detect_playnite_fullscreen(
-            global_profile.custom_playnite_path.as_deref(),
-        )
-        .ok_or_else(|| "Playnite Fullscreen introuvable sur ce PC.".to_string())?;
-
-        if target_mode.as_deref() == Some("tv") && !state.tv_mode_active.load(Ordering::SeqCst) {
-            activate_tv_mode_internal(&app)?;
-        }
-
-        let parent_dir = std::path::Path::new(&exe)
-            .parent()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
-
-        launch_game_target(&LaunchTarget::Executable {
-            path: exe,
-            args: Vec::new(),
-            working_dir: None,
-        })?;
-
-        if state.tv_mode_active.load(Ordering::SeqCst) {
-            if let Ok(mut guard) = state.active_game_title.lock() {
-                *guard = Some("Playnite Fullscreen".to_string());
-            }
-            spawn_game_watchdog(
-                app.clone(),
-                WatchTarget::Folder(parent_dir),
-                "Playnite Fullscreen".to_string(),
-                global_profile,
-                false,
-                Arc::clone(&state.watchdog),
-            );
-            let _ = app.emit("vesper://tv-state", current_tv_status(&state, Vec::new()));
-        }
-
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
-}
-
-#[tauri::command]
 async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let picked = app
@@ -2137,6 +2096,7 @@ pub fn run() {
             music_open,
             music_control,
             music_volume,
+            music_lyrics,
             spotify_account,
             spotify_set_client_id,
             spotify_connect,
@@ -2154,7 +2114,6 @@ pub fn run() {
             restore_desktop_now,
             hide_to_tray,
             launch_installed_game,
-            launch_playnite,
             pick_game_file,
             pick_cover_image,
             pick_watched_folder,
