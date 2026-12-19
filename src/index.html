@@ -14,34 +14,24 @@
     <div class="backdrop-scrim"></div>
   </div>
 
-  <!-- Écran principal Mode Télé -->
+  <!-- Écran principal : Jeux (une ligne de jaquettes) ou Bibliothèque (grille) -->
   <div class="tv-stage">
-    <!-- Bandeau supérieur discret -->
-    <header class="tv-header">
-      <button type="button" class="tv-status-trigger" id="btnOpenGlobalTv" title="Configurer le profil Télé global (écran, Hz, HDR, son, boutons)">
-        <span class="status-dot"></span>
-        <span id="topTvSummary">Profil Télé · <span class="mono">3840×2160 · 120 Hz</span></span>
-        <span class="tv-status-sub" id="topTvAudio">· HDR Oui</span>
-      </button>
-
+    <header class="tv-header" id="tvHeader">
+      <nav class="screen-tabs" aria-label="Écrans">
+        <button type="button" class="screen-tab" data-nav data-screen="home">Jeux</button>
+        <button type="button" class="screen-tab" data-nav data-screen="library">Bibliothèque</button>
+      </nav>
       <div class="tv-header-right">
-        <button type="button" class="header-btn tv-switch-btn" id="btnToggleTvMode" title="Appliquer le profil Télé (écran, Hz, HDR, son) ou restaurer le Bureau">
+        <button type="button" class="header-btn tv-switch-btn" data-nav id="btnToggleTvMode" title="Basculer l’image et le son entre le Bureau et la Télé">
           Passer sur la Télé
         </button>
-        <button type="button" class="header-btn" id="btnCyclePadStyle" title="Choisir l'affichage des boutons : Xbox ou PlayStation">
-          <span id="topPadGlyph" class="pad-glyph"></span>
-          <span id="topPadLabel">Boutons Xbox</span>
-        </button>
-        <button type="button" class="header-btn" id="btnAddGame" title="Ajouter un jeu sans lanceur, analyser un dossier ou gérer les jeux masqués">
-          + Ajouter un jeu
+        <button type="button" class="header-btn" data-nav id="btnSearch" title="Rechercher un jeu ( / )">Rechercher</button>
+        <button type="button" class="header-btn" data-nav id="btnAddGame">
+          Ajouter
           <span id="addGameBadge" class="count-badge mono" hidden></span>
         </button>
-        <button type="button" class="header-btn" id="btnRescan" title="Rechercher les jeux installés dans toutes vos boutiques">
-          Actualiser
-        </button>
-        <button type="button" class="header-btn mono" id="btnFullscreen" title="Basculer en plein écran Télé (F11)">
-          Plein écran
-        </button>
+        <button type="button" class="header-btn" data-nav id="btnOpenSettings" title="Télé, son, manette et images">Réglages</button>
+        <button type="button" class="avatar-btn" data-nav id="btnProfile"></button>
         <span id="clock" class="clock mono">16:08</span>
       </div>
     </header>
@@ -49,90 +39,50 @@
     <!-- Bandeau de récupération automatique si un plantage précédent a laissé snapshot_desktop.json -->
     <div id="recoveryBanner" class="recovery-banner" role="alert">
       <span>Une session précédente s’est fermée brutalement. Votre état de bureau sauvegardé est prêt à être restauré.</span>
-      <button type="button" class="btn-secondary" style="height: 2.3rem; font-size: 0.82rem;" id="btnRecoverDesktop">Restaurer le Bureau</button>
+      <button type="button" class="btn-secondary btn-compact" id="btnRecoverDesktop">Restaurer le Bureau</button>
     </div>
 
-    <!-- Détails du jeu en focus -->
+    <!-- Bibliothèque seulement -->
+    <div class="library-bar">
+      <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
+        <span class="bumper-hint" data-pad-btn="lb"></span>
+        <!-- Onglets créés par app.js : seules les boutiques qui ont des jeux apparaissent -->
+        <div id="storeTabList" class="store-tab-list"></div>
+        <span class="bumper-hint" data-pad-btn="rb"></span>
+      </div>
+      <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
+    </div>
+
+    <div id="gameRail" class="game-rail" role="listbox" aria-label="Sélectionner un jeu"></div>
+
     <main class="hero">
-      <h1 id="heroTitle" class="hero-title">Chargement…</h1>
-      <div class="hero-meta">
-        <strong id="heroStore">—</strong>
-        <span class="meta-sep">·</span>
-        <span id="heroPreset" class="mono">—</span>
-        <span id="heroOverrideTag" class="override-indicator" style="display: none;">Profil personnalisé</span>
+      <div class="hero-main">
+        <h1 class="hero-title">
+          <img id="heroLogo" class="hero-logo" alt="" hidden />
+          <span id="heroTitle">Chargement…</span>
+        </h1>
+        <p class="hero-meta">
+          <span id="heroStore"></span>
+          <span id="heroOverrideTag" class="override-indicator" hidden>Réglages télé personnalisés</span>
+        </p>
+        <div class="hero-actions">
+          <button type="button" class="btn-play" id="btnPlay">
+            <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
+            <span id="btnPlayLabel">Jouer</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btnGameOptions">
+            <span class="pad-glyph" data-pad-btn="north"></span>
+            <span>Options</span>
+          </button>
+        </div>
       </div>
-      <p id="heroNote" class="hero-note"></p>
-
-      <div class="hero-actions">
-        <button type="button" class="btn-play" id="btnPlay">
-          <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-          <span id="btnPlayLabel">Jouer</span>
-        </button>
-
-        <button type="button" class="btn-secondary" id="btnGameTvSettings">
-          <span class="pad-glyph" data-pad-btn="north"></span>
-          <span>Réglages télé du jeu</span>
-        </button>
-
-        <button type="button" class="btn-secondary" id="btnGlobalTvSettings">
-          <span class="pad-glyph" data-pad-btn="menu"></span>
-          <span>Profil Télé &amp; Boutons</span>
-        </button>
-      </div>
+      <aside id="heroDetails" class="hero-details" aria-label="Détails du jeu"></aside>
     </main>
+  </div>
 
-    <!-- Filtre boutiques + Rail 16:9 -->
-    <section class="rail-wrap" aria-label="Jeux installés">
-      <div class="rail-head">
-        <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
-          <span class="bumper-hint" data-pad-btn="lb"></span>
-          <!-- Onglets créés par app.js : seules les boutiques qui ont des jeux apparaissent -->
-          <div id="storeTabList" class="store-tab-list"></div>
-          <span class="bumper-hint" data-pad-btn="rb"></span>
-        </div>
-        <div class="rail-tools">
-          <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
-          <div class="view-toggle" role="group" aria-label="Affichage des jeux">
-            <button type="button" class="store-tab" data-view="rail" title="Une seule ligne (G)">Rail</button>
-            <button type="button" class="store-tab" data-view="grid" title="Tous les jeux sur plusieurs lignes (G)">Grille</button>
-          </div>
-          <span id="railPos" class="rail-count mono">0 / 0</span>
-        </div>
-      </div>
-
-      <div id="gameRail" class="game-rail fit-seven" role="listbox" aria-label="Sélectionner un jeu"></div>
-    </section>
-
-    <!-- Légende manette en bas -->
-    <footer class="footer-bar">
-      <div class="footer-prompts">
-        <span class="prompt-btn" style="cursor: default;">
-          <span class="pad-glyph" data-pad-btn="dpad"></span>
-          <span>Naviguer</span>
-        </span>
-        <button type="button" class="prompt-btn" id="footPlay">
-          <span class="pad-glyph" data-pad-btn="confirm"></span>
-          <span>Jouer</span>
-        </button>
-        <button type="button" class="prompt-btn" id="footGameSettings">
-          <span class="pad-glyph" data-pad-btn="north"></span>
-          <span>Réglages du jeu</span>
-        </button>
-        <button type="button" class="prompt-btn" id="footPlaynite">
-          <span class="pad-glyph" data-pad-btn="west"></span>
-          <span>Ouvrir Playnite</span>
-        </button>
-        <button type="button" class="prompt-btn" id="footGlobalSettings">
-          <span class="pad-glyph" data-pad-btn="menu"></span>
-          <span>Profil Télé</span>
-        </button>
-        <button type="button" class="prompt-btn" id="footMinimize">
-          <span class="pad-glyph" data-pad-btn="cancel"></span>
-          <span>Réduire au bureau</span>
-        </button>
-      </div>
-      <span id="footerStoreCounts" class="mono" style="font-size: 0.76rem;">Détection des boutiques…</span>
-    </footer>
+  <!-- Menu rapide (bouton PS / Guide) -->
+  <div id="quickMenu" class="quick-menu" role="dialog" aria-modal="true" aria-label="Menu rapide">
+    <div id="quickMenuItems" class="quick-items"></div>
   </div>
 
   <!-- Tiroir latéral des réglages Télé (Global ou Par jeu) -->

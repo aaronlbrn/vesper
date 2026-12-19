@@ -98,20 +98,30 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
 
             if !fg {
                 // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake
-                let wake_now = cur.wake_triggered();
-                let wake_prev = prev.wake_triggered();
-                if wake_now && !wake_prev && last_wake.elapsed() >= Duration::from_secs(2) {
-                    let state = app.state::<crate::AppState>();
+                let state = app.state::<crate::AppState>();
+                let game_running = state.watchdog.is_game_running();
+                // During a game LB+RB+Menu belongs to the game: only the Guide / PS button counts
+                let woken = |pad: &PadButtons| {
+                    if game_running {
+                        pad.guide
+                    } else {
+                        pad.wake_triggered()
+                    }
+                };
+                if woken(&cur) && !woken(&prev) && last_wake.elapsed() >= Duration::from_secs(2) {
                     let wake_enabled = state
                         .persisted
                         .lock()
                         .map(|p| p.global_profile.guide_wake_enabled)
                         .unwrap_or(true);
-                    let game_running = state.watchdog.is_game_running();
 
-                    if wake_enabled && !game_running {
+                    if wake_enabled {
                         last_wake = Instant::now();
-                        let _ = crate::activate_tv_mode_internal(&app);
+                        if game_running {
+                            crate::show_over_game(&app);
+                        } else {
+                            let _ = crate::activate_tv_mode_internal(&app);
+                        }
                     }
                 }
                 prev = cur;
@@ -130,7 +140,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 );
             }
 
-            let actions: [(&str, bool, bool); 7] = [
+            let actions: [(&str, bool, bool); 8] = [
                 ("confirm", cur.confirm, prev.confirm),
                 ("cancel", cur.cancel, prev.cancel),
                 ("west", cur.west, prev.west),
@@ -138,6 +148,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 ("lb", cur.lb, prev.lb),
                 ("rb", cur.rb, prev.rb),
                 ("menu", cur.menu, prev.menu),
+                ("guide", cur.guide, prev.guide),
             ];
 
             for (name, now_on, was_on) in actions {

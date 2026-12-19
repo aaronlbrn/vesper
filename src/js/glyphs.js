@@ -148,10 +148,10 @@
   }
 
   function parseStyleSpec(mode, detectedBrand) {
-    if (mode === 'playstation') return { family: 'playstation', colored: false, label: 'PlayStation' };
-    if (mode === 'playstation_color') return { family: 'playstation', colored: true, label: 'PlayStation · Couleur' };
-    if (mode === 'xbox_color') return { family: 'xbox', colored: true, label: 'Xbox · Couleur' };
-    if (mode === 'xbox') return { family: 'xbox', colored: false, label: 'Xbox' };
+    if (mode === 'playstation') return { family: 'playstation', colored: false };
+    if (mode === 'playstation_color') return { family: 'playstation', colored: true };
+    if (mode === 'xbox_color') return { family: 'xbox', colored: true };
+    if (mode === 'xbox') return { family: 'xbox', colored: false };
     const fam = detectedBrand === 'playstation' ? 'playstation' : 'xbox';
     return {
       family: fam,
@@ -173,16 +173,6 @@
         const onLight = el.getAttribute('data-pad-theme') === 'on-light';
         el.innerHTML = this.render(spec.family, btn, onLight, spec.colored);
       });
-
-      const topGlyph = document.getElementById('topPadGlyph');
-      if (topGlyph) {
-        topGlyph.innerHTML = this.render(spec.family, 'confirm', false, spec.colored);
-      }
-
-      const topLabel = document.getElementById('topPadLabel');
-      if (topLabel) {
-        topLabel.textContent = spec.label;
-      }
     }
   };
 })();

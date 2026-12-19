@@ -11,6 +11,7 @@ pub mod steam;
 pub mod ubisoft;
 pub mod xbox;
 
+use crate::covers::ArtKind;
 use crate::settings::ManualGameEntry;
 use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use base64::Engine;
@@ -54,6 +55,9 @@ pub struct DetectedGame {
     pub remote_cover_url: Option<String>,
     pub cover_data_url: Option<String>,
     pub hero_data_url: Option<String>,
+    pub logo_data_url: Option<String>,
+    #[serde(default)]
+    pub details: Option<crate::official::GameDetails>,
     pub last_played_unix: u64,
     #[serde(default)]
     pub hidden: bool,
@@ -107,21 +111,31 @@ pub fn populate_game_covers(game: &mut DetectedGame) {
         }
     }
 
-    // 1. Prefer previously downloaded high-res 16:9 cover & hero in Vesper's cache
+    // 1. Prefer the pictures saved by Vesper
+    let cached = |kind| {
+        crate::covers::cached_art_file(&game.id, kind).and_then(|f| image_file_to_data_url(&f))
+    };
+    let (poster, hero, logo) = (
+        cached(ArtKind::Poster),
+        cached(ArtKind::Hero),
+        cached(ArtKind::Logo),
+    );
     if game.cover_data_url.is_none() {
-        if let Some(cached) = crate::covers::cached_cover_file_for_id(&game.id) {
-            game.cover_data_url = image_file_to_data_url(&cached);
-        }
+        game.cover_data_url = poster;
     }
-    if let Some(cached_hero) = crate::covers::cached_hero_file_for_id(&game.id) {
-        game.hero_data_url = image_file_to_data_url(&cached_hero);
-    }
+    game.hero_data_url = hero;
+    game.logo_data_url = logo;
 
-    // 2. Otherwise use local store cache image if available
+    // 2. Otherwise the local store picture, then the wide one saved by earlier versions
     if game.cover_data_url.is_none() {
-        if let Some(ref p) = game.cover_path {
-            game.cover_data_url = image_file_to_data_url(Path::new(p));
-        }
+        game.cover_data_url = game
+            .cover_path
+            .as_deref()
+            .and_then(|p| image_file_to_data_url(Path::new(p)))
+            .or_else(|| {
+                crate::covers::cached_cover_file_for_id(&game.id)
+                    .and_then(|f| image_file_to_data_url(&f))
+            });
     }
 }
 
@@ -176,6 +190,7 @@ pub fn scan_all_stores(
     connectors.push(Box::new(manual::ManualConnector::new(manual_games.to_vec())));
 
     let hidden_set: HashSet<&str> = hidden_game_ids.iter().map(|s| s.as_str()).collect();
+    let mut details = crate::covers::cached_details();
     let mut stores = Vec::with_capacity(connectors.len());
     let mut all_games = Vec::new();
 
@@ -193,6 +208,7 @@ pub fn scan_all_stores(
                 }
             }
             populate_game_covers(game);
+            game.details = details.remove(&game.id);
         }
 
         let visible_count = detected.iter().filter(|g| !g.hidden).count();
@@ -575,6 +591,8 @@ mod tests {
             remote_cover_url: None,
             cover_data_url: None,
             hero_data_url: None,
+            logo_data_url: None,
+            details: None,
             last_played_unix: 0,
             hidden: false,
         }

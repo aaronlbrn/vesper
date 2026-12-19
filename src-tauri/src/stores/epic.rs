@@ -120,6 +120,8 @@ pub fn parse_epic_item_json(
         remote_cover_url,
         cover_data_url: None,
         hero_data_url: None,
+        logo_data_url: None,
+        details: None,
         last_played_unix: last_played,
         hidden: false,
     })

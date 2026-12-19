@@ -1,0 +1,437 @@
+//! Official pictures and details of a game, from the public Steam and Microsoft Store catalogues (no key).
+//! Publishers change these pictures for seasons and events, which makes them the source to follow.
+
+use crate::stores::DetectedGame;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const STEAM_ASSETS: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
+const MS_CATALOG: &str = "https://displaycatalog.mp.microsoft.com/v7.0";
+const MAX_DESCRIPTION_CHARS: usize = 260;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameDetails {
+    /// "3", "7", "12", "16", "18", or "!" for parental guidance.
+    pub pegi: Option<String>,
+    pub genres: Vec<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub year: Option<u32>,
+    pub description: Option<String>,
+    pub in_game_purchases: bool,
+    pub online_interactions: bool,
+}
+
+impl GameDetails {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn fill_from(&mut self, other: GameDetails) {
+        self.pegi = self.pegi.take().or(other.pegi);
+        if self.genres.is_empty() {
+            self.genres = other.genres;
+        }
+        self.developer = self.developer.take().or(other.developer);
+        self.publisher = self.publisher.take().or(other.publisher);
+        // The same game may have reached one of the shops years later
+        self.year = match (self.year, other.year) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.description = self.description.take().or(other.description);
+        self.in_game_purchases |= other.in_game_purchases;
+        self.online_interactions |= other.online_interactions;
+    }
+}
+
+/// `version` changes whenever the publisher replaces the picture, even when its address does not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteImage {
+    pub url: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct OfficialArt {
+    pub poster: Option<RemoteImage>,
+    pub hero: Option<RemoteImage>,
+    pub logo: Option<RemoteImage>,
+    pub details: Option<GameDetails>,
+    /// A shop could not be reached: what is missing here may still exist.
+    pub incomplete: bool,
+}
+
+type Shop = fn(&ureq::Agent, &DetectedGame) -> Result<OfficialArt, ()>;
+
+/// The shop the game comes from is followed first; the other one fills the gaps.
+pub fn fetch_official(agent: &ureq::Agent, game: &DetectedGame) -> OfficialArt {
+    let shops: [Shop; 2] = if game.store_id == "steam" {
+        [from_steam, from_microsoft]
+    } else {
+        [from_microsoft, from_steam]
+    };
+
+    let mut out = OfficialArt::default();
+    let mut details = GameDetails::default();
+    for shop in shops {
+        match shop(agent, game) {
+            Ok(found) => {
+                out.poster = out.poster.take().or(found.poster);
+                out.hero = out.hero.take().or(found.hero);
+                out.logo = out.logo.take().or(found.logo);
+                details.fill_from(found.details.unwrap_or_default());
+            }
+            Err(()) => out.incomplete = true,
+        }
+    }
+    out.details = Some(details).filter(|d| !d.is_empty());
+    out
+}
+
+fn get_json(agent: &ureq::Agent, url: &str) -> Result<Value, ()> {
+    let mut resp = agent.get(url).call().map_err(|_| ())?;
+    let body = resp.body_mut().read_to_string().map_err(|_| ())?;
+    serde_json::from_str(&body).map_err(|_| ())
+}
+
+fn text(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn first_text(value: &Value) -> Option<String> {
+    value.as_array()?.iter().find_map(text)
+}
+
+/// First number of four digits, whatever the date format ("3 août 2020", "2020-08-03T00:00:00Z").
+fn year_in(date: &str) -> Option<u32> {
+    date.split(|c: char| !c.is_ascii_digit())
+        .find(|part| part.len() == 4)
+        .and_then(|part| part.parse().ok())
+        // The Microsoft Store uses far away dates for "not announced"
+        .filter(|year| (1970..2100).contains(year))
+}
+
+fn shorten(description: &str) -> Option<String> {
+    let first = description.lines().map(str::trim).find(|l| !l.is_empty())?;
+    if first.chars().count() <= MAX_DESCRIPTION_CHARS {
+        return Some(first.to_string());
+    }
+    let cut: String = first.chars().take(MAX_DESCRIPTION_CHARS).collect();
+    let end = cut.rfind(' ').unwrap_or(cut.len());
+    Some(format!("{}…", cut[..end].trim_end_matches([',', ';', ':', ' '])))
+}
+
+/* ---------- Steam ---------- */
+
+fn from_steam(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
+    let appid = match game.id.strip_prefix("steam:") {
+        Some(id) => id.to_string(),
+        None => match crate::covers::lookup_steam_appid_by_title(agent, &game.title)? {
+            Some(id) => id.to_string(),
+            None => return Ok(OfficialArt::default()),
+        },
+    };
+    let request = format!(
+        r#"{{"ids":[{{"appid":{appid}}}],"context":{{"language":"french","country_code":"FR"}},"data_request":{{"include_assets":true}}}}"#
+    );
+    let store = get_json(
+        agent,
+        &format!(
+            "https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={}",
+            crate::covers::url_encode(&request)
+        ),
+    )?;
+    let assets = &store["response"]["store_items"][0]["assets"];
+    let poster = steam_asset(assets, &["library_capsule_2x", "library_capsule"]);
+    let hero = steam_asset(assets, &["library_hero_2x", "library_hero"]);
+    let logo = steam_logo(agent, &appid)?;
+    let page = get_json(
+        agent,
+        &format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=french&cc=FR"),
+    )?;
+    Ok(OfficialArt {
+        poster,
+        hero,
+        logo,
+        details: Some(steam_details(&page[&appid]["data"])),
+        incomplete: false,
+    })
+}
+
+/// First existing picture. Its address carries the date of the last change.
+fn steam_asset(assets: &Value, names: &[&str]) -> Option<RemoteImage> {
+    let format = assets["asset_url_format"].as_str()?;
+    let file = names.iter().find_map(|name| text(&assets[*name]))?;
+    let url = format!("{STEAM_ASSETS}/{}", format.replace("${FILENAME}", &file));
+    Some(RemoteImage {
+        version: url.clone(),
+        url,
+    })
+}
+
+/// Logos are not listed by Steam, and keep their address when they change: the ETag tells them apart.
+fn steam_logo(agent: &ureq::Agent, appid: &str) -> Result<Option<RemoteImage>, ()> {
+    let url = format!("{STEAM_ASSETS}/steam/apps/{appid}/logo.png");
+    match agent.head(&url).call() {
+        Ok(resp) => {
+            let tag = resp
+                .headers()
+                .get("etag")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            Ok(Some(RemoteImage {
+                version: format!("{url}#{tag}"),
+                url,
+            }))
+        }
+        Err(ureq::Error::StatusCode(403 | 404)) => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+fn steam_details(data: &Value) -> GameDetails {
+    GameDetails {
+        pegi: text(&data["ratings"]["pegi"]["rating"]),
+        genres: data["genres"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|g| text(&g["description"]))
+                    .take(2)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        developer: first_text(&data["developers"]),
+        publisher: first_text(&data["publishers"]),
+        year: data["release_date"]["date"].as_str().and_then(year_in),
+        description: data["short_description"]
+            .as_str()
+            .map(unescape_html)
+            .as_deref()
+            .and_then(shorten),
+        in_game_purchases: false,
+        online_interactions: false,
+    }
+}
+
+fn unescape_html(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+}
+
+/* ---------- Microsoft Store ---------- */
+
+fn from_microsoft(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
+    let title = crate::covers::humanize_compact_title(&game.title);
+    // Searched in English, the language of the titles written by most launchers
+    let found = get_json(
+        agent,
+        &format!(
+            "{MS_CATALOG}/productFamilies/autosuggest?market=FR&languages=en-US&productFamilyNames=Games&query={}",
+            crate::covers::url_encode(&title)
+        ),
+    )?;
+    let Some(id) = find_ms_product(&found, &title) else {
+        return Ok(OfficialArt::default());
+    };
+    let page = get_json(
+        agent,
+        &format!("{MS_CATALOG}/products?market=FR&languages=fr-FR&bigIds={id}"),
+    )?;
+    Ok(parse_ms_product(&page["Products"][0]))
+}
+
+/// Exact titles only: the search also returns add-ons, editions and unrelated games.
+fn find_ms_product(search: &Value, title: &str) -> Option<String> {
+    let wanted = crate::covers::normalize_alnum(title);
+    search["Results"]
+        .as_array()?
+        .iter()
+        .filter_map(|r| r["Products"].as_array())
+        .flatten()
+        .find(|p| {
+            p["Type"].as_str() == Some("Game")
+                && p["Title"]
+                    .as_str()
+                    .is_some_and(|t| crate::covers::normalize_alnum(t) == wanted)
+        })
+        .and_then(|p| text(&p["ProductId"]))
+}
+
+fn parse_ms_product(product: &Value) -> OfficialArt {
+    let page = &product["LocalizedProperties"][0];
+    let market = &product["MarketProperties"][0];
+
+    let image = |purpose: &str, size: &str| {
+        let uri = page["Images"]
+            .as_array()?
+            .iter()
+            .find(|i| i["ImagePurpose"].as_str() == Some(purpose))?["Uri"]
+            .as_str()?;
+        let base = if uri.starts_with("//") {
+            format!("https:{uri}")
+        } else {
+            uri.to_string()
+        };
+        base.starts_with("https://").then(|| RemoteImage {
+            url: format!("{base}?{size}"),
+            // Each new picture gets a new address
+            version: base,
+        })
+    };
+
+    let rating = market["ContentRatings"].as_array().and_then(|list| {
+        list.iter()
+            .find(|r| r["RatingSystem"].as_str() == Some("PEGI"))
+    });
+    let has_notice = |code: &str| {
+        rating
+            .and_then(|r| r["InteractiveElements"].as_array())
+            .is_some_and(|list| list.iter().any(|e| e.as_str() == Some(code)))
+    };
+
+    let mut genres: Vec<String> = Vec::new();
+    let categories = product["Properties"]["Categories"].as_array();
+    for raw in categories.into_iter().flatten() {
+        if let Some(name) = raw.as_str().and_then(french_genre) {
+            if genres.len() < 2 && !genres.iter().any(|g| g == name) {
+                genres.push(name.to_string());
+            }
+        }
+    }
+
+    let details = GameDetails {
+        pegi: rating
+            .and_then(|r| r["RatingId"].as_str())
+            .and_then(|id| id.strip_prefix("PEGI:"))
+            .filter(|r| matches!(*r, "3" | "7" | "12" | "16" | "18" | "!"))
+            .map(str::to_string),
+        genres,
+        developer: text(&page["DeveloperName"]),
+        publisher: text(&page["PublisherName"]),
+        year: market["OriginalReleaseDate"].as_str().and_then(year_in),
+        description: text(&page["ShortDescription"])
+            .or_else(|| text(&page["ProductDescription"]))
+            .as_deref()
+            .and_then(shorten),
+        // The second one: purchases that include random items
+        in_game_purchases: has_notice("PEGI:InGamPur") || has_notice("PEGI:IncRanIte"),
+        online_interactions: has_notice("PEGI:UseInt"),
+    };
+
+    OfficialArt {
+        poster: image("Poster", "w=800&h=1200&q=90&format=jpg"),
+        // Without the title, which is shown separately
+        hero: image("SuperHeroArt", "w=2560&q=88&format=jpg"),
+        logo: None,
+        details: Some(details),
+        incomplete: false,
+    }
+}
+
+fn french_genre(category: &str) -> Option<&'static str> {
+    Some(match category {
+        "Action & adventure" => "Action et aventure",
+        "Shooter" => "Tir",
+        "Racing & flying" => "Course et vol",
+        "Role playing" => "Jeu de rôle",
+        "Strategy" => "Stratégie",
+        "Simulation" => "Simulation",
+        "Sports" => "Sport",
+        "Fighting" => "Combat",
+        "Platformer" => "Plateforme",
+        "Puzzle & trivia" => "Réflexion",
+        "Family & kids" => "Famille",
+        "Music" => "Musique",
+        "Card & board" => "Cartes et plateau",
+        "Multi-player Online Battle Arena" => "MOBA",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn picks_the_game_and_not_its_add_ons() {
+        let search = json!({"Results": [{"Products": [
+            {"Title": "Forza Horizon 6 Car Voucher 4", "ProductId": "A", "Type": "UnmanagedConsumable"},
+            {"Title": "Forza Horizon 6 Standard Edition", "ProductId": "B", "Type": "Game"},
+            {"Title": "Forza Horizon® 6", "ProductId": "C", "Type": "Game"}
+        ]}]});
+        assert_eq!(find_ms_product(&search, "Forza Horizon 6").as_deref(), Some("C"));
+        assert_eq!(find_ms_product(&search, "Forza"), None);
+        assert_eq!(find_ms_product(&json!({}), "Forza"), None);
+    }
+
+    #[test]
+    fn reads_pictures_and_details_of_a_microsoft_product() {
+        let art = parse_ms_product(&json!({
+            "LocalizedProperties": [{
+                "DeveloperName": "Epic Games Inc.", "ShortDescription": "",
+                "ProductDescription": "\nTout ce que vous aimez.\nSuite",
+                "Images": [{"ImagePurpose": "Poster", "Uri": "//store-images.s-microsoft.com/image/p1"},
+                           {"ImagePurpose": "SuperHeroArt", "Uri": "//store-images.s-microsoft.com/image/h1"}]
+            }],
+            "MarketProperties": [{
+                "OriginalReleaseDate": "2017-07-25T00:00:00.0000000Z",
+                "ContentRatings": [{"RatingSystem": "ESRB", "RatingId": "ESRB:T"},
+                    {"RatingSystem": "PEGI", "RatingId": "PEGI:12", "InteractiveElements": ["PEGI:InGamPur"]}]
+            }],
+            "Properties": {"Categories": ["Action & adventure", "Other", "Shooter", "Strategy"]}
+        }));
+        let d = art.details.unwrap();
+        assert_eq!(d.pegi.as_deref(), Some("12"));
+        assert_eq!(d.genres, ["Action et aventure", "Tir"]);
+        assert_eq!(d.year, Some(2017));
+        assert_eq!(d.description.as_deref(), Some("Tout ce que vous aimez."));
+        assert!(d.in_game_purchases && !d.online_interactions);
+        let poster = art.poster.unwrap();
+        assert_eq!(poster.version, "https://store-images.s-microsoft.com/image/p1");
+        assert!(poster.url.starts_with("https://store-images.s-microsoft.com/image/p1?w="));
+        assert!(parse_ms_product(&Value::Null).poster.is_none());
+    }
+
+    #[test]
+    fn builds_steam_picture_addresses() {
+        let assets = json!({"asset_url_format": "steam/apps/1/${FILENAME}?t=5",
+            "library_capsule": "ab/library_capsule.jpg"});
+        let poster = steam_asset(&assets, &["library_capsule_2x", "library_capsule"]).unwrap();
+        assert!(poster.url.ends_with("/steam/apps/1/ab/library_capsule.jpg?t=5"));
+        assert_eq!(steam_asset(&assets, &["library_hero"]), None);
+        assert_eq!(steam_asset(&Value::Null, &["library_hero"]), None);
+    }
+
+    #[test]
+    fn reads_steam_details() {
+        let d = steam_details(&json!({
+            "ratings": {"pegi": {"rating": "18"}}, "developers": ["Santa Monica Studio"],
+            "genres": [{"description": "Action"}], "short_description": "Kratos &amp; Atreus",
+            "release_date": {"date": "19 sept. 2024"}
+        }));
+        assert_eq!((d.pegi.as_deref(), d.year), (Some("18"), Some(2024)));
+        assert_eq!(d.description.as_deref(), Some("Kratos & Atreus"));
+        assert!(steam_details(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn shortens_accented_descriptions_on_a_word() {
+        let short = shorten(&"événement ".repeat(60)).unwrap();
+        assert!(short.ends_with("événement…"));
+        assert!(short.chars().count() <= MAX_DESCRIPTION_CHARS + 1);
+        assert_eq!(shorten("  \n "), None);
+        assert_eq!(year_in("9998-12-31T00:00:00Z"), None);
+    }
+}

@@ -99,6 +99,8 @@ impl StoreConnector for XboxConnector {
                     remote_cover_url: None,
                     cover_data_url: None,
                     hero_data_url: None,
+                    logo_data_url: None,
+                    details: None,
                     last_played_unix: path_mtime_unix(content_dir),
                     hidden: false,
                 });

@@ -5,20 +5,23 @@ pub mod displays;
 pub mod gamepad;
 pub mod hardware;
 pub mod hotkeys;
+pub mod official;
 pub mod playstation;
 pub mod settings;
 pub mod stores;
 pub mod switcher;
 pub mod tray;
 
-use covers::{apply_chosen_artwork, list_sgdb_artworks_for_game, CoverReadyEvent, SgdbChoicesPayload};
+use covers::{
+    apply_chosen_artwork, list_sgdb_artworks_for_game, ArtKind, CoverReadyEvent, SgdbChoicesPayload,
+};
 use hardware::{probe_hardware, HardwareSnapshot};
 use serde::Serialize;
 use settings::{
     load_state, save_state, GameTvOverride, GlobalTvProfile, ManualGameEntry, PersistedState,
 };
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use stores::manual::{
@@ -44,6 +47,8 @@ pub struct AppState {
     pub tv_mode_active: AtomicBool,
     pub transition_in_progress: AtomicBool,
     pub active_game_title: Mutex<Option<String>>,
+    /// Window of the game left with the Guide / PS button, to go back to it
+    pub game_window: AtomicIsize,
     pub watchdog: Arc<WatchdogState>,
 }
 
@@ -315,6 +320,102 @@ pub fn return_to_tv_home_internal(app: &AppHandle, game_title: &str) -> Result<T
     }
 }
 
+/// Guide / PS button during a game: Vesper comes to the front with its quick menu, the game keeps running.
+pub(crate) fn show_over_game(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.transition_in_progress.load(Ordering::SeqCst) {
+        return;
+    }
+    state
+        .game_window
+        .store(foreground::current(), Ordering::SeqCst);
+    if let Some(win) = app.get_webview_window("tv") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    let _ = app.emit("vesper://guide-over-game", ());
+}
+
+/// Title of the game that `resume_game` can bring back.
+#[tauri::command]
+fn resumable_game(state: State<'_, AppState>) -> Option<String> {
+    if !state.watchdog.is_game_running()
+        || !foreground::exists(state.game_window.load(Ordering::SeqCst))
+    {
+        return None;
+    }
+    state.active_game_title.lock().ok()?.clone()
+}
+
+#[tauri::command]
+fn resume_game(state: State<'_, AppState>) -> Result<(), String> {
+    if foreground::bring_back(state.game_window.load(Ordering::SeqCst)) {
+        Ok(())
+    } else {
+        Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string())
+    }
+}
+
+/// The desk is given back first; if that fails Vesper stays open, so that it can be tried again.
+#[tauri::command]
+async fn quit_vesper(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+            restore_desktop_internal(&app, false)?;
+        }
+        app.exit(0);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[cfg(windows)]
+mod foreground {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, IsIconic, IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+
+    fn hwnd(handle: isize) -> HWND {
+        HWND(handle as *mut _)
+    }
+
+    pub fn current() -> isize {
+        unsafe { GetForegroundWindow() }.0 as isize
+    }
+
+    pub fn exists(handle: isize) -> bool {
+        handle != 0 && unsafe { IsWindow(Some(hwnd(handle))) }.as_bool()
+    }
+
+    pub fn bring_back(handle: isize) -> bool {
+        if !exists(handle) {
+            return false;
+        }
+        unsafe {
+            if IsIconic(hwnd(handle)).as_bool() {
+                let _ = ShowWindow(hwnd(handle), SW_RESTORE);
+            }
+            SetForegroundWindow(hwnd(handle)).as_bool()
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod foreground {
+    pub fn current() -> isize {
+        0
+    }
+    pub fn exists(_handle: isize) -> bool {
+        false
+    }
+    pub fn bring_back(_handle: isize) -> bool {
+        false
+    }
+}
+
 /// Looks for new games in the watched folders, without delaying the caller, and tells the interface.
 fn spawn_watched_candidates_scan(app: &AppHandle) {
     /// Only the latest scan is reported: an older one may not know the games added since.
@@ -370,7 +471,7 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
         let hardware = probe_hardware();
         spawn_watched_candidates_scan(&app);
 
-        covers::spawn_missing_covers_fetcher(
+        covers::spawn_artwork_refresh(
             app.clone(),
             Arc::clone(&state.library),
             persisted.global_profile.steamgriddb_api_key.clone(),
@@ -418,11 +519,11 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
         let hardware = probe_hardware();
         spawn_watched_candidates_scan(&app);
 
-        covers::spawn_missing_covers_fetcher(
+        covers::spawn_artwork_refresh(
             app.clone(),
             Arc::clone(&state.library),
             persisted.global_profile.steamgriddb_api_key.clone(),
-            false,
+            true,
         );
 
         Ok(BootstrapPayload {
@@ -487,7 +588,7 @@ fn save_steamgriddb_key(
     };
 
     if !trimmed.is_empty() {
-        covers::spawn_missing_covers_fetcher(
+        covers::spawn_artwork_refresh(
             app,
             Arc::clone(&state.library),
             Some(trimmed),
@@ -539,22 +640,18 @@ async fn apply_sgdb_artwork(
     app: AppHandle,
 ) -> Result<CoverReadyEvent, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let ev = apply_chosen_artwork(&game_id, &kind, &url)?;
+        let kind = ArtKind::parse(&kind).ok_or_else(|| "Type d'image inconnu.".to_string())?;
+        let ev = apply_chosen_artwork(&game_id, kind, &url)?;
         let state = app.state::<AppState>();
         if let Ok(mut lib) = state.library.lock() {
             if let Some(target) = lib.games.iter_mut().find(|g| g.id == game_id) {
-                if let Some(ref c) = ev.cover_data_url {
-                    target.cover_data_url = Some(c.clone());
-                    if kind != "hero" && target.store_id == "manual" {
-                        target.cover_path = None;
-                    }
-                }
-                if let Some(ref h) = ev.hero_data_url {
-                    target.hero_data_url = Some(h.clone());
+                ev.apply_to(target);
+                if kind == ArtKind::Poster && target.store_id == "manual" {
+                    target.cover_path = None;
                 }
             }
         }
-        if kind != "hero" {
+        if kind == ArtKind::Poster {
             if let Ok(mut persisted) = state.persisted.lock() {
                 if let Some(entry) = persisted.manual_games.iter_mut().find(|m| m.id == game_id) {
                     if entry.cover_path.is_some() {
@@ -569,6 +666,21 @@ async fn apply_sgdb_artwork(
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Forgets the pictures chosen by hand: the official ones come back, and follow their updates again.
+#[tauri::command]
+fn reset_game_artwork(app: AppHandle, state: State<'_, AppState>, game_id: String) -> Result<(), String> {
+    let key = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?
+        .global_profile
+        .steamgriddb_api_key
+        .clone();
+    covers::unpin_artwork(&game_id);
+    covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), key, false);
+    Ok(())
 }
 
 #[tauri::command]
@@ -992,7 +1104,7 @@ async fn add_manual_games_batch(
         };
         spawn_watched_candidates_scan(&app);
 
-        covers::spawn_missing_covers_fetcher(
+        covers::spawn_artwork_refresh(
             app.clone(),
             Arc::clone(&state.library),
             sgdb_key,
@@ -1051,6 +1163,7 @@ async fn update_manual_game(
                 .library
                 .lock()
                 .map_err(|_| "Library lock poisoned".to_string())?;
+            covers::recheck_artwork(&updated_entry.id);
             let mut rebuilt = manual_entry_to_detected_game(&updated_entry);
             if let Some(&ts) = updated_settings.local_last_played.get(&updated_entry.id) {
                 rebuilt.last_played_unix = ts;
@@ -1069,7 +1182,7 @@ async fn update_manual_game(
         };
         spawn_watched_candidates_scan(&app);
 
-        covers::spawn_missing_covers_fetcher(
+        covers::spawn_artwork_refresh(
             app.clone(),
             Arc::clone(&state.library),
             sgdb_key,
@@ -1332,6 +1445,7 @@ pub fn run() {
             tv_mode_active: AtomicBool::new(false),
             transition_in_progress: AtomicBool::new(false),
             active_game_title: Mutex::new(None),
+            game_window: AtomicIsize::new(0),
             watchdog: Arc::new(WatchdogState::new()),
         })
         .setup(move |app| {
@@ -1348,12 +1462,13 @@ pub fn run() {
                 let _ = audio_app.emit("vesper://tv-audio", late);
             });
             let state = app.state::<AppState>();
-            covers::spawn_missing_covers_fetcher(
+            covers::spawn_artwork_refresh(
                 app.handle().clone(),
                 Arc::clone(&state.library),
                 sgdb_key.clone(),
                 false,
             );
+            covers::start_auto_refresh(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1379,6 +1494,10 @@ pub fn run() {
             save_steamgriddb_key,
             list_sgdb_artworks,
             apply_sgdb_artwork,
+            reset_game_artwork,
+            resumable_game,
+            resume_game,
+            quit_vesper,
             save_game_tv_override,
             activate_tv_mode,
             restore_desktop_now,

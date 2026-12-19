@@ -77,6 +77,8 @@ impl StoreConnector for SteamConnector {
                     remote_cover_url: None,
                     cover_data_url: None,
                     hero_data_url: None,
+                    logo_data_url: None,
+                    details: None,
                     last_played_unix: last_played,
                     hidden: false,
                 });
@@ -229,11 +231,12 @@ fn find_steam_cover(steam_root: &Path, appid: &str) -> Option<PathBuf> {
         return None;
     }
 
-    // Prefer 16:9 landscape hero / header assets first
+    // Vertical covers first, wide pictures only when there is none
     let direct_candidates = [
-        cache.join(format!("{appid}_library_hero.jpg")),
+        cache.join(format!("{appid}_library_600x900.jpg")),
+        cache.join(appid).join("library_600x900.jpg"),
+        cache.join(appid).join("library_capsule.jpg"),
         cache.join(format!("{appid}_header.jpg")),
-        cache.join(appid).join("library_hero.jpg"),
         cache.join(appid).join("header.jpg"),
     ];
     for c in direct_candidates {
@@ -249,9 +252,11 @@ fn find_steam_cover(steam_root: &Path, appid: &str) -> Option<PathBuf> {
         for entry in entries.flatten() {
             let sub = entry.path();
             if sub.is_dir() {
-                let hero = sub.join("library_hero.jpg");
-                if hero.is_file() {
-                    return Some(hero);
+                for name in ["library_600x900.jpg", "library_capsule.jpg"] {
+                    let vertical = sub.join(name);
+                    if vertical.is_file() {
+                        return Some(vertical);
+                    }
                 }
                 let header = sub.join("header.jpg");
                 if header.is_file() && fallback_header.is_none() {

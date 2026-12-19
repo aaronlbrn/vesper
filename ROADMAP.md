@@ -53,3 +53,19 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 - ✅ **Correctifs Lot 1.1 — Manettes natives, Vraies jaquettes 16:9 & Icônes officielles (16/12)**.
 - ✅ **Lot 1 — Partie Télé native & Connecteurs Steam, Epic Games, Xbox et GOG (16/12)**.
 - ✅ **Maquette v3 validée — Direction artistique plein écran 16:9 (16/12)** : archivée dans [maquettes/index.html](maquettes/index.html).
+
+---
+
+## Refonte « console de salon » ✅
+
+- Accueil avec une ligne de jaquettes 2:3, bibliothèque en grille, menu rapide (bouton PS / Guide), profil local.
+- L'interface garde les mêmes proportions sur tous les écrans (`html { font-size }` suit la taille de l'écran).
+- Images officielles (`official.rs`) : boutique Microsoft et Steam, vérifiées toutes les 6 heures et avec « Actualiser ». SteamGridDB fournit les titres dessinés et les images manquantes. Une image choisie à la main n'est plus remplacée.
+- Détails : PEGI, genres, studio, année, description.
+
+À tester en vrai : bouton PS pendant un jeu (retour à Vesper, puis « Reprendre »), lisibilité sur la télé.
+
+## Idées suivantes
+
+- **Émulateurs** (3DS, etc.) : un connecteur par émulateur, à partir des dossiers de jeux choisis.
+- **RetroAchievements** : succès affichés dans le profil local.

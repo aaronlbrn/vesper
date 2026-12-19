@@ -1,24 +1,136 @@
+use crate::official::{fetch_official, GameDetails, RemoteImage};
 use crate::stores::{image_file_to_data_url, DetectedGame};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager};
 
-const MAX_DOWNLOAD_BYTES: usize = 5 * 1024 * 1024;
+const MAX_DOWNLOAD_BYTES: u64 = crate::stores::MAX_COVER_BYTES;
+/// Publishers change their pictures for events: how long before looking again.
+const REFRESH_AFTER_SECS: u64 = 6 * 3600;
+const AUTO_REFRESH_PERIOD: Duration = Duration::from_secs(3600);
+const POSTER_QUERY: &str = "dimensions=600x900,660x930,342x482&types=static";
 const SGDB_API_BASE: &str = "https://www.steamgriddb.com/api/v2";
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct CoverReadyEvent {
     pub game_id: String,
     pub cover_data_url: Option<String>,
     pub hero_data_url: Option<String>,
+    pub logo_data_url: Option<String>,
+    pub details: Option<GameDetails>,
+}
+
+/// The three pictures kept for each game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtKind {
+    /// Vertical 2:3 cover
+    Poster,
+    /// Full screen background, without text
+    Hero,
+    /// Title of the game in its own lettering
+    Logo,
+}
+
+impl ArtKind {
+    pub const ALL: [ArtKind; 3] = [ArtKind::Poster, ArtKind::Hero, ArtKind::Logo];
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            ArtKind::Poster => "poster",
+            ArtKind::Hero => "hero",
+            ArtKind::Logo => "logo",
+        }
+    }
+
+    fn stem(self, game_id: &str) -> String {
+        format!("{}_{}", sanitize_id(game_id), self.name())
+    }
+}
+
+/// What is known of the pictures of a game, so that only what changed is downloaded again.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ArtRecord {
+    checked_at: u64,
+    details: Option<GameDetails>,
+    /// Version of the saved picture, by kind name
+    versions: BTreeMap<String, String>,
+    /// Kinds chosen by the user, never replaced automatically
+    pinned: Vec<String>,
+}
+
+impl ArtRecord {
+    fn is_pinned(&self, kind: ArtKind) -> bool {
+        self.pinned.iter().any(|k| k == kind.name())
+    }
+}
+
+type ArtIndex = BTreeMap<String, ArtRecord>;
+
+fn index_path() -> PathBuf {
+    covers_cache_dir().join("index.json")
+}
+
+fn index_lock() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn load_index() -> ArtIndex {
+    fs::read_to_string(index_path())
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn load_record(game_id: &str) -> ArtRecord {
+    let _lock = index_lock();
+    load_index().remove(game_id).unwrap_or_default()
+}
+
+fn update_record(game_id: &str, change: impl FnOnce(&mut ArtRecord)) {
+    let _lock = index_lock();
+    let mut index = load_index();
+    change(index.entry(game_id.to_string()).or_default());
+    if let Ok(json) = serde_json::to_string_pretty(&index) {
+        let _ = crate::settings::write_atomic(&index_path(), &json);
+    }
+}
+
+/// Details saved by the last refresh, by game ID.
+pub fn cached_details() -> HashMap<String, GameDetails> {
+    let _lock = index_lock();
+    load_index()
+        .into_iter()
+        .filter_map(|(id, record)| record.details.map(|d| (id, d)))
+        .collect()
+}
+
+/// Lets the automatic pictures come back after a manual choice.
+pub fn unpin_artwork(game_id: &str) {
+    update_record(game_id, |record| record.pinned.clear());
+    recheck_artwork(game_id);
+}
+
+/// Everything but the pictures chosen by the user is looked up again at the next refresh.
+pub fn recheck_artwork(game_id: &str) {
+    update_record(game_id, |record| {
+        let pinned = record.pinned.clone();
+        record.versions.retain(|kind, _| pinned.contains(kind));
+        record.checked_at = 0;
+    });
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +145,7 @@ pub struct SgdbArtworkChoice {
 pub struct SgdbChoicesPayload {
     pub grids: Vec<SgdbArtworkChoice>,
     pub heroes: Vec<SgdbArtworkChoice>,
+    pub logos: Vec<SgdbArtworkChoice>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -123,12 +236,13 @@ pub fn covers_cache_dir() -> PathBuf {
     base.join("com.vesper.tv").join("covers")
 }
 
+/// 16:9 picture saved by earlier versions, shown until the vertical one arrives.
 pub fn cached_cover_file_for_id(game_id: &str) -> Option<PathBuf> {
     find_cached_file(&sanitize_id(game_id))
 }
 
-pub fn cached_hero_file_for_id(game_id: &str) -> Option<PathBuf> {
-    find_cached_file(&format!("{}_hero", sanitize_id(game_id)))
+pub fn cached_art_file(game_id: &str, kind: ArtKind) -> Option<PathBuf> {
+    find_cached_file(&kind.stem(game_id))
 }
 
 fn find_cached_file(stem: &str) -> Option<PathBuf> {
@@ -140,12 +254,6 @@ fn find_cached_file(stem: &str) -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn remove_cached_variants(cache_dir: &Path, stem: &str) {
-    for ext in ["jpg", "png", "webp"] {
-        let _ = fs::remove_file(cache_dir.join(format!("{stem}.{ext}")));
-    }
 }
 
 fn sanitize_id(id: &str) -> String {
@@ -288,7 +396,7 @@ fn build_http_agent() -> ureq::Agent {
         .new_agent()
 }
 
-/// Lists available SteamGridDB 16:9 grids and HD heroes for manual artwork switching.
+/// Lists available SteamGridDB vertical covers, backgrounds and title logos for manual artwork switching.
 pub fn list_sgdb_artworks_for_game(
     api_key: &str,
     game: &DetectedGame,
@@ -304,7 +412,7 @@ pub fn list_sgdb_artworks_for_game(
     let grids = fetch_sgdb_media(
         &agent,
         key,
-        &format!("{SGDB_API_BASE}/grids/game/{sgdb_id}?dimensions=920x430,460x215&types=static"),
+        &format!("{SGDB_API_BASE}/grids/game/{sgdb_id}?{POSTER_QUERY}"),
     );
     let heroes = fetch_sgdb_media(
         &agent,
@@ -312,13 +420,23 @@ pub fn list_sgdb_artworks_for_game(
         &format!("{SGDB_API_BASE}/heroes/game/{sgdb_id}?types=static"),
     );
 
-    Ok(SgdbChoicesPayload { grids, heroes })
+    let logos = fetch_sgdb_media(
+        &agent,
+        key,
+        &format!("{SGDB_API_BASE}/logos/game/{sgdb_id}?types=static"),
+    );
+
+    Ok(SgdbChoicesPayload {
+        grids,
+        heroes,
+        logos,
+    })
 }
 
-/// Downloads and saves a specific chosen SteamGridDB image as either "grid" or "hero".
+/// Downloads and saves the picture chosen by the user, which is then never replaced automatically.
 pub fn apply_chosen_artwork(
     game_id: &str,
-    kind: &str,
+    kind: ArtKind,
     url: &str,
 ) -> Result<CoverReadyEvent, String> {
     if !url.starts_with("https://") {
@@ -327,151 +445,241 @@ pub fn apply_chosen_artwork(
     let cache_dir = covers_cache_dir();
     fs::create_dir_all(&cache_dir).map_err(|e| format!("Impossible de créer le cache : {e}"))?;
 
-    let stem = if kind == "hero" {
-        format!("{}_hero", sanitize_id(game_id))
-    } else {
-        sanitize_id(game_id)
-    };
-    remove_cached_variants(&cache_dir, &stem);
-
     let agent = build_http_agent();
-    let saved = download_image_to_cache(&agent, url, &cache_dir, &stem)
+    let data_url = download_image_to_cache(&agent, url, &cache_dir, &kind.stem(game_id))
+        .and_then(|saved| image_file_to_data_url(&saved))
         .ok_or_else(|| "Échec du téléchargement de l'image SteamGridDB.".to_string())?;
-    let data_url = image_file_to_data_url(&saved)
-        .ok_or_else(|| "Format d'image non supporté.".to_string())?;
-
-    Ok(CoverReadyEvent {
-        game_id: game_id.to_string(),
-        cover_data_url: if kind == "hero" { None } else { Some(data_url.clone()) },
-        hero_data_url: if kind == "hero" { Some(data_url) } else { None },
-    })
-}
-
-/// Background worker that fetches missing 16:9 covers (and SteamGridDB HD Heroes when an API key is set).
-pub fn spawn_missing_covers_fetcher(
-    app: AppHandle,
-    library_mutex: Arc<Mutex<crate::stores::LibraryPayload>>,
-    sgdb_api_key: Option<String>,
-    force_sgdb_upgrade: bool,
-) {
-    thread::spawn(move || {
-        let games: Vec<DetectedGame> = {
-            let Ok(guard) = library_mutex.lock() else {
-                return;
-            };
-            guard.games.clone()
-        };
-
-        if games.is_empty() {
-            return;
-        }
-
-        let cache_dir = covers_cache_dir();
-        let _ = fs::create_dir_all(&cache_dir);
-        let agent = build_http_agent();
-        let clean_key = sgdb_api_key
-            .map(|k| k.trim().to_string())
-            .filter(|k| !k.is_empty());
-
-        for game in games {
-            if game.hidden {
-                continue;
-            }
-            let has_user_manual_cover = game.store_id == "manual"
-                && game
-                    .cover_path
-                    .as_deref()
-                    .map(|p| Path::new(p).is_file())
-                    .unwrap_or(false);
-            let has_cached_grid = cached_cover_file_for_id(&game.id).is_some();
-            let has_cached_hero = cached_hero_file_for_id(&game.id).is_some();
-
-            let need_grid = !has_user_manual_cover
-                && (!has_cached_grid || (force_sgdb_upgrade && clean_key.is_some()));
-            let need_hero = clean_key.is_some() && (!has_cached_hero || force_sgdb_upgrade);
-
-            if !need_grid && !need_hero {
-                continue;
-            }
-
-            let mut new_cover: Option<String> = None;
-            let mut new_hero: Option<String> = None;
-
-            // 1. SteamGridDB priority when user configured their API key
-            if let Some(ref key) = clean_key {
-                if let Some(sgdb_id) = resolve_sgdb_game_id(&agent, key, &game) {
-                    if need_grid {
-                        let grids = fetch_sgdb_media(
-                            &agent,
-                            key,
-                            &format!("{SGDB_API_BASE}/grids/game/{sgdb_id}?dimensions=920x430,460x215&types=static"),
-                        );
-                        if let Some(first) = grids.first() {
-                            let stem = sanitize_id(&game.id);
-                            remove_cached_variants(&cache_dir, &stem);
-                            if let Some(saved) =
-                                download_image_to_cache(&agent, &first.url, &cache_dir, &stem)
-                            {
-                                new_cover = image_file_to_data_url(&saved);
-                            }
-                        }
-                    }
-
-                    if need_hero {
-                        let heroes = fetch_sgdb_media(
-                            &agent,
-                            key,
-                            &format!("{SGDB_API_BASE}/heroes/game/{sgdb_id}?types=static"),
-                        );
-                        if let Some(first) = heroes.first() {
-                            let stem = format!("{}_hero", sanitize_id(&game.id));
-                            remove_cached_variants(&cache_dir, &stem);
-                            if let Some(saved) =
-                                download_image_to_cache(&agent, &first.url, &cache_dir, &stem)
-                            {
-                                new_hero = image_file_to_data_url(&saved);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Automatic store/CDN fallback if grid is still missing
-            if new_cover.is_none() && !has_cached_grid {
-                let candidate_urls = build_fallback_cover_urls(&agent, &game);
-                let stem = sanitize_id(&game.id);
-                for url in candidate_urls {
-                    if let Some(saved) = download_image_to_cache(&agent, &url, &cache_dir, &stem) {
-                        new_cover = image_file_to_data_url(&saved);
-                        if new_cover.is_some() {
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if new_cover.is_some() || new_hero.is_some() {
-                if let Ok(mut guard) = library_mutex.lock() {
-                    if let Some(target) = guard.games.iter_mut().find(|g| g.id == game.id) {
-                        if let Some(ref c) = new_cover {
-                            target.cover_data_url = Some(c.clone());
-                        }
-                        if let Some(ref h) = new_hero {
-                            target.hero_data_url = Some(h.clone());
-                        }
-                    }
-                }
-                let _ = app.emit(
-                    "vesper://cover-ready",
-                    CoverReadyEvent {
-                        game_id: game.id.clone(),
-                        cover_data_url: new_cover,
-                        hero_data_url: new_hero,
-                    },
-                );
-            }
+    update_record(game_id, |record| {
+        record
+            .versions
+            .insert(kind.name().to_string(), url.to_string());
+        if !record.is_pinned(kind) {
+            record.pinned.push(kind.name().to_string());
         }
     });
+
+    let mut event = CoverReadyEvent {
+        game_id: game_id.to_string(),
+        ..Default::default()
+    };
+    event.set(kind, data_url);
+    Ok(event)
+}
+
+impl CoverReadyEvent {
+    fn set(&mut self, kind: ArtKind, data_url: String) {
+        match kind {
+            ArtKind::Poster => self.cover_data_url = Some(data_url),
+            ArtKind::Hero => self.hero_data_url = Some(data_url),
+            ArtKind::Logo => self.logo_data_url = Some(data_url),
+        }
+    }
+
+    pub fn apply_to(&self, game: &mut DetectedGame) {
+        if self.cover_data_url.is_some() {
+            game.cover_data_url = self.cover_data_url.clone();
+        }
+        if self.hero_data_url.is_some() {
+            game.hero_data_url = self.hero_data_url.clone();
+        }
+        if self.logo_data_url.is_some() {
+            game.logo_data_url = self.logo_data_url.clone();
+        }
+        if self.details.is_some() {
+            game.details = self.details.clone();
+        }
+    }
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Keeps pictures up to date while Vesper stays open, except during a game.
+pub fn start_auto_refresh(app: AppHandle) {
+    thread::spawn(move || loop {
+        thread::sleep(AUTO_REFRESH_PERIOD);
+        let state = app.state::<crate::AppState>();
+        if state.watchdog.is_game_running() {
+            continue;
+        }
+        let key = match state.persisted.lock() {
+            Ok(p) => p.global_profile.steamgriddb_api_key.clone(),
+            Err(_) => continue,
+        };
+        spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), key, false);
+    });
+}
+
+/// Looks for new pictures and details in the background. `force` ignores the delay between two checks.
+pub fn spawn_artwork_refresh(
+    app: AppHandle,
+    library: Arc<Mutex<crate::stores::LibraryPayload>>,
+    sgdb_api_key: Option<String>,
+    force: bool,
+) {
+    thread::spawn(move || {
+        // One refresh at a time: the next one finds the work already done
+        static RUNNING: Mutex<()> = Mutex::new(());
+        let _running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+
+        let games = match library.lock() {
+            Ok(guard) => guard.games.clone(),
+            Err(_) => return,
+        };
+        let key = sgdb_api_key
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty());
+        let agent = build_http_agent();
+
+        for game in games.iter().filter(|g| !g.hidden) {
+            let Some(event) = refresh_game(&agent, key.as_deref(), game, force) else {
+                continue;
+            };
+            if let Ok(mut guard) = library.lock() {
+                if let Some(target) = guard.games.iter_mut().find(|g| g.id == game.id) {
+                    event.apply_to(target);
+                }
+            }
+            let _ = app.emit("vesper://cover-ready", event);
+        }
+    });
+}
+
+/// Returns what changed for this game, if anything.
+fn refresh_game(
+    agent: &ureq::Agent,
+    sgdb_key: Option<&str>,
+    game: &DetectedGame,
+    force: bool,
+) -> Option<CoverReadyEvent> {
+    let record = load_record(&game.id);
+    let now = now_secs();
+    if !force && now.saturating_sub(record.checked_at) < REFRESH_AFTER_SECS {
+        return None;
+    }
+
+    let cache_dir = covers_cache_dir();
+    fs::create_dir_all(&cache_dir).ok()?;
+    let mut official = fetch_official(agent, game);
+    let mut event = CoverReadyEvent {
+        game_id: game.id.clone(),
+        ..Default::default()
+    };
+    let mut versions = Vec::new();
+    let mut sgdb_id: Option<Option<u64>> = None;
+    let own_cover = game.store_id == "manual"
+        && game
+            .cover_path
+            .as_deref()
+            .is_some_and(|p| Path::new(p).is_file());
+
+    for kind in ArtKind::ALL {
+        if record.is_pinned(kind) || (kind == ArtKind::Poster && own_cover) {
+            continue;
+        }
+        let saved = cached_art_file(&game.id, kind).is_some();
+        // With a shop out of reach, the other one must not replace a picture for a few hours
+        if saved && official.incomplete {
+            continue;
+        }
+        let mut wanted = match kind {
+            ArtKind::Poster => official.poster.take(),
+            ArtKind::Hero => official.hero.take(),
+            ArtKind::Logo => official.logo.take(),
+        };
+        if let Some(key) = sgdb_key {
+            let version = record.versions.get(kind.name());
+            let saved_from_sgdb = saved && version.is_some_and(|v| v.contains("steamgriddb.com"));
+            // Logos come from SteamGridDB first; for the others it only fills the gaps
+            if kind == ArtKind::Logo && saved_from_sgdb {
+                continue;
+            }
+            if kind == ArtKind::Logo || (!saved && wanted.is_none()) {
+                let id = *sgdb_id.get_or_insert_with(|| resolve_sgdb_game_id(agent, key, game));
+                if let Some(found) = id.and_then(|id| find_sgdb_image(agent, key, id, kind)) {
+                    wanted = Some(found);
+                }
+            }
+        }
+        let Some(image) = wanted else { continue };
+        if saved && record.versions.get(kind.name()) == Some(&image.version) {
+            continue;
+        }
+        // The user may have chosen a picture meanwhile
+        if load_record(&game.id).is_pinned(kind) {
+            continue;
+        }
+        if let Some(data_url) =
+            download_image_to_cache(agent, &image.url, &cache_dir, &kind.stem(&game.id))
+                .and_then(|file| image_file_to_data_url(&file))
+        {
+            event.set(kind, data_url);
+            versions.push((kind, image.version));
+        }
+    }
+
+    // Nothing vertical anywhere: a wide store picture is better than an empty card
+    if event.cover_data_url.is_none() && game.cover_data_url.is_none() {
+        event.cover_data_url = build_fallback_cover_urls(game).iter().find_map(|url| {
+            download_image_to_cache(agent, url, &cache_dir, &sanitize_id(&game.id))
+                .and_then(|file| image_file_to_data_url(&file))
+        });
+    }
+
+    // An incomplete answer must not erase what a previous one gave
+    let details = match (official.details, record.details) {
+        (Some(_), Some(known)) if official.incomplete => Some(known),
+        (found, known) => found.or(known),
+    };
+    if details != game.details {
+        event.details = details.clone();
+    }
+
+    let complete = !official.incomplete;
+    update_record(&game.id, |record| {
+        record.details = details;
+        for (kind, version) in versions {
+            if !record.is_pinned(kind) {
+                record.versions.insert(kind.name().to_string(), version);
+            }
+        }
+        if complete {
+            record.checked_at = now;
+        }
+    });
+
+    let changed = event.cover_data_url.is_some()
+        || event.hero_data_url.is_some()
+        || event.logo_data_url.is_some()
+        || event.details.is_some();
+    changed.then_some(event)
+}
+
+fn find_sgdb_image(
+    agent: &ureq::Agent,
+    key: &str,
+    sgdb_id: u64,
+    kind: ArtKind,
+) -> Option<RemoteImage> {
+    let query = match kind {
+        ArtKind::Poster => format!("grids/game/{sgdb_id}?{POSTER_QUERY}"),
+        ArtKind::Hero => format!("heroes/game/{sgdb_id}?types=static"),
+        // Black logos would be unreadable on the dark interface
+        ArtKind::Logo => format!("logos/game/{sgdb_id}?types=static&styles=official,white"),
+    };
+    let found = fetch_sgdb_media(agent, key, &format!("{SGDB_API_BASE}/{query}"));
+    let best = found
+        .iter()
+        .find(|m| kind != ArtKind::Logo || (500..=2600).contains(&m.width))
+        .or_else(|| found.first())?;
+    Some(RemoteImage {
+        url: best.url.clone(),
+        version: best.url.clone(),
+    })
 }
 
 fn resolve_sgdb_game_id(agent: &ureq::Agent, api_key: &str, game: &DetectedGame) -> Option<u64> {
@@ -509,7 +717,19 @@ fn resolve_sgdb_game_id(agent: &ureq::Agent, api_key: &str, game: &DetectedGame)
     {
         return Some(exact.id);
     }
-    parsed.data.first().map(|item| item.id)
+    // Closest name, but never another episode: FC 24 is not FC 27
+    parsed
+        .data
+        .iter()
+        .find(|item| numbers_in(&item.name) == numbers_in(&clean))
+        .map(|item| item.id)
+}
+
+fn numbers_in(title: &str) -> Vec<&str> {
+    title
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .collect()
 }
 
 fn fetch_sgdb_media(agent: &ureq::Agent, api_key: &str, url: &str) -> Vec<SgdbArtworkChoice> {
@@ -544,7 +764,7 @@ fn fetch_sgdb_media(agent: &ureq::Agent, api_key: &str, url: &str) -> Vec<SgdbAr
         .collect()
 }
 
-fn build_fallback_cover_urls(agent: &ureq::Agent, game: &DetectedGame) -> Vec<String> {
+fn build_fallback_cover_urls(game: &DetectedGame) -> Vec<String> {
     let mut urls = Vec::new();
 
     if let Some(ref direct) = game.remote_cover_url {
@@ -564,54 +784,41 @@ fn build_fallback_cover_urls(agent: &ureq::Agent, game: &DetectedGame) -> Vec<St
         urls.push(format!(
             "https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg"
         ));
-    } else if let Some(appid) = lookup_steam_appid_by_title(agent, &game.title) {
-        urls.push(format!(
-            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/capsule_616x353.jpg"
-        ));
-        urls.push(format!(
-            "https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg"
-        ));
     }
 
     urls
 }
 
-fn lookup_steam_appid_by_title(agent: &ureq::Agent, title: &str) -> Option<u64> {
+/// `Err` when Steam could not be reached. Exact titles only: "Minecraft" is not "Minecraft Dungeons".
+pub(crate) fn lookup_steam_appid_by_title(
+    agent: &ureq::Agent,
+    title: &str,
+) -> Result<Option<u64>, ()> {
     let clean = humanize_compact_title(title);
     let encoded = url_encode(&clean);
     let url =
         format!("https://store.steampowered.com/api/storesearch/?term={encoded}&l=english&cc=US");
 
-    let mut resp = agent.get(&url).call().ok()?;
-    let body_str = resp.body_mut().read_to_string().ok()?;
-    let parsed: SteamStoreSearchResponse = serde_json::from_str(&body_str).ok()?;
+    let mut resp = agent.get(&url).call().map_err(|_| ())?;
+    let body = resp.body_mut().read_to_string().map_err(|_| ())?;
+    let parsed: SteamStoreSearchResponse = serde_json::from_str(&body).map_err(|_| ())?;
 
-    let norm_target = normalize_alnum(&clean);
-    if norm_target.is_empty() {
-        return None;
-    }
-    for item in &parsed.items {
-        if normalize_alnum(&item.name) == norm_target {
-            return Some(item.id);
-        }
-    }
-    for item in &parsed.items {
-        let norm_item = normalize_alnum(&item.name);
-        if norm_target.len() >= 5 && norm_item.starts_with(&norm_target) {
-            return Some(item.id);
-        }
-    }
-    None
+    let wanted = normalize_alnum(&clean);
+    Ok(parsed
+        .items
+        .iter()
+        .find(|item| !wanted.is_empty() && normalize_alnum(&item.name) == wanted)
+        .map(|item| item.id))
 }
 
-fn normalize_alnum(s: &str) -> String {
+pub(crate) fn normalize_alnum(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect()
 }
 
-fn url_encode(s: &str) -> String {
+pub(crate) fn url_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
@@ -654,16 +861,24 @@ fn download_image_to_cache(
     let mut bytes = Vec::new();
     resp.body_mut()
         .as_reader()
-        .take(MAX_DOWNLOAD_BYTES as u64)
+        .take(MAX_DOWNLOAD_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
 
-    if bytes.len() < 1024 {
+    // Too big means cut short: an unreadable file must not replace a good one
+    if bytes.len() < 1024 || bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
         return None;
     }
 
     let dest = cache_dir.join(format!("{stem}.{ext}"));
-    fs::write(&dest, &bytes).ok()?;
+    let partial = cache_dir.join(format!("{stem}.part"));
+    fs::write(&partial, &bytes).ok()?;
+    fs::rename(&partial, &dest).ok()?;
+    for other in ["jpg", "png", "webp"] {
+        if other != ext {
+            let _ = fs::remove_file(cache_dir.join(format!("{stem}.{other}")));
+        }
+    }
     Some(dest)
 }
 
@@ -677,5 +892,54 @@ mod tests {
         assert_eq!(humanize_compact_title("SlimeRancher2"), "Slime Rancher 2");
         assert_eq!(humanize_compact_title("VALORANT"), "VALORANT");
         assert_eq!(humanize_compact_title("Rocket League"), "Rocket League");
+    }
+
+    #[test]
+    fn tells_episodes_apart() {
+        assert_ne!(numbers_in("EA SPORTS FC 27"), numbers_in("EA SPORTS FC 24"));
+        assert_ne!(numbers_in("Slime Rancher"), numbers_in("Slime Rancher 2"));
+        assert_eq!(numbers_in("Forza Horizon 6"), numbers_in("Forza Horizon 6: Deluxe"));
+    }
+
+    #[test]
+    fn art_kinds_have_their_own_files() {
+        assert_eq!(ArtKind::parse("poster"), Some(ArtKind::Poster));
+        assert_eq!(ArtKind::parse("grid"), None);
+        assert_eq!(ArtKind::Logo.stem("epic:Fortnite"), "epic_Fortnite_logo");
+        // Same file as earlier versions
+        assert_eq!(ArtKind::Hero.stem("steam:1"), "steam_1_hero");
+    }
+
+    /// Fills the cache of the folder given by APPDATA: run it with a temporary one.
+    #[test]
+    #[ignore = "downloads pictures from the shops"]
+    fn real_artwork() {
+        let key = env::var("VESPER_TEST_SGDB_KEY").ok();
+        let persisted = crate::settings::load_state();
+        let mut library = crate::stores::scan_all_stores(
+            &persisted.local_last_played,
+            None,
+            &persisted.manual_games,
+            &[],
+        );
+        let agent = build_http_agent();
+        for game in &mut library.games {
+            let event = refresh_game(&agent, key.as_deref(), game, false);
+            let again = refresh_game(&agent, key.as_deref(), game, false).is_some();
+            if let Some(event) = event {
+                event.apply_to(game);
+            }
+            println!(
+                "{} | poster {} hero {} logo {} again {again} | {:?}",
+                game.title,
+                cached_art_file(&game.id, ArtKind::Poster).is_some(),
+                cached_art_file(&game.id, ArtKind::Hero).is_some(),
+                cached_art_file(&game.id, ArtKind::Logo).is_some(),
+                game.details
+            );
+        }
+        if let Ok(out) = env::var("VESPER_TEST_OUT") {
+            fs::write(out, serde_json::to_string(&library).unwrap()).unwrap();
+        }
     }
 }

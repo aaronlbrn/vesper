@@ -127,6 +127,8 @@ pub fn manual_entry_to_detected_game(entry: &ManualGameEntry) -> DetectedGame {
         remote_cover_url: None,
         cover_data_url: None,
         hero_data_url: None,
+        logo_data_url: None,
+        details: None,
         last_played_unix: 0,
         hidden: false,
     }
@@ -1450,6 +1452,8 @@ mod tests {
             remote_cover_url: None,
             cover_data_url: None,
             hero_data_url: None,
+            logo_data_url: None,
+            details: None,
             last_played_unix: 0,
             hidden: false,
         }];
