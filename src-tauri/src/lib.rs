@@ -10,6 +10,7 @@ pub mod hardware;
 pub mod hotkeys;
 pub mod lyrics;
 pub mod media;
+pub mod mixer;
 pub mod official;
 pub mod playstation;
 pub mod power;

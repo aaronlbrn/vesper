@@ -43,9 +43,9 @@ pub struct DefaultOutputs {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Endpoint {
-    id: String,
-    name: String,
+pub(crate) struct Endpoint {
+    pub(crate) id: String,
+    pub(crate) name: String,
 }
 
 #[derive(Debug, Clone)]
@@ -98,17 +98,24 @@ pub fn current_defaults() -> DefaultOutputs {
     }
 }
 
-fn active_endpoints() -> Vec<Endpoint> {
+pub(crate) fn try_active_endpoints() -> Result<Vec<Endpoint>, String> {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 
-    let _com = Com::init();
+    let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let _com = if hr.is_ok() {
+        Com(true)
+    } else if hr == RPC_E_CHANGED_MODE {
+        Com(false)
+    } else {
+        return Err("Initialisation du service audio Windows impossible.".to_string());
+    };
+    let enumerator =
+        enumerator().ok_or_else(|| "Service audio Windows inaccessible.".to_string())?;
+    let list = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
+        .map_err(|_| "Impossible de lister les sorties audio Windows.".to_string())?;
     let mut out = Vec::new();
     unsafe {
-        let Some(list) =
-            enumerator().and_then(|e| e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok())
-        else {
-            return out;
-        };
         for i in 0..list.GetCount().unwrap_or(0) {
             let Ok(device) = list.Item(i) else { continue };
             let Some(id) = device_id(&device) else {
@@ -122,7 +129,11 @@ fn active_endpoints() -> Vec<Endpoint> {
             out.push(Endpoint { id, name });
         }
     }
-    out
+    Ok(out)
+}
+
+fn active_endpoints() -> Vec<Endpoint> {
+    try_active_endpoints().unwrap_or_default()
 }
 
 /// Monitor name inside an endpoint name: "4 - HISENSE (AMD High Definition Audio Device)" → "hisense".
@@ -233,6 +244,22 @@ pub fn switch_to_tv(wanted: Wanted) -> String {
     "Son : en attente de la sortie de la télé".to_string()
 }
 
+/// Cancels any pending TV search and switches every audio role to an active output.
+pub(crate) fn select_endpoint(id: &str) -> Result<Endpoint, String> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Err("Cette sortie audio est introuvable ou débranchée.".to_string());
+    }
+    let _guard = SWITCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let endpoints = try_active_endpoints()?;
+    let Some(endpoint) = find_endpoint(&endpoints, &Wanted::Id(trimmed.to_string())) else {
+        return Err("Cette sortie audio est introuvable ou débranchée.".to_string());
+    };
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    switch_to(&endpoint.id, &[eConsole, eMultimedia, eCommunications])?;
+    Ok(endpoint)
+}
+
 /// Cancels any pending TV switch and puts the desk outputs back.
 pub fn restore(saved: &DefaultOutputs) -> Result<(), String> {
     GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -341,6 +368,13 @@ mod tests {
         assert!(!late.ok && late.message.contains("sortie audio absente"));
 
         assert_eq!(late_switch(search(Duration::from_secs(5), || None)), None);
+    }
+
+    #[test]
+    fn bumping_generation_supersedes_older_attempts() {
+        let old = GENERATION.fetch_add(1, Ordering::SeqCst);
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(attempt(old, &Wanted::Id("unused".into())), None);
     }
 
     #[test]
