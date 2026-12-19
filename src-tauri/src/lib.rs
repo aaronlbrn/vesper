@@ -41,6 +41,7 @@ use stores::manual::{
 };
 use stores::{
     apply_hidden_ids, launch_game_target, populate_game_covers, recompute_store_summaries,
+    refresh_emulated,
     scan_all_stores, sort_games_in_place, LaunchTarget, LibraryPayload,
 };
 use switcher::{
@@ -74,6 +75,20 @@ pub struct BootstrapPayload {
     pub tv_status: TvModeStatus,
     pub hotkey_warning: Option<String>,
     pub pad_brand: Option<&'static str>,
+    pub emulation_systems: Vec<EmulationSystem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EmulationSystem {
+    id: &'static str,
+    name: &'static str,
+}
+
+fn emulation_systems() -> Vec<EmulationSystem> {
+    emulation::systems()
+        .iter()
+        .map(|(id, name)| EmulationSystem { id, name })
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -430,6 +445,143 @@ fn pad_battery() -> Option<playstation::PadBattery> {
     playstation::battery()
 }
 
+#[derive(Serialize)]
+struct MusicState {
+    installed: bool,
+    now: Option<media::NowPlaying>,
+    volume: Option<u32>,
+}
+
+impl MusicState {
+    fn read() -> Self {
+        Self {
+            installed: media::is_installed(),
+            now: media::now_playing(),
+            volume: media::app_volume(),
+        }
+    }
+
+    /// Spotify takes a moment to report what it was just asked.
+    fn read_soon() -> Self {
+        std::thread::sleep(Duration::from_millis(250));
+        Self::read()
+    }
+}
+
+/// Starts Spotify behind Vesper, which stays in front of the window that appears.
+fn open_spotify(app: &AppHandle) -> Result<(), String> {
+    media::open()?;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(200));
+            if media::is_spotify_window(foreground::current()) {
+                focus_vesper(&app);
+            }
+        }
+    });
+    Ok(())
+}
+
+fn focus_vesper(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("tv") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command(async)]
+fn music_state() -> MusicState {
+    MusicState::read()
+}
+
+#[tauri::command(async)]
+fn music_open(app: AppHandle) -> Result<MusicState, String> {
+    open_spotify(&app)?;
+    Ok(MusicState::read_soon())
+}
+
+#[tauri::command(async)]
+fn music_control(action: String) -> Result<MusicState, String> {
+    media::control(&action)?;
+    Ok(MusicState::read_soon())
+}
+
+#[tauri::command(async)]
+fn music_volume(delta: i32) -> Result<MusicState, String> {
+    media::change_app_volume(delta)?;
+    Ok(MusicState::read())
+}
+
+#[derive(Serialize)]
+struct SpotifyAccount {
+    #[serde(flatten)]
+    account: spotify::Account,
+    redirect_uri: &'static str,
+}
+
+impl From<spotify::Account> for SpotifyAccount {
+    fn from(account: spotify::Account) -> Self {
+        Self {
+            account,
+            redirect_uri: spotify::REDIRECT_URI,
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn spotify_account() -> SpotifyAccount {
+    spotify::account().into()
+}
+
+#[tauri::command(async)]
+fn spotify_set_client_id(id: String) -> Result<SpotifyAccount, String> {
+    spotify::set_client_id(&id).map(Into::into)
+}
+
+/// Waits for the user in the browser, for a few minutes at most.
+#[tauri::command]
+async fn spotify_connect(app: AppHandle) -> Result<SpotifyAccount, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let account = spotify::connect()?;
+        focus_vesper(&app);
+        Ok(account.into())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+fn spotify_cancel() {
+    spotify::cancel_connect();
+}
+
+#[tauri::command(async)]
+fn spotify_disconnect() -> SpotifyAccount {
+    spotify::disconnect().into()
+}
+
+#[tauri::command]
+async fn spotify_playlists() -> Result<Vec<spotify::Playlist>, String> {
+    tauri::async_runtime::spawn_blocking(spotify::playlists)
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn spotify_play(uri: String, app: AppHandle) -> Result<MusicState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if media::now_playing().is_none() {
+            open_spotify(&app)?;
+        }
+        spotify::play(&uri)?;
+        Ok(MusicState::read_soon())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 #[tauri::command(async)]
 fn get_volume() -> Result<volume::VolumeState, String> {
     volume::current()
@@ -591,6 +743,7 @@ async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPayload, String>
             tv_status: current_tv_status(&state, Vec::new()),
             hotkey_warning: hotkeys::warning(),
             pad_brand: gamepad::current_brand(),
+            emulation_systems: emulation_systems(),
             settings: persisted,
         })
     })
@@ -614,6 +767,7 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
             persisted.global_profile.custom_playnite_path.as_deref(),
             &persisted.manual_games,
             &persisted.hidden_game_ids,
+            &persisted.emulation,
         );
 
         {
@@ -640,6 +794,7 @@ async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, String> {
             tv_status: current_tv_status(&state, Vec::new()),
             hotkey_warning: hotkeys::warning(),
             pad_brand: gamepad::current_brand(),
+            emulation_systems: emulation_systems(),
             settings: persisted,
         })
     })
@@ -1006,7 +1161,7 @@ async fn launch_installed_game(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
 
-        let (target, install_dir, title, is_manual) = {
+        let (target, install_dir, title, is_manual, is_emulated) = {
             let lib = state
                 .library
                 .lock()
@@ -1021,6 +1176,7 @@ async fn launch_installed_game(
                 g.install_dir.clone(),
                 g.title.clone(),
                 g.store_id == "manual",
+                emulation::is_emulated(&g.store_id),
             )
         };
 
@@ -1134,6 +1290,8 @@ async fn launch_installed_game(
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
             let watch_target = match resolved_exe {
+                // The game is a file of another folder: only the emulator can be followed
+                Some(exe_path) if is_emulated => WatchTarget::ExactExe(exe_path),
                 Some(ref exe_path) => choose_watch_target(
                     exe_path,
                     explicit_manual_install_dir.as_deref(),
@@ -1772,6 +1930,86 @@ async fn scan_watched_folder(
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+/// Saves the emulation settings and looks for the games they give.
+fn apply_emulation(
+    app: &AppHandle,
+    change: impl FnOnce(&mut PersistedState),
+) -> Result<LibrarySettingsUpdate, String> {
+    let state = app.state::<AppState>();
+    let settings = {
+        let mut persisted = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        change(&mut persisted);
+        save_state(&persisted)?;
+        persisted.clone()
+    };
+    let library = {
+        let mut lib = state
+            .library
+            .lock()
+            .map_err(|_| "Library lock poisoned".to_string())?;
+        refresh_emulated(&mut lib, &settings);
+        lib.clone()
+    };
+    covers::spawn_artwork_refresh(
+        app.clone(),
+        Arc::clone(&state.library),
+        settings.global_profile.steamgriddb_api_key.clone(),
+        false,
+    );
+    Ok(LibrarySettingsUpdate { library, settings })
+}
+
+#[tauri::command]
+async fn emulation_search(app: AppHandle) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = emulation::Found::search(&emulation::fixed_drives());
+        apply_emulation(&app, |persisted| {
+            persisted.emulation.choose_missing(&found.emulators);
+            persisted.emulation_found = found;
+        })
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn save_emulation(
+    settings: emulation::EmulationSettings,
+    app: AppHandle,
+) -> Result<LibrarySettingsUpdate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        apply_emulation(&app, |persisted| persisted.emulation = settings)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+async fn pick_emulator(app: AppHandle) -> Result<Option<emulation::FoundEmulator>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Choisir un émulateur")
+            .add_filter("Émulateurs", &["exe"])
+            .blocking_pick_file();
+        let Some(file) = picked else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "Chemin de fichier non valide.".to_string())?;
+        emulation::emulator_for(&path.to_string_lossy())
+            .map(Some)
+            .ok_or_else(|| "Cet émulateur n’est pas pris en charge par Vesper.".to_string())
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 /// Looks for the installed games without delaying the window; `get_bootstrap_state` waits for the result.
 fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
     /// The interface must never wait forever, even if a store could not be read
@@ -1793,6 +2031,7 @@ fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
             persisted.global_profile.custom_playnite_path.as_deref(),
             &persisted.manual_games,
             &persisted.hidden_game_ids,
+            &persisted.emulation,
         );
         if let Ok(mut library) = state.library.lock() {
             *library = found;
@@ -1894,6 +2133,20 @@ pub fn run() {
             get_volume,
             change_volume,
             toggle_mute,
+            music_state,
+            music_open,
+            music_control,
+            music_volume,
+            spotify_account,
+            spotify_set_client_id,
+            spotify_connect,
+            spotify_cancel,
+            spotify_disconnect,
+            spotify_playlists,
+            spotify_play,
+            emulation_search,
+            save_emulation,
+            pick_emulator,
             power_action,
             quit_vesper,
             save_game_tv_override,

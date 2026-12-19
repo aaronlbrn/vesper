@@ -791,8 +791,8 @@
         ],
         choose: (path) =>
           saveEmulation((s) => {
-            if (path) s.emulators[id] = path;
-            else delete s.emulators[id];
+            // Vide : un choix, que la prochaine recherche respecte
+            s.emulators[id] = path;
           })
       });
     });

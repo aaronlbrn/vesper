@@ -228,6 +228,11 @@ pub fn is_installed() -> bool {
     native::is_installed()
 }
 
+/// Whether this window belongs to Spotify.
+pub fn is_spotify_window(handle: isize) -> bool {
+    native::is_spotify_window(handle)
+}
+
 /// Launches Spotify (classic desktop executable or Microsoft Store package).
 pub fn open() -> Result<(), String> {
     native::open()
@@ -568,6 +573,18 @@ mod native {
         }
     }
 
+    pub fn is_spotify_window(handle: isize) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(
+                windows::Win32::Foundation::HWND(handle as *mut _),
+                Some(&mut pid),
+            )
+        };
+        process_image_path(pid).is_some_and(|path| is_spotify_exe_path(&path))
+    }
+
     fn session_is_spotify(ctrl2: &IAudioSessionControl2) -> bool {
         if unsafe { ctrl2.IsSystemSoundsSession() } == S_OK {
             return false;
@@ -820,6 +837,9 @@ mod native {
         Err("Volume par application disponible uniquement sous Windows.".to_string())
     }
     pub fn is_installed() -> bool {
+        false
+    }
+    pub fn is_spotify_window(_handle: isize) -> bool {
         false
     }
     pub fn open() -> Result<(), String> {

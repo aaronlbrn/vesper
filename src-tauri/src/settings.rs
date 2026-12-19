@@ -162,6 +162,11 @@ pub struct PersistedState {
     pub watched_folders: Vec<String>,
     #[serde(default)]
     pub retro_account: RetroAccount,
+    #[serde(default)]
+    pub emulation: crate::emulation::EmulationSettings,
+    /// What the last search found, offered in the settings
+    #[serde(default)]
+    pub emulation_found: crate::emulation::Found,
 }
 
 impl PersistedState {

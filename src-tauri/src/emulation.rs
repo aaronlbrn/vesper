@@ -45,14 +45,56 @@ pub struct EmulationSettings {
     pub folders: Vec<String>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+/// Result of a search on the drives.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Found {
+    pub emulators: Vec<FoundEmulator>,
+    pub folders: Vec<FoundFolder>,
+}
+
+impl Found {
+    pub fn search(roots: &[PathBuf]) -> Self {
+        Self {
+            emulators: find_emulators(roots),
+            folders: find_game_folders(roots),
+        }
+    }
+}
+
+impl EmulationSettings {
+    /// Gives an emulator to the consoles the user said nothing about ("none" is kept as an empty path).
+    pub fn choose_missing(&mut self, found: &[FoundEmulator]) {
+        for (id, _) in SYSTEMS {
+            if self.emulators.contains_key(*id) {
+                continue;
+            }
+            let mut fitting = found
+                .iter()
+                .filter(|e| e.systems.iter().any(|s| s == id));
+            let Some(first) = fitting.next() else { continue };
+            // Of several copies, the special versions are in the longer folders
+            let best = fitting
+                .filter(|e| e.name == first.name)
+                .fold(first, |a, b| if b.path.len() < a.path.len() { b } else { a });
+            self.emulators.insert(id.to_string(), best.path.clone());
+        }
+    }
+}
+
+/// Games found by this module, as opposed to those of a shop.
+pub fn is_emulated(store_id: &str) -> bool {
+    store_id.starts_with("emu-")
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct FoundEmulator {
     pub name: String,
     pub path: String,
     pub systems: Vec<String>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct FoundFolder {
     pub path: String,
     pub count: usize,
@@ -3032,6 +3074,29 @@ mod tests {
         // Normalized path hash is stable across case and slash differences.
         let alt_path = PathBuf::from(rom.to_string_lossy().replace('\\', "/").to_uppercase());
         assert_eq!(stable_game_id("ds", &rom), stable_game_id("ds", &alt_path));
+    }
+
+    #[test]
+    fn consoles_without_a_choice_get_the_plain_copy() {
+        let emu = |name: &str, path: &str, system: &str| FoundEmulator {
+            name: name.to_string(),
+            path: path.to_string(),
+            systems: vec![system.to_string()],
+        };
+        let found = [
+            emu("Citra", r"A:\Citra Artic Base\citra-qt.exe", "3ds"),
+            emu("Citra", r"A:\Citra\citra-qt.exe", "3ds"),
+            emu("Eden", r"A:\Emulateurs\Eden\eden.exe", "switch"),
+            emu("Yuzu", r"A:\Yuzu\yuzu.exe", "switch"),
+            emu("DeSmuME", r"A:\DeSmuME\DeSmuME.exe", "ds"),
+        ];
+        let mut settings = EmulationSettings::default();
+        settings.emulators.insert("ds".to_string(), String::new());
+        settings.choose_missing(&found);
+        assert_eq!(settings.emulators["3ds"], r"A:\Citra\citra-qt.exe");
+        assert_eq!(settings.emulators["switch"], r"A:\Emulateurs\Eden\eden.exe");
+        assert_eq!(settings.emulators["ds"], "", "« Aucun » is a choice");
+        assert_eq!(settings.emulators.len(), 3);
     }
 
     #[test]

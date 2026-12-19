@@ -67,6 +67,10 @@ type Shop = fn(&ureq::Agent, &DetectedGame) -> Result<OfficialArt, ()>;
 
 /// The shop the game comes from is followed first; the other one fills the gaps.
 pub fn fetch_official(agent: &ureq::Agent, game: &DetectedGame) -> OfficialArt {
+    // These shops do not sell console games: a game of the same name would be another one
+    if crate::emulation::is_emulated(&game.store_id) {
+        return OfficialArt::default();
+    }
     let shops: [Shop; 2] = if game.store_id == "steam" {
         [from_steam, from_microsoft]
     } else {

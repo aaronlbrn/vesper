@@ -12,6 +12,7 @@ pub mod ubisoft;
 pub mod xbox;
 
 use crate::covers::ArtKind;
+use crate::emulation::{self, EmulationSettings};
 use crate::settings::ManualGameEntry;
 use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use base64::Engine;
@@ -181,11 +182,67 @@ fn drop_resold_games(detected: &mut Vec<DetectedGame>, already_found: &[Detected
     });
 }
 
+/// Adds what Vesper knows about a game to what its shop says.
+fn complete_game(
+    game: &mut DetectedGame,
+    hidden: &HashSet<&str>,
+    local_last_played: &HashMap<String, u64>,
+    details: &mut HashMap<String, crate::official::GameDetails>,
+) {
+    game.hidden = hidden.contains(game.id.as_str());
+    if let Some(&played) = local_last_played.get(&game.id) {
+        game.last_played_unix = game.last_played_unix.max(played);
+    }
+    populate_game_covers(game);
+    game.details = details.remove(&game.id);
+}
+
+/// Emulated games with one "shop" per console.
+fn scan_emulated(
+    settings: &EmulationSettings,
+    hidden: &HashSet<&str>,
+    local_last_played: &HashMap<String, u64>,
+    details: &mut HashMap<String, crate::official::GameDetails>,
+) -> (Vec<DetectedGame>, Vec<StoreSummary>) {
+    let mut games = emulation::scan_games(settings);
+    let mut stores: Vec<StoreSummary> = Vec::new();
+    for game in &mut games {
+        complete_game(game, hidden, local_last_played, details);
+        let visible = usize::from(!game.hidden);
+        match stores.iter_mut().find(|s| s.id == game.store_id) {
+            Some(store) => store.count += visible,
+            None => stores.push(StoreSummary {
+                id: game.store_id.clone(),
+                name: game.store_name.clone(),
+                count: visible,
+            }),
+        }
+    }
+    (games, stores)
+}
+
+/// Looks for the emulated games again, the rest of the library stays as it is.
+pub fn refresh_emulated(library: &mut LibraryPayload, persisted: &crate::settings::PersistedState) {
+    let hidden = persisted.hidden_game_ids.iter().map(String::as_str).collect();
+    let (games, stores) = scan_emulated(
+        &persisted.emulation,
+        &hidden,
+        &persisted.local_last_played,
+        &mut crate::covers::cached_details(),
+    );
+    library.games.retain(|g| !emulation::is_emulated(&g.store_id));
+    library.stores.retain(|s| !emulation::is_emulated(&s.id));
+    library.games.extend(games);
+    library.stores.extend(stores);
+    sort_games_in_place(&mut library.games);
+}
+
 pub fn scan_all_stores(
     local_last_played: &HashMap<String, u64>,
     custom_playnite_path: Option<&str>,
     manual_games: &[ManualGameEntry],
     hidden_game_ids: &[String],
+    emulated: &EmulationSettings,
 ) -> LibraryPayload {
     let mut connectors = registered_connectors();
     connectors.push(Box::new(manual::ManualConnector::new(manual_games.to_vec())));
@@ -202,14 +259,7 @@ pub fn scan_all_stores(
         }
 
         for game in &mut detected {
-            game.hidden = hidden_set.contains(game.id.as_str());
-            if let Some(&recorded_ts) = local_last_played.get(&game.id) {
-                if recorded_ts > game.last_played_unix {
-                    game.last_played_unix = recorded_ts;
-                }
-            }
-            populate_game_covers(game);
-            game.details = details.remove(&game.id);
+            complete_game(game, &hidden_set, local_last_played, &mut details);
         }
 
         let visible_count = detected.iter().filter(|g| !g.hidden).count();
@@ -221,6 +271,11 @@ pub fn scan_all_stores(
 
         all_games.extend(detected);
     }
+
+    let (games, consoles) =
+        scan_emulated(emulated, &hidden_set, local_last_played, &mut details);
+    all_games.extend(games);
+    stores.extend(consoles);
 
     sort_games_in_place(&mut all_games);
 
@@ -682,10 +737,45 @@ mod tests {
     #[test]
     #[ignore = "reads the launchers installed on this PC; read-only"]
     fn real_installed_games() {
-        let lib = scan_all_stores(&HashMap::new(), None, &[], &[]);
+        let lib = scan_all_stores(&HashMap::new(), None, &[], &[], &EmulationSettings::default());
         for g in &lib.games {
             println!("{} | {} | {} | {:?}", g.id, g.title, g.install_dir, g.launch_target);
         }
+    }
+
+    #[test]
+    fn emulated_games_are_grouped_by_console_and_refreshed_alone() {
+        let dir = std::env::temp_dir().join(format!("vesper_emulated_{}", std::process::id()));
+        let roms = dir.join("DS");
+        fs::create_dir_all(&roms).unwrap();
+        let emulator = dir.join("melonDS.exe");
+        fs::write(&emulator, b"x").unwrap();
+        fs::write(roms.join("Mario Kart DS.nds"), vec![0u8; 4096]).unwrap();
+        let mut persisted = crate::settings::PersistedState::default();
+        persisted
+            .emulation
+            .emulators
+            .insert("ds".to_string(), emulator.to_string_lossy().to_string());
+        persisted.emulation.folders = vec![roms.to_string_lossy().to_string()];
+
+        let mut lib = LibraryPayload {
+            games: vec![sample_game("steam:1", "steam", "Steam", "Game A")],
+            stores: Vec::new(),
+            playnite_installed: false,
+            playnite_path: None,
+        };
+        // Twice: nothing must be listed two times
+        refresh_emulated(&mut lib, &persisted);
+        refresh_emulated(&mut lib, &persisted);
+        assert_eq!(lib.games.len(), 2);
+        assert_eq!(lib.stores.len(), 1);
+        assert_eq!((lib.stores[0].id.as_str(), lib.stores[0].count), ("emu-ds", 1));
+
+        persisted.emulation.folders.clear();
+        refresh_emulated(&mut lib, &persisted);
+        assert_eq!(lib.games.len(), 1);
+        assert!(lib.stores.is_empty());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

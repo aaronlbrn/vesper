@@ -701,7 +701,12 @@ fn resolve_sgdb_game_id(agent: &ureq::Agent, api_key: &str, game: &DetectedGame)
         }
     }
 
-    let clean = humanize_compact_title(&game.title);
+    let emulated = crate::emulation::is_emulated(&game.store_id);
+    let clean = if emulated {
+        title_words(&game.title).join(" ")
+    } else {
+        humanize_compact_title(&game.title)
+    };
     let url = format!("{SGDB_API_BASE}/search/autocomplete/{}", url_encode(&clean));
     let mut resp = agent.get(&url).header("Authorization", &auth).call().ok()?;
     let body = resp.body_mut().read_to_string().ok()?;
@@ -718,12 +723,91 @@ fn resolve_sgdb_game_id(agent: &ureq::Agent, api_key: &str, game: &DetectedGame)
     {
         return Some(exact.id);
     }
+    if emulated {
+        return closest_emulated(&clean, &parsed.data);
+    }
     // Closest name, but never another episode: FC 24 is not FC 27
     parsed
         .data
         .iter()
         .find(|item| numbers_in(&item.name) == numbers_in(&clean))
         .map(|item| item.id)
+}
+
+/// Names of files are free: a game missing a word of the title would be another one
+/// ("Pokémon Pinball" for "Pokémon Bouclier"), and no picture is better than a wrong one.
+fn closest_emulated(title: &str, found: &[SgdbGameObj]) -> Option<u64> {
+    let wanted = title_words(title);
+    found
+        .iter()
+        .map(|item| (title_words(&item.name), item))
+        .filter(|(words, item)| {
+            numbers_in(&item.name) == numbers_in(title) && wanted.iter().all(|w| words.contains(w))
+        })
+        .min_by_key(|(words, _)| words.len())
+        .map(|(_, item)| item.id)
+}
+
+/// Words of a title without accents, with the French names of the Pokémon games in English.
+fn title_words(title: &str) -> Vec<String> {
+    let plain: String = title
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' | 'ō' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .collect();
+    let mut plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let is_pokemon = plain.contains("pokemon");
+    if is_pokemon {
+        for (french, english) in [
+            ("or heartgold", "heartgold"),
+            ("or heart gold", "heartgold"),
+            ("argent soulsilver", "soulsilver"),
+            ("argent soul silver", "soulsilver"),
+            ("rouge feu", "firered"),
+            ("vert feuille", "leafgreen"),
+        ] {
+            plain = plain.replace(french, english);
+        }
+    }
+    plain
+        .split(' ')
+        .filter(|w| !matches!(*w, "" | "version" | "the" | "and" | "et"))
+        .map(|w| if is_pokemon { pokemon_word(w) } else { w }.to_string())
+        .collect()
+}
+
+fn pokemon_word(french: &str) -> &str {
+    match french {
+        "noire" => "black",
+        "blanche" => "white",
+        "diamant" => "diamond",
+        "perle" => "pearl",
+        "platine" => "platinum",
+        "bouclier" => "shield",
+        "epee" => "sword",
+        "ecarlate" => "scarlet",
+        "soleil" => "sun",
+        "lune" => "moon",
+        "rubis" => "ruby",
+        "saphir" => "sapphire",
+        "emeraude" => "emerald",
+        "rouge" => "red",
+        "bleu" | "bleue" => "blue",
+        "jaune" => "yellow",
+        "argent" => "silver",
+        "cristal" => "crystal",
+        "legendes" => "legends",
+        other => other,
+    }
 }
 
 fn numbers_in(title: &str) -> Vec<&str> {
@@ -896,6 +980,22 @@ mod tests {
     }
 
     #[test]
+    fn emulated_games_never_get_the_picture_of_another_one() {
+        let found: Vec<SgdbGameObj> = serde_json::from_str(
+            r#"[{"id":1,"name":"Pokémon Pinball"},{"id":2,"name":"Pokémon Black Version 2"},
+                {"id":3,"name":"Pokémon Black and White Pack"},{"id":4,"name":"Pokémon Black Version"},
+                {"id":5,"name":"Pokémon Alpha Sapphire"},{"id":6,"name":"Pokémon HeartGold Version"}]"#,
+        )
+        .unwrap();
+        let id = |title: &str| closest_emulated(&title_words(title).join(" "), &found);
+        assert_eq!(id("Pokémon Bouclier"), None);
+        assert_eq!(id("Pokemon Version Noire"), Some(4));
+        assert_eq!(id("Pokemon - Version Noire 2"), Some(2));
+        assert_eq!(id("Pokémon Saphir Alpha"), Some(5));
+        assert_eq!(id("Pokemon - Version Or HeartGold"), Some(6));
+    }
+
+    #[test]
     fn tells_episodes_apart() {
         assert_ne!(numbers_in("EA SPORTS FC 27"), numbers_in("EA SPORTS FC 24"));
         assert_ne!(numbers_in("Slime Rancher"), numbers_in("Slime Rancher 2"));
@@ -922,6 +1022,7 @@ mod tests {
             None,
             &persisted.manual_games,
             &[],
+            &persisted.emulation,
         );
         let agent = build_http_agent();
         for game in &mut library.games {
