@@ -403,7 +403,7 @@ pub fn list_sgdb_artworks_for_game(
 ) -> Result<SgdbChoicesPayload, String> {
     let key = api_key.trim();
     if key.is_empty() {
-        return Err("Aucune clé API SteamGridDB configurée dans Profil Télé.".to_string());
+        return Err("Aucune clé API SteamGridDB configurée dans Réglages, Bibliothèque.".to_string());
     }
     let agent = build_http_agent();
     let sgdb_id = resolve_sgdb_game_id(&agent, key, game)

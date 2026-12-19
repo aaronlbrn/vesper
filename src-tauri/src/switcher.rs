@@ -158,7 +158,7 @@ fn resolve_target(wanted: &str, name: Option<&str>) -> Result<Monitor, String> {
     };
     found.cloned().ok_or_else(|| {
         format!(
-            "Télé non détectée ({}) : allumez-la, vérifiez le câble ou choisissez-la à nouveau dans Profil Télé",
+            "Télé non détectée ({}) : allumez-la, vérifiez le câble ou choisissez-la à nouveau dans Réglages, Télé",
             name.unwrap_or("écran inconnu")
         )
     })

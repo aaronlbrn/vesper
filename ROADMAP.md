@@ -21,12 +21,12 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 - 🙋 **Tester le Lot 3** :
   1. Lancer [lancer_vesper.bat](lancer_vesper.bat), puis fermer la fenêtre (`×`) ou appuyer sur `B` / `○` : Vesper se met en veille dans la barre des tâches Windows (icône près de l'horloge).
   2. Depuis le bureau Windows, appuyer sur le bouton **Xbox Guide**, le bouton **PS** (DualSense/DualShock) ou le combo **`LB + RB + Menu`** : Vesper bascule automatiquement sur la Télé et s'ouvre en plein écran.
-  3. Dans **Profil Télé & Boutons**, tester le réglage **Démarrer en veille avec Windows** (`--tray`).
+  3. Dans **Réglages > Lancement**, tester le réglage **Démarrer en veille avec Windows** (`--tray`).
 
 ## Fait
 
 - ✅ **Lot 6 — Choix Bureau/Télé au lancement, nouveaux launchers, navigation & raccourcis globaux (19/12)** :
-  - **Lancement Bureau / Télé** ([lib.rs](src-tauri/src/lib.rs), [app.js](src/js/app.js)) : depuis le Bureau, modale manette/clavier/souris pour choisir *Télé* ou *Bureau* (aucune question si déjà en mode Télé) ; bascule + profil par jeu en une seule passe ; préférence configurable dans *Profil Télé & Boutons*.
+  - **Lancement Bureau / Télé** ([lib.rs](src-tauri/src/lib.rs), [app.js](src/js/app.js)) : depuis le Bureau, modale manette/clavier/souris pour choisir *Télé* ou *Bureau* (aucune question si déjà en mode Télé) ; bascule + profil par jeu en une seule passe ; préférence configurable dans *Réglages > Lancement*.
   - **Nouveaux launchers & dossiers surveillés** ([stores/mod.rs](src-tauri/src/stores/mod.rs)) : détection EA App, Ubisoft Connect, Battle.net, Riot Client et Rockstar Games Launcher (sans doublons) ; détection en arrière-plan des nouveaux jeux dans les dossiers surveillés avec badge sur `+ Ajouter un jeu`.
   - **Navigation** ([app.js](src/js/app.js), [index.html](src/index.html)) : recherche instantanée (`/` ou `Ctrl+F`), favoris épinglables, vue **Rail / Grille** (`G`, navigable en 2D à la manette).
   - **Audio, matériel & raccourcis globaux** ([audio.rs](src-tauri/src/audio.rs), [hotkeys.rs](src-tauri/src/hotkeys.rs)) : notification différée quand la sortie HDMI apparaît ou expire, rafraîchissement à chaud du matériel à l'ouverture des réglages, raccourcis `Ctrl+Alt+T` / `Ctrl+Alt+B`.
@@ -44,7 +44,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
   - Vérifications : 21 tests OK, bascule validée par Windows sur les vrais écrans sans l'appliquer (`cargo test -- --ignored --nocapture`).
 - ✅ **Lot 3 — Icône barre des tâches Bureau & Réveil au bouton Guide / PS (17/12)** :
   - **System Tray Windows** ([tray.rs](src-tauri/src/tray.rs)) : clic gauche pour ouvrir Vesper, clic droit (*Passer sur la Télé*, *Ouvrir Vesper*, *Rendre le PC au Bureau*, *Quitter Vesper*). Fermer la fenêtre (`×`) ou appuyer sur `B` / `○` réduit proprement Vesper en veille dans le tray.
-  - **Démarrage automatique Windows sans droits admin** ([autostart.rs](src-tauri/src/autostart.rs)) : clé utilisateur `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Vesper` avec `--tray`, activable/désactivable directement depuis **Profil Télé & Boutons**.
+  - **Démarrage automatique Windows sans droits admin** ([autostart.rs](src-tauri/src/autostart.rs)) : clé utilisateur `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Vesper` avec `--tray`, activable/désactivable directement depuis **Réglages > Lancement**.
   - **Réveil global à la manette en arrière-plan** ([gamepad.rs](src-tauri/src/gamepad.rs)) : écoute légère (`45 ms`) du bouton **Xbox Guide** (`XInputGetStateEx` ordinal `100`), du bouton **PS** (DualSense/DualShock) et du combo universel **`LB + RB + Menu`** lorsque Vesper est en veille et qu'aucun jeu surveillé ne tourne.
   - Vérifications : `node --check` OK, `12/12` tests unitaires Rust OK, `vesper.exe` compilé sans aucun avertissement.
 - ✅ **Lot 2.2 — Bascule moderne `SetDisplayConfig` (CCD) & Étape Sortie Audio dans l'assistant (17/12)**.

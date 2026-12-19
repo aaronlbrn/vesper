@@ -85,18 +85,29 @@
     <div id="quickMenuItems" class="quick-items"></div>
   </div>
 
-  <!-- Tiroir latéral des réglages Télé (Global ou Par jeu) -->
-  <div id="drawerScrim" class="scrim-overlay" aria-hidden="true"></div>
-  <aside id="sideDrawer" class="side-drawer" aria-label="Réglages Télé">
-    <div id="drawerBody"></div>
-    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--line);">
-      <span class="mono" style="font-size: 0.75rem; color: var(--ink-muted);">↑↓ Choisir · ←→ Modifier</span>
-      <button type="button" class="btn-secondary" style="height: 2.65rem; padding: 0 1.1rem;" id="btnCloseDrawer">
-        <span class="pad-glyph" data-pad-btn="cancel"></span>
-        <span>Fermer</span>
-      </button>
+  <!-- Réglages, options d'un jeu et profil : catégories à gauche, réglages à droite -->
+  <section id="settingsView" class="settings-view" role="dialog" aria-modal="true" aria-label="Réglages">
+    <div class="settings-side">
+      <header id="settingsHead" class="settings-head"></header>
+      <nav id="settingsCategories" class="settings-categories" aria-label="Catégories"></nav>
     </div>
-  </aside>
+    <div id="settingsRows" class="settings-rows"></div>
+    <footer class="settings-foot">
+      <span id="settingsBumpers">
+        <span class="bumper-hint" data-pad-btn="lb"></span>
+        <span class="bumper-hint" data-pad-btn="rb"></span>
+        Catégorie
+      </span>
+      <span><span class="pad-glyph" data-pad-btn="confirm"></span>Choisir</span>
+      <button type="button" id="btnSettingsBack"><span class="pad-glyph" data-pad-btn="cancel"></span>Retour</button>
+    </footer>
+    <div id="settingsPicker" class="settings-picker">
+      <div class="settings-picker-panel">
+        <h3 id="settingsPickerTitle"></h3>
+        <div id="settingsPickerBody" class="settings-picker-body"></div>
+      </div>
+    </div>
+  </section>
 
   <!-- Assistant première utilisation (affiché une seule fois, pilotable à la manette) -->
   <div id="setupModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé">

@@ -30,6 +30,25 @@
     auto_color: 'Auto selon manette (Couleur)'
   };
 
+  const PEGI_LOGOS = { 3: '3.svg', 7: '7.svg', 12: '12.svg', 16: '16.svg', 18: '18.svg', '!': 'parental.png' };
+
+  const SETTINGS_KEYS = {
+    ArrowLeft: 'left',
+    ArrowRight: 'right',
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+    Enter: 'confirm',
+    ' ': 'confirm',
+    Escape: 'cancel',
+    Backspace: 'cancel',
+    b: 'cancel',
+    m: 'menu',
+    q: 'lb',
+    '[': 'lb',
+    e: 'rb',
+    ']': 'rb'
+  };
+
   const PROFILE_KEY = 'vesper.profile';
   const PROFILE_COLORS = [
     { name: 'Bleu', value: '#7db4ff' },
@@ -99,8 +118,6 @@
       active_game_title: null,
       last_actions: []
     },
-    sgdbPickerChoices: null,
-    sgdbPickerLoading: false,
     gameOverrides: {},
     manualGames: [],
     hiddenGameIds: [],
@@ -148,8 +165,14 @@
     searchQuery: '',
     selectedIndex: 0,
     bgSlotA: true,
-    drawerMode: null, // 'global' | 'game' | 'profile' | null
-    drawerRowIndex: 0,
+    settings: {
+      mode: null, // 'global' | 'game' | 'profile' | null
+      gameId: null,
+      category: 0,
+      row: 0,
+      zone: 'categories', // 'categories' | 'rows'
+      picker: null // { kind: 'list' | 'artwork' | 'input', artwork, index, cols, images }
+    },
     toastTimer: null,
     lastInputStamp: 0
   };
@@ -566,10 +589,10 @@
       d.online_interactions && 'Interactions en ligne',
       d.in_game_purchases && 'Achats intégrés'
     ].filter(Boolean);
-    const pegi = d.pegi
-      ? `<div class="pegi" data-age="${escapeHtml(d.pegi)}" role="img" aria-label="${
-          d.pegi === '!' ? 'PEGI, accord parental recommandé' : `PEGI ${escapeHtml(d.pegi)}`
-        }">${escapeHtml(d.pegi)}<small>PEGI</small></div>`
+    const pegi = PEGI_LOGOS[d.pegi]
+      ? `<img class="pegi" src="assets/pegi/${PEGI_LOGOS[d.pegi]}" alt="${
+          d.pegi === '!' ? 'PEGI, accord parental recommandé' : `PEGI ${d.pegi}`
+        }" />`
       : '';
     return `
       <div class="details-top">
@@ -700,17 +723,17 @@
       {
         label: 'Son',
         sub: gp.audio_device_id === 'tv_auto' ? 'Télé' : findAudioName(gp.audio_device_id),
-        run: () => openDrawer('global', 'Sortie audio Télé')
+        run: () => openSettings('global', 'audio')
       },
       {
         label: 'Image',
         sub: `${formatRes(gp.resolution)}, ${formatHz(gp.refresh_hz)}`,
-        run: () => openDrawer('global', 'Résolution Télé par défaut')
+        run: () => openSettings('global', 'resolution')
       },
       {
         label: 'Manette',
         sub: BUTTON_STYLE_LABELS[gp.button_style] || 'Xbox (Blanc)',
-        run: () => openDrawer('global', 'Style des boutons manette')
+        run: () => openSettings('global', 'buttons')
       }
     );
     if (!isTv) items.push({ label: 'Veille', sub: 'Réduire Vesper', run: minimizeToDesktop });
@@ -789,7 +812,7 @@
     ) {
       return;
     }
-    closeDrawer();
+    closeSettings();
     openQuickMenu();
   }
 
@@ -1003,7 +1026,7 @@
   }
 
   /* =========================================================
-     TIROIRS DE RÉGLAGES TÉLÉ PRÉCIS (GLOBAL & PAR JEU)
+     ÉCRANS, SON ET MANETTES DÉTECTÉS
      ========================================================= */
 
   function applyHardware(hardware) {
@@ -1031,13 +1054,8 @@
       applyHardware(hardware);
       if (JSON.stringify(state.hardware) === before) return;
 
-      renderHeaderAndStoreCounts();
-      // Ne pas effacer une clé SteamGridDB en cours de saisie
-      const typing = document.activeElement && document.activeElement.id === 'sgdbKeyInput';
-      if (state.drawerMode === 'global' && !typing) {
-        renderDrawer();
-        refreshGlyphs();
-      }
+      renderHeader();
+      if (state.settings.mode === 'global') refreshSettings();
       if (state.setupOpen) {
         // La liste a pu changer d'ordre : le même choix reste sélectionné
         const idx = focusedChoice
@@ -1051,328 +1069,297 @@
     }
   }
 
-  // `focusLabel` : réglage à présélectionner
-  function openDrawer(mode, focusLabel) {
-    if (mode === 'game') {
-      const items = getVisibleItems();
-      const cur = items[state.selectedIndex];
-      if (!cur || cur.kind !== 'game') return;
-    }
-    state.drawerMode = mode;
-    state.drawerRowIndex = focusLabel
-      ? Math.max(0, getGlobalDrawerRows().findIndex((row) => row.label === focusLabel))
-      : 0;
-    state.sgdbPickerChoices = null;
-    state.sgdbPickerLoading = false;
-    renderDrawer();
-    document.getElementById('drawerScrim').classList.add('open');
-    document.getElementById('sideDrawer').classList.add('open');
-    refreshGlyphs();
-    if (mode === 'global') refreshHardware();
+  /* =========================================================
+     RÉGLAGES, OPTIONS D'UN JEU ET PROFIL (PLEIN ÉCRAN)
+     Catégories à gauche, réglages à droite, choix dans un panneau
+     ========================================================= */
+
+  const AFTER_CLOSE_OPTIONS = [
+    { value: 'vesper_tv', label: 'Revenir à Vesper sur la télé' },
+    { value: 'restore_desktop', label: 'Revenir au Bureau' }
+  ];
+  const DESKTOP_LAUNCH_OPTIONS = [
+    { value: 'ask', label: 'Demander à chaque fois' },
+    { value: 'tv', label: 'Toujours sur la télé' },
+    { value: 'desktop', label: 'Toujours sur le Bureau' }
+  ];
+  const DESK_SCREENS_OPTIONS = [
+    { value: 'tv_only', label: 'Éteints', sub: 'Seule la télé reste allumée' },
+    { value: 'tv_primary', label: 'Allumés', sub: 'La télé devient l’écran principal' },
+    { value: 'extend', label: 'Inchangés', sub: 'La télé s’ajoute aux écrans du bureau' }
+  ];
+  const HDR_OPTIONS = [
+    { value: 'on', label: 'Activé' },
+    { value: 'off', label: 'Désactivé' },
+    { value: 'keep', label: 'Ne pas modifier' }
+  ];
+  const ARTWORK_KINDS = {
+    poster: { list: 'grids', cols: 3, max: 24 },
+    hero: { list: 'heroes', cols: 1, max: 12 },
+    logo: { list: 'logos', cols: 2, max: 16 }
+  };
+  const EMPTY_OVERRIDE = {
+    resolution: null,
+    refresh_hz: null,
+    hdr_mode: null,
+    audio_device_id: null,
+    vrr_fullscreen_hint: null
+  };
+
+  const resolutionOptions = () => availableResolutions().map((r) => ({ value: r, label: formatRes(r) }));
+  const audioOptions = () =>
+    ['tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)].map((id) => ({
+      value: id,
+      label: findAudioName(id)
+    }));
+
+  function displayOptions() {
+    const current = findDisplay(state.globalProfile.target_display);
+    const list = state.hardware.displays.slice();
+    if (current && current.is_missing) list.unshift(current);
+    return list.map((d) => ({
+      value: d.id,
+      label: d.label,
+      sub: d.is_missing ? null : `${d.current_width}×${d.current_height}, ${d.current_hz} Hz`
+    }));
   }
 
-  function closeDrawer() {
-    state.drawerMode = null;
-    document.getElementById('drawerScrim').classList.remove('open');
-    document.getElementById('sideDrawer').classList.remove('open');
-  }
-
-  function cycleOption(list, currentVal, delta) {
-    const idx = list.indexOf(currentVal);
-    const start = idx >= 0 ? idx : 0;
-    return list[(start + delta + list.length) % list.length];
-  }
-
-  function getGlobalDrawerRows() {
+  function getGlobalSettings() {
     const gp = state.globalProfile;
-    const displays = state.hardware.displays;
-    const dispIds = displays.map((d) => d.id);
-    const selectDisplay = (id) => {
-      const d = displays.find((x) => x.id === id);
-      gp.target_display = id;
-      gp.target_display_name = d ? d.name : null;
-    };
-    const curDisp = findDisplay(gp.target_display);
-    const resList = availableResolutions();
-    const hzList = availableRefreshRates();
-    const audioIds = ['tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)];
-
+    const display = findDisplay(gp.target_display);
+    const setting = (key, rest) => ({
+      value: gp[key],
+      set: (value) => {
+        gp[key] = value;
+      },
+      ...rest
+    });
+    const found = state.watchedCandidates.count;
+    const hidden = getHiddenGames().length;
     return [
       {
-        group: 'Manette & Icônes',
-        label: 'Style des boutons manette',
-        value: BUTTON_STYLE_LABELS[gp.button_style] || 'Xbox (Blanc)',
-        step: (d) => {
-          gp.button_style = cycleOption(BUTTON_STYLE_MODES, gp.button_style, d);
-        }
+        label: 'Télé',
+        note: 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
+        rows: [
+          {
+            id: 'display',
+            label: 'Écran de la télé',
+            value: display && display.id,
+            options: displayOptions(),
+            set: (id) => {
+              const d = state.hardware.displays.find((x) => x.id === id);
+              if (!d) return; // télé débranchée : garder son nom
+              gp.target_display = id;
+              gp.target_display_name = d.name;
+            }
+          },
+          setting('multi_monitor_mode', { label: 'Écrans du bureau pendant le jeu', options: DESK_SCREENS_OPTIONS }),
+          setting('audio_device_id', { id: 'audio', label: 'Sortie du son', options: audioOptions() }),
+          setting('resolution', { id: 'resolution', label: 'Résolution', options: resolutionOptions() }),
+          setting('refresh_hz', {
+            label: 'Fréquence',
+            options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de la télé' }))
+          }),
+          setting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
+          setting('dpi_scale', {
+            label: 'Taille du texte de Windows',
+            options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
+          }),
+          {
+            label: 'Refaire la configuration de la télé',
+            run: () => {
+              closeSettings();
+              openSetupWizard();
+            }
+          }
+        ]
       },
       {
-        group: 'Image & Écran Télé',
-        label: 'Écran Télé cible',
-        value: !curDisp
-          ? 'Écran principal'
-          : curDisp.is_missing
-            ? curDisp.label
-            : `${curDisp.label} (${curDisp.current_width}×${curDisp.current_height})`,
-        step: (d) => {
-          selectDisplay(cycleOption(dispIds, curDisp ? curDisp.id : dispIds[0], d));
-        }
+        label: 'Manette et raccourcis',
+        rows: [
+          setting('button_style', {
+            id: 'buttons',
+            label: 'Boutons affichés',
+            options: BUTTON_STYLE_MODES.map((v) => ({ value: v, label: BUTTON_STYLE_LABELS[v] }))
+          }),
+          setting('guide_wake_enabled', {
+            label: 'Ouvrir Vesper avec la manette',
+            hint: 'Bouton PS ou Guide, ou L1 + R1 + Menu, quand Vesper est en veille',
+            toggle: true
+          }),
+          setting('global_hotkeys_enabled', {
+            label: 'Raccourcis clavier',
+            hint:
+              gp.global_hotkeys_enabled && state.hotkeyWarning
+                ? state.hotkeyWarning
+                : 'Ctrl + Alt + T pour la télé, Ctrl + Alt + B pour le Bureau',
+            toggle: true
+          })
+        ]
       },
       {
-        label: 'Écrans du bureau pendant le jeu',
-        value:
-          gp.multi_monitor_mode === 'tv_only'
-            ? 'Télé uniquement (couper le bureau)'
-            : gp.multi_monitor_mode === 'tv_primary'
-              ? 'Télé principale (garder le bureau)'
-              : 'Étendre sans couper',
-        step: (d) => {
-          gp.multi_monitor_mode = cycleOption(['tv_only', 'tv_primary', 'extend'], gp.multi_monitor_mode, d);
-        }
+        label: 'Lancement',
+        rows: [
+          setting('desktop_launch_mode', {
+            label: 'Jeu lancé depuis le Bureau',
+            value: gp.desktop_launch_mode || 'ask',
+            options: DESKTOP_LAUNCH_OPTIONS
+          }),
+          setting('after_game_close', { label: 'Quand un jeu se ferme', options: AFTER_CLOSE_OPTIONS }),
+          setting('start_with_windows', {
+            label: 'Démarrer avec Windows',
+            hint: 'Vesper reste en veille près de l’horloge',
+            toggle: true
+          }),
+          { label: 'Activer ou quitter le plein écran', hint: 'Aussi avec la touche F11', run: toggleFullscreenWindow }
+        ]
       },
       {
-        label: 'Résolution Télé par défaut',
-        value: formatRes(gp.resolution),
-        mono: true,
-        step: (d) => {
-          gp.resolution = cycleOption(resList, gp.resolution, d);
-        }
-      },
-      {
-        label: 'Fréquence de rafraîchissement (Hz)',
-        value: gp.refresh_hz === 0 ? 'Natif de la télé' : `${gp.refresh_hz} Hz`,
-        mono: true,
-        step: (d) => {
-          gp.refresh_hz = cycleOption(hzList, gp.refresh_hz, d);
-        }
-      },
-      {
-        label: 'HDR Windows',
-        value:
-          gp.hdr_mode === 'on'
-            ? 'Oui (Activer HDR10)'
-            : gp.hdr_mode === 'off'
-              ? 'Non (Forcer SDR)'
-              : 'Ne pas modifier',
-        step: (d) => {
-          gp.hdr_mode = cycleOption(['on', 'off', 'keep'], gp.hdr_mode, d);
-        }
-      },
-      {
-        label: 'Mise à l’échelle Windows (DPI Télé)',
-        value: gp.dpi_scale === 0 ? 'Ne pas modifier' : `${gp.dpi_scale} %`,
-        mono: true,
-        step: (d) => {
-          gp.dpi_scale = cycleOption(DPI_OPTIONS, gp.dpi_scale, d);
-        }
-      },
-      {
-        group: 'Son & Comportement',
-        label: 'Sortie audio Télé',
-        value: findAudioName(gp.audio_device_id),
-        step: (d) => {
-          gp.audio_device_id = cycleOption(audioIds, gp.audio_device_id, d);
-        }
-      },
-      {
-        label: 'À la fermeture du jeu',
-        value:
-          gp.after_game_close === 'restore_desktop'
-            ? 'Rendre tout de suite le PC au Bureau'
-            : 'Revenir à l’accueil Télé Vesper',
-        step: (d) => {
-          gp.after_game_close = cycleOption(['vesper_tv', 'restore_desktop'], gp.after_game_close, d);
-        }
-      },
-      {
-        label: 'Lancement d’un jeu depuis le Bureau',
-        value:
-          gp.desktop_launch_mode === 'tv'
-            ? 'Basculer automatiquement sur la Télé'
-            : gp.desktop_launch_mode === 'desktop'
-              ? 'Lancer sur le Bureau sans demander'
-              : 'Demander (Télé ou Bureau)',
-        step: (d) => {
-          gp.desktop_launch_mode = cycleOption(
-            ['ask', 'tv', 'desktop'],
-            gp.desktop_launch_mode || 'ask',
-            d
-          );
-        }
-      },
-      {
-        group: 'Veille Bureau & Démarrage',
-        label: 'Réveil en arrière-plan (Bouton Guide / PS)',
-        value: gp.guide_wake_enabled ? 'Oui (Guide / PS ou LB+RB+Menu)' : 'Non',
-        step: () => {
-          gp.guide_wake_enabled = !gp.guide_wake_enabled;
-        }
-      },
-      {
-        label: 'Raccourcis clavier globaux',
-        value: !gp.global_hotkeys_enabled
-          ? 'Non'
-          : state.hotkeyWarning
-            ? `Oui, mais ${state.hotkeyWarning}`
-            : 'Oui (Ctrl+Alt+T : Télé · Ctrl+Alt+B : Bureau)',
-        step: () => {
-          gp.global_hotkeys_enabled = !gp.global_hotkeys_enabled;
-        }
-      },
-      {
-        label: 'Démarrer en veille avec Windows',
-        value: gp.start_with_windows ? 'Oui (icône barre des tâches)' : 'Non',
-        step: () => {
-          gp.start_with_windows = !gp.start_with_windows;
-        }
-      },
-      {
-        group: 'Bibliothèque',
-        label: 'Actualiser la bibliothèque',
-        value: 'Cherche les jeux installés et les nouvelles images',
-        noPersist: true,
-        step: () => {
-          closeDrawer();
-          rescanAllStores();
-        }
-      },
-      {
-        label: 'Plein écran',
-        value: 'Aussi avec la touche F11',
-        noPersist: true,
-        step: toggleFullscreenWindow
-      },
-      {
-        label: 'Ajouter des jeux',
-        value: state.watchedCandidates.count
-          ? `${state.watchedCandidates.count} nouveau(x) jeu(x) dans vos dossiers surveillés`
-          : 'Jeu sans lanceur, dossiers surveillés, jeux masqués',
-        noPersist: true,
-        step: () => {
-          closeDrawer();
-          openAddGame();
-        }
+        label: 'Bibliothèque',
+        rows: [
+          {
+            label: 'Actualiser les jeux et les images',
+            run: () => {
+              closeSettings();
+              rescanAllStores();
+            }
+          },
+          {
+            label: 'Ajouter des jeux',
+            hint: found
+              ? `${found} trouvé${found > 1 ? 's' : ''} dans vos dossiers surveillés`
+              : 'Un jeu sans launcher, ou tout un dossier',
+            run: () => {
+              closeSettings();
+              openAddGame();
+            }
+          },
+          {
+            label: 'Jeux masqués',
+            text: hidden ? String(hidden) : 'Aucun',
+            run: () => {
+              closeSettings();
+              openLibraryModal('hidden', null);
+            }
+          },
+          {
+            id: 'sgdb',
+            label: 'Clé SteamGridDB',
+            hint: 'Pour les titres dessinés, les jaquettes manquantes et le choix des images',
+            text: gp.steamgriddb_api_key ? 'Enregistrée' : 'Aucune',
+            input: {
+              secret: true,
+              current: gp.steamgriddb_api_key || '',
+              note: 'Clé gratuite sur steamgriddb.com, dans Preferences puis API. Elle reste sur ce PC. Laissez vide pour l’effacer.',
+              save: saveSgdbKey
+            }
+          }
+        ]
       }
     ];
   }
 
-  function getGameDrawerRows(game) {
-    const gp = state.globalProfile;
-    if (!state.gameOverrides[game.id]) {
-      state.gameOverrides[game.id] = {
-        resolution: null,
-        refresh_hz: null,
-        hdr_mode: null,
-        audio_device_id: null,
-        vrr_fullscreen_hint: null
-      };
-    }
-    const ov = state.gameOverrides[game.id];
-    const resChoices = [null, ...availableResolutions()];
-    const hzChoices = [null, ...availableRefreshRates().filter((h) => h > 0)];
-    const hdrChoices = [null, 'on', 'off', 'keep'];
-    const audioChoices = [null, 'tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)];
+  async function saveSgdbKey(key) {
+    await invokeBackend('save_steamgriddb_key', { apiKey: key });
+    state.globalProfile.steamgriddb_api_key = key || null;
+    showToast(key ? 'Clé enregistrée. Recherche des titres et des images…' : 'Clé effacée.');
+  }
 
-    const rows = [
+  function getGameSettings(game) {
+    const gp = state.globalProfile;
+    const ov = state.gameOverrides[game.id] || {};
+    const setting = (key, label, options, byDefault) => ({
+      label,
+      value: ov[key] == null ? null : ov[key],
+      options: [{ value: null, label: 'Comme dans Réglages', sub: byDefault }, ...options],
+      set: (value) => {
+        state.gameOverrides[game.id] = { ...EMPTY_OVERRIDE, ...ov, [key]: value };
+      }
+    });
+
+    const display = [
+      setting('resolution', 'Résolution', resolutionOptions(), formatRes(gp.resolution)),
+      setting(
+        'refresh_hz',
+        'Fréquence',
+        availableRefreshRates()
+          .filter((hz) => hz > 0)
+          .map((hz) => ({ value: hz, label: `${hz} Hz` })),
+        gp.refresh_hz ? `${gp.refresh_hz} Hz` : 'Celle de la télé'
+      ),
+      setting('hdr_mode', 'HDR', HDR_OPTIONS, (HDR_OPTIONS.find((o) => o.value === gp.hdr_mode) || HDR_OPTIONS[2]).label),
+      setting('audio_device_id', 'Sortie du son', audioOptions(), findAudioName(gp.audio_device_id))
+    ];
+    if (effectivePresetForGame(game.id).hasCustom) {
+      display.push({
+        label: 'Tout remettre comme dans Réglages',
+        run: () =>
+          changeSetting(() => {
+            delete state.gameOverrides[game.id];
+          })
+      });
+    }
+
+    const images = gp.steamgriddb_api_key
+      ? [
+          { label: 'Changer la jaquette', artwork: 'poster' },
+          { label: 'Changer le fond d’écran', artwork: 'hero' },
+          { label: 'Changer le titre dessiné', artwork: 'logo' }
+        ]
+      : [
+          {
+            label: 'Choisir d’autres images',
+            hint: 'Demande une clé SteamGridDB gratuite',
+            run: () => openSettings('global', 'sgdb')
+          }
+        ];
+    images.push({
+      label: 'Revenir aux images automatiques',
+      hint: 'Images officielles, mises à jour avec les événements du jeu',
+      run: () => resetArtwork(game)
+    });
+
+    const library = [
       {
-        group: 'Image & Fréquence de ce jeu',
-        label: 'Résolution Windows avant le lancement',
-        value: ov.resolution == null ? `Par défaut (${formatRes(gp.resolution)})` : formatRes(ov.resolution),
-        mono: true,
-        step: (d) => {
-          ov.resolution = cycleOption(resChoices, ov.resolution, d);
-        }
-      },
-      {
-        label: 'Fréquence de rafraîchissement (Hz)',
-        value: ov.refresh_hz == null ? `Par défaut (${formatHz(gp.refresh_hz)})` : `${ov.refresh_hz} Hz`,
-        mono: true,
-        step: (d) => {
-          ov.refresh_hz = cycleOption(hzChoices, ov.refresh_hz, d);
-        }
-      },
-      {
-        label: 'HDR Windows pour ce jeu',
-        value:
-          ov.hdr_mode == null
-            ? `Par défaut (${formatHdr(gp.hdr_mode)})`
-            : ov.hdr_mode === 'on'
-              ? 'Oui (Activer HDR10)'
-              : ov.hdr_mode === 'off'
-                ? 'Non (Forcer SDR)'
-                : 'Ne pas modifier',
-        step: (d) => {
-          ov.hdr_mode = cycleOption(hdrChoices, ov.hdr_mode, d);
-        }
-      },
-      {
-        group: 'Son',
-        label: 'Sortie audio dédiée',
-        value:
-          ov.audio_device_id == null
-            ? `Par défaut (${findAudioName(gp.audio_device_id)})`
-            : findAudioName(ov.audio_device_id),
-        step: (d) => {
-          ov.audio_device_id = cycleOption(audioChoices, ov.audio_device_id, d);
-        }
-      },
-      {
-        group: 'Réinitialisation',
-        label: 'Rétablir tous les réglages de ce jeu',
-        value: 'Revenir au profil Télé global',
-        step: () => {
-          delete state.gameOverrides[game.id];
-        }
+        label: 'Favori',
+        toggle: true,
+        value: isFavorite(game.id),
+        run: () => setGameFavorite(game, !isFavorite(game.id))
       }
     ];
-
-    const favorite = isFavorite(game.id);
-    rows.push({
-      group: 'Bibliothèque',
-      label: favorite ? 'Retirer des favoris' : 'Épingler en favori',
-      value: favorite ? 'Ce jeu est dans l’onglet Favoris' : 'L’ajoute à l’onglet Favoris',
-      noPersist: true,
-      step: () => setGameFavorite(game, !favorite)
-    });
-
-    rows.push({
-      label: 'Rétablir les images automatiques',
-      value: 'Images officielles, mises à jour avec les événements du jeu',
-      noPersist: true,
-      step: () => resetArtwork(game)
-    });
-
     if (game.store_id === 'manual') {
-      rows.push({
+      library.push({
         label: 'Modifier ce jeu',
-        value: 'Chemin, nom, arguments ou jaquette',
-        noPersist: true,
-        step: () => {
-          closeDrawer();
+        hint: 'Nom, emplacement, arguments ou jaquette',
+        run: () => {
+          closeSettings();
           openLibraryModal('form', game.id);
         }
       });
-      rows.push({
+    }
+    library.push({
+      label: 'Masquer ce jeu',
+      hint: 'Il se retrouve dans Réglages, Bibliothèque, Jeux masqués',
+      run: () => hideGameFromVesper(game)
+    });
+    if (game.store_id === 'manual') {
+      library.push({
         label: 'Retirer de Vesper',
-        value: 'Ne supprime aucun fichier sur le disque',
-        noPersist: true,
+        hint: 'Aucun fichier n’est supprimé du disque',
         danger: true,
-        step: () => {
-          openRemoveManualConfirm(game);
-        }
+        run: () => openRemoveManualConfirm(game)
       });
     }
 
-    rows.push({
-      label: 'Masquer ce jeu de Vesper',
-      value: 'Réaffichable à tout moment dans Jeux masqués',
-      noPersist: true,
-      step: () => {
-        hideGameFromVesper(game);
-      }
-    });
-
-    return rows;
+    return [
+      {
+        label: 'Image et son',
+        note: 'Appliqué à Windows avant le lancement de ce jeu. Les réglages du jeu ne changent pas.',
+        rows: display
+      },
+      { label: 'Images du jeu', rows: images },
+      { label: 'Bibliothèque', rows: library }
+    ];
   }
 
   async function resetArtwork(game) {
@@ -1384,304 +1371,408 @@
     }
   }
 
-  function getProfileDrawerRows() {
-    const color = PROFILE_COLORS.find((c) => c.value === state.profile.color);
+  function getProfileSettings() {
     return [
       {
-        label: 'Couleur',
-        value: color ? color.name : PROFILE_COLORS[0].name,
-        step: (d) => {
-          state.profile.color = cycleOption(
-            PROFILE_COLORS.map((c) => c.value),
-            state.profile.color,
-            d
-          );
-        }
+        label: 'Profil',
+        rows: [
+          {
+            label: 'Nom',
+            text: state.profile.name,
+            input: {
+              current: state.profile.name,
+              maxLength: 24,
+              note: 'Le profil reste sur ce PC.',
+              save: (name) => {
+                state.profile.name = name || 'Joueur';
+                saveProfile();
+              }
+            }
+          },
+          {
+            label: 'Couleur',
+            value: state.profile.color,
+            options: PROFILE_COLORS.map((c) => ({ value: c.value, label: c.name, color: c.value })),
+            set: (value) => {
+              state.profile.color = value;
+            }
+          }
+        ]
       }
     ];
   }
 
-  async function persistDrawerChange() {
-    if (state.drawerMode === 'profile') {
-      saveProfile();
+  function settingsGame() {
+    return state.games.find((g) => g.id === state.settings.gameId) || null;
+  }
+
+  function getSettingsCategories() {
+    const st = state.settings;
+    if (st.mode === 'global') return getGlobalSettings();
+    if (st.mode === 'profile') return getProfileSettings();
+    const game = settingsGame();
+    return game ? getGameSettings(game) : [];
+  }
+
+  function getSettingsRows() {
+    const category = getSettingsCategories()[state.settings.category];
+    return category ? category.rows : [];
+  }
+
+  // `rowId` : réglage à présélectionner
+  function openSettings(mode, rowId) {
+    let gameId = null;
+    if (mode === 'game') {
+      const cur = getVisibleItems()[state.selectedIndex];
+      if (!cur || cur.kind !== 'game') return;
+      gameId = cur.game.id;
+    }
+    state.settings = {
+      mode,
+      gameId,
+      category: 0,
+      row: 0,
+      zone: mode === 'profile' ? 'rows' : 'categories',
+      picker: null
+    };
+    if (rowId) {
+      getSettingsCategories().forEach((category, c) => {
+        const row = category.rows.findIndex((r) => r.id === rowId);
+        if (row >= 0) Object.assign(state.settings, { category: c, row, zone: 'rows' });
+      });
+    }
+    renderSettings();
+    renderSettingsPicker();
+    document.body.classList.add('settings-open');
+    if (mode === 'global') refreshHardware();
+  }
+
+  function closeSettings() {
+    state.settings.mode = null;
+    state.settings.picker = null;
+    document.getElementById('settingsPicker').classList.remove('open');
+    document.body.classList.remove('settings-open');
+    if (document.activeElement) document.activeElement.blur();
+  }
+
+  function settingsHeadHtml() {
+    const { mode } = state.settings;
+    if (mode === 'global') return '<h2>Réglages</h2>';
+    if (mode === 'profile') {
+      const games = getVisibleGames();
+      const favorites = games.filter((g) => isFavorite(g.id)).length;
+      const s = games.length > 1 ? 's' : '';
+      return `
+        <span class="settings-avatar" style="background:${state.profile.color}">${escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase())}</span>
+        <h2>${escapeHtml(state.profile.name)}</h2>
+        <p>${games.length} jeu${s && 'x'} installé${s}, ${favorites} en favori</p>
+      `;
+    }
+    const game = settingsGame();
+    const title = escapeHtml(game.title);
+    return game.logo_data_url
+      ? `<h2><img src="${escapeHtml(game.logo_data_url)}" alt="${title}" /></h2>`
+      : `<h2>${title}</h2>`;
+  }
+
+  function settingsRowHtml(row, idx) {
+    let end = '';
+    if (row.toggle) {
+      end = '<span class="switch" aria-hidden="true"></span>';
+    } else {
+      const option = row.options && row.options.find((o) => o.value === row.value);
+      const text = row.options ? (option ? option.label : 'Non défini') : row.text;
+      if (text) end = `<span class="set-value">${escapeHtml(text)}</span>`;
+    }
+    return `
+      <button type="button" class="set-row ${row.danger ? 'danger' : ''}" data-row="${idx}" ${
+        row.toggle ? `role="switch" aria-checked="${Boolean(row.value)}"` : ''
+      }>
+        <span class="set-label">${escapeHtml(row.label)}${row.hint ? `<small>${escapeHtml(row.hint)}</small>` : ''}</span>
+        ${end}
+      </button>`;
+  }
+
+  function renderSettings() {
+    const st = state.settings;
+    const categories = getSettingsCategories();
+    if (!categories.length) {
+      closeSettings(); // le jeu n'est plus dans la bibliothèque
       return;
     }
-    if (!hasTauri) return;
+    const category = categories[st.category];
+    st.row = Math.min(st.row, category.rows.length - 1);
+
+    document.getElementById('settingsHead').innerHTML = settingsHeadHtml();
+    document.getElementById('settingsCategories').innerHTML =
+      categories.length > 1
+        ? categories
+            .map((c, idx) => `<button type="button" class="set-category" data-category="${idx}">${escapeHtml(c.label)}</button>`)
+            .join('')
+        : '';
+    document.getElementById('settingsRows').innerHTML =
+      (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
+      category.rows.map(settingsRowHtml).join('');
+    document.getElementById('settingsBumpers').hidden = categories.length < 2;
+    focusSettings();
+    refreshGlyphs();
+  }
+
+  // Un écran, une sortie audio ou un raccourci a changé : garder le choix en cours et la saisie
+  function refreshSettings() {
+    const { picker, row } = state.settings;
+    const options = () => getSettingsRows()[row].options || [];
+    renderSettings();
+    if (!picker || picker.kind !== 'list') return;
+    picker.index = Math.min(picker.index, options().length - 1);
+    renderSettingsPicker();
+  }
+
+  function focusSettings() {
+    const st = state.settings;
+    document.querySelectorAll('.set-category').forEach((el, idx) => {
+      el.classList.toggle('active', idx === st.category);
+      el.classList.toggle('focused-row', st.zone === 'categories' && idx === st.category);
+    });
+    document.querySelectorAll('.set-row').forEach((el, idx) => {
+      const focused = st.zone === 'rows' && idx === st.row;
+      el.classList.toggle('focused-row', focused);
+      if (focused) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function showSettingsCategory(index, zone) {
+    const count = getSettingsCategories().length;
+    Object.assign(state.settings, { category: (index + count) % count, row: 0, zone });
+    renderSettings();
+    document.getElementById('settingsRows').scrollTop = 0;
+  }
+
+  // Applique un réglage et l'enregistre ; en cas d'échec, l'affichage revient à ce qui est enregistré
+  async function changeSetting(apply) {
+    const { mode, gameId } = state.settings;
+    const before = JSON.stringify([state.globalProfile, state.gameOverrides]);
+    apply();
     try {
-      if (state.drawerMode === 'global') {
+      if (mode === 'profile') {
+        saveProfile();
+      } else if (mode === 'global') {
         await invokeBackend('save_global_profile', { profile: state.globalProfile });
-      } else if (state.drawerMode === 'game') {
-        const cur = getVisibleItems()[state.selectedIndex];
-        if (cur && cur.kind === 'game') {
-          const ov = state.gameOverrides[cur.game.id] || {
-            resolution: null,
-            refresh_hz: null,
-            hdr_mode: null,
-            audio_device_id: null,
-            vrr_fullscreen_hint: null
-          };
-          await invokeBackend('save_game_tv_override', {
-            gameId: cur.game.id,
-            overrideCfg: ov
-          });
-        }
+      } else {
+        await invokeBackend('save_game_tv_override', {
+          gameId,
+          overrideCfg: state.gameOverrides[gameId] || EMPTY_OVERRIDE
+        });
       }
+    } catch (err) {
+      [state.globalProfile, state.gameOverrides] = JSON.parse(before);
+      showToast(String(err), true);
+    }
+    renderStage();
+    if (state.settings.mode) renderSettings();
+  }
+
+  async function activateSettingsRow(index) {
+    const st = state.settings;
+    const row = getSettingsRows()[index];
+    if (!row) return;
+    st.zone = 'rows';
+    st.row = index;
+    focusSettings();
+    if (row.run) await row.run();
+    else if (row.toggle) await changeSetting(() => row.set(!row.value));
+    else openSettingsPicker(row);
+  }
+
+  /* Panneau de choix : liste, images ou saisie */
+
+  function openSettingsPicker(row) {
+    const kind = row.options ? 'list' : row.artwork ? 'artwork' : 'input';
+    const picker = {
+      kind,
+      artwork: row.artwork,
+      index: kind === 'list' ? Math.max(0, row.options.findIndex((o) => o.value === row.value)) : 0,
+      cols: kind === 'artwork' ? ARTWORK_KINDS[row.artwork].cols : 1,
+      images: null
+    };
+    state.settings.picker = picker;
+    renderSettingsPicker();
+    if (kind === 'artwork') loadArtworkChoices(picker);
+  }
+
+  function closeSettingsPicker() {
+    state.settings.picker = null;
+    renderSettingsPicker();
+  }
+
+  async function loadArtworkChoices(picker) {
+    const st = state.settings;
+    const isOpen = () => state.settings === st && st.picker === picker;
+    try {
+      st.artworks = st.artworks || (await invokeBackend('list_sgdb_artworks', { gameId: st.gameId })) || {};
+    } catch (err) {
+      if (isOpen()) {
+        closeSettingsPicker();
+        showToast(String(err), true);
+      }
+      return;
+    }
+    const { list, max } = ARTWORK_KINDS[picker.artwork];
+    picker.images = (st.artworks[list] || []).slice(0, max);
+    if (isOpen()) renderSettingsPicker();
+  }
+
+  function pickerBodyHtml(row, picker) {
+    if (picker.kind === 'input') {
+      const { secret, current, maxLength, note } = row.input;
+      return `
+        <input id="settingsInput" class="set-input" type="${secret ? 'password' : 'text'}" aria-label="${escapeHtml(row.label)}"
+          autocomplete="off" spellcheck="false" ${maxLength ? `maxlength="${maxLength}"` : ''} value="${escapeHtml(current)}" />
+        <p class="set-note">${escapeHtml(note)}</p>
+        <button type="button" class="btn-play" data-pick="0">Enregistrer</button>
+      `;
+    }
+    if (picker.kind === 'artwork') {
+      if (!picker.images) return '<p class="set-note">Recherche des images…</p>';
+      if (!picker.images.length) return '<p class="set-note">Aucune image trouvée sur SteamGridDB pour ce jeu.</p>';
+      return `<div class="pick-images" data-kind="${picker.artwork}">${picker.images
+        .map(
+          (img, idx) =>
+            `<button type="button" class="pick-image" data-pick="${idx}" aria-label="Image ${idx + 1}"><img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" /></button>`
+        )
+        .join('')}</div>`;
+    }
+    return row.options
+      .map((o, idx) => {
+        const current = o.value === row.value;
+        return `
+          <button type="button" class="pick-option" data-pick="${idx}" aria-pressed="${current}">
+            ${o.color ? `<span class="swatch" style="background:${o.color}"></span>` : ''}
+            <span class="set-label">${escapeHtml(o.label)}${o.sub ? `<small>${escapeHtml(o.sub)}</small>` : ''}</span>
+            ${
+              current
+                ? '<svg class="pick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+                : ''
+            }
+          </button>`;
+      })
+      .join('');
+  }
+
+  function renderSettingsPicker() {
+    const { picker, row: index } = state.settings;
+    document.getElementById('settingsPicker').classList.toggle('open', Boolean(picker));
+    if (!picker) {
+      const input = document.getElementById('settingsInput');
+      if (input) input.blur();
+      return;
+    }
+    const row = getSettingsRows()[index];
+    document.getElementById('settingsPickerTitle').textContent = row.label;
+    document.getElementById('settingsPickerBody').innerHTML = pickerBodyHtml(row, picker);
+    focusSettingsPicker();
+    const input = document.getElementById('settingsInput');
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function focusSettingsPicker() {
+    document.querySelectorAll('#settingsPickerBody [data-pick]').forEach((el, idx) => {
+      const focused = idx === state.settings.picker.index;
+      el.classList.toggle('focused-row', focused);
+      if (focused) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  async function confirmSettingsPicker(index) {
+    const { picker, gameId, row: rowIndex } = state.settings;
+    const row = getSettingsRows()[rowIndex];
+    if (picker.kind === 'list') {
+      const option = row.options[index];
+      closeSettingsPicker();
+      if (option && option.value !== row.value) await changeSetting(() => row.set(option.value));
+      return;
+    }
+    if (picker.kind === 'input') {
+      const value = document.getElementById('settingsInput').value.trim();
+      closeSettingsPicker();
+      try {
+        await row.input.save(value);
+      } catch (err) {
+        showToast(String(err), true);
+      }
+      renderHeader();
+      if (state.settings.mode) renderSettings();
+      return;
+    }
+    const image = picker.images && picker.images[index];
+    if (!image) return;
+    closeSettingsPicker();
+    showToast('Téléchargement de l’image…');
+    try {
+      await invokeBackend('apply_sgdb_artwork', { gameId, kind: picker.artwork, url: image.url });
+      showToast('Image enregistrée. Elle ne changera plus toute seule.');
     } catch (err) {
       showToast(String(err), true);
     }
   }
 
-  function renderDrawer() {
-    const body = document.getElementById('drawerBody');
-    let title = '';
-    let sub = '';
-    let rows = [];
-
-    if (state.drawerMode === 'global') {
-      title = 'Profil Télé & Boutons';
-      sub = 'Réglages par défaut utilisés lors du passage du Bureau à la Télé. Sauvegardés automatiquement.';
-      rows = getGlobalDrawerRows();
-    } else if (state.drawerMode === 'game') {
-      const cur = getVisibleItems()[state.selectedIndex];
-      if (!cur || cur.kind !== 'game') return;
-      title = cur.game.title;
-      sub = 'Réglages appliqués à Windows avant le lancement. Le jeu lui-même n’est pas modifié.';
-      rows = getGameDrawerRows(cur.game);
-    } else if (state.drawerMode === 'profile') {
-      const games = getVisibleGames();
-      const favorites = games.filter((g) => isFavorite(g.id)).length;
-      title = state.profile.name;
-      sub = `Profil enregistré sur ce PC uniquement. ${games.length} jeux installés, ${favorites} en favori.`;
-      rows = getProfileDrawerRows();
-    } else {
+  function moveSettingsPicker(action) {
+    const { picker } = state.settings;
+    const { cols, index } = picker;
+    const last = document.querySelectorAll('#settingsPickerBody [data-pick]').length - 1;
+    if (action === 'left' && index % cols === 0) {
+      if (picker.kind === 'list') closeSettingsPicker();
       return;
     }
-
-    if (state.drawerRowIndex >= rows.length) {
-      state.drawerRowIndex = rows.length - 1;
-    }
-
-    let html = `
-      <div class="drawer-header">
-        <h2 class="drawer-title">${escapeHtml(title)}</h2>
-        <p class="drawer-sub">${escapeHtml(sub)}</p>
-      </div>
-      <div class="setting-list">
-    `;
-
-    rows.forEach((r, idx) => {
-      if (r.group) {
-        html += `<div class="setting-group-title">${escapeHtml(r.group)}</div>`;
-      }
-      html += `
-        <button type="button" class="setting-row ${r.danger ? 'danger-row' : ''} ${idx === state.drawerRowIndex ? 'focused-row' : ''}" data-row="${idx}">
-          <div>
-            <div class="setting-k">${escapeHtml(r.label)}</div>
-            <div class="setting-v ${r.mono ? 'mono' : ''}">${escapeHtml(r.value)}</div>
-          </div>
-          <span class="stepper-arrows mono">${r.noPersist ? '›' : '‹ ›'}</span>
-        </button>
-      `;
-    });
-
-    html += `</div>`;
-
-    if (state.drawerMode === 'profile') {
-      html += `
-        <div class="sgdb-input-box" style="border-bottom: none;">
-          <label class="setting-k" for="profileNameInput">Nom</label>
-          <input type="text" id="profileNameInput" class="sgdb-input" style="flex: none;" maxlength="24" autocomplete="off" value="${escapeHtml(state.profile.name)}" />
-        </div>
-      `;
-    } else if (state.drawerMode === 'global') {
-      const hasKey = Boolean(state.globalProfile.steamgriddb_api_key);
-      html += `
-        <div class="setting-group-title">SteamGridDB (titres des jeux et images manquantes)</div>
-        <div class="sgdb-input-box">
-          <div class="setting-k">${hasKey ? 'Clé API active (enregistrée en local uniquement)' : 'Optionnel — clé gratuite sur steamgriddb.com/profile/preferences/api'}</div>
-          <div class="sgdb-input-row">
-            <input type="password" id="sgdbKeyInput" class="sgdb-input" placeholder="Coller votre clé API SteamGridDB" value="${escapeHtml(state.globalProfile.steamgriddb_api_key || '')}" />
-            <button type="button" class="btn-secondary" style="height: 2.35rem; padding: 0 0.85rem; font-size: 0.8rem;" id="btnSaveSgdbKey">Enregistrer</button>
-          </div>
-        </div>
-        <div class="sgdb-input-box" style="border-bottom: none;">
-          <button type="button" class="btn-secondary" style="height: 2.45rem; justify-content: center; font-size: 0.82rem;" id="btnRelaunchSetup">
-            Relancer l’assistant de choix de la Télé
-          </button>
-          <button type="button" class="btn-secondary" style="height: 2.45rem; justify-content: center; font-size: 0.82rem;" id="btnOpenLibraryFromDrawer">
-            ${getHiddenGames().length > 0 ? `Gérer les jeux ajoutés &amp; masqués (${getHiddenGames().length})` : 'Gérer les jeux ajoutés &amp; dossiers'}
-          </button>
-        </div>
-      `;
-    } else if (state.drawerMode === 'game' && state.globalProfile.steamgriddb_api_key) {
-      html += `<div class="setting-group-title">Images SteamGridDB de ce jeu</div>`;
-      if (state.sgdbPickerLoading) {
-        html += `<div class="sgdb-input-box"><span class="setting-k">Recherche d’images sur SteamGridDB…</span></div>`;
-      } else if (state.sgdbPickerChoices) {
-        const grids = (state.sgdbPickerChoices.grids || []).slice(0, 8);
-        const logos = (state.sgdbPickerChoices.logos || []).slice(0, 6);
-        const heroes = (state.sgdbPickerChoices.heroes || []).slice(0, 4);
-        html += `<div class="sgdb-input-box">`;
-        if (heroes.length) {
-          html += `<div class="setting-k">Fonds d’écran</div><div class="sgdb-grid-picker">` +
-            heroes.map((h) => `<button type="button" class="sgdb-thumb-btn" data-sgdb-kind="hero" data-sgdb-url="${escapeHtml(h.url)}"><img src="${escapeHtml(h.thumb)}" alt="" /></button>`).join('') +
-            `</div>`;
-        }
-        if (grids.length) {
-          html += `<div class="setting-k" style="margin-top:0.5rem;">Jaquettes</div><div class="sgdb-grid-picker posters">` +
-            grids.map((g) => `<button type="button" class="sgdb-thumb-btn" data-sgdb-kind="poster" data-sgdb-url="${escapeHtml(g.url)}"><img src="${escapeHtml(g.thumb)}" alt="" /></button>`).join('') +
-            `</div>`;
-        }
-        if (logos.length) {
-          html += `<div class="setting-k" style="margin-top:0.5rem;">Titres</div><div class="sgdb-grid-picker logos">` +
-            logos.map((l) => `<button type="button" class="sgdb-thumb-btn" data-sgdb-kind="logo" data-sgdb-url="${escapeHtml(l.url)}"><img src="${escapeHtml(l.thumb)}" alt="" /></button>`).join('') +
-            `</div>`;
-        }
-        if (!heroes.length && !grids.length && !logos.length) {
-          html += `<span class="setting-k">Aucune image trouvée sur SteamGridDB pour ce titre.</span>`;
-        }
-        html += `</div>`;
-      } else {
-        html += `
-          <div class="sgdb-input-box">
-            <button type="button" class="btn-secondary" style="height: 2.5rem; justify-content: center; font-size: 0.84rem;" id="btnLoadSgdbPicker">
-              Choisir d’autres images (SteamGridDB)
-            </button>
-          </div>
-        `;
-      }
-    }
-
-    body.innerHTML = html;
-
-    const profileName = document.getElementById('profileNameInput');
-    if (profileName) {
-      profileName.onchange = () => {
-        state.profile.name = profileName.value.trim() || 'Joueur';
-        saveProfile();
-        renderHeader();
-        renderDrawer();
-      };
-    }
-
-    const btnSaveSgdb = document.getElementById('btnSaveSgdbKey');
-    if (btnSaveSgdb) {
-      btnSaveSgdb.onclick = async () => {
-        const val = (document.getElementById('sgdbKeyInput').value || '').trim();
-        state.globalProfile.steamgriddb_api_key = val || null;
-        if (hasTauri) {
-          try {
-            await invokeBackend('save_steamgriddb_key', { apiKey: val });
-            showToast(val ? 'Clé SteamGridDB enregistrée — recherche des titres et des images…' : 'Clé SteamGridDB effacée.');
-            renderDrawer();
-          } catch (err) {
-            showToast(String(err), true);
-          }
-        } else {
-          showToast('Clé enregistrée (mode aperçu).');
-          renderDrawer();
-        }
-      };
-    }
-
-    const btnRelaunchSetup = document.getElementById('btnRelaunchSetup');
-    if (btnRelaunchSetup) {
-      btnRelaunchSetup.onclick = () => {
-        closeDrawer();
-        openSetupWizard();
-      };
-    }
-
-    const btnOpenLibFromDrawer = document.getElementById('btnOpenLibraryFromDrawer');
-    if (btnOpenLibFromDrawer) {
-      btnOpenLibFromDrawer.onclick = () => {
-        closeDrawer();
-        openLibraryModal(getHiddenGames().length > 0 ? 'hidden' : 'form', null);
-      };
-    }
-
-    const btnLoadPicker = document.getElementById('btnLoadSgdbPicker');
-    if (btnLoadPicker) {
-      btnLoadPicker.onclick = async () => {
-        const cur = getVisibleItems()[state.selectedIndex];
-        if (!cur || cur.kind !== 'game' || !hasTauri) return;
-        state.sgdbPickerLoading = true;
-        renderDrawer();
-        try {
-          state.sgdbPickerChoices = await invokeBackend('list_sgdb_artworks', { gameId: cur.game.id });
-        } catch (err) {
-          showToast(String(err), true);
-        } finally {
-          state.sgdbPickerLoading = false;
-          renderDrawer();
-        }
-      };
-    }
-
-    body.querySelectorAll('[data-sgdb-url]').forEach((thumbBtn) => {
-      thumbBtn.onclick = async () => {
-        const cur = getVisibleItems()[state.selectedIndex];
-        if (!cur || cur.kind !== 'game' || !hasTauri) return;
-        const kind = thumbBtn.getAttribute('data-sgdb-kind');
-        const url = thumbBtn.getAttribute('data-sgdb-url');
-        try {
-          showToast('Téléchargement de l’image choisie…');
-          await invokeBackend('apply_sgdb_artwork', { gameId: cur.game.id, kind, url });
-          showToast('Image enregistrée. Elle ne changera plus automatiquement.');
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    });
-
-    body.querySelectorAll('.setting-row').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const idx = Number(btn.getAttribute('data-row'));
-        state.drawerRowIndex = idx;
-        const row = rows[idx];
-        await Promise.resolve(row.step(1));
-        if (!row.noPersist) {
-          await persistDrawerChange();
-          refreshGlyphs();
-          renderStage();
-          renderDrawer();
-        }
-      });
-    });
-
-    const focusedEl = body.querySelector('.setting-row.focused-row');
-    if (focusedEl) {
-      focusedEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
+    if (action === 'right' && index % cols === cols - 1) return;
+    let next = index + { left: -1, right: 1, up: -cols, down: cols }[action];
+    // Dernière ligne incomplète : aller à la dernière image
+    if (action === 'down' && next > last && Math.floor(index / cols) < Math.floor(last / cols)) next = last;
+    if (next < 0 || next > last) return;
+    picker.index = next;
+    focusSettingsPicker();
   }
 
-  async function stepDrawerRow(delta) {
-    const rows =
-      state.drawerMode === 'global'
-        ? getGlobalDrawerRows()
-        : state.drawerMode === 'game'
-          ? getGameDrawerRows(getVisibleItems()[state.selectedIndex].game)
-          : state.drawerMode === 'profile'
-            ? getProfileDrawerRows()
-            : [];
-    if (!rows.length) return;
-    const row = rows[state.drawerRowIndex];
-    if (!row) return;
-    if (row.noPersist && delta < 0) return;
-    await Promise.resolve(row.step(delta));
-    if (!row.noPersist) {
-      await persistDrawerChange();
-      refreshGlyphs();
-      renderStage();
-      renderDrawer();
+  // Manette et clavier
+  function settingsAction(action) {
+    const st = state.settings;
+    if (action === 'menu') {
+      closeSettings();
+      return;
     }
-  }
-
-  function moveDrawerFocus(delta) {
-    const count = document.querySelectorAll('#drawerBody .setting-row').length;
-    if (!count) return;
-    state.drawerRowIndex = (state.drawerRowIndex + delta + count) % count;
-    renderDrawer();
+    const isArrow = ['left', 'right', 'up', 'down'].includes(action);
+    if (st.picker) {
+      if (action === 'cancel') closeSettingsPicker();
+      else if (action === 'confirm') confirmSettingsPicker(st.picker.index);
+      else if (isArrow) moveSettingsPicker(action);
+      return;
+    }
+    const hasCategories = getSettingsCategories().length > 1;
+    if (action === 'lb' || action === 'rb') {
+      if (hasCategories) showSettingsCategory(st.category + (action === 'rb' ? 1 : -1), st.zone);
+    } else if (st.zone === 'categories') {
+      if (action === 'up') showSettingsCategory(st.category - 1, 'categories');
+      else if (action === 'down') showSettingsCategory(st.category + 1, 'categories');
+      else if (action === 'cancel') closeSettings();
+      else if (action === 'right' || action === 'confirm') {
+        st.zone = 'rows';
+        focusSettings();
+      }
+    } else if (action === 'up' || action === 'down') {
+      const count = getSettingsRows().length;
+      st.row = (st.row + (action === 'down' ? 1 : -1) + count) % count;
+      focusSettings();
+    } else if (action === 'confirm') {
+      activateSettingsRow(st.row);
+    } else if (hasCategories && (action === 'left' || action === 'cancel')) {
+      st.zone = 'categories';
+      focusSettings();
+    } else if (action === 'cancel') {
+      closeSettings();
+    }
   }
 
   function switchStoreFilter(delta) {
@@ -1809,10 +1900,8 @@
       showToast(String(err), true);
       return;
     }
-    // Dans l'onglet Favoris, le jeu retiré disparaît : le tiroir passerait au jeu voisin
-    if (!favorite && state.screen === 'library' && state.activeFilter === 'favorites') closeDrawer();
     renderStage();
-    if (state.drawerMode === 'game') renderDrawer();
+    if (state.settings.mode === 'game') renderSettings();
     showToast(favorite ? `${game.title} épinglé en favori.` : `${game.title} retiré des favoris.`);
   }
 
@@ -1820,7 +1909,7 @@
     if (!game) return;
     if (!hasTauri) {
       game.hidden = true;
-      closeDrawer();
+      closeSettings();
       renderStage();
       showToast(`${game.title} masqué (aperçu).`);
       return;
@@ -1828,7 +1917,7 @@
     try {
       const update = await invokeBackend('set_game_hidden', { gameId: game.id, hidden: true });
       applyLibrarySettingsUpdate(update);
-      closeDrawer();
+      closeSettings();
       showToast(`${game.title} masqué. Retrouvez-le dans « Ajouter → Jeux masqués ».`);
     } catch (err) {
       showToast(String(err), true);
@@ -1886,7 +1975,7 @@
       onConfirm: async () => {
         if (!hasTauri) {
           state.games = state.games.filter((g) => g.id !== game.id);
-          closeDrawer();
+          closeSettings();
           renderStage();
           showToast(`${game.title} retiré de Vesper (aperçu).`);
           return;
@@ -1894,7 +1983,7 @@
         try {
           const update = await invokeBackend('remove_manual_game', { id: game.id });
           applyLibrarySettingsUpdate(update);
-          closeDrawer();
+          closeSettings();
           showToast(`${game.title} retiré de Vesper (fichiers conservés sur le disque).`);
         } catch (err) {
           showToast(String(err), true);
@@ -2676,7 +2765,7 @@
           }
           closeSetupWizard();
           renderStage();
-          showToast('Profil Télé enregistré. Vous pouvez basculer en 1 clic à tout moment.');
+          showToast('Télé configurée. Tout se modifie dans Réglages.');
         }
       }
     ];
@@ -2864,22 +2953,18 @@
       return;
     }
 
-    if (state.drawerMode) {
-      if (action === 'cancel' || action === 'menu') closeDrawer();
-      else if (action === 'down') moveDrawerFocus(1);
-      else if (action === 'up') moveDrawerFocus(-1);
-      else if (action === 'right' || action === 'confirm') stepDrawerRow(1);
-      else if (action === 'left') stepDrawerRow(-1);
+    if (state.settings.mode) {
+      settingsAction(action);
       return;
     }
 
-    if (action === 'menu') openDrawer('global');
+    if (action === 'menu') openSettings('global');
     else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
     else if (action === 'confirm') confirmFocus();
     else if (action === 'cancel') goBack();
     else if (state.screen === 'library' && action === 'lb') switchStoreFilter(-1);
     else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
-    else if (action === 'north') openDrawer('game');
+    else if (action === 'north') openSettings('game');
     else if (action === 'west') triggerPlaynite();
   }
 
@@ -2888,9 +2973,9 @@
       btn.onclick = () => showScreen(btn.getAttribute('data-screen'));
     });
     document.getElementById('btnSearch').onclick = openSearch;
-    document.getElementById('btnOpenSettings').onclick = () => openDrawer('global');
-    document.getElementById('btnProfile').onclick = () => openDrawer('profile');
-    document.getElementById('btnGameOptions').onclick = () => openDrawer('game');
+    document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
+    document.getElementById('btnProfile').onclick = () => openSettings('profile');
+    document.getElementById('btnGameOptions').onclick = () => openSettings('game');
     // Entrée agit sur le choix de Vesper, pas sur le dernier bouton cliqué à la souris
     document.querySelector('.tv-stage').addEventListener('click', (e) => {
       const btn = e.target.closest('button');
@@ -2902,8 +2987,24 @@
       else closeQuickMenu();
     };
 
-    document.getElementById('btnCloseDrawer').onclick = closeDrawer;
-    document.getElementById('drawerScrim').onclick = closeDrawer;
+    document.getElementById('settingsView').onclick = (e) => {
+      const btn = e.target.closest('button');
+      if (btn) btn.blur();
+      const { picker } = state.settings;
+      if (picker) {
+        const pick = e.target.closest('[data-pick]');
+        if (pick) confirmSettingsPicker(Number(pick.getAttribute('data-pick')));
+        else if (!e.target.closest('.settings-picker-panel')) closeSettingsPicker();
+      } else if (!btn) {
+        return;
+      } else if (btn.id === 'btnSettingsBack') {
+        closeSettings();
+      } else if (btn.hasAttribute('data-category')) {
+        showSettingsCategory(Number(btn.getAttribute('data-category')), 'categories');
+      } else {
+        activateSettingsRow(Number(btn.getAttribute('data-row')));
+      }
+    };
     document.getElementById('libraryModal').onclick = (e) => {
       if (e.target && e.target.id === 'libraryModal') closeLibraryModal();
     };
@@ -2978,7 +3079,10 @@
           if (state.launchModeModal.open) closeLaunchModeModal();
           else if (state.confirmModal.open) closeConfirmModal();
           else if (state.libraryModal.open) closeLibraryModal();
-          else closeDrawer();
+          else if (state.settings.picker) closeSettingsPicker();
+        } else if (e.key === 'Enter' && document.activeElement.id === 'settingsInput') {
+          e.preventDefault();
+          confirmSettingsPicker(0);
         }
         return;
       }
@@ -3067,23 +3171,11 @@
         return;
       }
 
-      if (state.drawerMode) {
-        if (e.key === 'Escape' || e.key.toLowerCase() === 'b' || e.key === 'Backspace') {
-          e.preventDefault();
-          closeDrawer();
-        } else if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          moveDrawerFocus(1);
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          moveDrawerFocus(-1);
-        } else if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          stepDrawerRow(1);
-        } else if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          stepDrawerRow(-1);
-        }
+      if (state.settings.mode) {
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+        const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+        e.preventDefault();
+        if (action) settingsAction(action);
         return;
       }
 
@@ -3107,12 +3199,12 @@
         e.preventDefault();
         confirmFocus();
       } else if (e.key.toLowerCase() === 'y') {
-        openDrawer('game');
+        openSettings('game');
       } else if (e.key.toLowerCase() === 'x') {
         triggerPlaynite();
       } else if (e.key === 'Tab' || e.key.toLowerCase() === 'm') {
         e.preventDefault();
-        openDrawer('global');
+        openSettings('global');
       } else if (e.key === 'Escape' || e.key.toLowerCase() === 'b') {
         goBack();
       }
@@ -3140,6 +3232,7 @@
           if (logo_data_url) target.logo_data_url = logo_data_url;
           if (details) target.details = details;
           renderStage();
+          if (state.settings.mode === 'game') renderSettings();
         }
       });
 
@@ -3165,7 +3258,7 @@
         if (!ev || !ev.payload) return;
         state.hotkeyWarning = ev.payload.warning || null;
         if (state.hotkeyWarning) showToast(state.hotkeyWarning, true);
-        if (state.drawerMode === 'global') renderDrawer();
+        if (state.settings.mode === 'global') refreshSettings();
       });
 
       window.__TAURI__.event.listen('vesper://tv-busy', (ev) => {
