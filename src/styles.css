@@ -514,6 +514,63 @@ button:focus-visible {
   font-weight: 500;
 }
 
+.store-tab-list {
+  display: contents;
+}
+
+.rail-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.library-search {
+  width: 12.5rem;
+  height: 2rem;
+  padding: 0 0.7rem;
+  border-radius: 0.45rem;
+  background: rgba(11, 13, 17, 0.6);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.8rem;
+  user-select: text;
+}
+
+.library-search::placeholder {
+  color: var(--ink-muted);
+}
+
+.library-search:focus,
+.library-search.has-query {
+  border-color: var(--line-strong);
+  background: rgba(11, 13, 17, 0.85);
+}
+
+.library-search:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.view-toggle {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.count-badge {
+  min-width: 1.2rem;
+  padding: 0.08rem 0.35rem;
+  border-radius: 0.6rem;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.count-badge[hidden] {
+  display: none;
+}
+
 .bumper-hint {
   display: inline-flex;
   align-items: center;
@@ -542,6 +599,56 @@ button:focus-visible {
 
 .game-rail::-webkit-scrollbar {
   display: none;
+}
+
+/* Vue grille : la page garde la hauteur de l'écran, seule la grille défile */
+.tv-stage.grid-mode {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.tv-stage.grid-mode .hero {
+  align-self: flex-start;
+  padding-bottom: 0;
+}
+
+.tv-stage.grid-mode .hero-title {
+  font-size: clamp(1.5rem, 2.4vw, 2.2rem);
+}
+
+.tv-stage.grid-mode .hero-note {
+  display: none;
+}
+
+.tv-stage.grid-mode .hero-meta {
+  margin-top: 0.45rem;
+}
+
+.tv-stage.grid-mode .hero-actions {
+  margin-top: 0.9rem;
+}
+
+.tv-stage.grid-mode .rail-wrap {
+  flex: 1 1 0;
+  min-height: 14rem;
+}
+
+.tv-stage.grid-mode .game-rail {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-auto-flow: row;
+  grid-auto-columns: auto;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.tv-stage.grid-mode .poster {
+  scroll-margin-block: 1.1rem;
 }
 
 .poster {
@@ -581,6 +688,16 @@ button:focus-visible {
   position: absolute;
   inset: 0;
   background: linear-gradient(180deg, rgba(11, 13, 17, 0.06) 28%, rgba(11, 13, 17, 0.9) 100%);
+}
+
+.poster-fav {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.6rem;
+  z-index: 2;
+  display: block;
+  color: var(--ink);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
 }
 
 .poster-info {
