@@ -2,6 +2,7 @@ pub mod achievements;
 pub mod artwork_protocol;
 pub mod audio;
 pub mod autostart;
+pub mod clips;
 pub mod covers;
 pub mod displays;
 pub mod emulation;
