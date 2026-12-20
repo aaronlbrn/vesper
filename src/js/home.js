@@ -4,6 +4,7 @@ import { openKeyboardFor } from './controller-help.js';
 import { effectivePresetForGame } from './displays.js';
 import { refreshGlyphs } from './feedback.js';
 import { escapeHtml, formatPlayed } from './format.js';
+import { getGameStatus } from './game-hub.js';
 import {
   clearSearch,
   getHomeRows,
@@ -287,6 +288,16 @@ function renderHero(current) {
   const starting = state.launching && state.launching.id === current.game.id;
   document.getElementById('btnPlayLabel').textContent = starting ? 'Démarrage…' : 'Jouer';
   document.getElementById('btnPlay').classList.toggle('starting', Boolean(starting));
+  const favBtn = document.getElementById('btnGameFavorite');
+  if (favBtn) {
+    const fav = isFavorite(current.game.id);
+    favBtn.classList.toggle('is-fav', fav);
+    favBtn.setAttribute('aria-pressed', String(fav));
+    const star = favBtn.querySelector('.btn-fav-star');
+    if (star) star.setAttribute('fill', fav ? 'currentColor' : 'none');
+    const lbl = document.getElementById('btnGameFavoriteLabel');
+    if (lbl) lbl.textContent = fav ? 'Favori' : 'Favori';
+  }
   document.getElementById('btnGameOptions').style.display = '';
   renderHeroDetails();
   renderHeroUpdate();
@@ -301,6 +312,10 @@ export function renderHeroDetails() {
 function detailsHtml(game) {
   const progress = achievementsOfGame(game.id);
   const played = playedSeconds(game.id);
+  const status = getGameStatus(game.id);
+  const statusBadge = status.id
+    ? `<span class="hero-status-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`
+    : '';
   const achievements = [
     played >= 60 && `${formatPlayed(played)} de jeu`,
     progress && `${progress.unlocked} succès sur ${progress.total}`
@@ -309,7 +324,7 @@ function detailsHtml(game) {
     .map((text) => `<p class="details-sub">${text}</p>`)
     .join('');
   const d = game.details;
-  if (!d) return achievements;
+  if (!d) return `${statusBadge}${achievements}`;
   const line = [...(d.genres || []), d.year].filter(Boolean).join(' · ');
   const notices = [
     d.online_interactions && 'Interactions en ligne',
@@ -321,6 +336,7 @@ function detailsHtml(game) {
       }" />`
     : '';
   return `
+    ${statusBadge}
     <div class="details-top">
       ${pegi}
       <div>

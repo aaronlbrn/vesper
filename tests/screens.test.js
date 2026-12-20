@@ -318,4 +318,55 @@ test('Accueil, ou un jeu qui se réduit : Vesper reprend son fond', async () => 
   replies.resumable_game = null;
 });
 
+test('raccourci direct Favori à la manette (west)', async () => {
+  const favIds = new Set(state.favoriteGameIds);
+  replies.set_game_favorite = ({ gameId, favorite }) => {
+    if (favorite) favIds.add(gameId);
+    else favIds.delete(gameId);
+    return { favorite_game_ids: [...favIds] };
+  };
+  const gameId = state.games[0].id;
+  const wasFav = favIds.has(gameId);
+  await pad('west');
+  assert.equal(state.favoriteGameIds.includes(gameId), !wasFav);
+  assert.equal(document.getElementById('btnGameFavorite').classList.contains('is-fav'), !wasFav);
+  await pad('west');
+  assert.equal(state.favoriteGameIds.includes(gameId), wasFav);
+  assert.equal(document.getElementById('btnGameFavorite').classList.contains('is-fav'), wasFav);
+});
+
+test('hub complet d’un jeu : ouverture, statut, note, clips et retour à la manette', async () => {
+  state.clips = [
+    {
+      id: 'clip-hub-1',
+      game: state.games[0].title,
+      kind: 'video',
+      path: 'vesper-clip://clip-hub-1',
+      thumb: '',
+      duration_ms: 42000,
+      size: 1024,
+      created: 1734301200
+    }
+  ];
+  await pad('create');
+  assert.equal(state.gameHub.open, true);
+  assert.equal(document.body.classList.contains('hub-open'), true);
+  assert.match(document.getElementById('gameHub').textContent, /Jeu 1/);
+  assert.match(document.getElementById('gameHub').textContent, /Clips et captures \(1\)/);
+
+  // Changer le statut (3e bouton d'action : Jouer -> Favori -> Statut)
+  await pad('right', 'right', 'confirm');
+  assert.match(document.getElementById('gameHub').textContent, /À faire/);
+
+  // Enregistrer une note personnelle
+  const { saveGameNote } = await import('../src/js/game-hub.js');
+  saveGameNote(state.games[0].id, 'Finir la quête secondaire');
+  assert.match(document.getElementById('gameHub').textContent, /Finir la quête secondaire/);
+
+  // Fermer le hub avec Retour (cancel)
+  await pad('cancel');
+  assert.equal(state.gameHub.open, false);
+  assert.equal(document.body.classList.contains('hub-open'), false);
+});
+
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

@@ -85,6 +85,15 @@
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
             <span id="btnPlayLabel">Jouer</span>
           </button>
+          <button type="button" class="btn-secondary btn-fav" id="btnGameFavorite" aria-pressed="false" title="Ajouter ou retirer des favoris (F)">
+            <span class="pad-glyph" data-pad-btn="west"></span>
+            <svg class="btn-fav-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>
+            <span id="btnGameFavoriteLabel">Favori</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btnGameHub" title="Ouvrir la fiche complète du jeu (I)">
+            <span class="pad-glyph" data-pad-btn="view"></span>
+            <span>Fiche</span>
+          </button>
           <button type="button" class="btn-secondary" id="btnGameOptions">
             <span class="pad-glyph" data-pad-btn="north"></span>
             <span>Options</span>
@@ -113,6 +122,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Hub complet d’un jeu -->
+  <section id="gameHub" class="game-hub" role="dialog" aria-modal="true" aria-label="Fiche du jeu" aria-hidden="true"></section>
 
   <!-- Réglages, options d'un jeu et profil : catégories à gauche, réglages à droite -->
   <section id="settingsView" class="settings-view" role="dialog" aria-modal="true" aria-label="Réglages">

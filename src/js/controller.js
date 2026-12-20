@@ -3,6 +3,7 @@ import { viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { openKeyboardFor, refreshBattery } from './controller-help.js';
 import { refreshGlyphs, withFeedback } from './feedback.js';
+import { gameHubAction, openGameHub, toggleSelectedFavorite } from './game-hub.js';
 import { confirmFocus, goBack, movePage, moveSelection, openSearch, showScreen } from './home.js';
 import {
   closeLaunchModeModal,
@@ -155,6 +156,11 @@ function runPadAction(action) {
     return;
   }
 
+  if (state.gameHub.open) {
+    gameHubAction(action);
+    return;
+  }
+
   if (action === 'menu') openSettings('global');
   else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
   else if (action === 'confirm') confirmFocus();
@@ -166,7 +172,10 @@ function runPadAction(action) {
     else switchStoreFilter(-1);
   } else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
   else if (action === 'north') openSettings('game');
-  else if (action === 'west') openSearch();
+  else if (action === 'west') {
+    if (state.zone === 'header') openSearch();
+    else toggleSelectedFavorite();
+  } else if (action === 'create') openGameHub();
   else if (action === 'lt' || action === 'rt') movePage(action === 'rt' ? 1 : -1);
 }
 
@@ -195,6 +204,7 @@ export function pollBrowserGamepadFallback() {
         rb: Boolean(b[5] && b[5].pressed),
         lt: Boolean(b[6] && b[6].pressed),
         rt: Boolean(b[7] && b[7].pressed),
+        create: Boolean(b[8] && b[8].pressed),
         menu: Boolean((b[9] && b[9].pressed) || (b[16] && b[16].pressed)),
         up: Boolean((b[12] && b[12].pressed) || axY < -0.55),
         down: Boolean((b[13] && b[13].pressed) || axY > 0.55),

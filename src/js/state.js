@@ -1,5 +1,5 @@
 /* État de l’interface et profil local */
-import { LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
+import { GAME_HUB_META_KEY, LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
 
 export const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
 
@@ -150,6 +150,13 @@ export const state = {
     zone: 'categories', // 'categories' | 'rows'
     picker: null // { kind: 'list' | 'artwork' | 'input', artwork, index, cols, images }
   },
+  gameHub: {
+    open: false,
+    gameId: null,
+    focusIndex: 0,
+    editingNote: false
+  },
+  gameMeta: loadGameMeta(),
   toastTimer: null,
   homeRowId: null, // rangée affichée à l'accueil, la première par défaut
   rowIndexes: {}, // dernier jeu choisi dans chaque rangée
@@ -180,5 +187,20 @@ function loadProfile() {
 export function saveProfile() {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile));
+  } catch (_) {}
+}
+
+function loadGameMeta() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GAME_HUB_META_KEY));
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+export function saveGameMeta() {
+  try {
+    localStorage.setItem(GAME_HUB_META_KEY, JSON.stringify(state.gameMeta));
   } catch (_) {}
 }

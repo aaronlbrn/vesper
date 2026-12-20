@@ -10,6 +10,7 @@ import {
 import { saveEmulation } from './emulation.js';
 import { showToast } from './feedback.js';
 import { formatRes } from './format.js';
+import { openGameHub } from './game-hub.js';
 import { isEmulated, isFavorite } from './games.js';
 import {
   applyLibrarySettingsUpdate,
@@ -99,6 +100,14 @@ export function getGameSettings(game) {
   });
 
   const library = [
+    {
+      label: 'Ouvrir la fiche complète',
+      hint: 'Clips du jeu, sessions, succès et note personnelle',
+      run: () => {
+        closeSettings();
+        openGameHub(game.id);
+      }
+    },
     {
       label: 'Favori',
       toggle: true,

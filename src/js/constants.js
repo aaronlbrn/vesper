@@ -48,6 +48,16 @@ export const SETTINGS_KEYS = {
   ']': 'rb'
 };
 export const PROFILE_KEY = 'vesper.profile';
+export const GAME_HUB_META_KEY = 'vesper.game.meta';
+
+export const GAME_STATUSES = [
+  { id: '', label: 'Aucun statut', short: '' },
+  { id: 'backlog', label: 'À faire', short: 'À faire' },
+  { id: 'playing', label: 'En cours', short: 'En cours' },
+  { id: 'completed', label: 'Terminé', short: 'Terminé' },
+  { id: 'platinum', label: 'Platiné / 100 %', short: '100 %' },
+  { id: 'dropped', label: 'Abandonné', short: 'Abandonné' }
+];
 
 // Images de profil fournies avec Vesper (src/assets/avatars)
 export const AVATARS = [

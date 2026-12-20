@@ -102,7 +102,7 @@ export function getClipSettings() {
   ];
 }
 
-function openViewer(id) {
+export function openViewer(id) {
   state.viewer = { id };
   renderViewer();
 }

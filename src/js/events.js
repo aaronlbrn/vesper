@@ -5,6 +5,15 @@ import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
 import { setBusy, showNotification, showToast, withFeedback } from './feedback.js';
+import {
+  closeGameHub,
+  gameHubAction,
+  handleGameHubClick,
+  openGameHub,
+  renderGameHub,
+  saveGameNote,
+  toggleSelectedFavorite
+} from './game-hub.js';
 import { clearSearch, setSearchQuery } from './games.js';
 import {
   changeHomeRow,
@@ -71,6 +80,10 @@ export function bindEvents() {
   document.getElementById('btnUpdates').onclick = () => openSettings('updates');
   document.getElementById('btnMusic').onclick = () => openSettings('music');
   document.getElementById('btnGameOptions').onclick = () => openSettings('game');
+  document.getElementById('btnGameFavorite').onclick = () => toggleSelectedFavorite();
+  document.getElementById('btnGameHub').onclick = () => openGameHub();
+  document.getElementById('heroDetails').onclick = () => openGameHub();
+  document.getElementById('gameHub').onclick = handleGameHubClick;
   // Entrée agit sur le choix de Vesper, pas sur le dernier bouton cliqué à la souris
   document.querySelector('.tv-stage').addEventListener('click', (e) => {
     const btn = e.target.closest('button');
@@ -203,9 +216,16 @@ export function bindEvents() {
         else if (state.confirmModal.open) closeConfirmModal();
         else if (state.libraryModal.open) closeLibraryModal();
         else if (state.settings.picker) closeSettingsPicker();
+        else if (state.gameHub.open && state.gameHub.editingNote) {
+          state.gameHub.editingNote = false;
+          renderGameHub();
+        }
       } else if (e.key === 'Enter' && document.activeElement.id === 'settingsInput') {
         e.preventDefault();
         confirmSettingsPicker(0);
+      } else if (e.key === 'Enter' && document.activeElement.id === 'hubNoteInput') {
+        e.preventDefault();
+        saveGameNote(state.gameHub.gameId, document.activeElement.value);
       }
       return;
     }
@@ -315,6 +335,17 @@ export function bindEvents() {
       return;
     }
 
+    if (state.gameHub.open) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const action = low === 'f' ? 'west' : low === 'y' ? 'north' : SETTINGS_KEYS[low];
+      if (action) {
+        e.preventDefault();
+        withFeedback(action, () => gameHubAction(action));
+      }
+      return;
+    }
+
     if (e.key === '/' || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f')) {
       e.preventDefault();
       openSearch();
@@ -339,6 +370,12 @@ export function bindEvents() {
       confirmFocus();
     } else if (e.key.toLowerCase() === 'y') {
       openSettings('game');
+    } else if (e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      withFeedback('west', () => toggleSelectedFavorite());
+    } else if (e.key.toLowerCase() === 'i' || e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      withFeedback('confirm', () => openGameHub());
     } else if (e.key === 'Tab' || e.key.toLowerCase() === 'm') {
       e.preventDefault();
       openSettings('global');
@@ -364,8 +401,10 @@ export function bindEvents() {
 
     window.__TAURI__.event.listen('vesper://clip', (ev) => {
       if (!ev || !ev.payload) return;
-      if (ev.payload.Ok) clipSaved(ev.payload.Ok);
-      else if (ev.payload.Err) showToast(ev.payload.Err, true);
+      if (ev.payload.Ok) {
+        clipSaved(ev.payload.Ok);
+        if (state.gameHub.open) renderGameHub();
+      } else if (ev.payload.Err) showToast(ev.payload.Err, true);
     });
 
     window.__TAURI__.event.listen('vesper://updates', (ev) => {

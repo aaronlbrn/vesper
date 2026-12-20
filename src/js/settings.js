@@ -5,6 +5,7 @@ import { openKeyboardFor } from './controller-help.js';
 import { refreshHardware } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml } from './format.js';
+import { renderGameHub } from './game-hub.js';
 import { getVisibleItems } from './games.js';
 import { renderHeader } from './header.js';
 import { renderStage } from './home.js';
@@ -57,9 +58,13 @@ function getSettingsRows() {
 export function openSettings(mode, rowId, initialCategory) {
   let gameId = null;
   if (mode === 'game') {
-    const cur = getVisibleItems()[state.selectedIndex];
-    if (!cur || cur.kind !== 'game') return;
-    gameId = cur.game.id;
+    if (state.gameHub.open && state.gameHub.gameId) {
+      gameId = state.gameHub.gameId;
+    } else {
+      const cur = getVisibleItems()[state.selectedIndex];
+      if (!cur || cur.kind !== 'game') return;
+      gameId = cur.game.id;
+    }
   }
   const cat = typeof initialCategory === 'number' ? initialCategory : 0;
   state.settings = {
@@ -100,6 +105,7 @@ export function closeSettings() {
     view.style.setProperty('--music-art', 'none');
   }
   syncMusicProgressTicker();
+  if (state.gameHub.open) renderGameHub();
   if (document.activeElement) document.activeElement.blur();
 }
 
