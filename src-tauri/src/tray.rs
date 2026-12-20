@@ -1,4 +1,6 @@
-use crate::{quit_internal, restore_desktop_internal, volume, wake_tv};
+use crate::{
+    activate_stream_mode_internal, quit_internal, restore_desktop_internal, volume, wake_tv,
+};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
@@ -6,6 +8,14 @@ use tauri::{AppHandle, Manager};
 pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     let item_tv = MenuItem::with_id(app, "switch_tv", "Passer sur la Télé", true, None::<&str>)
         .map_err(|e| e.to_string())?;
+    let item_stream = MenuItem::with_id(
+        app,
+        "switch_stream",
+        "Passer en Streaming (Moonlight)",
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
     let item_open = MenuItem::with_id(app, "open_window", "Ouvrir Vesper", true, None::<&str>)
         .map_err(|e| e.to_string())?;
     let item_desk = MenuItem::with_id(
@@ -20,8 +30,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     let item_quit = MenuItem::with_id(app, "quit", "Quitter Vesper", true, None::<&str>)
         .map_err(|e| e.to_string())?;
 
-    let menu = Menu::with_items(app, &[&item_tv, &item_open, &item_desk, &sep, &item_quit])
-        .map_err(|e| e.to_string())?;
+    let menu = Menu::with_items(
+        app,
+        &[&item_tv, &item_stream, &item_open, &item_desk, &sep, &item_quit],
+    )
+    .map_err(|e| e.to_string())?;
 
     let mut builder = TrayIconBuilder::with_id("vesper-tray")
         .menu(&menu)
@@ -32,6 +45,14 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                 let app_handle = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     wake_tv(&app_handle);
+                });
+            }
+            "switch_stream" => {
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if activate_stream_mode_internal(&app_handle).is_err() {
+                        volume::notify(false);
+                    }
                 });
             }
             "open_window" => {

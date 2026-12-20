@@ -5,6 +5,66 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Dedicated profile for Sunshine / Moonlight streaming sessions on a virtual display.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StreamProfile {
+    /// Monitor device path (`\\?\DISPLAY#...`) of the virtual display, or empty when not set.
+    #[serde(default)]
+    pub target_display: String,
+    /// Friendly name shown when the virtual display is disconnected.
+    #[serde(default)]
+    pub target_display_name: Option<String>,
+    /// "native" | "3840x2160" | "2560x1440" | "1920x1080"
+    #[serde(default = "default_stream_resolution")]
+    pub resolution: String,
+    /// 0 = native monitor Hz, or explicit Hz (60, 90, 120, 144, 165, 240)
+    #[serde(default = "default_stream_hz")]
+    pub refresh_hz: u32,
+    /// "on" | "off" | "keep"
+    #[serde(default = "default_stream_hdr")]
+    pub hdr_mode: String,
+    /// Audio device id, "tv_auto" or "keep"
+    #[serde(default = "default_stream_audio")]
+    pub audio_device_id: String,
+    /// Turn off physical desk screens (e.g. LG, M27Q) while streaming.
+    #[serde(default = "default_true")]
+    pub turn_off_desk_screens: bool,
+    /// Never include the virtual stream display in the Desktop snapshot.
+    #[serde(default = "default_true")]
+    pub exclude_from_desktop: bool,
+}
+
+fn default_stream_resolution() -> String {
+    "native".to_string()
+}
+
+fn default_stream_hz() -> u32 {
+    0
+}
+
+fn default_stream_hdr() -> String {
+    "keep".to_string()
+}
+
+fn default_stream_audio() -> String {
+    "keep".to_string()
+}
+
+impl Default for StreamProfile {
+    fn default() -> Self {
+        Self {
+            target_display: String::new(),
+            target_display_name: None,
+            resolution: default_stream_resolution(),
+            refresh_hz: default_stream_hz(),
+            hdr_mode: default_stream_hdr(),
+            audio_device_id: default_stream_audio(),
+            turn_off_desk_screens: true,
+            exclude_from_desktop: true,
+        }
+    }
+}
+
 /// Global TV profile applied when switching from Desktop to TV.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlobalTvProfile {
@@ -66,6 +126,9 @@ pub struct GlobalTvProfile {
     /// Height of the clips: 1080 | 1440 | 2160
     #[serde(default = "default_clip_height")]
     pub clips_height: u32,
+    /// Dedicated Sunshine / Moonlight streaming profile (virtual display)
+    #[serde(default)]
+    pub stream_profile: StreamProfile,
     /// Format of this profile, see `migrate_profile`
     #[serde(default)]
     pub profile_version: u32,
@@ -115,8 +178,42 @@ impl Default for GlobalTvProfile {
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),
+            stream_profile: StreamProfile::default(),
             profile_version: PROFILE_VERSION,
         }
+    }
+}
+
+impl GlobalTvProfile {
+    /// Builds an effective profile targeting the configured Moonlight virtual display.
+    pub fn for_stream(&self) -> Result<GlobalTvProfile, String> {
+        let sp = &self.stream_profile;
+        if sp.target_display.trim().is_empty() {
+            return Err(
+                "Aucun écran virtuel choisi : configurez-le dans Réglages, Streaming (Moonlight)"
+                    .to_string(),
+            );
+        }
+        let mut p = self.clone();
+        p.target_display = sp.target_display.clone();
+        p.target_display_name = sp.target_display_name.clone();
+        p.multi_monitor_mode = if sp.turn_off_desk_screens {
+            "tv_only".to_string()
+        } else {
+            "tv_primary".to_string()
+        };
+        p.resolution = sp.resolution.clone();
+        p.refresh_hz = sp.refresh_hz;
+        p.hdr_mode = sp.hdr_mode.clone();
+        p.audio_device_id = sp.audio_device_id.clone();
+        Ok(p)
+    }
+
+    /// Device path of the virtual display to exclude from desktop snapshots, when enabled.
+    pub fn excluded_desktop_display(&self) -> Option<&str> {
+        let sp = &self.stream_profile;
+        (sp.exclude_from_desktop && !sp.target_display.trim().is_empty())
+            .then_some(sp.target_display.as_str())
     }
 }
 

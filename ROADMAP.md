@@ -10,10 +10,11 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Prochaines étapes
 
-- ⏳ **Lot 4 — Intégration Streaming (Sunshine / Moonlight)** :
-  - Profil dédié aux sessions distantes Sunshine/Moonlight.
+*(Toutes les étapes prévues sont implémentées — en attente de tests sur matériel réel)*
 
 ## Attend l'utilisateur
+
+- 🙋 **Tester le mode Streaming (Sunshine / Moonlight)** : dans *Réglages > Streaming (Moonlight)*, choisir l’écran virtuel, vérifier l’exclusion du Bureau (seuls LG + M27Q reviennent au Bureau) et tester `vesper.exe --stream` / `vesper.exe --desktop` dans Sunshine.
 
 - 🙋 **Tester le menu par-dessus le jeu sur la télé** : lancer un jeu en « fenêtré plein écran », appuyer sur PS (le jeu reste visible), puis ○ (retour au jeu). Vérifier aussi que les boutiques restent cachées au lancement et que l'accueil revient vite en quittant un jeu.
 - 🙋 **Tester le bouton PS / Guide pendant un jeu sur le Bureau** : la télé ne doit plus s'allumer, et les réveils ignorés sont notés dans les journaux.

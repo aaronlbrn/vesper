@@ -130,3 +130,36 @@ export function displayOptions() {
     sub: d.is_missing ? null : `${d.current_width}×${d.current_height}, ${d.current_hz} Hz`
   }));
 }
+
+export function streamDisplayOptions(sp) {
+  const target = (sp && sp.target_display) || '';
+  const list = state.hardware.displays.slice();
+  const hasSaved = !target || list.some((d) => d.id === target);
+  const options = [{ value: '', label: 'Aucun (non configuré)' }];
+  if (!hasSaved) {
+    options.push({
+      value: target,
+      label: `${(sp && sp.target_display_name) || 'Écran virtuel'} (non détecté)`
+    });
+  }
+  for (const d of list) {
+    options.push({
+      value: d.id,
+      label: d.label,
+      sub: `${d.current_width}×${d.current_height}, ${d.current_hz} Hz`
+    });
+  }
+  return options;
+}
+
+export function streamRefreshRates(sp) {
+  const target = sp && sp.target_display;
+  const disp = target && state.hardware.displays.find((d) => d.id === target);
+  const set = new Set([0]);
+  if (disp && Array.isArray(disp.refresh_rates)) {
+    disp.refresh_rates.forEach((hz) => set.add(hz));
+  }
+  [240, 165, 144, 120, 90, 60, 30].forEach((hz) => set.add(hz));
+  const arr = Array.from(set).filter((v) => v > 0).sort((a, b) => b - a);
+  return [0, ...arr];
+}

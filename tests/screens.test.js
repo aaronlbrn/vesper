@@ -369,4 +369,46 @@ test('hub complet d’un jeu : ouverture, statut, note, clips et retour à la ma
   assert.equal(document.body.classList.contains('hub-open'), false);
 });
 
+test('hub d’un jeu : l’étiquette de mise à jour dit l’avancement réel', async () => {
+  const update = { game_id: 'steam:1', store: 'steam', title: 'Jeu 1', state: 'downloading', progress: 0.42, new_install: false };
+  const pill = () => [...document.querySelectorAll('#gameHub .hub-pill')].map((el) => el.textContent).join(' | ');
+
+  state.updates = [update];
+  await pad('create');
+  assert.match(pill(), /Téléchargement · 42 %/);
+  await pad('cancel');
+
+  // Epic ne donne pas d'avancement : pas de « 0 % » inventé
+  state.updates = [{ ...update, state: 'available', progress: null }];
+  await pad('create');
+  assert.match(pill(), /Mise à jour disponible/);
+  assert.doesNotMatch(pill(), /%/);
+  await pad('cancel');
+  state.updates = [];
+});
+
+test('réglages Streaming (Moonlight) et passage en mode Streaming', async () => {
+  const { getGlobalSettings } = await import('../src/js/settings-global.js');
+  const cat = getGlobalSettings().find((c) => c.label === 'Streaming (Moonlight)');
+  assert.ok(cat, 'la catégorie Streaming (Moonlight) existe');
+  assert.ok(cat.rows.some((r) => r.label === 'Écran virtuel'));
+  assert.ok(cat.rows.some((r) => r.label === 'Exclure l’écran virtuel du Bureau'));
+
+  replies.activate_stream_mode = () => ({
+    tv_mode_active: true,
+    stream_mode_active: true,
+    pending_crash_recovery: false,
+    active_game_title: null,
+    last_actions: ['Écran Virtuel allumé, écrans du bureau éteints']
+  });
+  const row = cat.rows.find((r) => r.label === 'Passer en mode Streaming maintenant');
+  row.run();
+  await settle();
+  assert.equal(state.tvStatus.stream_mode_active, true);
+  assert.equal(document.getElementById('btnToggleTvMode').textContent, 'Quitter Streaming');
+
+  state.tvStatus.tv_mode_active = false;
+  state.tvStatus.stream_mode_active = false;
+});
+
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

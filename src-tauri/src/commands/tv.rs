@@ -73,8 +73,17 @@ pub(crate) fn schedule_tv_change(app: &AppHandle, change: TvChange) {
 
 pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
     let state = app.state::<AppState>();
-    let Ok(profile) = state.persisted.lock().map(|p| p.global_profile.clone()) else {
+    let Ok(base_profile) = state.persisted.lock().map(|p| p.global_profile.clone()) else {
         return;
+    };
+    let in_stream = state.stream_mode_active.load(Ordering::SeqCst);
+    let profile = if in_stream {
+        match base_profile.for_stream() {
+            Ok(p) => p,
+            Err(_) => return,
+        }
+    } else {
+        base_profile
     };
     let tell = |notes| {
         let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
@@ -144,7 +153,14 @@ pub(crate) fn save_global_profile(
         autostart::set_autostart(profile.start_with_windows)?;
     }
 
-    let change = TvChange::between(&guard.global_profile, &profile);
+    let change = if state.stream_mode_active.load(Ordering::SeqCst) {
+        match (guard.global_profile.for_stream(), profile.for_stream()) {
+            (Ok(old), Ok(new)) => TvChange::between(&old, &new),
+            _ => TvChange::default(),
+        }
+    } else {
+        TvChange::between(&guard.global_profile, &profile)
+    };
     if change.sound {
         mixer::clear_manual_choice();
     }
@@ -181,6 +197,32 @@ pub(crate) async fn activate_tv_mode(app: AppHandle) -> Result<TvModeStatus, Str
     tauri::async_runtime::spawn_blocking(move || activate_tv_mode_internal(&app))
         .await
         .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn activate_stream_mode(app: AppHandle) -> Result<TvModeStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || activate_stream_mode_internal(&app))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct SunshineCommands {
+    pub exe_path: String,
+    pub do_command: String,
+    pub undo_command: String,
+}
+
+#[tauri::command]
+pub(crate) fn stream_sunshine_commands() -> SunshineCommands {
+    let exe_path = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "vesper.exe".to_string());
+    SunshineCommands {
+        do_command: format!("\"{exe_path}\" --stream"),
+        undo_command: format!("\"{exe_path}\" --desktop"),
+        exe_path,
+    }
 }
 
 #[tauri::command]

@@ -44,7 +44,17 @@ export const state = {
     global_hotkeys_enabled: true,
     start_with_windows: false,
     desktop_launch_mode: 'ask',
-    overlay_notifications: true
+    overlay_notifications: true,
+    stream_profile: {
+      target_display: '',
+      target_display_name: null,
+      resolution: 'native',
+      refresh_hz: 0,
+      hdr_mode: 'keep',
+      audio_device_id: 'keep',
+      turn_off_desk_screens: true,
+      exclude_from_desktop: true
+    }
   },
   hotkeyWarning: null,
   setupOpen: false,
@@ -52,6 +62,7 @@ export const state = {
   setupFocusIndex: 0,
   tvStatus: {
     tv_mode_active: false,
+    stream_mode_active: false,
     pending_crash_recovery: false,
     active_game_title: null,
     last_actions: []

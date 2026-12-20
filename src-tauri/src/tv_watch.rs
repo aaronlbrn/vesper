@@ -62,17 +62,32 @@ pub fn start(app: AppHandle) {
             let state = app.state::<AppState>();
             let watching = state.tv_mode_active.load(Ordering::SeqCst)
                 && !state.transition_in_progress.load(Ordering::SeqCst);
+            let in_stream = state.stream_mode_active.load(Ordering::SeqCst);
             let present = !watching || {
                 let profile = match state.persisted.lock() {
                     Ok(persisted) => persisted.global_profile.clone(),
                     Err(_) => continue,
                 };
-                switcher::tv_is_on(&profile)
+                if in_stream {
+                    profile
+                        .for_stream()
+                        .map(|p| switcher::tv_is_on(&p))
+                        .unwrap_or(false)
+                } else {
+                    switcher::tv_is_on(&profile)
+                }
             };
             if presence.tick(Instant::now(), present)
                 && restore_desktop_internal(&app, false).is_ok()
             {
-                emit_tv_error(&app, "Télé éteinte ou débranchée : retour au Bureau.");
+                emit_tv_error(
+                    &app,
+                    if in_stream {
+                        "Écran virtuel déconnecté : retour au Bureau."
+                    } else {
+                        "Télé éteinte ou débranchée : retour au Bureau."
+                    },
+                );
             }
         }
     });

@@ -40,6 +40,7 @@ pub struct DesktopSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct TvModeStatus {
     pub tv_mode_active: bool,
+    pub stream_mode_active: bool,
     pub pending_crash_recovery: bool,
     pub active_game_title: Option<String>,
     pub last_actions: Vec<String>,
@@ -112,10 +113,26 @@ pub fn has_pending_recovery_snapshot() -> bool {
     load_snapshot().map(|s| s.active).unwrap_or(false)
 }
 
-fn capture_desktop(mode: &str) -> Result<DesktopSnapshot, String> {
-    let monitors = displays::list_monitors()?
-        .iter()
+fn capture_desktop(mode: &str, exclude_display: Option<&str>) -> Result<DesktopSnapshot, String> {
+    let active: Vec<Monitor> = displays::list_monitors()?
+        .into_iter()
         .filter(|m| m.is_active())
+        .collect();
+    let kept: Vec<&Monitor> = if let Some(excluded) = exclude_display.filter(|s| !s.trim().is_empty()) {
+        let filtered: Vec<&Monitor> = active
+            .iter()
+            .filter(|m| !m.device_path.eq_ignore_ascii_case(excluded))
+            .collect();
+        if filtered.is_empty() {
+            active.iter().collect()
+        } else {
+            filtered
+        }
+    } else {
+        active.iter().collect()
+    };
+    let monitors = kept
+        .into_iter()
         .map(|m| SavedMonitorSettings {
             device_path: m.device_path.clone(),
             hdr: displays::hdr_enabled(m.target),
@@ -129,7 +146,7 @@ fn capture_desktop(mode: &str) -> Result<DesktopSnapshot, String> {
             .map(|d| d.as_secs())
             .unwrap_or(0),
         mode: mode.to_string(),
-        layout: displays::capture_layout()?,
+        layout: displays::capture_layout_excluding(exclude_display)?,
         monitors,
         audio: audio::current_defaults(),
     })
@@ -226,7 +243,7 @@ pub fn enter_tv_mode(
         displays::list_monitors().is_ok_and(|m| s.layout.same_screens_active(&m))
     });
     if must_capture(pending.as_ref(), in_session, desk_is_back) {
-        let snap = capture_desktop(&eff.multi_monitor_mode)?;
+        let snap = capture_desktop(&eff.multi_monitor_mode, global.excluded_desktop_display())?;
         save_snapshot(&snap)?;
         notes.push(format!(
             "Bureau sauvegardé ({} écran(s))",

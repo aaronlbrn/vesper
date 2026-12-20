@@ -7,7 +7,9 @@ import {
   availableRefreshRates,
   displayOptions,
   findDisplay,
-  resolutionOptions
+  resolutionOptions,
+  streamDisplayOptions,
+  streamRefreshRates
 } from './displays.js';
 import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
@@ -17,7 +19,7 @@ import { closeSettings } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
-import { toggleFullscreenWindow } from './tv.js';
+import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
 const AFTER_CLOSE_OPTIONS = [
   { value: 'vesper_tv', label: 'Revenir à Vesper sur la télé' },
@@ -38,11 +40,31 @@ const DESK_SCREENS_OPTIONS = [
 
 export function getGlobalSettings() {
   const gp = state.globalProfile;
+  if (!gp.stream_profile) {
+    gp.stream_profile = {
+      target_display: '',
+      target_display_name: null,
+      resolution: 'native',
+      refresh_hz: 0,
+      hdr_mode: 'keep',
+      audio_device_id: 'keep',
+      turn_off_desk_screens: true,
+      exclude_from_desktop: true
+    };
+  }
+  const sp = gp.stream_profile;
   const display = findDisplay(gp.target_display);
   const setting = (key, rest) => ({
     value: gp[key],
     set: (value) => {
       gp[key] = value;
+    },
+    ...rest
+  });
+  const streamSetting = (key, rest) => ({
+    value: sp[key],
+    set: (value) => {
+      sp[key] = value;
     },
     ...rest
   });
@@ -83,6 +105,54 @@ export function getGlobalSettings() {
             closeSettings();
             openSetupWizard();
           }
+        }
+      ]
+    },
+    {
+      label: 'Streaming (Moonlight)',
+      note: 'Profil dédié à votre écran virtuel. Dans Sunshine : Do = vesper.exe --stream, Undo = vesper.exe --desktop.',
+      rows: [
+        {
+          id: 'stream_display',
+          label: 'Écran virtuel',
+          hint: 'S’allume uniquement en mode Streaming, jamais sur le Bureau',
+          value: sp.target_display || '',
+          options: streamDisplayOptions(sp),
+          set: (id) => {
+            sp.target_display = id || '';
+            const d = state.hardware.displays.find((x) => x.id === id);
+            sp.target_display_name = d ? d.name : null;
+          }
+        },
+        streamSetting('turn_off_desk_screens', {
+          label: 'Éteindre les écrans du bureau pendant Moonlight',
+          hint: 'Coupe vos écrans physiques (LG, M27Q…) tant que la session streaming est active',
+          toggle: true
+        }),
+        streamSetting('exclude_from_desktop', {
+          label: 'Exclure l’écran virtuel du Bureau',
+          hint: 'Garantit qu’au retour Bureau seuls vos écrans physiques sont rallumés',
+          toggle: true
+        }),
+        streamSetting('resolution', { label: 'Résolution', options: resolutionOptions() }),
+        streamSetting('refresh_hz', {
+          label: 'Fréquence',
+          options: streamRefreshRates(sp).map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de l’écran virtuel' }))
+        }),
+        streamSetting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
+        streamSetting('audio_device_id', { label: 'Sortie du son', options: audioOptions() }),
+        {
+          label: 'Passer en mode Streaming maintenant',
+          hint: 'Allume l’écran virtuel et coupe vos écrans du bureau',
+          run: () => {
+            closeSettings();
+            activateStreamModeHardware();
+          }
+        },
+        {
+          label: 'Copier les commandes Sunshine (Do / Undo)',
+          hint: 'À coller dans Sunshine > Configuration > Command Preparations',
+          run: copySunshineCommands
         }
       ]
     },
@@ -233,4 +303,19 @@ async function saveSgdbKey(key) {
   await invokeBackend('save_steamgriddb_key', { apiKey: key });
   state.globalProfile.steamgriddb_api_key = key || null;
   showToast(key ? 'Clé enregistrée. Recherche des titres et des images…' : 'Clé effacée.');
+}
+
+async function copySunshineCommands() {
+  try {
+    const cmds = await invokeBackend('stream_sunshine_commands');
+    const text = `Do : ${cmds.do_command}\nUndo : ${cmds.undo_command}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      showToast('Commandes Sunshine copiées dans le presse-papiers.');
+    } else {
+      showToast(text);
+    }
+  } catch (err) {
+    showToast(String(err), true);
+  }
 }

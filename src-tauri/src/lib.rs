@@ -71,6 +71,7 @@ pub struct AppState {
     /// Set once the games have been looked for, in the background, at startup
     pub library_ready: Arc<OnceLock<()>>,
     pub tv_mode_active: AtomicBool,
+    pub stream_mode_active: AtomicBool,
     pub transition_in_progress: AtomicBool,
     pub active_game_title: Mutex<Option<String>>,
     /// Window of the game left with the Guide / PS button, to go back to it
@@ -158,9 +159,30 @@ pub fn decide_launch_tv_action(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliAction {
+    Focus,
+    Tray,
+    Stream,
+    Desktop,
+}
+
+/// Parses CLI flags used at startup or forwarded from a second instance (e.g. Sunshine Do/Undo).
+pub fn parse_cli_action(args: &[String]) -> CliAction {
+    if args.iter().any(|a| a == "--stream" || a == "--moonlight") {
+        CliAction::Stream
+    } else if args.iter().any(|a| a == "--desktop") {
+        CliAction::Desktop
+    } else if args.iter().any(|a| a == "--tray") {
+        CliAction::Tray
+    } else {
+        CliAction::Focus
+    }
+}
+
 /// Decides whether a second launch should surface/focus the existing window.
 pub fn should_focus_on_second_instance(args: &[String]) -> bool {
-    !args.iter().any(|a| a == "--tray")
+    matches!(parse_cli_action(args), CliAction::Focus)
 }
 
 struct TransitionGuard<'a> {
@@ -218,6 +240,7 @@ impl Drop for TransitionGuard<'_> {
 
 fn current_tv_status(state: &AppState, notes: Vec<String>) -> TvModeStatus {
     let active = state.tv_mode_active.load(Ordering::SeqCst);
+    let stream = active && state.stream_mode_active.load(Ordering::SeqCst);
     let pending = !active && has_pending_recovery_snapshot();
     let active_game_title = state
         .active_game_title
@@ -226,6 +249,7 @@ fn current_tv_status(state: &AppState, notes: Vec<String>) -> TvModeStatus {
         .and_then(|g| g.clone());
     TvModeStatus {
         tv_mode_active: active,
+        stream_mode_active: stream,
         pending_crash_recovery: pending,
         active_game_title,
         last_actions: notes,
@@ -308,8 +332,57 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     };
 
     state.tv_mode_active.store(true, Ordering::SeqCst);
+    state.stream_mode_active.store(false, Ordering::SeqCst);
     position_window_on_tv(app, &profile);
     logs::info(format!("Mode Télé actif : {}", notes.join(" ; ")));
+
+    let status = current_tv_status(&state, notes);
+    let _ = app.emit("vesper://tv-state", status.clone());
+    Ok(status)
+}
+
+/// Switches to the virtual display configured for Sunshine / Moonlight streaming.
+pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String> {
+    let state = app.state::<AppState>();
+    let _guard = TransitionGuard::try_acquire(
+        &state.transition_in_progress,
+        app,
+        "Passage en mode Streaming (Moonlight)…",
+    )?;
+    mixer::clear_manual_choice();
+
+    let base_profile = {
+        let guard = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        guard.global_profile.clone()
+    };
+
+    let stream_profile = match base_profile.for_stream() {
+        Ok(p) => p,
+        Err(err) => {
+            let status = current_tv_status(&state, Vec::new());
+            let _ = app.emit("vesper://tv-state", status);
+            emit_tv_error(app, &err);
+            return Err(err);
+        }
+    };
+
+    let notes = match enter_tv_mode(&stream_profile, None) {
+        Ok(n) => n,
+        Err(err) => {
+            let status = current_tv_status(&state, Vec::new());
+            let _ = app.emit("vesper://tv-state", status);
+            emit_tv_error(app, &err);
+            return Err(err);
+        }
+    };
+
+    state.tv_mode_active.store(true, Ordering::SeqCst);
+    state.stream_mode_active.store(true, Ordering::SeqCst);
+    position_window_on_tv(app, &stream_profile);
+    logs::info(format!("Mode Streaming actif : {}", notes.join(" ; ")));
 
     let status = current_tv_status(&state, notes);
     let _ = app.emit("vesper://tv-state", status.clone());
@@ -370,6 +443,7 @@ pub fn restore_desktop_internal(
     };
 
     state.tv_mode_active.store(false, Ordering::SeqCst);
+    state.stream_mode_active.store(false, Ordering::SeqCst);
 
     if let Some(win) = app.get_webview_window("tv") {
         let _ = win.set_fullscreen(false);
@@ -571,7 +645,9 @@ mod foreground {
 
 pub fn run() {
     logs::record_panics();
-    let start_in_tray = std::env::args().any(|a| a == "--tray");
+    let cli_args: Vec<String> = std::env::args().collect();
+    let initial_cli = parse_cli_action(&cli_args);
+    let start_in_tray = matches!(initial_cli, CliAction::Tray | CliAction::Desktop);
     let (mut persisted, loaded_from) = load_state();
     SETTINGS_FROM_BACKUP.store(
         loaded_from == settings::LoadedFrom::Backup,
@@ -597,11 +673,26 @@ pub fn run() {
         )
         .register_asynchronous_uri_scheme_protocol(clips::SCHEME, clips::handle_clip_protocol)
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if should_focus_on_second_instance(&args) {
-                if let Some(win) = app.get_webview_window("tv") {
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
+            match parse_cli_action(&args) {
+                CliAction::Stream => {
+                    let app_handle = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = activate_stream_mode_internal(&app_handle);
+                    });
+                }
+                CliAction::Desktop => {
+                    let app_handle = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = restore_desktop_internal(&app_handle, true);
+                    });
+                }
+                CliAction::Tray => {}
+                CliAction::Focus => {
+                    if let Some(win) = app.get_webview_window("tv") {
+                        let _ = win.show();
+                        let _ = win.unminimize();
+                        let _ = win.set_focus();
+                    }
                 }
             }
         }))
@@ -616,6 +707,7 @@ pub fn run() {
             })),
             library_ready: Arc::new(OnceLock::new()),
             tv_mode_active: AtomicBool::new(false),
+            stream_mode_active: AtomicBool::new(false),
             transition_in_progress: AtomicBool::new(false),
             active_game_title: Mutex::new(None),
             game_window: AtomicIsize::new(0),
@@ -630,6 +722,17 @@ pub fn run() {
                 if let Some(win) = app.get_webview_window("tv") {
                     let _ = win.hide();
                 }
+            }
+            if matches!(initial_cli, CliAction::Stream) {
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = activate_stream_mode_internal(&app_handle);
+                });
+            } else if matches!(initial_cli, CliAction::Desktop) {
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = restore_desktop_internal(&app_handle, true);
+                });
             }
             gamepad::spawn_gamepad_listener(app.handle().clone());
             hotkeys::start(app.handle().clone(), hotkeys_enabled);
@@ -735,6 +838,8 @@ pub fn run() {
             commands::system::test_overlay_notification,
             commands::tv::save_game_tv_override,
             commands::tv::activate_tv_mode,
+            commands::tv::activate_stream_mode,
+            commands::tv::stream_sunshine_commands,
             commands::tv::restore_desktop_now,
             commands::system::hide_to_tray,
             commands::game::launch_installed_game,
@@ -823,5 +928,57 @@ mod tests {
             "vesper.exe".to_string(),
             "--tray".to_string()
         ]));
+    }
+
+    #[test]
+    fn cli_action_parses_stream_moonlight_and_desktop_flags() {
+        assert_eq!(
+            parse_cli_action(&["vesper.exe".to_string(), "--stream".to_string()]),
+            CliAction::Stream
+        );
+        assert_eq!(
+            parse_cli_action(&["vesper.exe".to_string(), "--moonlight".to_string()]),
+            CliAction::Stream
+        );
+        assert_eq!(
+            parse_cli_action(&["vesper.exe".to_string(), "--desktop".to_string()]),
+            CliAction::Desktop
+        );
+        assert_eq!(
+            parse_cli_action(&["vesper.exe".to_string(), "--tray".to_string()]),
+            CliAction::Tray
+        );
+        assert_eq!(
+            parse_cli_action(&["vesper.exe".to_string()]),
+            CliAction::Focus
+        );
+    }
+
+    #[test]
+    fn stream_profile_builds_effective_profile_and_desktop_exclusion() {
+        let mut gp = GlobalTvProfile::default();
+        assert!(gp.for_stream().is_err());
+        assert_eq!(gp.excluded_desktop_display(), None);
+
+        gp.stream_profile.target_display = r"\\?\DISPLAY#VDD0001#1".to_string();
+        gp.stream_profile.resolution = "2560x1440".to_string();
+        gp.stream_profile.refresh_hz = 120;
+        gp.stream_profile.hdr_mode = "on".to_string();
+        gp.stream_profile.turn_off_desk_screens = true;
+        gp.stream_profile.exclude_from_desktop = true;
+
+        assert_eq!(
+            gp.excluded_desktop_display(),
+            Some(r"\\?\DISPLAY#VDD0001#1")
+        );
+        let eff = gp.for_stream().expect("configured stream display");
+        assert_eq!(eff.target_display, r"\\?\DISPLAY#VDD0001#1");
+        assert_eq!(eff.multi_monitor_mode, "tv_only");
+        assert_eq!(eff.resolution, "2560x1440");
+        assert_eq!(eff.refresh_hz, 120);
+        assert_eq!(eff.hdr_mode, "on");
+
+        gp.stream_profile.exclude_from_desktop = false;
+        assert_eq!(gp.excluded_desktop_display(), None);
     }
 }

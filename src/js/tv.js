@@ -49,6 +49,28 @@ export async function toggleTvModeHardware() {
   }
 }
 
+export async function activateStreamModeHardware() {
+  if (state.busyMessage) return;
+  if (!hasTauri) {
+    state.tvStatus.tv_mode_active = true;
+    state.tvStatus.stream_mode_active = true;
+    renderStage();
+    showToast('Mode Streaming (Moonlight) activé (aperçu)');
+    return;
+  }
+  setBusy('Passage en mode Streaming (Moonlight)…');
+  try {
+    const status = await invokeBackend('activate_stream_mode');
+    state.tvStatus = status;
+    renderStage();
+    showToast(status.last_actions.join(' · ') || 'Mode Streaming (Moonlight) activé.');
+  } catch (err) {
+    showToast(String(err), true);
+  } finally {
+    setBusy(null);
+  }
+}
+
 export async function minimizeToDesktop() {
   if (state.busyMessage) return;
   if (hasTauri) {

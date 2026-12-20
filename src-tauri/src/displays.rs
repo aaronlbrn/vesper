@@ -420,20 +420,39 @@ fn from_raw<T: RawStruct>(s: &str) -> Option<T> {
 }
 
 pub fn capture_layout() -> Result<SavedLayout, String> {
+    capture_layout_excluding(None)
+}
+
+pub fn capture_layout_excluding(exclude_device_path: Option<&str>) -> Result<SavedLayout, String> {
     let cfg = active_config()?;
-    let mut paths = Vec::new();
+    let mut all_paths = Vec::new();
     for p in &cfg.paths {
         let (device_path, name) = target_identity(key(p.targetInfo.adapterId, p.targetInfo.id))
             .ok_or_else(|| "Un écran du bureau n’a pas pu être identifié".to_string())?;
-        paths.push(SavedPath {
+        all_paths.push(SavedPath {
             device_path,
             name,
             raw: to_raw(p),
         });
     }
-    if paths.is_empty() {
+    if all_paths.is_empty() {
         return Err("Aucun écran actif à sauvegarder".to_string());
     }
+    let paths = if let Some(excluded) = exclude_device_path.filter(|s| !s.trim().is_empty()) {
+        let filtered: Vec<SavedPath> = all_paths
+            .iter()
+            .filter(|p| !p.device_path.eq_ignore_ascii_case(excluded))
+            .cloned()
+            .collect();
+        // Safety: never produce an empty layout if only the excluded virtual screen was active.
+        if filtered.is_empty() {
+            all_paths
+        } else {
+            filtered
+        }
+    } else {
+        all_paths
+    };
     Ok(SavedLayout {
         paths,
         modes: cfg.modes.iter().map(to_raw).collect(),

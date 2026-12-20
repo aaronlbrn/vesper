@@ -40,8 +40,10 @@ export function renderHeader() {
   renderAddGameBadge();
 
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
+  const isStream = Boolean(state.tvStatus && state.tvStatus.stream_mode_active);
   const switchBtn = document.getElementById('btnToggleTvMode');
-  switchBtn.textContent = state.busyMessage || (isTv ? 'Rendre au Bureau' : 'Passer sur la Télé');
+  switchBtn.textContent =
+    state.busyMessage || (isStream ? 'Quitter Streaming' : isTv ? 'Rendre au Bureau' : 'Passer sur la Télé');
   switchBtn.classList.toggle('active-tv', isTv);
   switchBtn.disabled = Boolean(state.busyMessage);
 
