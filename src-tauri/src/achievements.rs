@@ -11,12 +11,14 @@ use crate::stores::{image_file_to_data_url, steam::locate_steam_root, DetectedGa
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager};
 
 const RA_API: &str = "https://retroachievements.org/API";
 const RA_MEDIA: &str = "https://media.retroachievements.org";
@@ -93,6 +95,9 @@ struct Cache {
 pub struct Overview {
     pub games: Vec<GameProgress>,
     pub recent: Vec<RecentUnlock>,
+    /// Unlocked since the 1st of January, for the review of the year
+    pub year_count: usize,
+    pub year_rarest: Option<RecentUnlock>,
     pub steam_found: bool,
     pub playnite_found: bool,
     /// Account whose achievements are in the list
@@ -227,9 +232,17 @@ fn build_overview(
         .sort_by(|a, b| b.last_unlock.cmp(&a.last_unlock).then(a.title.cmp(&b.title)));
     out.recent
         .sort_by(|a, b| b.achievement.unlocked_at.cmp(&a.achievement.unlocked_at));
+    let january = start_of_year(now());
+    let this_year = || out.recent.iter().filter(|u| u.achievement.unlocked_at >= january);
+    out.year_count = this_year().count();
+    out.year_rarest = this_year()
+        .filter(|u| u.achievement.rarity.is_some_and(|r| r > 0.0))
+        .min_by(|a, b| a.achievement.rarity.partial_cmp(&b.achievement.rarity).unwrap_or(std::cmp::Ordering::Equal))
+        .or_else(|| this_year().next())
+        .cloned();
     out.recent.truncate(RECENT_COUNT);
     if let Some(db) = PlayniteFolder::locate() {
-        for unlock in &mut out.recent {
+        for unlock in out.recent.iter_mut().chain(out.year_rarest.as_mut()) {
             db.load_icon(&mut unlock.achievement);
         }
     }
@@ -245,6 +258,18 @@ fn link_to_library(games: &mut [GameProgress], library: &[DetectedGame]) {
             .find(|g| normalize_alnum(&g.title) == title && g.store_id != "steam")
             .map(|g| g.id.clone());
     }
+}
+
+/// 1st of January of the year of this moment.
+fn start_of_year(at: u64) -> u64 {
+    let january = |year: u64| parse_date(&format!("{year:04}-01-01 00:00:00"));
+    let year = 1970 + at / 31_556_952;
+    // Around New Year the average length of a year may be a day off
+    [year + 1, year, year - 1]
+        .into_iter()
+        .map(january)
+        .find(|start| *start <= at)
+        .unwrap_or(0)
 }
 
 fn last_unlock(achievements: &[Achievement]) -> u64 {
@@ -281,6 +306,116 @@ pub fn game_achievements(key: &str, retro: &RetroAccount) -> Result<Vec<Achievem
             .then(b.rarity.unwrap_or(0.0).total_cmp(&a.rarity.unwrap_or(0.0)))
     });
     Ok(list)
+}
+
+/* ---------------------------------- During a game ---------------------------------- */
+
+/// Looks for achievements while a game runs, where they are known at once: Steam writes them on this PC,
+/// RetroAchievements answers for the emulated games. The other shops say nothing before Playnite is refreshed.
+pub struct Watch {
+    /// Dropped with the game: the search ends
+    _stop: Option<Sender<()>>,
+}
+
+enum Live {
+    Steam(String),
+    Retro(RetroAccount),
+}
+
+impl Live {
+    fn of(game_id: &str, retro: &RetroAccount) -> Option<Self> {
+        if let Some(appid) = game_id.strip_prefix("steam:") {
+            return Some(Self::Steam(appid.to_string()));
+        }
+        (game_id.starts_with("emu") && retro.is_complete()).then(|| Self::Retro(retro.clone()))
+    }
+
+    fn every(&self) -> Duration {
+        Duration::from_secs(if matches!(self, Self::Steam(_)) { 10 } else { 45 })
+    }
+
+    /// None when it cannot be read for now.
+    fn unlocked(&self) -> Option<Vec<Achievement>> {
+        match self {
+            Self::Steam(appid) => {
+                let game = SteamFiles::locate()?.read(appid)?;
+                Some(game.achievements.into_iter().filter(|a| a.unlocked).collect())
+            }
+            Self::Retro(account) => {
+                let list = retro_call(&agent(), account, "GetUserRecentAchievements", "&m=60").ok()?;
+                Some(retro_recent(&list).into_iter().map(|u| u.achievement).collect())
+            }
+        }
+    }
+}
+
+/// What was not there at the last look. The first look only remembers.
+#[derive(Default)]
+struct Seen(Option<HashSet<String>>);
+
+impl Seen {
+    fn new_ones(&mut self, list: Vec<Achievement>) -> Vec<Achievement> {
+        let key = |a: &Achievement| format!("{}|{}", a.title, a.description);
+        let Some(seen) = self.0.as_mut() else {
+            self.0 = Some(list.iter().map(key).collect());
+            return Vec::new();
+        };
+        list.into_iter().filter(|a| seen.insert(key(a))).collect()
+    }
+}
+
+fn trophy_text(a: &Achievement) -> String {
+    match a.rarity.filter(|r| *r > 0.0) {
+        Some(r) => format!(
+            "{} · {} % des joueurs l’ont",
+            if r < 10.0 { "Succès rare" } else { "Succès débloqué" },
+            format!("{r:.1}").replace('.', ",")
+        ),
+        None => "Succès débloqué".to_string(),
+    }
+}
+
+impl Watch {
+    pub fn start(app: &AppHandle, game_id: &str) -> Self {
+        let retro = app
+            .state::<crate::AppState>()
+            .persisted
+            .lock()
+            .map(|p| p.retro_account.clone())
+            .unwrap_or_default();
+        let Some(live) = Live::of(game_id, &retro) else {
+            return Self { _stop: None };
+        };
+        let (stop, stopped) = channel();
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut seen = Seen::default();
+            loop {
+                if let Some(list) = live.unlocked() {
+                    let mut new = seen.new_ones(list);
+                    if let (Live::Steam(appid), false) = (&live, new.is_empty()) {
+                        add_steam_rarity(appid, &mut new);
+                    }
+                    for a in &new {
+                        crate::overlay::notify(
+                            &app,
+                            crate::overlay::OverlayNotification::new("trophy", &a.title)
+                                .body(trophy_text(a))
+                                .thumb(a.icon.clone())
+                                .duration_ms(7000),
+                        );
+                    }
+                    if !new.is_empty() {
+                        let _ = app.emit("vesper://achievement", ());
+                    }
+                }
+                if stopped.recv_timeout(live.every()) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
+            }
+        });
+        Self { _stop: Some(stop) }
+    }
 }
 
 /* ---------------------------------- Steam ---------------------------------- */
@@ -741,7 +876,7 @@ fn number(value: &Value) -> Option<f64> {
 }
 
 /// "2023-12-27 16:04:50" or "2023-12-27T16:04:50…", in UTC.
-fn parse_date(text: &str) -> u64 {
+pub(crate) fn parse_date(text: &str) -> u64 {
     let parts: Vec<i64> = text
         .get(..19)
         .unwrap_or_default()
@@ -926,6 +1061,26 @@ mod tests {
         }
         out.push(8);
         out
+    }
+
+    #[test]
+    fn only_new_achievements_are_announced() {
+        let a = |title: &str, rarity| Achievement { title: title.into(), rarity, ..Default::default() };
+        let mut seen = Seen::default();
+        assert!(seen.new_ones(vec![a("Un", None)]).is_empty(), "déjà là au départ");
+        let new = seen.new_ones(vec![a("Un", None), a("Deux", Some(3.44))]);
+        assert_eq!(new.len(), 1);
+        assert_eq!(trophy_text(&new[0]), "Succès rare · 3,4 % des joueurs l’ont");
+        assert_eq!(trophy_text(&a("X", Some(52.0))), "Succès débloqué · 52,0 % des joueurs l’ont");
+        assert!(seen.new_ones(vec![a("Un", None), a("Deux", None)]).is_empty());
+    }
+
+    #[test]
+    fn the_year_starts_on_the_first_of_january() {
+        let at = |text: &str| parse_date(text);
+        assert_eq!(start_of_year(at("2026-12-20 17:00:00")), at("2026-01-01 00:00:00"));
+        assert_eq!(start_of_year(at("2026-01-01 00:00:01")), at("2026-01-01 00:00:00"));
+        assert_eq!(start_of_year(at("2025-12-31 23:59:59")), at("2025-01-01 00:00:00"));
     }
 
     #[test]

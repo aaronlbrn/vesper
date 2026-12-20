@@ -1,52 +1,303 @@
-/* Sons des menus, fabriqués par Vesper : aucun fichier à charger, aucun retard */
+/* Sons des menus, fabriqués par Vesper : aucun fichier à charger, aucun retard.
+   Esthétique console PlayStation : navigation précise (mix micro-clic + éclat soyeux),
+   validation cristalline douce, souffle filtré et lancement cinématique grave. */
 (function () {
   'use strict';
 
-  // Notes d'un son : [fréquence, départ, durée, volume], en Hz et secondes
-  const SOUNDS = {
-    move: [[620, 0, 0.045, 0.1]],
-    tab: [[500, 0, 0.06, 0.12], [750, 0.03, 0.07, 0.1]],
-    confirm: [[523, 0, 0.09, 0.16], [784, 0.05, 0.14, 0.14]],
-    back: [[523, 0, 0.07, 0.13], [392, 0.045, 0.1, 0.12]],
-    success: [[523, 0, 0.1, 0.13], [659, 0.08, 0.1, 0.13], [784, 0.16, 0.2, 0.13]],
-    error: [[220, 0, 0.12, 0.2], [185, 0.13, 0.18, 0.2]]
-  };
   const IDLE_MS = 8000;
+  const HELD_MS = 150; // bouton maintenu : les sons se font discrets
 
-  let context = null;
+  /* Familles de sons : même esthétique, autre matière selon le thème. */
+  const PACKS = {
+    verre: { pitch: 1, lp: 1, room: 1, wave: 'sine' },
+    velours: { pitch: 0.82, lp: 0.68, room: 1.25, wave: 'sine' },
+    bois: { pitch: 0.9, lp: 0.78, room: 0.55, wave: 'triangle' },
+    retro: { pitch: 1.05, lp: 1.3, room: 0.12, wave: 'square' }
+  };
+
+  function makeNoise(ctx, seconds, shape) {
+    const buffer = ctx.createBuffer(2, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+    for (let side = 0; side < 2; side++) {
+      const data = buffer.getChannelData(side);
+      let lp = 0;
+      for (let i = 0; i < data.length; i++) {
+        const raw = (Math.random() * 2 - 1) * shape(i / data.length);
+        lp = lp * 0.6 + raw * 0.4;
+        data[i] = lp;
+      }
+    }
+    return buffer;
+  }
+
+  function makeWhiteNoise(ctx, seconds) {
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    return buffer;
+  }
+
+  function makeRoom(ctx, seconds) {
+    const room = ctx.createConvolver();
+    room.buffer = makeNoise(ctx, seconds, (t) => (1 - t) ** 3.8);
+    return room;
+  }
+
+  // Sortie commune : son direct, réverbération sombre et soyeuse, limiteur contre les pics
+  function makeStage(ctx) {
+    const out = ctx.createDynamicsCompressor();
+    out.threshold.value = -8;
+    out.ratio.value = 6;
+    out.attack.value = 0.002;
+    out.release.value = 0.12;
+    const master = ctx.createGain();
+    master.gain.value = 0.62;
+    master.connect(out).connect(ctx.destination);
+
+    const room = makeRoom(ctx, 1.3);
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 2400;
+    const clear = ctx.createBiquadFilter();
+    clear.type = 'highpass';
+    clear.frequency.value = 180;
+    room.connect(soft).connect(clear).connect(master);
+    return { ctx, master, room, noise: makeWhiteNoise(ctx, 2) };
+  }
+
+  function tone(ctx, dest, type, f0, f1, at, rise, tau, dur, amp, lpFreq) {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, at);
+    if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, at + dur);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.linearRampToValueAtTime(amp, at + rise);
+    env.gain.setTargetAtTime(0.0001, at + rise, Math.max(0.002, tau));
+
+    if (lpFreq > 0) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = lpFreq;
+      osc.connect(f).connect(env).connect(dest);
+    } else {
+      osc.connect(env).connect(dest);
+    }
+    osc.start(at);
+    osc.stop(at + dur + 0.06);
+  }
+
+  function air(ctx, noise, dest, at, rise, tau, dur, f0, f1, q, amp) {
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = q;
+    bp.frequency.setValueAtTime(f0, at);
+    if (f1 && f1 !== f0) bp.frequency.exponentialRampToValueAtTime(f1, at + dur);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.linearRampToValueAtTime(amp, at + rise);
+    env.gain.setTargetAtTime(0.0001, at + rise, Math.max(0.002, tau));
+
+    src.connect(bp).connect(env).connect(dest);
+    src.start(at);
+    src.stop(at + dur + 0.05);
+  }
+
+  /* Chaque recette renvoie sa durée en secondes pour débrancher proprement la réverb. */
+  const RECIPES = {
+    // Mix A+C : micro-clic tactile précis (8 ms) + très légère brillance soyeuse PS5
+    move(ctx, noise, bus, t, p, k) {
+      air(ctx, noise, bus, t, 0.001, 0.0038, 0.028, 3300 * p, 4100 * p, 1.9, 0.22);
+      tone(ctx, bus, 'triangle', 180, 180, t, 0.001, 0.0038, 0.024, 0.1, 400 * k.lp);
+      tone(ctx, bus, k.wave, 1567.98 * p, 1567.98 * p, t, 0.002, 0.0065, 0.045, k.wave === 'square' ? 0.012 : 0.024, 3400 * k.lp);
+      return { wet: 0.09, seconds: 0.16 };
+    },
+    limit(ctx, _noise, bus, t, p, k) {
+      tone(ctx, bus, 'sine', 120 * p, 72 * p, t, 0.002, 0.016, 0.07, 0.38, 320 * k.lp);
+      return { wet: 0.04, seconds: 0.18 };
+    },
+    tab(ctx, noise, bus, t, p, k) {
+      air(ctx, noise, bus, t, 0.025, 0.024, 0.11, 950, 2100, 1.1, 0.14);
+      tone(ctx, bus, k.wave, 540 * p, 440 * p, t, 0.002, 0.009, 0.035, 0.2, 1800 * k.lp);
+      tone(ctx, bus, 'sine', 175, 115, t, 0.002, 0.01, 0.038, 0.18, 0);
+      tone(ctx, bus, k.wave, 740 * p, 680 * p, t + 0.042, 0.003, 0.018, 0.07, 0.16, 2200 * k.lp);
+      return { wet: 0.16, seconds: 0.32 };
+    },
+    confirm(ctx, noise, bus, t, p, k) {
+      tone(ctx, bus, 'sine', 340 * p, 210 * p, t, 0.0015, 0.009, 0.034, 0.26, 1200 * k.lp);
+      tone(ctx, bus, k.wave, 523.25 * p, 523.25 * p, t + 0.003, 0.004, 0.042, 0.18, k.wave === 'square' ? 0.08 : 0.2, 2200 * k.lp);
+      tone(ctx, bus, 'sine', 1046.5 * p, 1046.5 * p, t + 0.003, 0.003, 0.022, 0.1, 0.045, 2600 * k.lp);
+      tone(ctx, bus, k.wave, 783.99 * p, 783.99 * p, t + 0.028, 0.006, 0.068, 0.28, k.wave === 'square' ? 0.065 : 0.16, 2400 * k.lp);
+      air(ctx, noise, bus, t, 0.006, 0.014, 0.055, 1500, 2400, 1.0, 0.07);
+      return { wet: 0.24, seconds: 0.55 };
+    },
+    back(ctx, noise, bus, t, p, k) {
+      tone(ctx, bus, 'sine', 160, 120, t, 0.002, 0.012, 0.045, 0.18, 450 * k.lp);
+      tone(ctx, bus, k.wave, 523.25 * p, 523.25 * p, t, 0.003, 0.018, 0.07, k.wave === 'square' ? 0.07 : 0.16, 1400 * k.lp);
+      tone(ctx, bus, k.wave, 392 * p, 392 * p, t + 0.026, 0.005, 0.036, 0.15, k.wave === 'square' ? 0.065 : 0.15, 1150 * k.lp);
+      air(ctx, noise, bus, t, 0.008, 0.022, 0.085, 1600, 750, 1.0, 0.09);
+      return { wet: 0.18, seconds: 0.4 };
+    },
+    open(ctx, noise, bus, t, _p, k) {
+      tone(ctx, bus, 'sine', 78, 110, t, 0.055, 0.075, 0.28, 0.3, 0);
+      air(ctx, noise, bus, t, 0.1, 0.06, 0.3, 550, 2400, 1.1, 0.14);
+      tone(ctx, bus, 'sine', 349.23, 349.23, t + 0.02, 0.045, 0.12, 0.45, 0.11, 1600 * k.lp);
+      tone(ctx, bus, 'sine', 523.25, 523.25, t + 0.045, 0.065, 0.14, 0.52, 0.1, 1900 * k.lp);
+      tone(ctx, bus, 'sine', 783.99, 783.99, t + 0.08, 0.095, 0.15, 0.58, 0.065, 2200 * k.lp);
+      return { wet: 0.42, seconds: 1.0 };
+    },
+    close(ctx, noise, bus, t, _p, k) {
+      tone(ctx, bus, 'sine', 105, 70, t + 0.015, 0.012, 0.055, 0.2, 0.24, 0);
+      air(ctx, noise, bus, t, 0.025, 0.05, 0.2, 1900, 550, 1.1, 0.12);
+      tone(ctx, bus, 'sine', 523.25, 440, t, 0.008, 0.045, 0.17, 0.09, 1500 * k.lp);
+      tone(ctx, bus, 'sine', 349.23, 310, t + 0.035, 0.02, 0.06, 0.24, 0.08, 1200 * k.lp);
+      return { wet: 0.26, seconds: 0.55 };
+    },
+    // Lancement cinématique grave : souffle qui monte + nappe sus2 sombre, zéro arpège
+    launch(ctx, noise, bus, t) {
+      tone(ctx, bus, 'sine', 140, 68, t, 0.004, 0.045, 0.16, 0.24, 320);
+      tone(ctx, bus, 'sine', 65.41, 65.41, t + 0.02, 0.28, 0.55, 1.85, 0.26, 0);
+      tone(ctx, bus, 'sine', 130.81, 130.81, t + 0.02, 0.32, 0.5, 1.75, 0.14, 0);
+      const padLp = ctx.createBiquadFilter();
+      padLp.type = 'lowpass';
+      padLp.Q.value = 0.7;
+      padLp.frequency.setValueAtTime(420, t + 0.04);
+      padLp.frequency.exponentialRampToValueAtTime(1550, t + 0.9);
+      padLp.frequency.exponentialRampToValueAtTime(520, t + 1.95);
+      padLp.connect(bus);
+      [
+        [130.81, 0.15, 0.095],
+        [196.0, 0.22, 0.085],
+        [293.66, 0.3, 0.07],
+        [392.0, 0.36, 0.048]
+      ].forEach(([f, rise, amp]) => {
+        tone(ctx, padLp, 'sine', f * 0.9985, f * 0.9985, t + 0.04, rise, 0.52, 1.85, amp, 0);
+        tone(ctx, padLp, 'sine', f * 1.0015, f * 1.0015, t + 0.04, rise, 0.52, 1.85, amp, 0);
+      });
+      air(ctx, noise, bus, t, 0.38, 0.24, 1.15, 380, 1900, 1.0, 0.11);
+      tone(ctx, bus, 'sine', 783.99, 783.99, t + 0.18, 0.22, 0.3, 0.95, 0.04, 2200);
+      return { wet: 0.52, seconds: 2.5, own: true };
+    },
+    boot(ctx, noise, bus, t) {
+      tone(ctx, bus, 'sine', 65.41, 65.41, t, 0.45, 0.9, 3.0, 0.18, 0);
+      tone(ctx, bus, 'sine', 130.81, 130.81, t + 0.15, 0.5, 0.85, 2.9, 0.12, 0);
+      const padLp = ctx.createBiquadFilter();
+      padLp.type = 'lowpass';
+      padLp.frequency.setValueAtTime(360, t);
+      padLp.frequency.exponentialRampToValueAtTime(1700, t + 1.4);
+      padLp.frequency.exponentialRampToValueAtTime(600, t + 3.1);
+      padLp.connect(bus);
+      [
+        [196.0, 0.4, 0.075],
+        [293.66, 0.7, 0.065],
+        [392.0, 1.0, 0.05]
+      ].forEach(([f, delay, amp]) => {
+        tone(ctx, padLp, 'sine', f * 0.998, f * 0.998, t + delay, 0.45, 0.75, 2.4, amp, 0);
+        tone(ctx, padLp, 'sine', f * 1.002, f * 1.002, t + delay, 0.45, 0.75, 2.4, amp, 0);
+      });
+      air(ctx, noise, bus, t + 0.1, 1.0, 0.4, 2.0, 420, 1600, 1.0, 0.06);
+      tone(ctx, bus, 'sine', 1174.66, 1174.66, t + 1.2, 0.12, 0.45, 1.5, 0.035, 2600);
+      return { wet: 0.72, seconds: 3.6, own: true };
+    },
+    trophy(ctx, noise, bus, t) {
+      tone(ctx, bus, 'sine', 196.0, 196.0, t, 0.02, 0.08, 0.3, 0.12, 0);
+      tone(ctx, bus, 'sine', 783.99, 783.99, t, 0.006, 0.12, 0.48, 0.16, 3000);
+      tone(ctx, bus, 'sine', 1567.98, 1567.98, t, 0.004, 0.05, 0.22, 0.045, 3400);
+      tone(ctx, bus, 'sine', 1174.66, 1174.66, t + 0.095, 0.008, 0.22, 0.85, 0.16, 3200);
+      tone(ctx, bus, 'sine', 1567.98, 1567.98, t + 0.17, 0.015, 0.28, 1.05, 0.09, 3400);
+      air(ctx, noise, bus, t + 0.08, 0.08, 0.18, 0.5, 2600, 5200, 1.4, 0.03);
+      return { wet: 0.55, seconds: 1.5, own: true };
+    },
+    welcome(ctx, noise, bus, t) {
+      tone(ctx, bus, 'sine', 130.81, 130.81, t, 0.35, 0.6, 2.0, 0.14, 900);
+      tone(ctx, bus, 'sine', 196.0, 196.0, t + 0.12, 0.4, 0.6, 2.0, 0.1, 1200);
+      tone(ctx, bus, 'sine', 523.25, 523.25, t + 0.35, 0.08, 0.32, 1.1, 0.075, 2200);
+      tone(ctx, bus, 'sine', 783.99, 783.99, t + 0.52, 0.08, 0.4, 1.3, 0.07, 2400);
+      air(ctx, noise, bus, t, 0.35, 0.3, 1.1, 500, 1800, 1.0, 0.05);
+      return { wet: 0.6, seconds: 2.3, own: true };
+    },
+    notify(ctx, _noise, bus, t) {
+      tone(ctx, bus, 'sine', 196.0, 196.0, t, 0.02, 0.06, 0.24, 0.1, 0);
+      tone(ctx, bus, 'sine', 783.99, 783.99, t, 0.006, 0.09, 0.36, 0.16, 3000);
+      tone(ctx, bus, 'sine', 1567.98, 1567.98, t, 0.004, 0.04, 0.18, 0.04, 3400);
+      tone(ctx, bus, 'sine', 1174.66, 1174.66, t + 0.085, 0.008, 0.15, 0.58, 0.15, 3200);
+      tone(ctx, bus, 'sine', 2349.32, 2349.32, t + 0.085, 0.005, 0.05, 0.24, 0.03, 3800);
+      return { wet: 0.45, seconds: 1.0, own: true };
+    },
+    error(ctx, _noise, bus, t, p) {
+      tone(ctx, bus, 'sine', 261.63 * p, 246.94 * p, t, 0.004, 0.035, 0.14, 0.16, 900);
+      tone(ctx, bus, 'sine', 233.08 * p, 207.65 * p, t + 0.11, 0.004, 0.05, 0.2, 0.16, 800);
+      tone(ctx, bus, 'sine', 95, 72, t, 0.002, 0.02, 0.09, 0.2, 260);
+      tone(ctx, bus, 'sine', 85, 65, t + 0.11, 0.002, 0.025, 0.11, 0.18, 240);
+      return { wet: 0.12, seconds: 0.45 };
+    }
+  };
+
+  function schedule(stage, name, when, { pan = 0, pitch = 1, volume = 1, pack = 'verre' } = {}) {
+    const recipe = RECIPES[name];
+    const { ctx, noise } = stage;
+    const kind = PACKS[pack] || PACKS.verre;
+    const bus = ctx.createStereoPanner();
+    bus.pan.value = pan;
+    const level = ctx.createGain();
+    level.gain.value = volume;
+    const send = ctx.createGain();
+    bus.connect(level);
+    level.connect(stage.master);
+    level.connect(send).connect(stage.room);
+
+    const info = recipe(ctx, noise, bus, when, pitch * kind.pitch, kind);
+    send.gain.value = info.wet * (info.own ? 1 : kind.room);
+    return { level, send, seconds: info.seconds + 0.15 };
+  }
+
+  let stage = null;
   let idleTimer = null;
+  let last = { name: '', at: 0 };
 
-  function playNotes(notes) {
-    const start = context.currentTime + 0.005;
-    notes.forEach(([frequency, delay, length, volume]) => {
-      const tone = context.createOscillator();
-      const gain = context.createGain();
-      tone.type = 'triangle';
-      tone.frequency.value = frequency;
-      const at = start + delay;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(volume, at + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-      tone.connect(gain).connect(context.destination);
-      tone.start(at);
-      tone.stop(at + length + 0.02);
-    });
+  function start(name, how) {
+    const used = schedule(stage, name, stage.ctx.currentTime + 0.004, how);
+    setTimeout(() => {
+      used.level.disconnect();
+      used.send.disconnect();
+    }, used.seconds * 1000);
   }
 
   window.VesperSounds = {
-    play(name) {
-      const notes = SOUNDS[name];
-      if (!notes || document.hidden) return;
+    names: Object.keys(RECIPES),
+    pack: 'verre',
+    makeRoom,
+    play(name, how = {}) {
+      if (!RECIPES[name] || (document.hidden && !how.always)) return;
+      const now = Date.now();
+      const held = name === last.name && now - last.at < HELD_MS;
+      // Au bout d'une liste, un seul choc, même si le bouton reste appuyé
+      const bumping = name === 'limit' && last.name === 'limit' && now - last.at < 400;
+      last = { name, at: now };
+      if (bumping) return;
       try {
-        if (!context) context = new AudioContext({ latencyHint: 'interactive' });
-        if (context.state === 'running') playNotes(notes);
-        else context.resume().then(() => playNotes(notes), () => {});
+        if (!stage) stage = makeStage(new AudioContext({ latencyHint: 'interactive' }));
+        const { ctx } = stage;
+        // Jamais deux fois exactement le même son, comme un vrai objet
+        const alive = { pan: how.pan || 0, pitch: (how.pitch || 1) * (0.994 + Math.random() * 0.012), volume: held ? 0.55 : 1, pack: this.pack };
+        if (ctx.state === 'running') start(name, alive);
+        else ctx.resume().then(() => start(name, alive), () => {});
         // Au repos, la sortie audio est rendue à Windows et au jeu
         clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => context.suspend(), IDLE_MS);
+        idleTimer = setTimeout(() => ctx.suspend(), IDLE_MS);
       } catch (_) {
         // Pas de sortie audio : les menus marchent sans son
       }
+    },
+    /** Le son fabriqué hors écoute, pour le mesurer */
+    async render(name, seconds = 4, pack = 'verre') {
+      const ctx = new OfflineAudioContext(2, 48000 * seconds, 48000);
+      schedule(makeStage(ctx), name, 0.01, { pack });
+      return ctx.startRendering();
     }
   };
 })();

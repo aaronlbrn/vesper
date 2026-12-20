@@ -4,7 +4,7 @@ import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
-import { setBusy, showNotification, showToast, withFeedback } from './feedback.js';
+import { hidePointer, playSound, setBusy, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
 import {
   closeGameHub,
   gameHubAction,
@@ -15,8 +15,9 @@ import {
   toggleSelectedFavorite
 } from './game-hub.js';
 import { clearSearch, setSearchQuery } from './games.js';
+import { handleHomeDetailsClick, openHomeDetails } from './home-details.js';
 import {
-  changeHomeRow,
+  chooseHomeRow,
   confirmFocus,
   cycleLibrarySort,
   goBack,
@@ -26,6 +27,7 @@ import {
   renderStage,
   showScreen
 } from './home.js';
+import { checkIdle, wakeUp } from './idle.js';
 import {
   LAUNCH_CHOICES,
   activatePrimaryAction,
@@ -41,6 +43,7 @@ import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
 import { loadPlayTime } from './play-time.js';
 import {
+  closeDesktopOverlayFromBackend,
   closeQuickMenu,
   handleQuickMenuClick,
   openMenuFromGame,
@@ -67,6 +70,10 @@ import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
 import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
 import { applyUpdates } from './updates.js';
+import { endBoot, isBooting } from './boot.js';
+import { closeWho, whoAction } from './players.js';
+import { loadAchievements } from './profile.js';
+import { yearAction } from './year.js';
 
 export function bindEvents() {
   document.querySelectorAll('[data-screen]').forEach((btn) => {
@@ -74,7 +81,21 @@ export function bindEvents() {
   });
   document.getElementById('btnSearch').onclick = openSearch;
   document.getElementById('btnSort').onclick = cycleLibrarySort;
-  document.getElementById('nextRow').onclick = () => changeHomeRow(1);
+  document.getElementById('detailsPeek').onclick = openHomeDetails;
+  document.getElementById('homeDetails').onclick = handleHomeDetailsClick;
+  document.getElementById('rowTabs').onclick = (e) => {
+    const tab = e.target.closest('[data-home-row]');
+    if (tab) chooseHomeRow(tab.getAttribute('data-home-row'));
+  };
+  document.getElementById('boot').onclick = () => endBoot();
+  document.getElementById('whoScreen').onclick = (e) => {
+    const card = e.target.closest('[data-who]');
+    if (card) whoAction('confirm', Number(card.getAttribute('data-who')));
+  };
+  // Comme les récits sur téléphone : à gauche on revient, ailleurs on avance
+  document.getElementById('yearReview').onclick = (e) => {
+    if (state.year) yearAction(e.clientX < window.innerWidth / 4 ? 'left' : 'confirm');
+  };
   document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
   document.getElementById('btnProfile').onclick = () => openSettings('profile');
   document.getElementById('btnUpdates').onclick = () => openSettings('updates');
@@ -183,6 +204,13 @@ export function bindEvents() {
     'keydown',
     (e) => {
       state.usingPad = false;
+      const skipped = isBooting();
+      endBoot();
+      if (wakeUp() || skipped) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (!window.VesperKeyboard.isOpen()) return;
       const input = document.querySelector('.typing');
       if (e.key === 'Escape' || !input) closeKeyboard();
@@ -201,8 +229,13 @@ export function bindEvents() {
   );
   window.addEventListener('mousemove', (e) => {
     // L'apparition d'une fenêtre envoie des mouvements nuls
-    if (e.movementX || e.movementY) state.usingPad = false;
+    if (!e.movementX && !e.movementY) return;
+    state.usingPad = false;
+    hidePointer(false);
+    wakeUp();
   });
+  window.addEventListener('focus', wakeUp);
+  setInterval(checkIdle, 5000);
 
   window.addEventListener('keydown', (e) => {
     if (state.busyMessage) {
@@ -246,6 +279,20 @@ export function bindEvents() {
       e.preventDefault();
       const action = e.key === 'Delete' ? 'west' : SETTINGS_KEYS[e.key];
       if (action) withFeedback(action, () => viewerAction(action));
+      return;
+    }
+
+    if (state.who) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key];
+      if (action) withFeedback(action, () => whoAction(action));
+      return;
+    }
+
+    if (state.year) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key];
+      if (action) withFeedback(action, () => yearAction(action));
       return;
     }
 
@@ -398,6 +445,7 @@ export function bindEvents() {
     });
 
     window.__TAURI__.event.listen('vesper://played', loadPlayTime);
+    window.__TAURI__.event.listen('vesper://achievement', loadAchievements);
 
     window.__TAURI__.event.listen('vesper://clip', (ev) => {
       if (!ev || !ev.payload) return;
@@ -415,11 +463,20 @@ export function bindEvents() {
       if (ev && ev.payload) applyLaunchState(ev.payload);
     });
 
-    window.__TAURI__.event.listen('vesper://guide-over-game', (ev) => openMenuFromGame(ev && ev.payload));
+    window.__TAURI__.event.listen('vesper://guide-over-game', (ev) => {
+      endBoot(true);
+      closeWho();
+      wakeUp();
+      openMenuFromGame(ev && ev.payload);
+    });
 
     // Le jeu s'est fermé ou réduit : sans fond, on verrait le Bureau de Windows
     window.__TAURI__.event.listen('vesper://over-game', (ev) => {
       if (ev && !ev.payload) setOverGame(false);
+    });
+
+    window.__TAURI__.event.listen('vesper://desktop-overlay-dismissed', () => {
+      closeDesktopOverlayFromBackend();
     });
 
     window.__TAURI__.event.listen('vesper://cover-ready', (ev) => {
@@ -437,16 +494,17 @@ export function bindEvents() {
 
     window.__TAURI__.event.listen('vesper://tv-state', (ev) => {
       if (!ev || !ev.payload) return;
+      if (ev.payload.tv_mode_active && !state.tvStatus.tv_mode_active) hidePointer(true);
       state.tvStatus = ev.payload;
+      wakeUp();
       renderStage();
-      if (ev.payload.last_actions && ev.payload.last_actions.length) {
-        showToast(ev.payload.last_actions[0]);
-      }
+      tellUnexpected(ev.payload.last_actions);
     });
 
     window.__TAURI__.event.listen('vesper://tv-audio', (ev) => {
       if (!ev || !ev.payload) return;
-      showToast(ev.payload.message, !ev.payload.ok);
+      if (!ev.payload.ok) showToast(ev.payload.message, true);
+      else if (state.tvStatus.tv_mode_active) playSound('welcome'); // le son sort maintenant de la télé
     });
 
     window.__TAURI__.event.listen('vesper://watched-candidates', (ev) => {

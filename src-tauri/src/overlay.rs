@@ -14,8 +14,9 @@ const MIN_DURATION_MS: u64 = 2000;
 const MAX_DURATION_MS: u64 = 10000;
 const HIDE_GRACE_MS: u64 = 650;
 const MAX_PENDING: usize = 5;
-const LOW_BATTERY_TRIGGER: u8 = 15;
-const LOW_BATTERY_REARM: u8 = 25;
+/// One alert for each, the lowest first
+const LOW_BATTERY: [u8; 2] = [10, 20];
+const LOW_BATTERY_REARM: u8 = 30;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OverlayNotification {
@@ -195,25 +196,27 @@ pub fn overlay_rect_for_monitor(left: i32, top: i32, right: i32, bottom: i32) ->
 
 #[derive(Debug, Default)]
 struct BatteryAlertState {
-    alerted: bool,
+    /// Last level announced
+    told: Option<u8>,
 }
 
 impl BatteryAlertState {
-    /// Returns `Some(percent)` once when battery drops to or below 15% while discharging.
+    /// Returns `Some(percent)` once at 20 %, then once at 10 %, while discharging.
     fn update(&mut self, battery: Option<playstation::PadBattery>) -> Option<u8> {
         let Some(bat) = battery else {
-            self.alerted = false;
+            self.told = None;
             return None;
         };
         if bat.charging || bat.percent >= LOW_BATTERY_REARM {
-            self.alerted = false;
+            self.told = None;
             return None;
         }
-        if !self.alerted && bat.percent <= LOW_BATTERY_TRIGGER {
-            self.alerted = true;
-            return Some(bat.percent);
+        let level = LOW_BATTERY.into_iter().find(|l| bat.percent <= *l)?;
+        if self.told.is_some_and(|told| told <= level) {
+            return None;
         }
-        None
+        self.told = Some(level);
+        Some(bat.percent)
     }
 }
 
@@ -227,8 +230,11 @@ pub fn start_monitors(app: AppHandle) {
                 if !gamepad::is_vesper_foreground() {
                     notify(
                         &app,
-                        OverlayNotification::new("battery", "Batterie de la manette faible")
-                            .body(format!("{percent} % restants · Branchez la manette"))
+                        OverlayNotification::new(
+                            "battery",
+                            if percent <= LOW_BATTERY[0] { "Manette presque vide" } else { "Batterie de la manette faible" },
+                        )
+                        .body(format!("{percent} % restants · Branchez la manette"))
                             .duration_ms(6000),
                     );
                 }
@@ -306,16 +312,19 @@ mod tests {
     use crate::playstation::PadBattery;
 
     #[test]
-    fn battery_alert_fires_once_and_rearms_when_charged() {
+    fn battery_alerts_at_20_then_10_and_rearm_when_charged() {
         let mut s = BatteryAlertState::default();
-        assert_eq!(s.update(Some(PadBattery { percent: 40, charging: false })), None);
-        assert_eq!(s.update(Some(PadBattery { percent: 15, charging: false })), Some(15));
-        assert_eq!(s.update(Some(PadBattery { percent: 10, charging: false })), None);
-        assert_eq!(s.update(Some(PadBattery { percent: 18, charging: false })), None);
-        assert_eq!(s.update(Some(PadBattery { percent: 25, charging: false })), None);
-        assert_eq!(s.update(Some(PadBattery { percent: 14, charging: false })), Some(14));
-        assert_eq!(s.update(Some(PadBattery { percent: 14, charging: true })), None);
-        assert_eq!(s.update(Some(PadBattery { percent: 14, charging: false })), Some(14));
+        let mut at = |percent, charging| s.update(Some(PadBattery { percent, charging }));
+        assert_eq!(at(40, false), None);
+        assert_eq!(at(20, false), Some(20));
+        assert_eq!(at(15, false), None);
+        assert_eq!(at(10, false), Some(10));
+        assert_eq!(at(5, false), None);
+        assert_eq!(at(20, false), None, "la mesure remonte un peu : rien de nouveau");
+        assert_eq!(at(5, true), None);
+        assert_eq!(at(5, false), Some(5));
+        assert_eq!(at(60, false), None);
+        assert_eq!(at(15, false), Some(15));
         assert_eq!(s.update(None), None);
         assert_eq!(s.update(Some(PadBattery { percent: 12, charging: false })), Some(12));
     }

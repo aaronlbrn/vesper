@@ -39,12 +39,20 @@ pub(crate) fn bring_game_back(app: &AppHandle) -> bool {
 
 /// The menu is drawn without its background, or has it back.
 #[tauri::command]
-pub(crate) fn over_game_state(shown: bool) {
+pub(crate) fn over_game_state(shown: bool, app: AppHandle) {
     if shown {
         over_game::interface_is_ready();
     } else {
         over_game::stop();
+        over_game::promote_desktop_overlay(&app);
     }
+}
+
+/// Closes the floating quick menu opened on the desktop and restores the previous window and focus.
+#[tauri::command]
+pub(crate) fn dismiss_desktop_overlay(app: AppHandle) -> bool {
+    over_game::stop();
+    over_game::dismiss_desktop_overlay(&app)
 }
 
 /// Title of the game that `resume_game` can bring back.
@@ -91,28 +99,71 @@ pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Resul
 #[tauri::command]
 pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let watchdog = Arc::clone(&app.state::<AppState>().watchdog);
-        let Some(target) = watchdog.running_target() else {
-            return Ok(true);
-        };
-        watchdog.set_closing(true);
-        let closed = if force {
-            running_game::kill(&target).map(|_| true)
-        } else {
-            Ok(running_game::close(&target))
-        };
-        if closed != Ok(true) {
-            watchdog.set_closing(false);
-        }
-        closed
+        close_running(&app.state::<AppState>().watchdog, force)
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+fn close_running(watchdog: &switcher::WatchdogState, force: bool) -> Result<bool, String> {
+    let Some(target) = watchdog.running_target() else {
+        return Ok(true);
+    };
+    watchdog.set_closing(true);
+    let closed = if force {
+        running_game::kill(&target).map(|_| true)
+    } else {
+        Ok(running_game::close(&target))
+    };
+    if closed != Ok(true) {
+        watchdog.set_closing(false);
+    }
+    closed
+}
+
+/// The running game makes way for the next one. Given up when no launch follows: the home screen is back.
+struct Replacing<'a> {
+    app: &'a AppHandle,
+    done: bool,
+}
+
+impl<'a> Replacing<'a> {
+    fn close(app: &'a AppHandle) -> Result<Self, String> {
+        let state = app.state::<AppState>();
+        let title = state.active_game_title.lock().ok().and_then(|t| t.clone());
+        state.watchdog.set_replaced(true);
+        if close_running(&state.watchdog, false)? {
+            return Ok(Self { app, done: false });
+        }
+        state.watchdog.set_replaced(false);
+        Err(format!(
+            "{} est toujours ouvert : il attend peut-être une réponse de votre part.",
+            title.as_deref().unwrap_or("Le jeu")
+        ))
+    }
+}
+
+impl Drop for Replacing<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            self.app.state::<AppState>().watchdog.cancel();
+            forget_active_game(self.app);
+        }
+    }
+}
+
 #[tauri::command]
 pub(crate) fn pad_battery() -> Option<playstation::PadBattery> {
     playstation::battery()
+}
+
+/// Returns how many controllers were turned off.
+#[tauri::command(async)]
+pub(crate) fn pad_turn_off() -> Result<usize, String> {
+    match playstation::turn_off() {
+        0 => Err("Aucune manette PlayStation en Bluetooth : branchée en USB, elle reste allumée. Pour une manette Xbox, gardez le bouton Xbox appuyé.".to_string()),
+        n => Ok(n),
+    }
 }
 
 /// Small vibration of the menus.
@@ -174,6 +225,7 @@ pub(crate) fn just_launched(last: Option<&(String, Instant)>, id: &str, now: Ins
 pub(crate) async fn launch_installed_game(
     game_id: String,
     target_mode: Option<String>,
+    close_running: Option<bool>,
     app: AppHandle,
 ) -> Result<LibraryPayload, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -240,6 +292,12 @@ pub(crate) async fn launch_installed_game(
                 .map(|lib| lib.clone())
                 .map_err(|_| "Library lock poisoned".to_string());
         }
+
+        let mut replacing = if close_running == Some(true) && state.watchdog.is_game_running() {
+            Some(Replacing::close(&app)?)
+        } else {
+            None
+        };
 
         let requested_tv = target_mode.as_deref() == Some("tv");
         let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
@@ -339,6 +397,9 @@ pub(crate) async fn launch_installed_game(
                 game_override.is_some(),
                 Arc::clone(&state.watchdog),
             );
+            if let Some(replacing) = replacing.as_mut() {
+                replacing.done = true;
+            }
             let _ = app.emit("vesper://tv-state", current_tv_status(&state, Vec::new()));
         }
 

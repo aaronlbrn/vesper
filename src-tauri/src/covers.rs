@@ -1736,7 +1736,7 @@ fn closest_emulated(title: &str, found: &[SgdbGameObj]) -> Option<u64> {
 }
 
 /// Words of a title without accents, with the French names of the Pokémon games in English.
-fn title_words(title: &str) -> Vec<String> {
+pub(crate) fn title_words(title: &str) -> Vec<String> {
     let plain: String = title
         .to_lowercase()
         .chars()

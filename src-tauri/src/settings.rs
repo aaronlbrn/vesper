@@ -97,6 +97,9 @@ pub struct GlobalTvProfile {
     /// True once the one-time first-launch TV setup wizard has been completed
     #[serde(default)]
     pub setup_completed: bool,
+    /// Use Vesper purely as a desktop launcher, hiding TV-switching UI and prompts
+    #[serde(default)]
+    pub desktop_only: bool,
     /// Wake Vesper & switch to TV when pressing Xbox Guide / PS button in the background
     #[serde(default = "default_true")]
     pub guide_wake_enabled: bool,
@@ -168,6 +171,7 @@ impl Default for GlobalTvProfile {
             custom_playnite_path: None,
             steamgriddb_api_key: None,
             setup_completed: false,
+            desktop_only: false,
             guide_wake_enabled: true,
             global_hotkeys_enabled: true,
             start_with_windows: false,
@@ -207,6 +211,12 @@ impl GlobalTvProfile {
         p.hdr_mode = sp.hdr_mode.clone();
         p.audio_device_id = sp.audio_device_id.clone();
         Ok(p)
+    }
+
+    /// Was this profile made by `for_stream`?
+    pub fn is_stream(&self) -> bool {
+        let stream = self.stream_profile.target_display.trim();
+        !stream.is_empty() && self.target_display == self.stream_profile.target_display
     }
 
     /// Device path of the virtual display to exclude from desktop snapshots, when enabled.
@@ -270,6 +280,63 @@ impl RetroAccount {
     }
 }
 
+/// Free IGDB key (a Twitch application), for the durations of the games.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IgdbAccount {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+impl IgdbAccount {
+    pub fn is_complete(&self) -> bool {
+        !self.client_id.is_empty() && !self.client_secret.is_empty()
+    }
+}
+
+/// Row of the home screen made by the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    pub game_ids: Vec<String>,
+}
+
+/// One name, one collection, each game once.
+pub fn clean_collections(list: Vec<Collection>) -> Vec<Collection> {
+    let mut out: Vec<Collection> = Vec::new();
+    for mut c in list.into_iter().take(40) {
+        c.name = c.name.trim().chars().take(40).collect();
+        if c.id.trim().is_empty() || c.name.is_empty() || out.iter().any(|o| o.id == c.id) {
+            continue;
+        }
+        let mut seen = std::collections::HashSet::new();
+        c.game_ids.retain(|id| seen.insert(id.clone()));
+        out.push(c);
+    }
+    out
+}
+
+/// The first player of this PC. Games noted before there were several players are theirs.
+pub const OWNER: &str = "owner";
+
+/// Someone who plays on this PC: what they look like, and what they left aside while another one plays.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Player {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub avatar: Option<String>,
+    pub theme: Option<String>,
+    /// Kept here only while someone else plays
+    pub favorite_game_ids: Vec<String>,
+    pub collections: Vec<Collection>,
+}
+
+const MAX_PLAYERS: usize = 8;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedState {
     pub global_profile: GlobalTvProfile,
@@ -291,6 +358,15 @@ pub struct PersistedState {
     #[serde(default)]
     pub retro_account: RetroAccount,
     #[serde(default)]
+    pub igdb: IgdbAccount,
+    #[serde(default)]
+    pub collections: Vec<Collection>,
+    #[serde(default)]
+    pub players: Vec<Player>,
+    /// Empty: the owner
+    #[serde(default)]
+    pub active_player: String,
+    #[serde(default)]
     pub emulation: crate::emulation::EmulationSettings,
     /// What the last search found, offered in the settings
     #[serde(default)]
@@ -303,6 +379,7 @@ impl PersistedState {
             .steamgriddb_api_key
             .iter_mut()
             .chain(std::iter::once(&mut self.retro_account.api_key))
+            .chain(std::iter::once(&mut self.igdb.client_secret))
             .filter(|key| !key.is_empty())
     }
 
@@ -319,6 +396,76 @@ impl PersistedState {
             });
         }
         self.global_profile.steamgriddb_api_key.take_if(|key| key.is_empty());
+    }
+
+    pub fn active_player(&self) -> &str {
+        if self.active_player.is_empty() { OWNER } else { &self.active_player }
+    }
+
+    /// Adds a player, or changes how one looks.
+    pub fn save_player(&mut self, player: Player) -> Result<(), String> {
+        let name: String = player.name.trim().chars().take(24).collect();
+        if player.id.trim().is_empty() || name.is_empty() {
+            return Err("Il faut un nom.".to_string());
+        }
+        let full = self.players.len() >= MAX_PLAYERS;
+        match self.players.iter_mut().find(|p| p.id == player.id) {
+            Some(known) => {
+                known.name = name;
+                known.color = player.color;
+                known.avatar = player.avatar;
+                known.theme = player.theme;
+            }
+            None if full => {
+                return Err(format!("Vesper garde {MAX_PLAYERS} joueurs au plus."));
+            }
+            None => self.players.push(Player { name, favorite_game_ids: Vec::new(), collections: Vec::new(), ..player }),
+        }
+        Ok(())
+    }
+
+    /// Favorites and collections follow the player.
+    pub fn switch_player(&mut self, id: &str) -> Result<(), String> {
+        if id == self.active_player() {
+            return Ok(());
+        }
+        if !self.players.iter().any(|p| p.id == id) {
+            return Err("Ce joueur n’existe plus.".to_string());
+        }
+        let leaving = self.active_player().to_string();
+        let favorites = std::mem::take(&mut self.favorite_game_ids);
+        let collections = std::mem::take(&mut self.collections);
+        match self.players.iter_mut().find(|p| p.id == leaving) {
+            Some(p) => {
+                p.favorite_game_ids = favorites;
+                p.collections = collections;
+            }
+            None => self.players.insert(0, Player {
+                id: leaving,
+                name: "Joueur".to_string(),
+                favorite_game_ids: favorites,
+                collections,
+                ..Default::default()
+            }),
+        }
+        if let Some(p) = self.players.iter_mut().find(|p| p.id == id) {
+            self.favorite_game_ids = std::mem::take(&mut p.favorite_game_ids);
+            self.collections = std::mem::take(&mut p.collections);
+        }
+        self.active_player = id.to_string();
+        Ok(())
+    }
+
+    /// The owner stays; the one playing gives the place back to the owner first.
+    pub fn remove_player(&mut self, id: &str) -> Result<(), String> {
+        if id == OWNER {
+            return Err("Le premier joueur ne peut pas être supprimé.".to_string());
+        }
+        if id == self.active_player() {
+            self.switch_player(OWNER)?;
+        }
+        self.players.retain(|p| p.id != id);
+        Ok(())
     }
 
     pub fn set_favorite(&mut self, game_id: &str, favorite: bool) {
@@ -468,6 +615,35 @@ mod tests {
         std::env::temp_dir()
             .join(format!("vesper_settings_test_{}_{}", std::process::id(), nonce))
             .join(name)
+    }
+
+    #[test]
+    fn favorites_and_collections_follow_the_player() {
+        let player = |id: &str, name: &str| Player { id: id.into(), name: name.into(), ..Default::default() };
+        let mut s = PersistedState::default();
+        s.favorite_game_ids = vec!["a".into()];
+        s.collections = vec![Collection { id: "c".into(), name: "C".into(), game_ids: vec![] }];
+        s.save_player(player(OWNER, "Un")).unwrap();
+        s.save_player(player("p2", "Deux")).unwrap();
+        assert!(s.save_player(player("p3", "  ")).is_err());
+
+        s.switch_player("p2").unwrap();
+        assert!(s.favorite_game_ids.is_empty() && s.collections.is_empty());
+        s.set_favorite("b", true);
+        s.save_player(Player { color: "#fff".into(), ..player(OWNER, "Un bis") }).unwrap();
+        s.switch_player(OWNER).unwrap();
+        assert_eq!(s.favorite_game_ids, ["a"]);
+        assert_eq!(s.collections.len(), 1);
+        s.switch_player("p2").unwrap();
+        assert_eq!(s.favorite_game_ids, ["b"]);
+        assert!(s.switch_player("nobody").is_err());
+        assert_eq!(s.favorite_game_ids, ["b"]);
+
+        assert!(s.remove_player(OWNER).is_err());
+        s.remove_player("p2").unwrap();
+        assert_eq!(s.active_player(), OWNER);
+        assert_eq!(s.favorite_game_ids, ["a"]);
+        assert_eq!(s.players.len(), 1);
     }
 
     #[test]

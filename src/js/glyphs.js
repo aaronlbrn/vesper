@@ -99,8 +99,8 @@
     const palette = onLight ? PS_COLORS_ON_LIGHT : PS_COLORS;
     const stroke = colored && palette[btn] ? palette[btn] : baseFg;
 
-    if (btn === 'lb' || btn === 'rb') {
-      const label = btn === 'lb' ? 'L1' : 'R1';
+    if (['lb', 'rb', 'lt', 'rt'].includes(btn)) {
+      const label = { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2' }[btn];
       return `<svg width="30" height="22" viewBox="0 0 32 24" fill="none" aria-hidden="true">
         <path d="M4.5 19.2C3.4 19.2 2.8 18.5 2.8 17.3V12.2C2.8 6.4 7.2 4.2 16 4.2C24.8 4.2 29.2 6.4 29.2 12.2V17.3C29.2 18.5 28.6 19.2 27.5 19.2H4.5Z" stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
         <text x="16" y="15.2" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">${label}</text>
@@ -123,6 +123,14 @@
         <line x1="9.4" y1="9.3" x2="14.6" y2="9.3" stroke="${baseFg}" stroke-width="1.7" stroke-linecap="round"/>
         <line x1="9.4" y1="12" x2="14.6" y2="12" stroke="${baseFg}" stroke-width="1.7" stroke-linecap="round"/>
         <line x1="9.4" y1="14.7" x2="14.6" y2="14.7" stroke="${baseFg}" stroke-width="1.7" stroke-linecap="round"/>
+      </svg>`;
+    }
+
+    if (btn === 'view') {
+      // Create : petite pilule sous trois traits
+      return `<svg width="22" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="8.2" y="10" width="7.6" height="11.6" rx="3.8" stroke="${baseFg}" stroke-width="1.85"/>
+        <path d="M12 2.4V6.2M5.2 4.6L7.6 7.5M18.8 4.6L16.4 7.5" stroke="${baseFg}" stroke-width="1.85" stroke-linecap="round"/>
       </svg>`;
     }
 

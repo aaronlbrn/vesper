@@ -1,4 +1,5 @@
 /* Hub complet d’un jeu et raccourci direct Favori */
+import { durationsOf } from './durations.js';
 import { invokeBackend } from './backend.js';
 import { openViewer } from './clips.js';
 import { GAME_STATUSES, PEGI_LOGOS } from './constants.js';
@@ -17,9 +18,9 @@ import {
   normalizeText
 } from './format.js';
 import { getVisibleItems, isFavorite } from './games.js';
-import { activatePrimaryAction } from './launch.js';
+import { activatePrimaryAction, isRunning } from './launch.js';
 import { setGameFavorite } from './library.js';
-import { playedSeconds } from './play-time.js';
+import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
 import { achievementsOfGame, loadAchievements, openAchievements, progressHtml } from './profile.js';
 import { openSettings } from './settings.js';
 import { hasTauri, saveGameMeta, state } from './state.js';
@@ -74,7 +75,7 @@ export async function toggleSelectedFavorite(explicitGame) {
   if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
 }
 
-function gameClipsFor(game) {
+export function gameClipsFor(game) {
   if (!game || !Array.isArray(state.clips)) return [];
   const target = normalizeText(game.title);
   if (!target) return [];
@@ -82,7 +83,7 @@ function gameClipsFor(game) {
 }
 
 function gameSessionsFor(gameId) {
-  return (state.play.sessions || [])
+  return allSessions()
     .filter((s) => s.game_id === gameId && s.seconds >= 60)
     .slice()
     .sort((a, b) => (b.start || 0) - (a.start || 0))
@@ -109,21 +110,24 @@ export function openGameHub(gameId) {
   document.body.classList.add('hub-open');
   renderGameHub();
 
+  loadGameExtras(() => {
+    if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+  });
+}
+
+// Clips et succès, demandés la première fois qu'un jeu est regardé de près
+export function loadGameExtras(refresh) {
   if (hasTauri && state.clips === null) {
     invokeBackend('clips_list')
       .then((list) => {
         state.clips = list || [];
-        if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+        refresh();
       })
       .catch(() => {
         state.clips = [];
       });
   }
-  if (hasTauri && !state.achievements) {
-    loadAchievements().then(() => {
-      if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
-    });
-  }
+  if (hasTauri && !state.achievements) loadAchievements().then(refresh);
 }
 
 export function closeGameHub() {
@@ -190,6 +194,7 @@ export function renderGameHub() {
   const progress = achievementsOfGame(game.id);
   const played = playedSeconds(game.id);
   const sessions = gameSessionsFor(game.id);
+  const times = durationsOf(game);
   const clips = gameClipsFor(game);
   const update = gameUpdateFor(game);
   const heroSrc = game.hero_data_url || game.cover_data_url || '';
@@ -222,8 +227,8 @@ export function renderGameHub() {
 
   const lastPlayedLabel = sessions.length
     ? `Dernière partie : ${formatMoment(sessions[0].start)}`
-    : game.last_played_unix > 0
-      ? `Dernière partie : ${formatMoment(game.last_played_unix)}`
+    : lastPlayed(game) > 0
+      ? `Dernière partie : ${formatMoment(lastPlayed(game))}`
       : 'Aucune session enregistrée';
 
   const recentAchievements =
@@ -340,7 +345,7 @@ export function renderGameHub() {
           <div class="hub-actions">
             <button type="button" class="btn-play" data-hub-focus data-hub-action="play">
               <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-              <span>${starting ? 'Démarrage…' : 'Jouer'}</span>
+              <span>${starting ? 'Démarrage…' : isRunning(game) ? 'Reprendre' : 'Jouer'}</span>
             </button>
             <button type="button" class="btn-secondary btn-fav ${fav ? 'is-fav' : ''}" data-hub-focus data-hub-action="favorite" aria-pressed="${fav}">
               <span class="pad-glyph" data-pad-btn="west"></span>
@@ -383,9 +388,11 @@ export function renderGameHub() {
           <span class="hub-kpi-sub">${escapeHtml(`${formatHdr(preset.hdr_mode)} · ${audioName}`)}</span>
         </button>
         <div class="hub-kpi">
-          <span class="hub-kpi-label">Clips & captures</span>
-          <strong class="hub-kpi-value mono">${clips.length}</strong>
-          <span class="hub-kpi-sub">${clips.length ? 'Enregistrés sur ce jeu' : 'Aucun média'}</span>
+          <span class="hub-kpi-label">Durée du jeu</span>
+          <strong class="hub-kpi-value mono">${times ? formatPlayed(times.main || times.extra || times.full) : '—'}</strong>
+          <span class="hub-kpi-sub">${
+            times ? (times.full ? `${formatPlayed(times.full)} pour tout faire` : times.main ? 'Pour finir l’histoire' : 'Avec les extras') : 'À ajouter dans Options'
+          }</span>
         </div>
       </div>
 

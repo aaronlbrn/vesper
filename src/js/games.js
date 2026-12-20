@@ -1,11 +1,13 @@
 /* Jeux affichés : rangées, filtres, recherche et tri */
 import { normalizeText } from './format.js';
 import { renderStage } from './home.js';
-import { playedSeconds } from './play-time.js';
-import { state } from './state.js';
+import { lastPlayed, playedSeconds } from './play-time.js';
+import { OWNER, state } from './state.js';
 
 export function getVisibleGames() {
-  return state.games.filter((g) => !g.hidden);
+  const games = state.games.filter((g) => !g.hidden);
+  // Vesper les trie pour le premier joueur ; les autres ont leur propre ordre
+  return state.profile.id === OWNER ? games : games.sort((a, b) => lastPlayed(b) - lastPlayed(a));
 }
 
 export function getHiddenGames() {
@@ -24,14 +26,15 @@ export const isEmulated = (game) => game.store_id.startsWith('emu-');
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, sensitivity: 'base' });
 const HOME_RECENT = 12;
 
-// Rangées de l'accueil : les derniers jeux puis tous ceux du PC, les favoris, et une rangée par console
+// Rangées de l'accueil : les derniers jeux puis tous ceux du PC, les favoris, les collections, et une rangée par console
 export function getHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
-  const recent = games.filter((g) => g.last_played_unix > 0).slice(0, HOME_RECENT);
+  const recent = games.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
   const others = games.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
   const rows = [
     { id: 'main', label: 'Récents et jeux PC', games: [...recent, ...others] },
-    { id: 'favorites', label: 'Favoris', games: games.filter((g) => isFavorite(g.id)) }
+    { id: 'favorites', label: 'Favoris', games: games.filter((g) => isFavorite(g.id)) },
+    ...state.collections.map((c) => ({ id: c.id, label: c.name, games: games.filter((g) => c.game_ids.includes(g.id)) }))
   ];
   const consoles = new Map();
   games.filter(isEmulated).forEach((g) => {

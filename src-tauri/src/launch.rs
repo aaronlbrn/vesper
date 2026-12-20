@@ -80,10 +80,43 @@ fn uncover(front: Option<isize>) -> bool {
         return false;
     }
     match front {
+        Some(front) if front != 0 && running_game::exclusive_fullscreen() => {
+            thread::spawn(move || go_behind_later(vesper, front));
+        }
         Some(front) if front != 0 => running_game::put_behind(vesper, front),
         _ => running_game::stop_covering(vesper),
     }
     true
+}
+
+/// Moving a window that covers the screen makes a game lose exclusive fullscreen, more than once out of two
+/// with Slime Rancher. Vesper is not seen meanwhile, and moves once the game has left that mode.
+fn go_behind_later(vesper: isize, front: isize) {
+    let mut left = LeftExclusive::default();
+    while !left.look(running_game::exclusive_fullscreen()) {
+        thread::sleep(EXCLUSIVE_POLL);
+    }
+    if COVER.load(Ordering::SeqCst) != 0 {
+        return; // Another launch is being hidden
+    }
+    if running_game::owns_front(vesper) {
+        running_game::stop_covering(vesper);
+    } else {
+        running_game::put_behind(vesper, front);
+    }
+}
+
+const EXCLUSIVE_POLL: Duration = Duration::from_millis(100);
+
+/// A game changing its resolution leaves exclusive fullscreen for an instant only.
+#[derive(Default)]
+struct LeftExclusive(u32);
+
+impl LeftExclusive {
+    fn look(&mut self, exclusive: bool) -> bool {
+        self.0 = if exclusive { 0 } else { self.0 + 1 };
+        self.0 >= 2
+    }
 }
 
 pub fn is_hiding_launchers() -> bool {
@@ -412,6 +445,7 @@ fn show(app: &AppHandle, window: isize) {
     }
     if let Some(vesper) = app.get_webview_window("tv") {
         if vesper.is_visible().unwrap_or(false) {
+            crate::logs::info("Vesper passe devant pour céder sa place au jeu");
             let _ = vesper.set_focus();
             thread::sleep(Duration::from_millis(60));
             running_game::put_in_front(window);
@@ -454,6 +488,13 @@ mod tests {
         let step = f.step(at(750), game);
         assert_eq!(step, Step::Wait);
         assert_eq!(gives_way_to(step, game, f.front_since.is_some()), Some(Some(GAME.handle)));
+    }
+
+    #[test]
+    fn a_change_of_resolution_is_not_the_end_of_fullscreen() {
+        let mut left = LeftExclusive::default();
+        let seen = [true, false, true, true, false, false].map(|exclusive| left.look(exclusive));
+        assert_eq!(seen, [false, false, false, false, false, true]);
     }
 
     #[test]

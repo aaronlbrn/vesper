@@ -17,7 +17,9 @@ import { closeSettings, openSettings } from './settings.js';
 import { getOutputItems, getSoundItems, loadSound } from './sound.js';
 import { hasTauri, state } from './state.js';
 import { minimizeToDesktop, toggleTvModeHardware } from './tv.js';
-import { updatesSummary } from './updates.js';
+import { toggleNight } from './night.js';
+import { openWho } from './players.js';
+import { isUpdating, updatesSummary } from './updates.js';
 
 const PS_ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.8 12 4l8.5 6.8"/><path d="M5.5 9.6V19a1.2 1.2 0 0 0 1.2 1.2h4v-5.2h2.6v5.2h4A1.2 1.2 0 0 0 18.5 19V9.6"/></svg>',
@@ -32,6 +34,7 @@ const PS_ICONS = {
   display: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>',
   pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 7.5h11a4 4 0 0 1 3.9 4.8l-.9 4.2a2.5 2.5 0 0 1-4.3 1.1L14.5 16h-5l-1.7 1.6a2.5 2.5 0 0 1-4.3-1.1l-.9-4.2A4 4 0 0 1 6.5 7.5z"/><path d="M8.5 10.5v3M7 12h3M15.5 11.2h.01M17.2 12.8h.01"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/></svg>',
+  night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.2v13.6a.9.9 0 0 0 1.4.75l10.6-6.8a.9.9 0 0 0 0-1.5L8.9 4.45a.9.9 0 0 0-1.4.75z"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg>'
 };
@@ -71,6 +74,7 @@ function getDockItems() {
     });
   }
 
+  const desktopOnly = Boolean(gp.desktop_only);
   items.push(
     {
       id: 'home',
@@ -79,22 +83,26 @@ function getDockItems() {
       icon: PS_ICONS.home,
       run: () => showScreen('home')
     },
-    isTv
-      ? {
-          id: 'tv',
-          label: 'Bureau',
-          sub: 'Rallumer les écrans',
-          icon: PS_ICONS.desk,
-          activeDot: true,
-          run: toggleTvModeHardware
-        }
-      : {
-          id: 'tv',
-          label: 'Télé',
-          sub: 'Image et son sur la télé',
-          icon: PS_ICONS.tv,
-          run: toggleTvModeHardware
-        },
+    ...(desktopOnly && !isTv
+      ? []
+      : [
+          isTv
+            ? {
+                id: 'tv',
+                label: 'Bureau',
+                sub: 'Rallumer les écrans',
+                icon: PS_ICONS.desk,
+                activeDot: true,
+                run: toggleTvModeHardware
+              }
+            : {
+                id: 'tv',
+                label: 'Télé',
+                sub: 'Image et son sur la télé',
+                icon: PS_ICONS.tv,
+                run: toggleTvModeHardware
+              }
+        ]),
     {
       id: 'sound',
       pageId: 'sound',
@@ -134,7 +142,7 @@ function getDockItems() {
   if (state.updates.length) {
     items.push({
       id: 'updates',
-      label: 'Téléchargements',
+      label: state.updates.some(isUpdating) ? 'Téléchargements' : 'Mises à jour',
       sub: updatesSummary(),
       icon: PS_ICONS.updates,
       badge: state.updates.length > 9 ? '9+' : String(state.updates.length),
@@ -142,7 +150,7 @@ function getDockItems() {
     });
   }
 
-  if (!resumeTitle) {
+  if (!resumeTitle && !desktopOnly) {
     items.push({
       id: 'image',
       label: 'Image',
@@ -164,6 +172,15 @@ function getDockItems() {
       battery: state.padBattery,
       keepOpen: true,
       run: () => showQuickPage('pad')
+    },
+    {
+      id: 'night',
+      label: 'Mode nuit',
+      sub: state.night ? 'Activé' : 'Volume réduit, menus muets',
+      icon: PS_ICONS.night,
+      activeDot: Boolean(state.night),
+      keepOpen: true,
+      run: toggleNight
     },
     {
       id: 'profile',
@@ -248,7 +265,7 @@ function getActivityCards() {
     const first = state.updates[0];
     cards.push({
       id: 'updates',
-      eyebrow: 'TÉLÉCHARGEMENTS',
+      eyebrow: state.updates.some(isUpdating) ? 'TÉLÉCHARGEMENTS' : 'MISES À JOUR',
       title: updatesSummary(),
       sub: first ? first.title : 'Voir la file',
       progress: first && first.progress != null ? Math.round(first.progress * 100) : null,
@@ -336,8 +353,21 @@ function getPadItems() {
       sub: 'Pour les fenêtres des boutiques',
       run: () => setPointer(!state.pointer)
     },
+    {
+      label: 'Éteindre la manette',
+      sub: 'Pour économiser la batterie. Bouton PS pour la rallumer',
+      run: turnPadOff
+    },
     { label: 'Réglages de la manette', sub: 'Boutons, sons, vibrations', run: () => openSettings('global', 'buttons') }
   ];
+}
+
+async function turnPadOff() {
+  try {
+    await invokeBackend('pad_turn_off');
+  } catch (err) {
+    showToast(String(err), true);
+  }
 }
 
 export const POINTER_HELP = 'Stick gauche : souris. Croix : clic. Stick droit : défiler. Bouton PS : revenir à Vesper.';
@@ -366,6 +396,9 @@ function getPowerItems(isTv) {
       onConfirm: () => runPowerAction(action)
     });
   return [
+    ...(state.players.length > 1
+      ? [{ label: 'Changer de joueur', sub: `${state.profile.name} joue en ce moment`, run: openWho }]
+      : []),
     {
       label: 'Mettre en veille',
       sub: 'Le PC se met en veille',
@@ -435,12 +468,19 @@ async function runPowerAction(action) {
   }
 }
 
-// Par-dessus le jeu, annuler ramène au menu et confirmer rend son fond à Vesper
+// Par-dessus le jeu ou le bureau, annuler ramène au menu et confirmer rend son fond à Vesper
 function confirmFromMenu(options) {
-  const { resumeTitle } = state.quickMenu;
+  const { resumeTitle, fromGame, fromDesktopOverlay } = state.quickMenu;
   openConfirmModal({
     ...options,
-    onCancel: state.overGame ? () => openQuickMenu(resumeTitle) : null,
+    onCancel: leadsToGame() || fromDesktopOverlay
+      ? () => {
+          openQuickMenu(resumeTitle);
+          state.quickMenu.fromGame = fromGame;
+          state.quickMenu.fromDesktopOverlay = fromDesktopOverlay;
+          renderQuickMenu();
+        }
+      : null,
     onConfirm: () => {
       setOverGame(false);
       return options.onConfirm();
@@ -498,6 +538,8 @@ export async function openQuickMenu(title = null) {
     dockIndex: 0,
     cardIndex: 0,
     resumeTitle: title,
+    fromGame: false,
+    fromDesktopOverlay: false,
     volume: null
   };
   renderQuickMenu();
@@ -522,7 +564,7 @@ export async function openQuickMenu(title = null) {
   });
   fill('game_screen_rate', (hz) => {
     showToast(
-      `Ce jeu a fait passer la télé à ${hz} Hz : choisissez « Fenêtré plein écran » dans ses réglages vidéo.`,
+      `Ce jeu a fait passer la télé à ${hz} Hz : vérifiez la fréquence dans ses réglages vidéo.`,
       true
     );
   });
@@ -547,7 +589,7 @@ export function closeQuickMenu() {
 
 function miniBatteryHtml(battery) {
   if (!battery) return '';
-  const low = !battery.charging && battery.percent <= 15;
+  const low = !battery.charging && battery.percent <= 20;
   return `<span class="quick-dock-bat ${low ? 'low' : ''} ${battery.charging ? 'charging' : ''}" aria-hidden="true"><i style="width:${battery.percent}%"></i></span>`;
 }
 
@@ -560,10 +602,10 @@ function statusPillHtml() {
     (clockEl && clockEl.textContent) ||
     `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const batHtml = bat
-    ? `<span class="quick-status-bat ${!bat.charging && bat.percent <= 15 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${bat.percent}%"></i></b><span>${escapeHtml(batteryText(bat))}</span></span>`
+    ? `<span class="quick-status-bat ${!bat.charging && bat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${bat.percent}%"></i></b><span>${escapeHtml(batteryText(bat))}</span></span>`
     : '';
   return `
-    <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${isTv ? 'Mode Télé' : 'Bureau'}</span>
+    <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${isTv ? 'Mode Télé' : 'Bureau'}${state.night ? ' · Nuit' : ''}</span>
     ${batHtml}
     <span class="quick-status-time mono">${escapeHtml(time)}</span>
   `;
@@ -767,7 +809,7 @@ export function renderQuickMenu() {
   else if (isMain && qm.zone === 'cards') hints.push('<span>Bas pour la barre</span>');
   document.getElementById('quickMenuHints').innerHTML = `${hints.join('')}${padHintsHtml([
     ['confirm', (current && current.confirmLabel) || 'Choisir'],
-    ['cancel', !isMain ? 'Retour' : state.overGame ? 'Retour au jeu' : 'Fermer']
+    ['cancel', !isMain ? 'Retour' : leadsToGame() ? 'Retour au jeu' : 'Fermer']
   ])}`;
 
   refreshGlyphs();
@@ -876,10 +918,20 @@ function runAndClose(item) {
   else setOverGame(false);
 }
 
-// Fermer le menu sans rien choisir : retour au jeu s'il est juste derrière
+// Menu ouvert depuis le jeu, même si celui-ci s'est réduit derrière (plein écran exclusif)
+function leadsToGame() {
+  const { fromGame, resumeTitle, fromDesktopOverlay } = state.quickMenu;
+  if (fromDesktopOverlay) return Boolean(fromGame && resumeTitle);
+  return state.overGame || Boolean(fromGame && resumeTitle);
+}
+
+// Fermer le menu sans rien choisir : retour au bureau ou au jeu si on en vient
 function dismissQuickMenu() {
+  const desktopOverlay = Boolean(state.quickMenu.fromDesktopOverlay);
+  const resume = leadsToGame();
   closeQuickMenu();
-  if (state.overGame) keepOverGameUntil(resumeGame());
+  if (desktopOverlay) keepOverGameUntil(dismissDesktopOverlay());
+  else if (resume) keepOverGameUntil(resumeGame());
 }
 
 export function handleQuickMenuClick(e) {
@@ -939,10 +991,11 @@ export function handleQuickMenuClick(e) {
   }
 }
 
-// Bouton PS : ouvre le Centre de contrôle, ou le referme en rendant la main au jeu en cours
+// Bouton PS : ouvre le Centre de contrôle, ou le referme en rendant la main au jeu / bureau
 export function toggleQuickMenu(title = null) {
   if (state.quickMenu.open) {
-    const resume = !state.overGame && Boolean(state.quickMenu.resumeTitle);
+    const desktopOverlay = Boolean(state.quickMenu.fromDesktopOverlay);
+    const resume = !desktopOverlay && !leadsToGame() && Boolean(state.quickMenu.resumeTitle);
     dismissQuickMenu();
     if (resume) resumeGame();
     return;
@@ -960,16 +1013,34 @@ export function toggleQuickMenu(title = null) {
   openQuickMenu(title);
 }
 
-// Bouton PS pendant un jeu. Vesper n'est pas encore à l'écran : il attend que la page soit prête
+// Bouton PS pendant un jeu ou depuis le Bureau. Vesper n'est pas encore à l'écran : il attend que la page soit prête
 export function openMenuFromGame(payload) {
-  const { title = null, over_game: overGame = false } = payload || {};
+  const { title = null, over_game: overGame = false, desktop_overlay: desktopOverlay = false } = payload || {};
   closeLaunchScreen();
+  if (state.quickMenu.open) state.quickMenu.resumeTitle = title;
+  else toggleQuickMenu(title);
   if (state.quickMenu.open) {
-    state.quickMenu.resumeTitle = title;
+    state.quickMenu.fromGame = Boolean(title);
+    state.quickMenu.fromDesktopOverlay = Boolean(desktopOverlay);
     renderQuickMenu();
-  } else toggleQuickMenu(title);
+  }
   // Une autre fenêtre de Vesper attend une réponse : elle garde son fond
   setOverGame(overGame && state.quickMenu.open);
+}
+
+// Le menu flottant du Bureau a été fermé par perte de focus (clic sur un autre écran / Alt+Tab)
+export function closeDesktopOverlayFromBackend() {
+  if (state.quickMenu.open && state.quickMenu.fromDesktopOverlay) {
+    closeQuickMenu();
+  }
+  if (state.overGame) setOverGame(false);
+}
+
+async function dismissDesktopOverlay() {
+  if (!hasTauri) return;
+  try {
+    await invokeBackend('dismiss_desktop_overlay');
+  } catch (_) {}
 }
 
 async function resumeGame() {

@@ -14,7 +14,8 @@ import {
   isFavorite
 } from './games.js';
 import { getHeaderButtons, renderHeader } from './header.js';
-import { activatePrimaryAction } from './launch.js';
+import { closeHomeDetails, confirmHomeDetails, moveInHomeDetails, openHomeDetails, renderHomeDetails } from './home-details.js';
+import { activatePrimaryAction, isRunning } from './launch.js';
 import { openAddGame } from './library.js';
 import { nextCardIndex } from './navigation.js';
 import { playedSeconds } from './play-time.js';
@@ -137,7 +138,7 @@ export function openSearch() {
 let shownChoice = { view: '', index: 0, id: null };
 
 function keepChoice(items) {
-  const view = [state.screen, state.homeRowId, state.activeFilter, state.searchQuery, state.librarySort].join('|');
+  const view = [state.profile.id, state.screen, state.homeRowId, state.activeFilter, state.searchQuery, state.librarySort].join('|');
   const { index, id } = shownChoice;
   if (view === shownChoice.view && index === state.selectedIndex && id) {
     const now = items.findIndex((item) => item.game.id === id);
@@ -155,31 +156,35 @@ const isMovingFast = () => lastMove - previousMove < 200 && performance.now() - 
 function renderRowNames() {
   const rows = state.screen === 'home' ? getHomeRows() : [];
   const index = homeRowIndex(rows);
-  const row = rows[index];
-  document.getElementById('rowName').hidden = !row;
-  if (row) {
-    document.getElementById('rowTitle').textContent = row.label;
-    document.getElementById('rowCount').textContent = `${state.selectedIndex + 1} / ${row.games.length}`;
+  document.getElementById('rowName').hidden = !rows.length;
+  const tabs = document.getElementById('rowTabs');
+  const html = rows
+    .map(
+      (row, i) =>
+        `<button type="button" class="row-tab ${i === index ? 'active' : ''}" role="tab" aria-selected="${i === index}" data-home-row="${escapeHtml(row.id)}">${escapeHtml(row.label)}</button>`
+    )
+    .join('');
+  if (tabs.dataset.shown !== html) {
+    tabs.dataset.shown = html;
+    tabs.innerHTML = html;
   }
-  const next = rows[index + 1];
-  const peek = document.getElementById('nextRow');
-  peek.hidden = !next;
-  if (!next) return;
-  const covers = next.games.slice(0, 10).map((g) => g.cover_data_url);
-  const shown = [next.id, ...covers].join('|');
-  if (peek.dataset.shown === shown) return;
-  peek.dataset.shown = shown;
-  peek.innerHTML = `<span class="next-row-name">${escapeHtml(next.label)}</span><span class="next-row-cards">${covers
-    .map((src) => (src ? `<img src="${escapeHtml(src)}" alt="" />` : '<i></i>'))
-    .join('')}</span>`;
+  const active = tabs.querySelector('.active');
+  if (active) tabs.scrollLeft = active.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
 }
 
-// Haut / bas à l'accueil. Chaque rangée se souvient de son jeu
+export function chooseHomeRow(id) {
+  const rows = getHomeRows();
+  const delta = rows.findIndex((r) => r.id === id) - homeRowIndex(rows);
+  if (delta) changeHomeRow(delta);
+}
+
+// L2 / R2 à l'accueil. Chaque rangée se souvient de son jeu
 export function changeHomeRow(delta) {
   const rows = getHomeRows();
   const index = homeRowIndex(rows);
   const next = rows[index + delta];
   if (!next) return false;
+  state.zone = 'cards';
   state.rowIndexes[rows[index].id] = state.selectedIndex;
   state.homeRowId = next.id;
   state.selectedIndex = state.rowIndexes[next.id] || 0;
@@ -187,7 +192,7 @@ export function changeHomeRow(delta) {
   if (!isMovingFast()) {
     document
       .getElementById('gameRail')
-      .animate([{ transform: `translateY(${delta * 4}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }], {
+      .animate([{ transform: `translateX(${Math.sign(delta) * 6}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }], {
         duration: 220,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
       });
@@ -213,6 +218,7 @@ export function renderStage() {
     clearTimeout(backdropTimer);
     swapBackdrop(null);
     renderedCards = null;
+    renderHomeDetails();
     renderEmptyLibrary(rail);
     return;
   }
@@ -286,7 +292,11 @@ function renderHero(current) {
   store.textContent = current.game.store_name;
   document.getElementById('heroOverrideTag').hidden = !effectivePresetForGame(current.game.id).hasCustom;
   const starting = state.launching && state.launching.id === current.game.id;
-  document.getElementById('btnPlayLabel').textContent = starting ? 'Démarrage…' : 'Jouer';
+  document.getElementById('btnPlayLabel').textContent = starting
+    ? 'Démarrage…'
+    : isRunning(current.game)
+      ? 'Reprendre'
+      : 'Jouer';
   document.getElementById('btnPlay').classList.toggle('starting', Boolean(starting));
   const favBtn = document.getElementById('btnGameFavorite');
   if (favBtn) {
@@ -301,6 +311,7 @@ function renderHero(current) {
   document.getElementById('btnGameOptions').style.display = '';
   renderHeroDetails();
   renderHeroUpdate();
+  renderHomeDetails();
 }
 
 export function renderHeroDetails() {
@@ -400,16 +411,20 @@ export function moveSelection(direction) {
     return;
   }
 
+  if (state.zone === 'details') {
+    moveInHomeDetails(direction);
+    return;
+  }
+
   const count = getVisibleItems().length;
   const library = state.screen === 'library';
   const columns = library
     ? getComputedStyle(document.getElementById('gameRail')).gridTemplateColumns.split(' ').length
     : 1;
   if (!library && direction === 'down') {
-    changeHomeRow(1);
+    openHomeDetails();
     return;
   }
-  if (!library && direction === 'up' && changeHomeRow(-1)) return;
   // Au-dessus des jaquettes : l'en-tête, sur l'écran actuel
   if (direction === 'up' && (!library || !count || state.selectedIndex < columns)) {
     state.zone = 'header';
@@ -426,18 +441,19 @@ export function moveSelection(direction) {
   renderStage();
 }
 
-// L2 / R2 : une page de jaquettes à la fois
+// L2 / R2 : une page de jaquettes dans la bibliothèque, une rangée à l'accueil
 export function movePage(delta) {
+  if (state.screen === 'home') {
+    changeHomeRow(delta);
+    return;
+  }
   const count = getVisibleItems().length;
   if (!count) return;
   state.zone = 'cards';
   const rail = document.getElementById('gameRail');
-  let step = 6;
-  if (state.screen === 'library') {
-    const columns = getComputedStyle(rail).gridTemplateColumns.split(' ').length;
-    const card = rail.querySelector('.poster').getBoundingClientRect().height;
-    step = columns * Math.max(1, Math.floor(rail.clientHeight / card));
-  }
+  const columns = getComputedStyle(rail).gridTemplateColumns.split(' ').length;
+  const card = rail.querySelector('.poster').getBoundingClientRect().height;
+  const step = columns * Math.max(1, Math.floor(rail.clientHeight / card));
   state.selectedIndex = Math.max(0, Math.min(count - 1, state.selectedIndex + delta * step));
   renderStage();
 }
@@ -449,6 +465,10 @@ export function confirmFocus() {
     if (btn && !btn.disabled) btn.click();
     return;
   }
+  if (state.zone === 'details') {
+    confirmHomeDetails();
+    return;
+  }
   activatePrimaryAction();
 }
 
@@ -457,7 +477,8 @@ export function goBack() {
   if (state.zone === 'header') {
     state.zone = 'cards';
     renderHeader();
-  } else if (state.searchQuery) clearSearch();
+  } else if (state.zone === 'details') closeHomeDetails();
+  else if (state.searchQuery) clearSearch();
   else if (state.screen === 'library') showScreen('home');
   else openQuickMenu();
 }

@@ -1,6 +1,13 @@
 //! Gives the desk back when the TV disappears (unplugged, or a TV that cuts the link when turned off).
+//! A crash of the graphics driver also makes every screen disappear for a moment: the TV is then waited
+//! for.
+//! Windows only knows the desk layout, and may go back to it by itself, e.g. around a game in exclusive
+//! fullscreen: the TV is then connected but dark, and is lit again.
 
-use crate::{emit_tv_error, restore_desktop_internal, switcher, AppState};
+use crate::switcher::{self, TvSight};
+use crate::{
+    emit_tv_error, launch, logs, play, relight_tv, restore_desktop_internal, running_game, AppState,
+};
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,10 +21,33 @@ const LONG_PATIENCE: Duration = Duration::from_secs(40);
 /// A longer gap between two ticks means the PC was asleep.
 const SLEEP_GAP: Duration = Duration::from_secs(20);
 
+/// Loading a game in fullscreen may cut the link for longer; leaving the TV would send the game to the desk.
+const PLAYING_PATIENCE: Duration = Duration::from_secs(20);
+/// Insisting more would prevent leaving the TV from the settings of Windows.
+const MAX_RELIGHTS: usize = 2;
+const RELIGHT_WINDOW: Duration = Duration::from_secs(60);
+/// Once the graphics driver restarted, Windows still moves the screens around for a few seconds.
+const SETTLE: Duration = Duration::from_secs(6);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Nothing,
+    /// The TV has been missing for too long
+    GiveUp,
+    /// The graphics driver crashed, and the TV is back by itself
+    Recovered,
+    /// Windows left the TV connected but dark
+    Relight,
+}
+
 struct Presence {
     missing_since: Option<Instant>,
     patience: Duration,
     last_tick: Option<Instant>,
+    /// Crash of the graphics driver from which the screens have not recovered yet
+    reset_at: Option<Instant>,
+    was_dark: bool,
+    relights: Vec<Instant>,
 }
 
 impl Presence {
@@ -26,44 +56,198 @@ impl Presence {
             missing_since: None,
             patience: PATIENCE,
             last_tick: None,
+            reset_at: None,
+            was_dark: false,
+            relights: Vec::new(),
         }
     }
 
-    /// Returns true when the TV has been missing for too long.
-    fn tick(&mut self, now: Instant, present: bool) -> bool {
+    fn tick(&mut self, now: Instant, tv: TvSight, gpu_reset: bool, playing: bool) -> Verdict {
+        let still_dark = std::mem::replace(&mut self.was_dark, tv == TvSight::Dark) && self.was_dark;
         let slept = self.last_tick.is_some_and(|t| now - t >= SLEEP_GAP);
         self.last_tick = Some(now);
-        if slept {
+        if slept || gpu_reset {
             self.missing_since = None;
             self.patience = LONG_PATIENCE;
         }
-        if present {
+        if gpu_reset {
+            self.reset_at = Some(now);
+        }
+        let settled = self.reset_at.is_some_and(|t| now - t >= SETTLE);
+        if tv == TvSight::On {
             self.missing_since = None;
-            if !slept {
+            if settled {
+                self.reset_at = None;
+                self.patience = PATIENCE;
+                return Verdict::Recovered;
+            }
+            if !slept && self.reset_at.is_none() {
                 self.patience = PATIENCE;
             }
-            return false;
+            return Verdict::Nothing;
+        }
+        self.relights.retain(|t| now - *t < RELIGHT_WINDOW);
+        if still_dark
+            && (settled || self.reset_at.is_none())
+            && self.relights.len() < MAX_RELIGHTS
+        {
+            self.relights.push(now);
+            self.was_dark = false;
+            // The crash is told once the picture is back
+            self.reset_at = self.reset_at.map(|_| now);
+            self.missing_since = Some(now);
+            self.patience = PATIENCE;
+            return Verdict::Relight;
         }
         let since = *self.missing_since.get_or_insert(now);
-        if now - since < self.patience {
-            return false;
+        let patience = if playing {
+            self.patience.max(PLAYING_PATIENCE)
+        } else {
+            self.patience
+        };
+        if now - since < patience {
+            return Verdict::Nothing;
         }
         self.missing_since = Some(now);
         self.patience = LONG_PATIENCE;
-        true
+        self.reset_at = None;
+        Verdict::GiveUp
     }
 }
 
+/// Writes down what comes in front of a game on the TV: it makes a game leave exclusive fullscreen.
+fn note_what_takes_the_focus(app: AppHandle) {
+    thread::spawn(move || {
+        let mut last = 0;
+        loop {
+            thread::sleep(Duration::from_millis(250));
+            if !app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) || !play::is_playing() {
+                last = 0;
+                continue;
+            }
+            let pid = running_game::front_pid();
+            if pid != 0 && pid != last {
+                last = pid;
+                let name = running_game::process_path(pid).map(|path| launch::stem(&path));
+                logs::info(format!("Au premier plan : {}", name.as_deref().unwrap_or("programme protégé")));
+            }
+        }
+    });
+}
+
+/// A game in exclusive fullscreen may lower the resolution of the TV: Windows shrinks Vesper with it, and
+/// does not enlarge it when the resolution comes back.
+fn keep_vesper_full(app: AppHandle) {
+    thread::spawn(move || {
+        let mut was_small = false;
+        loop {
+            thread::sleep(Duration::from_millis(250));
+            let state = app.state::<AppState>();
+            let vesper = (state.tv_mode_active.load(Ordering::SeqCst)
+                && !state.transition_in_progress.load(Ordering::SeqCst))
+            .then(|| app.get_webview_window("tv").and_then(|w| w.hwnd().ok()))
+            .flatten()
+            .map(|hwnd| hwnd.0 as isize);
+            // Never while the game has the screen for itself: it would lose it
+            let small = vesper.filter(|v| {
+                running_game::is_too_small(*v) && !running_game::exclusive_fullscreen()
+            });
+            // Seen twice: the resolution may still be changing
+            if let Some(vesper) = small.filter(|_| was_small) {
+                running_game::fill_screen(vesper);
+                logs::info("Vesper remis à la taille de la télé");
+            }
+            was_small = small.is_some();
+        }
+    });
+}
+
+/// How long a game keeps the same window before it is made to fill the TV: it may be about to do it itself.
+const WINDOW_SETTLED: Duration = Duration::from_secs(3);
+
+/// A game left in a window on the desk fills the TV, as on a console. Once for each window: the user, or the
+/// game, may want it otherwise afterwards.
+fn keep_games_full(app: AppHandle) {
+    thread::spawn(move || {
+        let mut seen: Option<(isize, [i32; 4], Instant)> = None;
+        let mut done = 0;
+        loop {
+            thread::sleep(Duration::from_millis(500));
+            let state = app.state::<AppState>();
+            if !state.tv_mode_active.load(Ordering::SeqCst)
+                || state.transition_in_progress.load(Ordering::SeqCst)
+            {
+                seen = None;
+                continue;
+            }
+            let front = running_game::front_window();
+            let place = Some(front)
+                .filter(|front| *front != done && !running_game::exclusive_fullscreen())
+                .and_then(running_game::framed_window)
+                .filter(|_| front_is_the_game(&state));
+            let Some(place) = place else {
+                seen = None;
+                continue;
+            };
+            match seen {
+                Some((window, at, since)) if window == front && at == place => {
+                    if since.elapsed() >= WINDOW_SETTLED {
+                        done = front;
+                        seen = None;
+                        running_game::remove_frame(front);
+                        running_game::fill_screen(front);
+                        logs::info(if running_game::covers_screen(front) {
+                            "Jeu en fenêtre : agrandi à toute la télé"
+                        } else {
+                            "Jeu en fenêtre : il refuse d’être agrandi"
+                        });
+                    }
+                }
+                _ => seen = Some((front, place, Instant::now())),
+            }
+        }
+    });
+}
+
+/// Emulators and shared folders are followed by their file: their windows have menus, and are left alone.
+fn front_is_the_game(state: &AppState) -> bool {
+    let Some(target @ switcher::WatchTarget::Folder(_)) = state.watchdog.running_target() else {
+        return false;
+    };
+    running_game::process_path(running_game::front_pid()).is_some_and(|path| {
+        switcher::process_path_matches_target(&path, &target)
+            && !crate::launch::accepts_pointer(&path)
+            && !switcher::is_companion_process(&path)
+    })
+}
+
 pub fn start(app: AppHandle) {
+    keep_vesper_full(app.clone());
+    keep_games_full(app.clone());
+    note_what_takes_the_focus(app.clone());
     thread::spawn(move || {
         let mut presence = Presence::new();
+        let mut witness = gpu::Witness::default();
+        let mut last_sight = TvSight::On;
         loop {
             thread::sleep(TICK);
             let state = app.state::<AppState>();
-            let watching = state.tv_mode_active.load(Ordering::SeqCst)
-                && !state.transition_in_progress.load(Ordering::SeqCst);
+            let on_tv = state.tv_mode_active.load(Ordering::SeqCst);
+            let watching = on_tv && !state.transition_in_progress.load(Ordering::SeqCst);
             let in_stream = state.stream_mode_active.load(Ordering::SeqCst);
-            let present = !watching || {
+            let gpu_reset = if on_tv {
+                witness.saw_reset()
+            } else {
+                witness = gpu::Witness::default();
+                presence.reset_at = None;
+                false
+            };
+            if gpu_reset {
+                logs::error("Carte graphique : le pilote a planté et a été relancé par Windows");
+            }
+            let tv = if !watching {
+                TvSight::On
+            } else {
                 let profile = match state.persisted.lock() {
                     Ok(persisted) => persisted.global_profile.clone(),
                     Err(_) => continue,
@@ -71,30 +255,116 @@ pub fn start(app: AppHandle) {
                 if in_stream {
                     profile
                         .for_stream()
-                        .map(|p| switcher::tv_is_on(&p))
-                        .unwrap_or(false)
+                        .map_or(TvSight::Gone, |p| switcher::tv_sight(&p))
                 } else {
-                    switcher::tv_is_on(&profile)
+                    switcher::tv_sight(&profile)
                 }
             };
-            if presence.tick(Instant::now(), present)
-                && restore_desktop_internal(&app, false).is_ok()
-            {
-                emit_tv_error(
-                    &app,
-                    if in_stream {
-                        "Écran virtuel déconnecté : retour au Bureau."
-                    } else {
-                        "Télé éteinte ou débranchée : retour au Bureau."
-                    },
-                );
+            if tv != last_sight {
+                last_sight = tv;
+                logs::info(match tv {
+                    TvSight::On => "Télé : affichée",
+                    TvSight::Dark => "Télé : branchée, mais Windows n’affiche plus rien dessus",
+                    TvSight::Gone => "Télé : plus détectée par Windows",
+                });
+            }
+            match presence.tick(Instant::now(), tv, gpu_reset, play::is_playing()) {
+                Verdict::Nothing => {}
+                Verdict::Recovered => emit_tv_error(&app, GPU_CRASHED),
+                // The virtual screen of a stream has its own way of being lit: it is only waited for
+                Verdict::Relight if in_stream => {}
+                Verdict::Relight => {
+                    if let Err(err) = relight_tv(&app) {
+                        logs::error(format!("Télé non rallumée : {err}"));
+                    }
+                }
+                Verdict::GiveUp => {
+                    if restore_desktop_internal(&app, false).is_ok() {
+                        emit_tv_error(
+                            &app,
+                            if in_stream {
+                                "Écran virtuel déconnecté : retour au Bureau."
+                            } else {
+                                "Télé éteinte ou débranchée : retour au Bureau."
+                            },
+                        );
+                    }
+                }
             }
         }
     });
 }
 
+const GPU_CRASHED: &str =
+    "Le pilote de la carte graphique a planté et Windows l’a relancé : le jeu a pu se fermer.";
+
+#[cfg(windows)]
+mod gpu {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11CreateDevice, ID3D11Device, D3D11_SDK_VERSION,
+    };
+
+    /// Draws nothing: Windows invalidates every Direct3D device when the graphics driver restarts.
+    #[derive(Default)]
+    pub struct Witness(Option<ID3D11Device>);
+
+    impl Witness {
+        /// Did the driver restart since the last look?
+        pub fn saw_reset(&mut self) -> bool {
+            let Some(device) = &self.0 else {
+                self.0 = create();
+                return false;
+            };
+            let lost = unsafe { device.GetDeviceRemovedReason() }.is_err();
+            if lost {
+                self.0 = None;
+            }
+            lost
+        }
+
+        #[cfg(test)]
+        pub fn is_watching(&self) -> bool {
+            self.0.is_some()
+        }
+    }
+
+    fn create() -> Option<ID3D11Device> {
+        let mut device = None;
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                Default::default(),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+        .ok()?;
+        device
+    }
+}
+
+#[cfg(not(windows))]
+mod gpu {
+    #[derive(Default)]
+    pub struct Witness;
+
+    impl Witness {
+        pub fn saw_reset(&mut self) -> bool {
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::TvSight::{Dark, Gone, On};
     use super::*;
 
     fn secs(s: u64) -> Duration {
@@ -105,25 +375,102 @@ mod tests {
     fn short_cuts_are_ignored_and_long_ones_are_not() {
         let t = Instant::now();
         let mut p = Presence::new();
-        assert!(!p.tick(t, true));
-        assert!(!p.tick(t + secs(2), false));
-        assert!(!p.tick(t + secs(8), false));
-        assert!(!p.tick(t + secs(10), true), "the picture came back");
-        assert!(!p.tick(t + secs(12), false));
-        assert!(!p.tick(t + secs(20), false));
-        assert!(p.tick(t + secs(22), false));
-        assert!(!p.tick(t + secs(24), false), "not again at once");
+        let mut gives_up = |s, tv| p.tick(t + secs(s), tv, false, false) == Verdict::GiveUp;
+        assert!(!gives_up(0, On));
+        assert!(!gives_up(2, Gone));
+        assert!(!gives_up(8, Gone));
+        assert!(!gives_up(10, On), "the picture came back");
+        assert!(!gives_up(12, Gone));
+        assert!(!gives_up(20, Gone));
+        assert!(gives_up(22, Gone));
+        assert!(!gives_up(24, Gone), "not again at once");
     }
 
     #[test]
     fn the_tv_gets_more_time_after_the_pc_slept() {
         let t = Instant::now();
         let mut p = Presence::new();
-        p.tick(t, true);
+        p.tick(t, On, false, false);
         let wake = t + secs(3600);
-        assert!(!p.tick(wake, false));
-        assert!(!p.tick(wake + secs(15), false));
-        assert!(!p.tick(wake + secs(30), false));
-        assert!(p.tick(wake + secs(42), false));
+        assert_eq!(p.tick(wake, Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(wake + secs(15), Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(wake + secs(30), Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(wake + secs(42), Gone, false, false), Verdict::GiveUp);
+    }
+
+    /// 20 December 2026: the screens left 4 s before the driver had restarted, and the desk came back
+    /// at the 10th second.
+    #[test]
+    fn a_crash_of_the_graphics_driver_is_not_a_tv_turned_off() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        p.tick(t, On, false, false);
+        assert_eq!(p.tick(t + secs(2), Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(4), Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(6), Gone, true, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(12), Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(14), Dark, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(16), Dark, false, false), Verdict::Relight);
+        assert_eq!(p.tick(t + secs(18), On, false, false), Verdict::Nothing, "said once");
+    }
+
+    /// 20 December 2026, second try: Windows put Fortnite on the desk screens without any crash.
+    #[test]
+    fn a_tv_left_by_windows_is_lit_again_but_not_forever() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        let mut tick = |s, tv| p.tick(t + secs(s), tv, false, true);
+        assert_eq!(tick(0, On), Verdict::Nothing);
+        assert_eq!(tick(2, Dark), Verdict::Nothing, "a change in progress");
+        assert_eq!(tick(4, Dark), Verdict::Relight);
+        assert_eq!(tick(6, On), Verdict::Nothing);
+        assert_eq!(tick(8, Dark), Verdict::Nothing);
+        assert_eq!(tick(10, Dark), Verdict::Relight);
+        for s in (12..30).step_by(2) {
+            assert_eq!(tick(s, Dark), Verdict::Nothing);
+        }
+        assert_eq!(tick(30, Dark), Verdict::GiveUp, "the desk is really wanted");
+    }
+
+    #[test]
+    fn a_running_game_gives_the_tv_more_time() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        assert_eq!(p.tick(t, Gone, false, true), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(18), Gone, false, true), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(20), Gone, false, true), Verdict::GiveUp);
+    }
+
+    #[test]
+    fn a_tv_back_by_itself_after_a_crash_is_left_alone() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        assert_eq!(p.tick(t, On, true, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(2), Dark, false, false), Verdict::Nothing, "screens still moving");
+        assert_eq!(p.tick(t + secs(6), On, false, false), Verdict::Recovered);
+        assert_eq!(p.tick(t + secs(8), On, false, false), Verdict::Nothing);
+    }
+
+    #[test]
+    fn a_tv_that_never_returns_after_a_crash_gives_the_desk_back() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        p.tick(t, Gone, true, false);
+        for s in (2..40).step_by(2) {
+            assert_eq!(p.tick(t + secs(s), Gone, false, false), Verdict::Nothing);
+        }
+        assert_eq!(p.tick(t + secs(40), Gone, false, false), Verdict::GiveUp);
+    }
+
+    /// Needs a graphics card: `cargo test -- --ignored a_healthy_driver`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn a_healthy_driver_is_not_reported_as_crashed() {
+        let mut witness = gpu::Witness::default();
+        for _ in 0..3 {
+            assert!(!witness.saw_reset());
+            assert!(witness.is_watching());
+        }
     }
 }

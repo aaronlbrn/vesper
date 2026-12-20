@@ -845,6 +845,7 @@ struct DiscoveredGameFile {
     title_id: Option<String>,
     size_bytes: u64,
     folder_order: usize,
+    fulldex_exe: Option<String>,
 }
 
 /// Checks if a file path is `.../PS3_GAME/USRDIR/EBOOT.BIN`.
@@ -1548,6 +1549,7 @@ fn collect_games_in_dir(
             title_id,
             size_bytes: *size_bytes,
             folder_order,
+            fulldex_exe: None,
         });
     }
 
@@ -2051,7 +2053,8 @@ fn dedup_title_key(title: &str) -> String {
 }
 
 /// Scores two duplicate candidates so the cleanest copy wins deterministically.
-fn candidate_quality_score(c: &DiscoveredGameFile) -> (u8, u8, u8, u64) {
+fn candidate_quality_score(c: &DiscoveredGameFile) -> (u8, u8, u8, u8, u64) {
+    let in_fulldex = u8::from(c.fulldex_exe.is_some());
     let name_lower = c
         .path
         .file_name()
@@ -2073,7 +2076,7 @@ fn candidate_quality_score(c: &DiscoveredGameFile) -> (u8, u8, u8, u64) {
     let has_mixed_case = u8::from(
         c.title.chars().any(|ch| ch.is_uppercase()) && c.title.chars().any(|ch| ch.is_lowercase()),
     );
-    (not_trimmed, format_pref, has_mixed_case, c.size_bytes)
+    (in_fulldex, not_trimmed, format_pref, has_mixed_case, c.size_bytes)
 }
 
 /// Deduplicates games by Switch Title ID (for unmodified base games) and by `(system, title)`.
@@ -2147,6 +2150,54 @@ fn stable_game_id(system: &str, game_path: &Path) -> String {
     format!("emu:{system}:{hash:016x}")
 }
 
+/// Finds a sibling Pokémon FullDex executable for a directory inside a FullDex installation
+/// (e.g. `<fulldex>`, `<fulldex>/roms`, or `<fulldex>/roms/GBA`).
+fn sibling_fulldex_for_dir(
+    dir: &Path,
+    cache: &mut HashMap<PathBuf, Option<(String, &'static [&'static str])>>,
+) -> Option<(String, &'static [&'static str])> {
+    if let Some(cached) = cache.get(dir) {
+        return cached.clone();
+    }
+
+    let mut result = None;
+    let mut current = dir;
+    for _ in 0..3 {
+        if let Some(found) = find_fulldex_exe_in_dir(current) {
+            result = Some(found);
+            break;
+        }
+        let Some(parent) = current.parent() else {
+            break;
+        };
+        current = parent;
+    }
+
+    cache.insert(dir.to_path_buf(), result.clone());
+    result
+}
+
+fn find_fulldex_exe_in_dir(dir: &Path) -> Option<(String, &'static [&'static str])> {
+    let entries = fs::read_dir(dir).ok()?;
+    let mut matches: Vec<(String, &'static [&'static str])> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let path_str = entry.path().to_string_lossy().to_string();
+        if let Some(m) = match_emulator_exe(&path_str) {
+            if m.kind == EmulatorKind::Fulldex {
+                matches.push((path_str, m.systems));
+            }
+        }
+    }
+    matches.sort_by(|a, b| a.0.cmp(&b.0));
+    matches.into_iter().next()
+}
+
 /// Scans configured folders and returns playable games for systems with an existing emulator.
 pub fn scan_games(settings: &EmulationSettings) -> Vec<DetectedGame> {
     let mut active_emulators: HashMap<&'static str, String> = HashMap::new();
@@ -2163,13 +2214,15 @@ pub fn scan_games(settings: &EmulationSettings) -> Vec<DetectedGame> {
         }
     }
 
-    if active_emulators.is_empty() || settings.folders.is_empty() {
+    if settings.folders.is_empty() {
         return Vec::new();
     }
 
-    let allowed_systems: HashSet<&str> = active_emulators.keys().copied().collect();
+    let base_allowed_systems: HashSet<&str> = active_emulators.keys().copied().collect();
     let mut discovered: Vec<DiscoveredGameFile> = Vec::new();
     let mut visited_dirs: HashSet<String> = HashSet::new();
+    let mut fulldex_cache: HashMap<PathBuf, Option<(String, &'static [&'static str])>> =
+        HashMap::new();
 
     for (folder_order, folder_str) in settings.folders.iter().enumerate() {
         let trimmed = folder_str.trim();
@@ -2223,12 +2276,24 @@ pub fn scan_games(settings: &EmulationSettings) -> Vec<DetectedGame> {
                 }
             }
 
-            discovered.extend(collect_games_in_dir(
-                &dir,
-                &dir_files,
-                Some(&allowed_systems),
-                folder_order,
-            ));
+            let fulldex = sibling_fulldex_for_dir(&dir, &mut fulldex_cache);
+            let mut dir_discovered = if let Some((_, fulldex_systems)) = fulldex {
+                let mut allowed = base_allowed_systems.clone();
+                allowed.extend(fulldex_systems.iter().copied());
+                collect_games_in_dir(&dir, &dir_files, Some(&allowed), folder_order)
+            } else if base_allowed_systems.is_empty() {
+                Vec::new()
+            } else {
+                collect_games_in_dir(&dir, &dir_files, Some(&base_allowed_systems), folder_order)
+            };
+            if let Some((ref fulldex_exe, fulldex_systems)) = fulldex {
+                for item in &mut dir_discovered {
+                    if fulldex_systems.contains(&item.system) {
+                        item.fulldex_exe = Some(fulldex_exe.clone());
+                    }
+                }
+            }
+            discovered.extend(dir_discovered);
         }
     }
 
@@ -2241,6 +2306,7 @@ pub fn scan_games(settings: &EmulationSettings) -> Vec<DetectedGame> {
                 .per_game
                 .get(&id)
                 .filter(|path| Path::new(path.as_str()).is_file())
+                .or(item.fulldex_exe.as_ref())
                 .or_else(|| active_emulators.get(item.system))?;
             let display_name = system_display_name(item.system)?;
             let game_path_str = item.path.to_string_lossy().to_string();
@@ -3254,5 +3320,106 @@ mod tests {
             println!("  [{}] {} | {} | {:?}", g.store_id, g.title, g.id, g.launch_target);
         }
         println!("Counts per console: {by_store:?}");
+    }
+
+    #[test]
+    fn fulldex_roms_launch_with_sibling_fulldex_even_when_ds_emulator_is_desmume() {
+        let tmp = TempDir::new("fulldex_launch");
+        let desmume = tmp.write(r"Emulateurs\DeSmuME\DeSmuME_0.9.13_x64.exe", b"mz");
+        let fulldex = tmp.write(
+            r"Emulateurs\Pokémon-Widescreen\pokemon-ds-wide\Pokemon Fulldex.exe",
+            b"mz",
+        );
+        let fulldex_rom = tmp.write(
+            r"Emulateurs\Pokémon-Widescreen\pokemon-ds-wide\roms\Pokemon - Version Blanche 2 (France).nds",
+            b"rom",
+        );
+        // Duplicate of the same Pokémon ROM in a generic DS folder + a non-Pokémon DS game.
+        tmp.write(r"DS\Pokemon - Version Blanche 2 (France).nds", b"rom");
+        let mario_rom = tmp.write(r"DS\Mario Kart DS.nds", b"rom");
+
+        let mut emulators = BTreeMap::new();
+        emulators.insert("ds".to_string(), desmume.to_string_lossy().to_string());
+
+        let settings = EmulationSettings {
+            emulators,
+            folders: vec![
+                tmp.path.join("DS").to_string_lossy().to_string(),
+                tmp.path
+                    .join(r"Emulateurs\Pokémon-Widescreen\pokemon-ds-wide")
+                    .to_string_lossy()
+                    .to_string(),
+            ],
+            per_game: BTreeMap::new(),
+        };
+
+        let games = scan_games(&settings);
+        assert_eq!(games.len(), 2);
+
+        let pokemon = games
+            .iter()
+            .find(|g| g.title.contains("Blanche 2"))
+            .expect("Pokemon game found");
+        assert_eq!(
+            pokemon.launch_target,
+            LaunchTarget::Executable {
+                path: fulldex.to_string_lossy().to_string(),
+                args: vec![
+                    "--rom".to_string(),
+                    fulldex_rom.to_string_lossy().to_string(),
+                ],
+                working_dir: Some(fulldex.parent().unwrap().to_string_lossy().to_string()),
+            }
+        );
+
+        let mario = games
+            .iter()
+            .find(|g| g.title == "Mario Kart DS")
+            .expect("Mario Kart DS found");
+        assert_eq!(
+            mario.launch_target,
+            LaunchTarget::Executable {
+                path: desmume.to_string_lossy().to_string(),
+                args: vec![
+                    "--windowed-fullscreen".to_string(),
+                    mario_rom.to_string_lossy().to_string(),
+                ],
+                working_dir: Some(desmume.parent().unwrap().to_string_lossy().to_string()),
+            }
+        );
+
+        // Explicit per_game override still takes precedence over sibling FullDex.
+        let mut overridden = settings.clone();
+        overridden
+            .per_game
+            .insert(pokemon.id.clone(), desmume.to_string_lossy().to_string());
+        let games_overridden = scan_games(&overridden);
+        let pokemon_overridden = games_overridden
+            .iter()
+            .find(|g| g.id == pokemon.id)
+            .expect("overridden Pokemon game found");
+        assert!(matches!(
+            &pokemon_overridden.launch_target,
+            LaunchTarget::Executable { path, .. } if path == &desmume.to_string_lossy()
+        ));
+
+        // FullDex ROMs still work even if no global DS emulator is configured.
+        let no_global_ds = EmulationSettings {
+            emulators: BTreeMap::new(),
+            folders: vec![tmp
+                .path
+                .join(r"Emulateurs\Pokémon-Widescreen\pokemon-ds-wide")
+                .to_string_lossy()
+                .to_string()],
+            per_game: BTreeMap::new(),
+        };
+        let games_no_ds = scan_games(&no_global_ds);
+        assert_eq!(games_no_ds.len(), 1);
+        assert!(matches!(
+            &games_no_ds[0].launch_target,
+            LaunchTarget::Executable { path, args, .. }
+                if path == &fulldex.to_string_lossy()
+                    && args == &vec!["--rom".to_string(), fulldex_rom.to_string_lossy().to_string()]
+        ));
     }
 }

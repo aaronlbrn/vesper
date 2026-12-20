@@ -91,6 +91,12 @@ fn last_desktop_file_path() -> PathBuf {
     data_dir().join("last_desktop.json")
 }
 
+/// Desk that could not be put back entirely: one of its screens was turned off meanwhile. Windows still
+/// remembers the TV alone for all these screens together, and would light it once they are all back.
+fn incomplete_desk_file_path() -> PathBuf {
+    data_dir().join("incomplete_desktop.json")
+}
+
 fn read_snapshot(path: PathBuf) -> Option<DesktopSnapshot> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
@@ -199,9 +205,24 @@ fn rate_was_lowered(expected: Option<u32>, now: Option<u32>) -> Option<u32> {
     now.filter(|hz| expected.is_some_and(|wanted| wanted >= 48 && *hz > 0 && hz * 2 <= wanted))
 }
 
-/// False only when Windows positively reports the TV as gone or turned off.
-pub fn tv_is_on(global: &GlobalTvProfile) -> bool {
-    displays::list_monitors().is_err() || tv_position(global).is_some()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TvSight {
+    On,
+    /// Connected, but Windows shows nothing on it
+    Dark,
+    Gone,
+}
+
+/// Anything else than `On` only when Windows positively reports it.
+pub fn tv_sight(global: &GlobalTvProfile) -> TvSight {
+    if displays::list_monitors().is_err() {
+        return TvSight::On;
+    }
+    match resolve_target(&global.target_display, None) {
+        Ok(tv) if tv.is_active() => TvSight::On,
+        Ok(_) => TvSight::Dark,
+        Err(_) => TvSight::Gone,
+    }
 }
 
 /// Changes the sound alone, e.g. while a game is running.
@@ -260,8 +281,33 @@ pub fn enter_tv_mode(
             Err(e) => format!("{err}. {e}"),
         });
     }
+    if !global.is_stream() {
+        // Not for a virtual screen: after a power cut, the sign-in page would be nowhere to be seen
+        let safe = crate::autostart::give_desk_back_at_next_start(true);
+        let remembered = safe.and_then(|_| {
+            displays::remember_layout()?;
+            let tv = resolve_target(&eff.target_display, eff.target_display_name.as_deref())?;
+            displays::remember_mode(&tv)
+        });
+        if let Err(err) = remembered {
+            crate::logs::error(format!("Disposition de la télé non enregistrée : {err}"));
+        }
+    }
     TV_SESSION.store(true, Ordering::SeqCst);
+    *LAST_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = game_ov.cloned();
     Ok(notes)
+}
+
+/// Settings of the game in use on the TV, if it has its own
+static LAST_OVERRIDE: std::sync::Mutex<Option<GameTvOverride>> = std::sync::Mutex::new(None);
+
+/// Same screen settings as before Windows left the TV.
+pub fn reenter_tv_mode(global: &GlobalTvProfile) -> Result<Vec<String>, String> {
+    let game_ov = LAST_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    enter_tv_mode(global, game_ov.as_ref())
 }
 
 /// Only the topology is mandatory: an unsupported refresh rate or HDR must not prevent playing.
@@ -271,7 +317,7 @@ fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Resu
 
     // 1. Topology
     let tv_only = eff.multi_monitor_mode == "tv_only";
-    if displays::activate(tv.target, tv_only)? {
+    if displays::activate(tv.target, tv_only, parse_resolution_pair(&eff.resolution), eff.refresh_hz)? {
         notes.push(if tv_only {
             format!("{} allumée, écrans du bureau éteints", tv.display_name())
         } else {
@@ -351,7 +397,70 @@ fn restore_locked() -> Result<Vec<String>, String> {
     };
 
     let mut notes = snap.layout.restore()?;
+    restore_screen_settings(&snap)?;
+    if let Err(err) = note_incomplete_desk(&snap) {
+        crate::logs::error(format!("Bureau incomplet non noté : {err}"));
+    }
 
+    if let Err(e) = audio::restore(&snap.audio) {
+        notes.push(format!("Son du bureau non rétabli : {e}"));
+    }
+
+    let _ = fs::remove_file(snapshot_file_path());
+    let _ = crate::autostart::give_desk_back_at_next_start(false);
+    TV_SESSION.store(false, Ordering::SeqCst);
+    notes.push("Bureau restauré".to_string());
+    Ok(notes)
+}
+
+fn note_incomplete_desk(snap: &DesktopSnapshot) -> Result<(), String> {
+    let path = incomplete_desk_file_path();
+    let known = read_snapshot(path.clone());
+    match incomplete_desk(known.as_ref(), snap, &displays::list_monitors()?) {
+        Some(desk) => {
+            let json = serde_json::to_string_pretty(desk).map_err(|e| e.to_string())?;
+            write_atomic(&path, &json).map_err(|e| e.to_string())
+        }
+        None => {
+            let _ = fs::remove_file(path);
+            Ok(())
+        }
+    }
+}
+
+/// Desk still to be completed, once `put_back` has been applied on the connected screens.
+fn incomplete_desk<'a>(
+    known: Option<&'a DesktopSnapshot>,
+    put_back: &'a DesktopSnapshot,
+    monitors: &[Monitor],
+) -> Option<&'a DesktopSnapshot> {
+    let known = known.filter(|k| !put_back.layout.includes(&k.layout));
+    known.or_else(|| (!put_back.layout.all_connected(monitors)).then_some(put_back))
+}
+
+/// All the screens of the incomplete desk are there again.
+pub fn desk_can_be_completed(monitors: &[Monitor]) -> bool {
+    read_snapshot(incomplete_desk_file_path()).is_some_and(|s| s.layout.all_connected(monitors))
+}
+
+pub fn complete_desk() -> Result<(), String> {
+    let _guard = lock_switch();
+    let Some(snap) = read_snapshot(incomplete_desk_file_path()) else {
+        return Ok(());
+    };
+    // Tried once only: the user may want something else
+    let _ = fs::remove_file(incomplete_desk_file_path());
+    snap.layout.restore()?;
+    restore_screen_settings(&snap)
+}
+
+/// A desk screen was turned off: the others stay as they were.
+pub fn keep_tv_dark(desk: &displays::SavedLayout) -> Result<(), String> {
+    let _guard = lock_switch();
+    desk.restore_connected().map(|_| ())
+}
+
+fn restore_screen_settings(snap: &DesktopSnapshot) -> Result<(), String> {
     for m in displays::list_monitors()?.iter().filter(|m| m.is_active()) {
         let Some(saved) = snap
             .monitors
@@ -368,16 +477,12 @@ fn restore_locked() -> Result<Vec<String>, String> {
         if let (Some(source), Some(dpi)) = (m.source, saved.dpi) {
             let _ = displays::set_dpi_percent(source, dpi);
         }
+        // The TV may have used the same output: its rate must not stay behind
+        if let Err(err) = displays::remember_mode(m) {
+            crate::logs::error(format!("{} : {err}", m.display_name()));
+        }
     }
-
-    if let Err(e) = audio::restore(&snap.audio) {
-        notes.push(format!("Son du bureau non rétabli : {e}"));
-    }
-
-    let _ = fs::remove_file(snapshot_file_path());
-    TV_SESSION.store(false, Ordering::SeqCst);
-    notes.push("Bureau restauré".to_string());
-    Ok(notes)
+    Ok(())
 }
 
 /// Watchdog phase distinguishing waiting for a launcher/update from an actively running game.
@@ -396,6 +501,8 @@ struct WatchdogInner {
     target: Option<WatchTarget>,
     /// The user asked to close the game: no doubt left once it is gone
     closing: bool,
+    /// Another game starts once this one is closed: no going through the home screen
+    replaced: bool,
     /// Rate the game brought the TV down to
     lowered_hz: Option<u32>,
 }
@@ -421,6 +528,7 @@ impl WatchdogState {
         }
         guard.target = None;
         guard.closing = false;
+        guard.replaced = false;
         guard.lowered_hz = None;
         guard.phase = WatchdogPhase::Waiting;
         guard.generation
@@ -499,6 +607,14 @@ impl WatchdogState {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).closing = closing;
     }
 
+    pub fn set_replaced(&self, replaced: bool) {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).replaced = replaced;
+    }
+
+    fn is_replaced(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).replaced
+    }
+
     fn is_closing(&self) -> bool {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).closing
     }
@@ -552,6 +668,7 @@ pub fn spawn_game_watchdog(
     thread::spawn(move || {
         let expected_hz = tv_hz(&global_profile);
         let mut lowered_hz = None;
+        let mut just_seen_hz = None;
         let start = Instant::now();
         let mut tracked_pids: Vec<u32> = Vec::new();
 
@@ -605,8 +722,13 @@ pub fn spawn_game_watchdog(
             }
             if last_rate_check.elapsed() >= WATCHDOG_POLL_INTERVAL {
                 last_rate_check = Instant::now();
-                lowered_hz = rate_was_lowered(expected_hz, tv_hz(&global_profile)).or(lowered_hz);
-                watchdog_state.set_lowered_hz(lowered_hz);
+                let seen = rate_was_lowered(expected_hz, tv_hz(&global_profile));
+                // Seen twice: the TV also slows down for a moment when Windows moves the screens around
+                if seen.is_some() && seen == just_seen_hz {
+                    lowered_hz = seen;
+                    watchdog_state.set_lowered_hz(lowered_hz);
+                }
+                just_seen_hz = seen;
             }
             let still_running = tracked_pids.iter().any(|&pid| is_pid_alive(pid));
             if !still_running {
@@ -628,6 +750,10 @@ pub fn spawn_game_watchdog(
                     }
                 };
                 if tracked_pids.is_empty() {
+                    // The launch takes over, with the settings of the next game
+                    if watchdog_state.is_replaced() {
+                        return;
+                    }
                     break;
                 }
                 // The game restarted itself behind the home screen
@@ -645,7 +771,7 @@ pub fn spawn_game_watchdog(
         // Phase 3: route through AppState single source of truth
         let slowed = lowered_hz.map(|hz| {
             format!(
-                "{game_title} a fait passer la Télé à {hz} Hz : choisissez « Fenêtré plein écran » dans ses réglages vidéo"
+                "{game_title} a fait passer la Télé à {hz} Hz : vérifiez la fréquence dans ses réglages vidéo"
             )
         });
         if global_profile.after_game_close == "restore_desktop" {
@@ -730,7 +856,7 @@ pub fn process_path_matches_target(process_path: &str, target: &WatchTarget) -> 
 
 /// Crash reporters, updaters and the like sit in the game folder too, and may outlive the game.
 /// Interpreters are kept: some games are nothing else.
-fn is_companion_process(process_path: &str) -> bool {
+pub(crate) fn is_companion_process(process_path: &str) -> bool {
     let file = process_path.rsplit('\\').next().unwrap_or(process_path);
     let stem = file.to_ascii_lowercase();
     let stem = stem.strip_suffix(".exe").unwrap_or(&stem);
@@ -838,6 +964,28 @@ fn is_pid_alive(_pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desk_screen_turned_off_during_a_game_is_put_back_later() {
+        use crate::displays::test_screens::{layout_of, monitor};
+        let (lg, m27) = (r"\\?\DISPLAY#GSM1#a&UID260#{x}", r"\\?\DISPLAY#GBT1#a&UID264#{x}");
+        let snap = |on: &[&str]| DesktopSnapshot {
+            active: true,
+            captured_at_unix: on.len() as u64,
+            mode: "tv_only".to_string(),
+            layout: layout_of(on),
+            monitors: Vec::new(),
+            audio: Default::default(),
+        };
+        let (full, small) = (snap(&[lg, m27]), snap(&[m27]));
+        let without_lg = [monitor(m27, (0, 1, 1))];
+        let all = [monitor(lg, (0, 1, 0)), monitor(m27, (0, 1, 1))];
+        let left = |known, done, now: &[Monitor]| incomplete_desk(known, done, now).map(|s| s.captured_at_unix);
+        assert_eq!(left(None, &full, &all), None);
+        assert_eq!(left(None, &full, &without_lg), Some(2));
+        assert_eq!(left(Some(&full), &small, &without_lg), Some(2), "played again with the screen off");
+        assert_eq!(left(Some(&full), &full, &all), None);
+    }
 
     #[test]
     fn notices_a_game_that_slows_the_tv_down() {

@@ -3,6 +3,8 @@
 pub mod achievements;
 pub mod artwork;
 pub mod clips;
+pub mod durations;
+pub mod players;
 pub mod emulation;
 pub mod game;
 pub mod library;

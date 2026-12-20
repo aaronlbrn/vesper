@@ -8,6 +8,8 @@ import {
   resolutionOptions
 } from './displays.js';
 import { saveEmulation } from './emulation.js';
+import { getGameCollectionSettings } from './collections.js';
+import { getDurationSettings } from './durations.js';
 import { showToast } from './feedback.js';
 import { formatRes } from './format.js';
 import { openGameHub } from './game-hub.js';
@@ -20,7 +22,7 @@ import {
   setGameFavorite
 } from './library.js';
 import { achievementsOfGame, openAchievements } from './profile.js';
-import { changeSetting, closeSettings, openSettings } from './settings.js';
+import { changeSetting, closeSettings, openSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
 
 export const HDR_OPTIONS = [
@@ -121,11 +123,15 @@ export function getGameSettings(game) {
     const options = found.emulators
       .filter((e) => e.systems.includes(system))
       .map((e) => ({ value: e.path, label: e.name, sub: e.path }));
-    const usual = emu.emulators[system] || '';
+    const perGame = (emu.per_game || {})[game.id] || '';
+    const usual =
+      (!perGame && game.launch_target && game.launch_target.kind === 'executable' && game.launch_target.path) ||
+      emu.emulators[system] ||
+      '';
     const usualName = (options.find((o) => o.value === usual) || { label: usual.split('\\').pop() }).label;
     library.push({
       label: 'Émulateur',
-      value: (emu.per_game || {})[game.id] || '',
+      value: perGame,
       options: [{ value: '', label: 'Comme dans Réglages', sub: usualName }, ...options],
       choose: (path) =>
         saveEmulation((s) => {
@@ -176,13 +182,19 @@ export function getGameSettings(game) {
   }
 
   return [
-    {
-      label: 'Image et son',
-      note: 'Appliqué à Windows avant le lancement de ce jeu. Les réglages du jeu ne changent pas.',
-      rows: display
-    },
+    ...(gp.desktop_only
+      ? []
+      : [
+          {
+            label: 'Image et son',
+            note: 'Appliqué à Windows avant le lancement de ce jeu. Les réglages du jeu ne changent pas.',
+            rows: display
+          }
+        ]),
     { label: 'Images du jeu', rows: images },
     { label: 'Bibliothèque', rows: library },
+    getGameCollectionSettings(game, () => state.settings.mode && renderSettings()),
+    getDurationSettings(game),
     ...(progress
       ? [{ label: 'Succès', rows: [{ label: 'Voir les succès', progress, run: () => openAchievements(progress) }] }]
       : [])

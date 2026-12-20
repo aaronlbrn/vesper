@@ -14,6 +14,8 @@ pub(crate) async fn power_action(action: String, app: AppHandle) -> Result<(), S
         if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
             restore_desktop_internal(&app, false)?;
         }
+        // Left alone, it would stay lit looking for the PC
+        playstation::turn_off();
         run()
     })
     .await
@@ -40,9 +42,9 @@ pub(crate) fn overlay_ready() -> Vec<overlay::OverlayNotification> {
 pub(crate) fn test_overlay_notification(app: AppHandle) {
     overlay::notify_overlay_now(
         &app,
-        overlay::OverlayNotification::new("pad", "Notifications actives")
-            .body("Aperçu de l’overlay léger affiché par-dessus vos jeux")
-            .duration_ms(4200),
+        overlay::OverlayNotification::new("trophy", "Premier pas")
+            .body("Succès rare · 3,4 % des joueurs l’ont (exemple)")
+            .duration_ms(6000),
     );
 }
 

@@ -1,6 +1,6 @@
 /* Passage sur la télé et retour au Bureau */
 import { invokeBackend } from './backend.js';
-import { setBusy, showToast } from './feedback.js';
+import { setBusy, showToast, tellUnexpected } from './feedback.js';
 import { renderStage } from './home.js';
 import { hasTauri, state } from './state.js';
 
@@ -35,12 +35,12 @@ export async function toggleTvModeHardware() {
       const status = await invokeBackend('restore_desktop_now');
       state.tvStatus = status;
       renderStage();
-      showToast(status.last_actions.join(' · ') || 'Bureau restauré.');
+      tellUnexpected(status.last_actions);
     } else {
       const status = await invokeBackend('activate_tv_mode');
       state.tvStatus = status;
       renderStage();
-      showToast(status.last_actions.join(' · ') || 'Mode Télé activé.');
+      tellUnexpected(status.last_actions);
     }
   } catch (err) {
     showToast(String(err), true);
@@ -63,7 +63,7 @@ export async function activateStreamModeHardware() {
     const status = await invokeBackend('activate_stream_mode');
     state.tvStatus = status;
     renderStage();
-    showToast(status.last_actions.join(' · ') || 'Mode Streaming (Moonlight) activé.');
+    tellUnexpected(status.last_actions);
   } catch (err) {
     showToast(String(err), true);
   } finally {

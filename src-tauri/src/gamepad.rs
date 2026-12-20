@@ -334,7 +334,49 @@ pub(crate) fn keep_screen_awake() {
 
 const REFUSAL_REMINDER: Duration = Duration::from_secs(600);
 
-/// Does the Guide / PS button, pressed away from Vesper at the desk, belong to something else?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackgroundAction {
+    None,
+    OpenQuickMenu,
+    WakeTv,
+    RefuseTvInGame,
+}
+
+/// Decides what a background Guide/PS press or controller combo should do.
+/// - PS / Guide button (and LB+RB+Menu) always opens the quick menu, both on TV and on the Desktop,
+///   without switching screens.
+/// - Options + Circle (`tv_combo`) switches from the Desktop to the TV (unless a game is in front).
+fn decide_background_action(
+    tv_active: bool,
+    guide_wake_enabled: bool,
+    guide_triggered: bool,
+    tv_combo_triggered: bool,
+    game_on_desktop: bool,
+) -> BackgroundAction {
+    if tv_active {
+        return if guide_triggered {
+            BackgroundAction::OpenQuickMenu
+        } else {
+            BackgroundAction::None
+        };
+    }
+    if !guide_wake_enabled {
+        return BackgroundAction::None;
+    }
+    if guide_triggered {
+        BackgroundAction::OpenQuickMenu
+    } else if tv_combo_triggered {
+        if game_on_desktop {
+            BackgroundAction::RefuseTvInGame
+        } else {
+            BackgroundAction::WakeTv
+        }
+    } else {
+        BackgroundAction::None
+    }
+}
+
+/// Does the TV switch combo, pressed away from Vesper at the desk, belong to a running game?
 fn wake_belongs_to_game() -> bool {
     crate::play::is_playing() || crate::running_game::is_game_in_front()
 }
@@ -452,32 +494,47 @@ fn listen(app: AppHandle) {
             keep_screen_awake();
         }
 
-        // Only from the desk: in TV mode these buttons belong to the game
-        let tv_combo = !tv_active && cur.tv_combo() && !prev.tv_combo();
+        let (guide_wake_enabled, desktop_only) = state
+            .persisted
+            .lock()
+            .map(|p| (p.global_profile.guide_wake_enabled, p.global_profile.desktop_only))
+            .unwrap_or((true, false));
+
+        // Only from the desk: in TV mode (or desktop-only mode) these buttons do not switch to TV
+        let tv_combo = !tv_active && !desktop_only && cur.tv_combo() && !prev.tv_combo();
 
         if !fg {
             if create_held {
                 crate::save_clip_in_game(&app);
             }
-            // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu / Options+Circle wake.
-            // During a game these combos belong to the game.
-            let combo = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle
-                && (tv_combo || (cur.wake_combo() && !prev.wake_combo()));
-            if (guide_tapped || combo)
+            // Background standby mode:
+            // - Xbox Guide / PS button (and LB+RB+Menu when idle) opens the quick menu on TV or Desktop.
+            // - Options+Circle (`tv_combo`) switches from Desktop to TV when no game is running.
+            let idle = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle;
+            let guide_triggered =
+                guide_tapped || (idle && cur.wake_combo() && !prev.wake_combo());
+            let tv_combo_triggered = idle && tv_combo;
+            if (guide_triggered || tv_combo_triggered)
                 && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
             {
-                last_wake = Some(now);
-                if tv_active {
-                    crate::open_quick_menu(&app);
-                } else if state
-                    .persisted
-                    .lock()
-                    .map(|p| p.global_profile.guide_wake_enabled)
-                    .unwrap_or(true)
-                {
-                    if wake_belongs_to_game() {
+                let action = decide_background_action(
+                    tv_active,
+                    guide_wake_enabled,
+                    guide_triggered,
+                    tv_combo_triggered,
+                    !tv_active && tv_combo_triggered && wake_belongs_to_game(),
+                );
+                if action != BackgroundAction::None {
+                    last_wake = Some(now);
+                }
+                match action {
+                    BackgroundAction::None => {}
+                    BackgroundAction::OpenQuickMenu => {
+                        crate::open_quick_menu(&app);
+                    }
+                    BackgroundAction::RefuseTvInGame => {
                         crate::logs::info("Réveil à la manette ignoré : un jeu est en cours sur le Bureau");
-                        // The button also serves the game: told once, not at every press
+                        // The combo also serves the game: told once, not at every press
                         if last_refusal.is_none_or(|t| t.elapsed() >= REFUSAL_REMINDER) {
                             last_refusal = Some(now);
                             crate::volume::notify(false);
@@ -488,14 +545,14 @@ fn listen(app: AppHandle) {
                                     .duration_ms(4200),
                             );
                         }
-                        prev = cur;
-                        continue;
                     }
-                    // Takes seconds: the controller must still be read meanwhile
-                    let app = app.clone();
-                    thread::spawn(move || {
-                        crate::wake_tv(&app);
-                    });
+                    BackgroundAction::WakeTv => {
+                        // Takes seconds: the controller must still be read meanwhile
+                        let app = app.clone();
+                        thread::spawn(move || {
+                            crate::wake_tv(&app);
+                        });
+                    }
                 }
             }
             prev = cur;
@@ -1191,5 +1248,36 @@ mod tests {
         assert_eq!(a.ly, 0.4);
         assert_eq!(a.lt, 0.7);
         assert_eq!(a.rt, 0.9);
+    }
+
+    #[test]
+    fn guide_button_opens_quick_menu_on_desktop_without_waking_tv() {
+        // On desktop: PS/Guide button opens quick menu, even if a game is running
+        assert_eq!(
+            decide_background_action(false, true, true, false, false),
+            BackgroundAction::OpenQuickMenu
+        );
+        assert_eq!(
+            decide_background_action(false, true, true, false, true),
+            BackgroundAction::OpenQuickMenu
+        );
+        // On desktop: Options+Circle switches to TV unless a game is running
+        assert_eq!(
+            decide_background_action(false, true, false, true, false),
+            BackgroundAction::WakeTv
+        );
+        assert_eq!(
+            decide_background_action(false, true, false, true, true),
+            BackgroundAction::RefuseTvInGame
+        );
+        // Disabled in settings: nothing happens on desktop, TV mode still opens quick menu
+        assert_eq!(
+            decide_background_action(false, false, true, false, false),
+            BackgroundAction::None
+        );
+        assert_eq!(
+            decide_background_action(true, false, true, false, false),
+            BackgroundAction::OpenQuickMenu
+        );
     }
 }

@@ -46,6 +46,8 @@ replies.get_bootstrap_state = {
 replies.game_updates = [];
 replies.clips_list = [];
 
+window.localStorage.setItem('vesper.prefs', JSON.stringify({ boot: false, ambience: false }));
+
 window.__TAURI__ = {
   core: {
     invoke: async (cmd, args) => {

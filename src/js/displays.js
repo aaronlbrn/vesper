@@ -67,6 +67,10 @@ export function effectivePresetForGame(gameId) {
 
   return {
     text: `${formatRes(res)} · ${formatHz(hz)} · ${formatHdr(hdr)} · ${findAudioName(audio)}`,
+    resolution: res,
+    refresh_hz: hz,
+    hdr_mode: hdr,
+    audio_device_id: audio,
     shortHz: hz === 0 ? 'Auto Hz' : `${hz} Hz`,
     hasCustom
   };

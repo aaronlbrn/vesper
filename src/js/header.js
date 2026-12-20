@@ -41,7 +41,9 @@ export function renderHeader() {
 
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   const isStream = Boolean(state.tvStatus && state.tvStatus.stream_mode_active);
+  const desktopOnly = Boolean(state.globalProfile && state.globalProfile.desktop_only);
   const switchBtn = document.getElementById('btnToggleTvMode');
+  switchBtn.hidden = desktopOnly && !isTv;
   switchBtn.textContent =
     state.busyMessage || (isStream ? 'Quitter Streaming' : isTv ? 'Rendre au Bureau' : 'Passer sur la Télé');
   switchBtn.classList.toggle('active-tv', isTv);
@@ -67,11 +69,11 @@ function avatarSrc(avatar) {
 }
 
 // Image du profil, ou l'initiale du nom
-export function avatarHtml() {
-  const src = avatarSrc(state.profile.avatar);
+export function avatarHtml(profile = state.profile) {
+  const src = avatarSrc(profile.avatar);
   return src
     ? `<img src="${escapeHtml(src)}" alt="" />`
-    : escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase());
+    : escapeHtml((profile.name.trim()[0] || 'J').toUpperCase());
 }
 
 export function avatarChoices() {

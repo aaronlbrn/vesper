@@ -10,6 +10,13 @@
   <link rel="stylesheet" href="keyboard.css" />
 </head>
 <body>
+  <!-- Démarrage -->
+  <div id="boot" class="boot" aria-hidden="true">
+    <div class="boot-sky"></div>
+    <div class="boot-star"></div>
+    <p class="boot-name">Vesper</p>
+  </div>
+
   <!-- Fond plein écran 16:9 du jeu sélectionné -->
   <div class="backdrop" aria-hidden="true">
     <img id="bgA" class="backdrop-img" alt="" />
@@ -65,7 +72,11 @@
     </div>
 
     <!-- Accueil : rangée affichée -->
-    <p id="rowName" class="row-name" hidden><strong id="rowTitle"></strong><span id="rowCount" class="mono"></span></p>
+    <div id="rowName" class="row-name" hidden>
+      <span class="bumper-hint" data-pad-btn="lt"></span>
+      <div id="rowTabs" class="row-tabs" role="tablist" aria-label="Rangées de l’accueil"></div>
+      <span class="bumper-hint" data-pad-btn="rt"></span>
+    </div>
 
     <div id="gameRail" class="game-rail" role="listbox" aria-label="Sélectionner un jeu"></div>
 
@@ -103,8 +114,9 @@
       <aside id="heroDetails" class="hero-details" aria-label="Détails du jeu"></aside>
     </main>
 
-    <!-- Accueil : haut de la rangée suivante, pour savoir qu'elle est là -->
-    <button type="button" id="nextRow" class="next-row" tabindex="-1" hidden></button>
+    <!-- Accueil, vers le bas : tout sur le jeu choisi -->
+    <button type="button" id="detailsPeek" class="details-peek" tabindex="-1" hidden></button>
+    <section id="homeDetails" class="home-details" aria-label="Détails du jeu choisi" hidden></section>
   </div>
 
   <!-- Centre de contrôle (bouton PS / Guide) -->
@@ -183,6 +195,19 @@
 
   <!-- De « Jouer » jusqu'au jeu affiché -->
   <div id="launchScreen" class="launch-screen" role="status" aria-live="polite" aria-hidden="true"></div>
+
+  <!-- Bilan de l'année -->
+  <section id="yearReview" class="year-review" role="dialog" aria-modal="true" aria-label="Bilan de l’année"></section>
+
+  <!-- Plusieurs joueurs sur ce PC -->
+  <section id="whoScreen" class="who-screen" role="dialog" aria-modal="true" aria-label="Qui joue ?"></section>
+
+  <!-- Accueil laissé affiché : vos images défilent, puis presque noir -->
+  <div id="restScreen" class="rest-screen" aria-hidden="true">
+    <div id="restSlides" class="rest-slides"></div>
+    <p id="restTitle" class="rest-title"></p>
+    <span id="restClock" class="mono"></span>
+  </div>
 
   <!-- État occupé pendant un changement d'écran / audio -->
   <div id="busyOverlay" class="busy-overlay" role="status" aria-live="assertive" aria-hidden="true">

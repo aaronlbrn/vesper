@@ -31,18 +31,37 @@ function closeSetupWizard() {
 export function getSetupStepChoices() {
   const gp = state.globalProfile;
   if (state.setupStep === 0) {
-    return state.hardware.displays.map((d) => ({
+    const displays = state.hardware.displays.map((d) => ({
       title: d.label,
       sub: `${d.current_width}×${d.current_height} · ${d.current_hz} Hz`,
       badge: d.is_active ? (d.is_primary ? 'Principal' : 'Actif') : 'Déconnecté / Virtuel',
       badgeOk: !d.is_active,
       apply: () => {
+        gp.desktop_only = false;
         gp.target_display = d.id;
         gp.target_display_name = d.name;
         state.setupStep = 1;
         state.setupFocusIndex = 0;
       }
     }));
+    displays.push({
+      title: 'Pas de télé — utiliser uniquement sur le Bureau',
+      sub: 'Lance vos jeux sur votre écran PC sans jamais basculer d’écran. Modifiable plus tard dans Réglages.',
+      badge: 'Bureau seul',
+      badgeOk: true,
+      apply: async () => {
+        gp.desktop_only = true;
+        gp.desktop_launch_mode = 'desktop';
+        gp.setup_completed = true;
+        if (hasTauri) {
+          await invokeBackend('save_global_profile', { profile: gp }).catch(() => {});
+        }
+        closeSetupWizard();
+        renderStage();
+        showToast('Mode Bureau seul activé. Modifiable dans Réglages.');
+      }
+    });
+    return displays;
   }
   if (state.setupStep === 1) {
     return availableResolutions().map((r) => ({

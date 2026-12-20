@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 const POLL: Duration = Duration::from_secs(3);
 const START_TIMEOUT: Duration = Duration::from_secs(600);
@@ -31,6 +31,9 @@ pub struct Session {
     /// Seconds since 1970
     pub start: u64,
     pub seconds: u64,
+    /// Empty: the owner of this PC
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub player: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -108,6 +111,8 @@ pub struct PlayTime {
     pub sessions: Vec<Session>,
     /// Game id -> seconds counted by the shop itself, which also knows what was played without Vesper
     pub shops: HashMap<String, u64>,
+    /// Sessions noted by the Playnite extension "Game Activity", for the review of the year
+    pub playnite: Vec<Session>,
 }
 
 pub fn play_time() -> PlayTime {
@@ -118,7 +123,56 @@ pub fn play_time() -> PlayTime {
             .sessions
             .clone(),
         shops: crate::stores::steam::play_time(),
+        playnite: playnite_sessions(),
     }
+}
+
+const PLAYNITE_ACTIVITY: &str =
+    r"Playnite\ExtensionsData\afbb1a0d-04a1-4d0c-9afa-c6e42ca855b4\GameActivity";
+
+/// One file for each game. Read only, oldest session first.
+fn playnite_sessions() -> Vec<Session> {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return Vec::new();
+    };
+    let Ok(files) = fs::read_dir(PathBuf::from(appdata).join(PLAYNITE_ACTIVITY)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Session> = files
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+        .filter_map(|f| fs::read_to_string(f.path()).ok())
+        .flat_map(|raw| activity_sessions(&raw))
+        .collect();
+    out.sort_by_key(|s| s.start);
+    out
+}
+
+fn activity_sessions(raw: &str) -> Vec<Session> {
+    let Ok(game) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else {
+        return Vec::new();
+    };
+    let title = game["Name"].as_str().unwrap_or_default().trim();
+    let id = game["Id"].as_str().unwrap_or_default();
+    if title.is_empty() {
+        return Vec::new();
+    }
+    game["Items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let start = crate::achievements::parse_date(item["DateSession"].as_str()?);
+            let seconds = item["ElapsedSeconds"].as_u64()?;
+            (start > 0 && seconds >= MIN_SECONDS).then(|| Session {
+                game_id: format!("playnite:{id}"),
+                title: title.to_string(),
+                start,
+                seconds,
+                player: String::new(),
+            })
+        })
+        .collect()
 }
 
 /// Counts what happened between two looks. The computer may have slept in between.
@@ -151,6 +205,17 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
     });
 }
 
+/// Whoever plays when the game starts.
+fn current_player(app: &AppHandle) -> String {
+    app.state::<crate::AppState>()
+        .persisted
+        .lock()
+        .map(|p| p.active_player().to_string())
+        .ok()
+        .filter(|id| id != crate::settings::OWNER)
+        .unwrap_or_default()
+}
+
 fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
     let asked = Instant::now();
     while find_game_pids(target).is_empty() {
@@ -169,7 +234,9 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
         seconds: 0,
+        player: current_player(app),
     };
+    let trophies = crate::achievements::Watch::start(app, game_id);
     let mut played = Duration::ZERO;
     let mut saved = 0;
     let mut last_look = Instant::now();
@@ -197,6 +264,7 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
             crate::record_game(app, title, running_game::monitor_of(window.handle));
         }
     }
+    drop(trophies);
     crate::stop_recording(title);
     crate::logs::info(format!("Jeu fermé : {title} ({} s)", session.seconds));
     if session.seconds >= MIN_SECONDS {
@@ -215,6 +283,7 @@ mod tests {
             title: "Jeu".to_string(),
             start,
             seconds,
+            player: String::new(),
         }
     }
 
@@ -225,6 +294,17 @@ mod tests {
         journal.record(&session(100, 120));
         journal.record(&session(900, 60));
         assert_eq!(journal.sessions, [session(100, 120), session(900, 60)]);
+    }
+
+    #[test]
+    fn reads_the_sessions_of_playnite() {
+        let raw = "\u{feff}{\"Name\":\"EA SPORTS FC 26\\n\",\"Id\":\"x\",\"Items\":[\
+            {\"DateSession\":\"2026-05-28T21:25:17.4703398Z\",\"ElapsedSeconds\":2491},\
+            {\"DateSession\":\"2026-05-28T21:07:17Z\",\"ElapsedSeconds\":14},{}]}";
+        let found = activity_sessions(raw);
+        assert_eq!(found.len(), 1, "une partie de 14 s ne compte pas");
+        assert_eq!((found[0].title.as_str(), found[0].seconds), ("EA SPORTS FC 26", 2491));
+        assert!(activity_sessions("abîmé").is_empty());
     }
 
     #[test]

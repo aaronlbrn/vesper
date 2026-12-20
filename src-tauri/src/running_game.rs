@@ -45,9 +45,9 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 
 pub(crate) use crate::switcher::pids_where;
 pub use native::{
-    covers_screen, cover_everything, exclusive_fullscreen, front_pid, front_window,
-    is_covered_by_other_window, monitor_of, owns_front, process_path, put_behind, put_in_front,
-    stop_covering,
+    active_monitor_origin, covers_screen, cover_everything, exclusive_fullscreen, front_pid,
+    front_window, fill_screen, framed_window, is_covered_by_other_window, is_too_small, monitor_of,
+    owns_front, process_path, put_behind, put_in_front, remove_frame, stop_covering,
 };
 
 /// Often in fullscreen, without being games
@@ -113,22 +113,23 @@ fn wait_for_exit(target: &WatchTarget) -> bool {
 #[cfg(windows)]
 mod native {
     use windows::core::{BOOL, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_FORMAT,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW,
-        GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindowAsync, GW_HWNDPREV, GW_OWNER,
-        GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SW_RESTORE, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        BringWindowToTop, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
+        GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowPos,
+        ShowWindowAsync, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST,
+        HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SW_RESTORE, SetWindowLongW, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_THICKFRAME,
     };
     use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 
@@ -153,6 +154,70 @@ mod native {
             }
         }
         covers(hwnd)
+    }
+
+    /// Is it there, not minimised, but smaller than its screen?
+    pub fn is_too_small(handle: isize) -> bool {
+        let hwnd = HWND(handle as *mut _);
+        let shown = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
+        shown && !covers(hwnd)
+    }
+
+    /// Gives this window the size of its screen, without moving it above or below the others.
+    pub fn fill_screen(handle: isize) {
+        let hwnd = HWND(handle as *mut _);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return;
+            }
+            let r = info.rcMonitor;
+            let (width, height) = (r.right - r.left, r.bottom - r.top);
+            let _ = SetWindowPos(hwnd, None, r.left, r.top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    /// Place of a window with a title bar that takes at least a quarter of its screen, without filling it.
+    /// Smaller ones are messages or launchers.
+    pub fn framed_window(handle: isize) -> Option<[i32; 4]> {
+        let hwnd = HWND(handle as *mut _);
+        if handle == 0 || !is_too_small(handle) {
+            return None;
+        }
+        let mut r = RECT::default();
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let framed = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+            let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| !owner.0.is_null());
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if !framed
+                || owned
+                || GetWindowRect(hwnd, &mut r).is_err()
+                || !GetMonitorInfoW(monitor, &mut info).as_bool()
+            {
+                return None;
+            }
+        }
+        let area = |r: &RECT| i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+        (area(&r) * 4 >= area(&info.rcMonitor)).then_some([r.left, r.top, r.right, r.bottom])
+    }
+
+    /// Takes the title bar and the borders away, from the outside: nothing is touched inside the game.
+    pub fn remove_frame(handle: isize) {
+        let hwnd = HWND(handle as *mut _);
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32 & !(WS_CAPTION.0 | WS_THICKFRAME.0);
+            SetWindowLongW(hwnd, GWL_STYLE, style as i32);
+            let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+            let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, keep);
+        }
     }
 
     fn covers(hwnd: HWND) -> bool {
@@ -378,6 +443,40 @@ mod native {
         true.into()
     }
 
+    /// Origin (x, y) of the monitor the user is currently looking at: the foreground app's monitor,
+    /// or the cursor's monitor when the desktop shell itself has focus.
+    pub fn active_monitor_origin(prev_fg: isize) -> (i32, i32) {
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let use_window = if prev_fg != 0 {
+            let hwnd = HWND(prev_fg as *mut _);
+            let mut buf = [0u16; 64];
+            let len = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+            let class = String::from_utf16_lossy(&buf[..len]);
+            !matches!(
+                class.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            )
+        } else {
+            false
+        };
+        unsafe {
+            let monitor = if use_window {
+                MonitorFromWindow(HWND(prev_fg as *mut _), MONITOR_DEFAULTTONEAREST)
+            } else {
+                let mut pt = POINT::default();
+                let _ = GetCursorPos(&mut pt);
+                MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+            };
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return (info.rcMonitor.left, info.rcMonitor.top);
+            }
+        }
+        (0, 0)
+    }
+
     pub fn ask_to_close(handle: isize) {
         unsafe {
             let _ = PostMessageW(Some(HWND(handle as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -426,6 +525,14 @@ mod native {
     pub fn covers_screen(_handle: isize) -> bool {
         false
     }
+    pub fn is_too_small(_handle: isize) -> bool {
+        false
+    }
+    pub fn fill_screen(_handle: isize) {}
+    pub fn framed_window(_handle: isize) -> Option<[i32; 4]> {
+        None
+    }
+    pub fn remove_frame(_handle: isize) {}
     pub fn is_covered_by_other_window(_handle: isize) -> bool {
         false
     }
@@ -434,6 +541,9 @@ mod native {
     pub fn put_behind(_handle: isize, _front: isize) {}
     pub fn put_in_front(_handle: isize) -> bool {
         false
+    }
+    pub fn active_monitor_origin(_prev_fg: isize) -> (i32, i32) {
+        (0, 0)
     }
     pub fn ask_to_close(_handle: isize) {}
     pub fn terminate(_pid: u32) {}

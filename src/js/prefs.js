@@ -1,0 +1,15 @@
+/* Goûts de ce PC, gardés par la page : ambiance, démarrage, écran de veille, sons, fond */
+const KEY = 'vesper.prefs';
+const DEFAULTS = { ambience: true, boot: true, saver: 'images', sounds: 'auto', backdrop: 'game' };
+
+export const prefs = { ...DEFAULTS };
+try {
+  Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)));
+} catch (_) {}
+
+export function setPref(key, value) {
+  prefs[key] = value;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch (_) {}
+}

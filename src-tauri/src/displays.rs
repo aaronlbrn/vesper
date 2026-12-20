@@ -285,6 +285,19 @@ fn set_config(cfg: &Config, flags: SET_DISPLAY_CONFIG_FLAGS) -> Result<(), Strin
     }
 }
 
+/// Windows sometimes refuses a layout it accepts a moment later, while screens are still moving.
+fn insist(mut attempt: impl FnMut() -> Result<(), String>, pause: Duration) -> Result<(), String> {
+    for tries in 1..3 {
+        if attempt().is_ok() {
+            return Ok(());
+        }
+        thread::sleep(pause * tries);
+    }
+    attempt()
+}
+
+const RETRY_PAUSE: Duration = Duration::from_millis(500);
+
 /// Picks the path that lights `target`: the active one if any, otherwise one using a free source.
 fn pick_path(all: &[DISPLAYCONFIG_PATH_INFO], target: Key) -> Option<DISPLAYCONFIG_PATH_INFO> {
     let source_of =
@@ -303,6 +316,70 @@ fn pick_path(all: &[DISPLAYCONFIG_PATH_INFO], target: Key) -> Option<DISPLAYCONF
         .find(|p| p.flags & PATH_ACTIVE != 0)
         .or_else(|| candidates.iter().find(|p| !used.contains(&source_of(p))))
         .map(|p| **p)
+}
+
+/// Picks the path that puts `target` in the place of the main screen. On a source of its own, next to the
+/// ones of the desk, Windows went back to the desk as soon as a game left exclusive fullscreen.
+fn pick_main_path(all: &[DISPLAYCONFIG_PATH_INFO], target: Key) -> Option<DISPLAYCONFIG_PATH_INFO> {
+    all.iter()
+        .filter(|p| key(p.targetInfo.adapterId, p.targetInfo.id) == target)
+        .min_by_key(|p| p.sourceInfo.id)
+        .copied()
+}
+
+/// The target alone, as the main screen, directly in this mode.
+fn switch_config(target: Key, (width, height, hz): (u32, u32, u32)) -> Result<Config, String> {
+    let all = query(QDC_ALL_PATHS)?;
+    let mut path = without_modes(
+        pick_main_path(&all.paths, target)
+            .ok_or_else(|| "Aucune sortie vidéo pour allumer la télé".to_string())?,
+    );
+    path.sourceInfo.Anonymous.modeInfoIdx = 0;
+    path.targetInfo.refreshRate = DISPLAYCONFIG_RATIONAL {
+        Numerator: hz,
+        Denominator: 1,
+    };
+    path.targetInfo.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
+    let mut mode = DISPLAYCONFIG_MODE_INFO {
+        infoType: DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+        id: path.sourceInfo.id,
+        adapterId: path.sourceInfo.adapterId,
+        ..Default::default()
+    };
+    mode.Anonymous.sourceMode = DISPLAYCONFIG_SOURCE_MODE {
+        width,
+        height,
+        pixelFormat: DISPLAYCONFIG_PIXELFORMAT_32BPP,
+        position: Default::default(),
+    };
+    Ok(Config {
+        paths: vec![path],
+        modes: vec![mode],
+    })
+}
+
+/// Replaces all the screens by this one, in a single step. A mode the screen refuses is left to Windows.
+fn switch_to_only(target: Key, res: Option<(u32, u32)>, hz: u32) -> Result<(), String> {
+    let native = preferred_mode(target);
+    let size = res.or(native.map(|n| (n.0, n.1)));
+    let rate = if hz > 0 { Some(hz) } else { native.map(|n| n.2) };
+    if let (Some((width, height)), Some(hz)) = (size, rate) {
+        let exact = switch_config(target, (width, height, hz))
+            .and_then(|cfg| set_config(&cfg, SDC_VALIDATE).map(|_| cfg))
+            .and_then(|cfg| insist(|| set_config(&cfg, SDC_APPLY), RETRY_PAUSE));
+        if exact.is_ok() {
+            return Ok(());
+        }
+    }
+    let all = query(QDC_ALL_PATHS)?;
+    let path = pick_main_path(&all.paths, target)
+        .ok_or_else(|| "Aucune sortie vidéo pour allumer la télé".to_string())?;
+    let cfg = Config {
+        paths: vec![without_modes(path)],
+        modes: Vec::new(),
+    };
+    // Some cards refuse that source: any free one still gives a picture
+    set_config(&cfg, SDC_APPLY).or_else(|_| set_config(&config_with_target(target, true)?, SDC_APPLY))
 }
 
 /// Lets Windows choose the mode of this path.
@@ -330,9 +407,8 @@ fn config_with_target(target: Key, only: bool) -> Result<Config, String> {
 
 /// Lights the target, alone or next to the active screens. Returns false when nothing had to change.
 ///
-/// The TV layout is deliberately *not* saved in the Windows display database: the desk layout stays the
-/// one Windows knows, so a crash or a power cut brings the desk back at the next start.
-pub fn activate(target: Key, only: bool) -> Result<bool, String> {
+/// Windows does not remember this layout by itself: see `remember_layout`.
+pub fn activate(target: Key, only: bool, res: Option<(u32, u32)>, hz: u32) -> Result<bool, String> {
     let is_done = || {
         list_monitors().is_ok_and(|list| {
             let mut active = list.iter().filter(|m| m.is_active());
@@ -346,7 +422,11 @@ pub fn activate(target: Key, only: bool) -> Result<bool, String> {
     if is_done() {
         return Ok(false);
     }
-    set_config(&config_with_target(target, only)?, SDC_APPLY)?;
+    if only {
+        switch_to_only(target, res, hz)?;
+    } else {
+        set_config(&config_with_target(target, only)?, SDC_APPLY)?;
+    }
     if wait_until(Duration::from_secs(4), is_done) {
         Ok(true)
     } else if only {
@@ -354,6 +434,16 @@ pub fn activate(target: Key, only: bool) -> Result<bool, String> {
     } else {
         Err("La télé ne s’est pas allumée".to_string())
     }
+}
+
+/// Makes the layout in use the one Windows goes back to. When a game leaves exclusive fullscreen, e.g.
+/// because something took the focus, Windows applies the layout it remembers: with the desk one, the TV
+/// went dark and the game landed on the desk screens.
+pub fn remember_layout() -> Result<(), String> {
+    insist(
+        || set_config(&active_config()?, SDC_APPLY | SDC_SAVE_TO_DATABASE),
+        RETRY_PAUSE,
+    )
 }
 
 /// Makes an active target the primary screen by moving the desktop origin onto it.
@@ -469,6 +559,23 @@ impl SavedLayout {
             .collect()
     }
 
+    pub fn all_connected(&self, monitors: &[Monitor]) -> bool {
+        self.missing(monitors).is_empty()
+    }
+
+    pub fn any_connected(&self, monitors: &[Monitor]) -> bool {
+        self.missing(monitors).len() < self.paths.len()
+    }
+
+    /// True when every screen of `other` is also in this layout.
+    pub fn includes(&self, other: &SavedLayout) -> bool {
+        other.paths.iter().all(|p| {
+            self.paths
+                .iter()
+                .any(|mine| mine.device_path.eq_ignore_ascii_case(&p.device_path))
+        })
+    }
+
     /// True when exactly the saved screens are on (wherever they are placed).
     pub fn same_screens_active(&self, monitors: &[Monitor]) -> bool {
         let wanted: Option<Vec<Key>> = self
@@ -560,6 +667,11 @@ impl SavedLayout {
         wait_until(Duration::from_secs(6), || {
             list_monitors().is_ok_and(|m| self.missing(&m).is_empty())
         });
+        self.restore_connected()
+    }
+
+    /// Same, without waiting for the screens that are not there.
+    pub fn restore_connected(&self) -> Result<Vec<String>, String> {
         let monitors = list_monitors()?;
         let missing = self.missing(&monitors);
         if missing.len() == self.paths.len() {
@@ -639,6 +751,44 @@ pub fn current_hz(mon: &Monitor) -> Option<u32> {
         .then_some(mode.dmDisplayFrequency)
 }
 
+/// Writes the mode in use of this screen in the registry, without touching the picture. A game that takes
+/// exclusive fullscreen without asking for a rate may get the one Windows has there: 24 or 60 Hz on the TV.
+pub fn remember_mode(mon: &Monitor) -> Result<(), String> {
+    use windows::Win32::Graphics::Gdi::*;
+
+    let gdi = mon.gdi_name.as_deref().ok_or("Écran inactif")?;
+    let dev_w: Vec<u16> = gdi.encode_utf16().chain(std::iter::once(0)).collect();
+    let dev = PCWSTR(dev_w.as_ptr());
+    let read = |which| {
+        let mut mode = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        unsafe { EnumDisplaySettingsW(dev, which, &mut mode) }
+            .as_bool()
+            .then_some(mode)
+    };
+    let size_and_rate = |m: &DEVMODEW| (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
+    let mut current =
+        read(ENUM_CURRENT_SETTINGS).ok_or("Impossible de lire le mode d’affichage actuel")?;
+    let wanted = size_and_rate(&current);
+    let is_saved = || read(ENUM_REGISTRY_SETTINGS).is_some_and(|m| size_and_rate(&m) == wanted);
+    if is_saved() {
+        return Ok(());
+    }
+    current.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+    let flags = CDS_UPDATEREGISTRY | CDS_NORESET;
+    let rc = unsafe { ChangeDisplaySettingsExW(dev, Some(&current), None, flags, None) };
+    if rc == DISP_CHANGE_SUCCESSFUL && is_saved() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Windows n’a pas retenu {}×{} à {} Hz (code {})",
+            wanted.0, wanted.1, wanted.2, rc.0
+        ))
+    }
+}
+
 /// `res == None` / `hz == 0` mean "native for this screen".
 pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<String, String> {
     use windows::Win32::Graphics::Gdi::*;
@@ -679,7 +829,7 @@ pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<Str
         dm.dmPelsHeight = chosen.1;
         dm.dmDisplayFrequency = chosen.2;
         dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
-        // No CDS_UPDATEREGISTRY: like the topology, the TV mode is temporary.
+        // Not written in the registry here: see `remember_mode`, once the way back is ready.
         for flags in [CDS_TEST, CDS_TYPE(0)] {
             let rc = unsafe { ChangeDisplaySettingsExW(dev, Some(&dm), None, flags, None) };
             if rc != DISP_CHANGE_SUCCESSFUL {
@@ -793,10 +943,10 @@ pub fn set_dpi_percent(source: Key, percent: u32) -> Result<u32, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_screens {
     use super::*;
 
-    fn monitor(path: &str, target: Key) -> Monitor {
+    pub fn monitor(path: &str, target: Key) -> Monitor {
         Monitor {
             device_path: path.to_string(),
             name: path.to_string(),
@@ -807,6 +957,24 @@ mod tests {
             y: 0,
         }
     }
+
+    pub fn layout_of(screens: &[&str]) -> SavedLayout {
+        let saved = |path: &&str| SavedPath {
+            device_path: path.to_string(),
+            name: path.to_string(),
+            raw: String::new(),
+        };
+        SavedLayout {
+            paths: screens.iter().map(saved).collect(),
+            modes: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_screens::monitor;
+    use super::*;
 
     fn path(source: Key, target: Key, active: bool, idx: (u32, u32)) -> DISPLAYCONFIG_PATH_INFO {
         let mut p = DISPLAYCONFIG_PATH_INFO::default();
@@ -947,6 +1115,44 @@ mod tests {
         assert_eq!(dpi_relative(-2, 1, 130), None);
     }
 
+    #[test]
+    fn a_layout_refused_once_is_tried_again() {
+        let mut calls = 0;
+        let mut accepted_at = |n: u32| {
+            calls = 0;
+            let done = insist(
+                || {
+                    calls += 1;
+                    if calls >= n { Ok(()) } else { Err("occupé".to_string()) }
+                },
+                Duration::ZERO,
+            );
+            (done.is_ok(), calls)
+        };
+        assert_eq!(accepted_at(1), (true, 1));
+        assert_eq!(accepted_at(3), (true, 3));
+        assert_eq!(accepted_at(9), (false, 3), "not forever");
+    }
+
+    #[test]
+    fn the_tv_takes_the_place_of_the_main_screen() {
+        let path = |source, target, active| {
+            let mut p = DISPLAYCONFIG_PATH_INFO::default();
+            p.sourceInfo.id = source;
+            p.targetInfo.id = target;
+            p.flags = if active { PATH_ACTIVE } else { 0 };
+            p
+        };
+        // Two desk screens on the sources 0 and 1, the TV (268) off
+        let all = [
+            path(0, 260, true), path(1, 264, true), path(2, 268, false), path(1, 268, false), path(0, 268, false),
+        ];
+        let tv = key(LUID::default(), 268);
+        assert_eq!(pick_main_path(&all, tv).unwrap().sourceInfo.id, 0);
+        assert_eq!(pick_path(&all, tv).unwrap().sourceInfo.id, 2, "next to the desk: a free one");
+        assert!(pick_main_path(&all, key(LUID::default(), 9)).is_none());
+    }
+
     /// Runs on the real machine but only *validates* (SDC_VALIDATE): nothing is ever applied.
     #[test]
     #[ignore = "needs real monitors; read-only"]
@@ -970,6 +1176,13 @@ mod tests {
                 let cfg = config_with_target(m.target, only).unwrap();
                 println!("  only={only}: {:?}", set_config(&cfg, SDC_VALIDATE));
             }
+            if let Some(mode) = preferred_mode(m.target) {
+                for hz in [mode.2, 120] {
+                    let cfg = switch_config(m.target, (mode.0, mode.1, hz)).unwrap();
+                    let source = cfg.paths[0].sourceInfo.id;
+                    println!("  switch {hz} Hz, source {source}: {:?}", set_config(&cfg, SDC_VALIDATE));
+                }
+            }
         }
         let saved = capture_layout().unwrap();
         let cfg = saved.rebuild(&monitors);
@@ -977,5 +1190,155 @@ mod tests {
         assert!(saved.same_screens_active(&monitors));
         set_config(&cfg, SDC_VALIDATE).unwrap();
         println!("restore layout valid: {:?}", cfg.layout());
+    }
+
+    /// What a game does: exclusive fullscreen on the TV, then something else takes the screen.
+    /// Switches the real screens for about 30 s: `VESPER_TV=HISENSE cargo test -- --ignored exclusive_game`
+    #[test]
+    #[ignore = "turns the real screens off and on"]
+    fn exclusive_game_leaves_the_tv_alone() {
+        let name = std::env::var("VESPER_TV").unwrap();
+        let find = || {
+            list_monitors()
+                .unwrap()
+                .into_iter()
+                .find(|m| m.name == name)
+                .expect("TV not connected")
+        };
+        let desk = capture_layout().unwrap();
+        let mut results = Vec::new();
+        for as_main in [false, true] {
+            let outcome = std::panic::catch_unwind(|| {
+                let target = find().target;
+                if as_main {
+                    activate(target, true, Some((3840, 2160)), 120).unwrap();
+                } else {
+                    // What Vesper did before: next to the desk, and not remembered by Windows
+                    set_config(&config_with_target(target, true).unwrap(), SDC_APPLY).unwrap();
+                }
+                thread::sleep(Duration::from_secs(1));
+                println!("{:?} {:?}", find().gdi_name, apply_mode(&find(), Some((3840, 2160)), 120));
+                if hdr_enabled(target) == Some(true) {
+                    println!("HDR off: {:?}", set_hdr(target, false));
+                }
+                if as_main {
+                    remember_layout().unwrap();
+                }
+                let entered = exclusive_for(Duration::from_secs(4));
+                thread::sleep(Duration::from_secs(4));
+                let tv = find();
+                let alone = list_monitors().unwrap().iter().filter(|m| m.is_active()).count() == 1;
+                (entered, tv.is_active() && alone, current_hz(&tv))
+            });
+            println!("restore: {:?}", desk.restore());
+            println!("as_main={as_main}: {outcome:?}");
+            results.push(outcome);
+        }
+        let (entered, on, hz) = results.pop().unwrap().unwrap();
+        assert!(entered, "the test never had the screen for itself");
+        assert!(on);
+        assert_eq!(hz, Some(120));
+    }
+
+    /// Rewrites the modes in use, which changes nothing on screen: `cargo test -- --ignored modes_in_use`
+    #[test]
+    #[ignore = "needs real monitors; writes the modes in use in the registry"]
+    fn modes_in_use_are_remembered() {
+        for m in list_monitors().unwrap().iter().filter(|m| m.is_active()) {
+            let before = current_hz(m);
+            println!("{} {before:?}: {:?}", m.name, remember_mode(m));
+            assert_eq!(current_hz(m), before);
+            assert!(remember_mode(m).is_ok());
+        }
+    }
+
+    /// Returns whether exclusive fullscreen was really obtained.
+    fn exclusive_for(time: Duration) -> bool {
+        use windows::core::w;
+        use windows::Win32::Foundation::HMODULE;
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::*;
+        use windows::Win32::Graphics::Dxgi::Common::*;
+        use windows::Win32::Graphics::Dxgi::*;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let open = || unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0), w!("STATIC"), w!("Vesper test"), WS_POPUP | WS_VISIBLE,
+                0, 0, 3840, 2160, None, None, None, None,
+            )
+            .unwrap()
+        };
+        let pump = |time: Duration, swap: Option<&IDXGISwapChain>| {
+            let start = std::time::Instant::now();
+            while start.elapsed() < time {
+                unsafe {
+                    let mut msg = MSG::default();
+                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                    if let Some(swap) = swap {
+                        let _ = swap.Present(1, DXGI_PRESENT(0));
+                    }
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let game = open();
+        let (mut swap, mut device) = (None, None);
+        unsafe {
+            // Windows only gives the focus to a program that has just received a key
+            let take_focus = |window| {
+                use windows::Win32::UI::Input::KeyboardAndMouse::*;
+                keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+                let _ = SetForegroundWindow(window);
+                keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+            };
+            take_focus(game);
+            pump(Duration::from_millis(500), None);
+            println!("focus: {}", GetForegroundWindow() == game);
+            let desc = DXGI_SWAP_CHAIN_DESC {
+                BufferDesc: DXGI_MODE_DESC {
+                    Width: 3840,
+                    Height: 2160,
+                    RefreshRate: DXGI_RATIONAL { Numerator: 120, Denominator: 1 },
+                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                    ..Default::default()
+                },
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                OutputWindow: game,
+                Windowed: true.into(),
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                Flags: DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH.0 as u32,
+            };
+            D3D11CreateDeviceAndSwapChain(
+                None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), Default::default(), None,
+                D3D11_SDK_VERSION, Some(&desc), Some(&mut swap), Some(&mut device), None, None,
+            )
+            .unwrap();
+            let swap: IDXGISwapChain = swap.unwrap();
+            println!("enter: {:?}", swap.SetFullscreenState(true, None));
+            let _ = swap.ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(desc.Flags as i32));
+            let mut full = windows::core::BOOL(0);
+            let start = std::time::Instant::now();
+            while start.elapsed() < time {
+                pump(Duration::from_millis(500), Some(&swap));
+                let _ = swap.GetFullscreenState(Some(&mut full), None);
+                print!("{} ", if full.as_bool() { "exclusive" } else { "windowed" });
+            }
+            println!();
+            // Something takes the focus
+            let thief = open();
+            take_focus(thief);
+            pump(Duration::from_secs(2), Some(&swap));
+            let mut still = windows::core::BOOL(0);
+            let _ = swap.GetFullscreenState(Some(&mut still), None);
+            println!("exclusive={} after losing the focus={}", full.as_bool(), still.as_bool());
+            let _ = swap.SetFullscreenState(false, None);
+            let _ = DestroyWindow(thief);
+            let _ = DestroyWindow(game);
+            full.as_bool()
+        }
     }
 }

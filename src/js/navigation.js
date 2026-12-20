@@ -1,5 +1,18 @@
 /* Calcul des déplacements dans les jaquettes */
 
+// Lignes de longueurs différentes : on garde la même place dans la largeur. Null : sortie par le haut.
+export function nextInRows(direction, { row, col }, lengths) {
+  if (direction === 'left' || direction === 'right') {
+    const next = col + (direction === 'right' ? 1 : -1);
+    return { row, col: Math.max(0, Math.min(lengths[row] - 1, next)) };
+  }
+  const to = row + (direction === 'down' ? 1 : -1);
+  if (to < 0) return null;
+  if (to >= lengths.length || !lengths[to]) return { row, col };
+  const share = lengths[row] > 1 ? col / (lengths[row] - 1) : 0;
+  return { row: to, col: Math.round(share * (lengths[to] - 1)) };
+}
+
 // Prochaine carte dans la direction demandée. Gauche/droite bouclent ; haut/bas s'arrêtent aux bords.
 export function nextCardIndex(direction, index, count, columns) {
   if (direction === 'right') return (index + 1) % count;

@@ -1,0 +1,79 @@
+//! Durations of the games, and the collections of the user.
+
+use crate::*;
+use std::collections::HashMap;
+
+#[tauri::command(async)]
+pub(crate) fn durations_known() -> HashMap<String, durations::GameDuration> {
+    durations::known()
+}
+
+#[tauri::command]
+pub(crate) async fn game_duration(
+    game_id: String,
+    title: String,
+    app: AppHandle,
+) -> Result<durations::GameDuration, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let account = app
+            .state::<AppState>()
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?
+            .igdb
+            .clone();
+        if !account.is_complete() {
+            return Err("Ajoutez d’abord vos identifiants IGDB.".to_string());
+        }
+        durations::find(&game_id, &title, &account)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Saved only once IGDB accepts the pair. An incomplete account is kept as is.
+#[tauri::command]
+pub(crate) async fn save_igdb_account(
+    client_id: String,
+    client_secret: String,
+    app: AppHandle,
+) -> Result<settings::IgdbAccount, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let account = settings::IgdbAccount {
+            client_id: client_id.trim().to_string(),
+            client_secret: client_secret.trim().to_string(),
+        };
+        if account.is_complete() {
+            durations::check(&account)?;
+        }
+        let state = app.state::<AppState>();
+        let mut guard = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?;
+        guard.igdb = account.clone();
+        save_state(&guard)?;
+        Ok(account)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_howlongtobeat(title: String) -> Result<(), String> {
+    stores::open_uri(&durations::howlongtobeat_page(&title))
+}
+
+#[tauri::command]
+pub(crate) fn save_collections(
+    collections: Vec<settings::Collection>,
+    state: State<'_, AppState>,
+) -> Result<Vec<settings::Collection>, String> {
+    let mut guard = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?;
+    guard.collections = settings::clean_collections(collections);
+    save_state(&guard)?;
+    Ok(guard.collections.clone())
+}

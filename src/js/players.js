@@ -1,0 +1,156 @@
+/* Joueurs de ce PC : « Qui joue ? », changer, ajouter, supprimer */
+import { invokeBackend } from './backend.js';
+import { openConfirmModal } from './confirm.js';
+import { PROFILE_COLORS } from './constants.js';
+import { padHintsHtml } from './controller-help.js';
+import { refreshGlyphs, showToast } from './feedback.js';
+import { escapeHtml } from './format.js';
+import { avatarHtml } from './header.js';
+import { renderStage } from './home.js';
+import { openSettings, renderSettings } from './settings.js';
+import { OWNER, hasTauri, loadGameMeta, rememberProfile, state } from './state.js';
+import { applyTheme } from './theme.js';
+
+const looks = ({ id, name, color, avatar, theme }) => ({ id, name, color, avatar: avatar || null, theme: theme || null });
+
+/** Réglages lus ou changés : qui joue, et ce qui lui appartient */
+export function applyPlayers(settings) {
+  if (!settings) return;
+  const before = state.profile.id;
+  state.players = (settings.players || []).map(looks);
+  const id = settings.active_player || OWNER;
+  const active = state.players.find((p) => p.id === id);
+  if (active) {
+    state.profile = { ...active };
+    rememberProfile();
+  } else if (hasTauri) {
+    // Première fois : le profil gardé par la page devient le premier joueur
+    state.profile.id = OWNER;
+    state.players = [looks(state.profile), ...state.players];
+    invokeBackend('save_player', { player: looks(state.profile) }).catch(() => {});
+  }
+  state.favoriteGameIds = settings.favorite_game_ids || [];
+  state.collections = settings.collections || [];
+  if (state.profile.id !== before) {
+    state.gameMeta = loadGameMeta();
+    state.homeRowId = null;
+    state.rowIndexes = {};
+    state.selectedIndex = 0;
+  }
+  applyTheme();
+}
+
+export async function switchPlayer(id) {
+  if (id !== state.profile.id) {
+    applyPlayers(await invokeBackend('switch_player', { id }));
+    showToast(`Bonjour ${state.profile.name} !`, false, { kind: 'success', title: `Bonjour ${state.profile.name} !` });
+  }
+  renderStage();
+}
+
+async function addPlayer(name) {
+  if (!name) return;
+  const used = state.players.map((p) => p.color);
+  const color = (PROFILE_COLORS.find((c) => !used.includes(c.value)) || PROFILE_COLORS[0]).value;
+  const id = `p-${Date.now().toString(36)}`;
+  await invokeBackend('save_player', { player: { id, name, color, avatar: null, theme: null } });
+  await switchPlayer(id);
+}
+
+function removePlayer(player) {
+  openConfirmModal({
+    title: `Supprimer ${player.name} ?`,
+    message: 'Ses favoris, ses collections et son temps de jeu ne seront plus affichés. Les jeux ne changent pas.',
+    confirmLabel: 'Supprimer',
+    onConfirm: async () => {
+      try {
+        applyPlayers(await invokeBackend('remove_player', { id: player.id }));
+        renderStage();
+        if (state.settings.mode) renderSettings();
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    }
+  });
+}
+
+export function getPlayerRows() {
+  const others = state.players.filter((p) => p.id !== state.profile.id);
+  return [
+    ...others.map((p) => ({
+      label: p.name,
+      hint: 'Passer à ce joueur',
+      run: async () => {
+        await switchPlayer(p.id);
+        if (state.settings.mode) renderSettings();
+      }
+    })),
+    {
+      id: 'add-player',
+      label: 'Ajouter un joueur',
+      hint: 'Avec ses favoris, ses collections, son temps de jeu et son thème',
+      input: { current: '', maxLength: 24, note: 'Son nom, 24 caractères au plus.', save: addPlayer }
+    },
+    ...(others.length ? [{ label: 'Écran « Qui joue ? »', hint: 'Il s’ouvre aussi au démarrage', run: openWho }] : []),
+    ...(state.profile.id !== OWNER
+      ? [{ label: `Supprimer ${state.profile.name}`, danger: true, run: () => removePlayer(state.profile) }]
+      : [])
+  ];
+}
+
+/* « Qui joue ? » */
+
+const choices = () => [...state.players, { id: 'add', name: 'Ajouter' }];
+
+export function openWho() {
+  state.who = { index: Math.max(0, state.players.findIndex((p) => p.id === state.profile.id)) };
+  renderWho();
+}
+
+export function closeWho() {
+  state.who = null;
+  document.getElementById('whoScreen').classList.remove('open');
+}
+
+function whoCardHtml(player, index) {
+  const isNew = player.id === 'add';
+  const color = isNew ? '' : `style="background:${escapeHtml(player.color || PROFILE_COLORS[0].value)}"`;
+  return `<button type="button" class="who-card ${index === state.who.index ? 'focused-row' : ''}" data-who="${index}" tabindex="-1">
+      <span class="settings-avatar" ${color}>${isNew ? '+' : avatarHtml(player)}</span>
+      <strong>${escapeHtml(player.name)}</strong>
+    </button>`;
+}
+
+function renderWho() {
+  const el = document.getElementById('whoScreen');
+  el.classList.add('open');
+  el.innerHTML = `<h1>Qui joue ?</h1>
+    <div class="who-list">${choices().map(whoCardHtml).join('')}</div>
+    <footer>${padHintsHtml([
+      ['confirm', 'Choisir'],
+      ['cancel', `Rester ${escapeHtml(state.profile.name)}`]
+    ])}</footer>`;
+  refreshGlyphs();
+}
+
+export async function whoAction(action, index = state.who.index) {
+  const list = choices();
+  if (action === 'left' || action === 'right') {
+    state.who.index = Math.max(0, Math.min(list.length - 1, index + (action === 'right' ? 1 : -1)));
+    renderWho();
+  } else if (action === 'cancel') closeWho();
+  else if (action === 'confirm') {
+    const chosen = list[index];
+    closeWho();
+    if (chosen.id === 'add') {
+      openSettings('profile', 'add-player');
+      return;
+    }
+    try {
+      await switchPlayer(chosen.id);
+      if (state.settings.mode) renderSettings();
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
+}

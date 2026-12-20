@@ -3,6 +3,7 @@ import { invokeBackend } from './backend.js';
 import { renderHeader } from './header.js';
 import { inferKindFromMessage, pushNotification } from './notifications.js';
 import { hasTauri, state } from './state.js';
+import { areVesperSoundsMuted } from './theme.js';
 
 function computeToastDuration(msg, isError) {
   return Math.min(10000, Math.max(isError ? 6200 : 3800, 2200 + String(msg || '').length * 55));
@@ -17,6 +18,7 @@ export function showNotification(notif) {
     live.classList.toggle('error', isError);
   }
   if (isError) feedback('error');
+  else playSound(notif.kind === 'trophy' ? 'trophy' : 'notify');
   const stack = document.getElementById('notifStack');
   pushNotification(stack, {
     ...notif,
@@ -60,12 +62,14 @@ export function showToast(msg, isError, extra) {
   }
 }
 
+const HAPTIC_OF = { tab: 'move', open: 'confirm', close: 'back', launch: 'confirm' };
+
 // Son et petite vibration des menus
-function feedback(kind) {
-  const { menu_sounds: sounds, menu_vibrations: vibrations } = state.globalProfile;
-  if (sounds !== false) window.VesperSounds.play(kind);
-  if (hasTauri && state.usingPad && vibrations !== false) {
-    invokeBackend('pad_haptic', { kind: kind === 'tab' ? 'move' : kind }).catch(() => {});
+function feedback(kind, how) {
+  const { menu_vibrations: vibrations } = state.globalProfile;
+  if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind, how);
+  if (hasTauri && state.usingPad && kind !== 'limit' && vibrations !== false && !state.night) {
+    invokeBackend('pad_haptic', { kind: HAPTIC_OF[kind] || kind }).catch(() => {});
   }
 }
 
@@ -79,6 +83,8 @@ function focusSignature() {
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
     [library.open, library.tab, library.focusIndex],
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
+    [state.zone === 'details' && state.homeFocus, state.year && state.year.index, state.who],
+    [state.gameHub.open, state.gameHub.focusIndex],
     state.launching && state.launching.focus
   ]);
 }
@@ -96,11 +102,42 @@ const FEEDBACK_OF = {
   rt: 'tab'
 };
 
+// D'où vient le son : il suit le sens du déplacement
+const HOW = {
+  left: { pan: -0.3 },
+  right: { pan: 0.3 },
+  up: { pitch: 1.06 },
+  down: { pitch: 0.944 },
+  lb: { pan: -0.4, pitch: 0.944 },
+  lt: { pan: -0.4, pitch: 0.944 },
+  rb: { pan: 0.4, pitch: 1.06 },
+  rt: { pan: 0.4, pitch: 1.06 }
+};
+
+/** Sons qui ne viennent pas d'un bouton : arrivée sur la télé, notification */
+export function playSound(kind) {
+  if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind);
+}
+
+// Ailleurs, gauche et droite règlent aussi des valeurs : ce n'est pas un bord
+const onGames = () =>
+  !['settings-open', 'hub-open'].some((c) => document.body.classList.contains(c)) &&
+  ![state.quickMenu, state.launchModeModal, state.confirmModal, state.libraryModal].some((m) => m.open) &&
+  !state.setupOpen &&
+  !state.year &&
+  !state.who &&
+  !state.launching;
+
 export function withFeedback(action, run) {
   const before = focusSignature();
   const typing = window.VesperKeyboard.isOpen();
+  const menu = state.quickMenu.open;
+  const launching = state.launching;
   run();
-  if (action === 'confirm' || typing || focusSignature() !== before) feedback(FEEDBACK_OF[action] || 'move');
+  if (state.launching && !launching) feedback('launch');
+  else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
+  else if (action === 'confirm' || typing || focusSignature() !== before) feedback(FEEDBACK_OF[action] || 'move', HOW[action]);
+  else if (['left', 'right', 'up', 'down'].includes(action) && onGames()) feedback('limit', HOW[action]);
 }
 
 export function setBusy(message) {
@@ -126,8 +163,30 @@ export function setBusy(message) {
 
 export function updateClock() {
   const now = new Date();
-  document.getElementById('clock').textContent =
-    `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  document.getElementById('clock').textContent = time;
+  document.getElementById('restClock').textContent = time;
+}
+
+// À la manette, le pointeur de la souris n'a rien à faire sur la télé : il revient dès qu'elle bouge
+export function hidePointer(hidden) {
+  document.documentElement.classList.toggle('no-pointer', hidden);
+}
+
+// Une console ne raconte pas ce qui se passe comme prévu : seul le reste est dit. Tout est dans les journaux
+const ROUTINE = [
+  /^Bureau (sauvegardé|restauré)/,
+  /^Le bureau est déjà en place$/,
+  / allumée(, écrans du bureau éteints)?$/,
+  /^\d+×\d+ à \d+ Hz$/,
+  /^HDR (dés)?activé$/,
+  /^Son : /,
+  / fermé — retour à l’accueil Télé$/
+];
+
+export function tellUnexpected(actions) {
+  const said = (actions || []).filter((text) => !ROUTINE.some((usual) => usual.test(text)));
+  if (said.length) showToast(said.join(' · '));
 }
 
 export function refreshGlyphs() {

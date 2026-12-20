@@ -9,7 +9,13 @@ import { bindEvents } from './events.js';
 import { refreshGlyphs, showToast, updateClock } from './feedback.js';
 import { renderStage } from './home.js';
 import { refreshMusic } from './music.js';
+import { fillDurations } from './durations.js';
+import { loadNight } from './night.js';
+import { startAmbience } from './ambience.js';
+import { afterBoot, bootReady, startBoot } from './boot.js';
 import { loadPlayTime } from './play-time.js';
+import { applyPlayers, openWho } from './players.js';
+import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadAchievements } from './profile.js';
 import { openSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
@@ -28,12 +34,14 @@ export function applyBootstrap(payload) {
   if (payload.settings) {
     if (payload.settings.global_profile) {
       state.globalProfile = Object.assign(state.globalProfile, payload.settings.global_profile);
+      syncSoundsMuted();
     }
     state.gameOverrides = payload.settings.game_overrides || {};
     state.manualGames = payload.settings.manual_games || [];
     state.hiddenGameIds = payload.settings.hidden_game_ids || [];
-    state.favoriteGameIds = payload.settings.favorite_game_ids || [];
     state.watchedFolders = payload.settings.watched_folders || [];
+    applyPlayers(payload.settings);
+    state.igdb = payload.settings.igdb || state.igdb;
     state.retroAccount = payload.settings.retro_account || state.retroAccount;
     applyEmulation(payload.settings);
   }
@@ -59,18 +67,28 @@ async function init() {
   updateClock();
   setInterval(updateClock, 15000);
   bindEvents();
+  loadNight();
+  applyTheme();
+  startBoot();
+  startAmbience();
   refreshGlyphs();
 
   if (hasTauri) {
     try {
       const payload = await invokeBackend('get_bootstrap_state');
       applyBootstrap(payload);
+      bootReady();
+      afterBoot(() => {
+        if (state.players.length > 1 && !state.overGame && !state.launching && !state.setupOpen) openWho();
+      });
       refreshMusic();
       refreshBattery();
       loadPlayTime();
+      fillDurations();
       applyUpdates(await invokeBackend('game_updates'));
       setInterval(refreshBattery, 60000);
     } catch (err) {
+      bootReady();
       showToast(`Erreur au chargement : ${err}`, true);
       renderStage();
     }
@@ -84,6 +102,7 @@ async function init() {
       { id: 'manual', name: 'Ajoutés', count: 0 }
     ];
     state.playniteInstalled = true;
+    bootReady();
     renderStage();
     requestAnimationFrame(pollBrowserGamepadFallback);
   }

@@ -78,7 +78,8 @@ test('un lancement raté ferme l’écran et dit pourquoi', async () => {
 // --- Passage sur la télé
 
 test('aller sur la télé, puis revenir au Bureau', async () => {
-  replies.activate_tv_mode = status(true, 'Télé allumée');
+  $('toast').textContent = '';
+  replies.activate_tv_mode = status(true, 'Bureau sauvegardé (2 écran(s))', 'HISENSE allumée, écrans du bureau éteints', '3840×2160 à 120 Hz', 'Son : en attente de la sortie de la télé');
   replies.restore_desktop_now = status(false, 'Bureau restauré');
   $('btnToggleTvMode').click();
   assert.ok(state.busyMessage, 'les boutons sont bloqués pendant la bascule');
@@ -86,11 +87,44 @@ test('aller sur la télé, puis revenir au Bureau', async () => {
   assert.equal(state.busyMessage, null);
   assert.equal(state.selectedIndex, 0);
   assert.equal(state.tvStatus.tv_mode_active, true);
-  assert.equal(toast(), 'Télé allumée');
+  assert.equal(toast(), '', 'tout va bien : rien à dire');
   $('btnToggleTvMode').click();
   await settle();
   assert.equal(state.tvStatus.tv_mode_active, false);
-  assert.equal(toast(), 'Bureau restauré');
+  assert.equal(toast(), '');
+  emit('vesper://tv-state', status(true, 'Jeu fermé — retour à l’accueil Télé', 'Affichage inchangé : refusé'));
+  assert.equal(toast(), 'Affichage inchangé : refusé', 'un problème est toujours dit');
+});
+
+test('accueil laissé sur la télé : l’écran se repose, le premier appui ne fait que le réveiller', async () => {
+  const { checkIdle, isResting } = await import('../src/js/idle.js');
+  const later = (minutes) => Date.now() + minutes * 60000;
+  document.hasFocus = () => true;
+  checkIdle(later(6));
+  assert.equal(isResting(), false, 'au Bureau, jamais');
+  state.tvStatus = status(true);
+  checkIdle(Date.now());
+  checkIdle(later(4));
+  assert.equal(isResting(), false);
+  checkIdle(later(6));
+  assert.equal(isResting(), true);
+  await pad('confirm');
+  assert.equal(isResting(), false);
+  assert.equal(last('launch_installed_game'), undefined, 'le jeu choisi n’est pas lancé');
+
+  document.hasFocus = () => false;
+  checkIdle(later(20));
+  assert.equal(isResting(), false, 'un jeu est devant');
+});
+
+test('le pointeur se cache à la manette et revient avec la souris', async () => {
+  const hidden = () => document.documentElement.classList.contains('no-pointer');
+  await pad('right');
+  assert.equal(hidden(), true);
+  const move = new window.Event('mousemove');
+  Object.assign(move, { movementX: 3, movementY: 0 });
+  window.dispatchEvent(move);
+  assert.equal(hidden(), false);
 });
 
 test('télé absente : le message s’affiche et Vesper reste utilisable', async () => {
@@ -318,6 +352,46 @@ test('Accueil, ou un jeu qui se réduit : Vesper reprend son fond', async () => 
   replies.resumable_game = null;
 });
 
+test('jeu réduit derrière le menu : rond ramène quand même au jeu, pas à l’accueil', async () => {
+  state.tvStatus = status(true);
+  replies.resumable_game = 'Jeu 1';
+  await guide(false);
+  assert.match($('quickMenuHints').textContent, /Retour au jeu/);
+  await pad('cancel');
+  assert.equal(calls.filter((c) => c.cmd === 'resume_game').length, 1);
+  await guide(false);
+  await pad('guide');
+  assert.equal(calls.filter((c) => c.cmd === 'resume_game').length, 2, 'le bouton PS aussi, une seule fois');
+
+  // Ouvert depuis l'accueil de Vesper, rond y reste
+  await pad('guide');
+  assert.match($('quickMenuHints').textContent, /Fermer/);
+  await pad('cancel');
+  assert.equal(calls.filter((c) => c.cmd === 'resume_game').length, 2);
+  replies.resumable_game = null;
+});
+
+test('un seul jeu à la fois : le précédent est fermé avant, si on le veut bien', async () => {
+  state.tvStatus = { ...status(true), active_game_title: 'Autre jeu' };
+  replies.resumable_game = 'Autre jeu';
+  await pad('confirm');
+  assert.match($('confirmModalBody').textContent, /Fermer Autre jeu/);
+  assert.equal(last('launch_installed_game'), undefined);
+  await pad('cancel');
+  assert.equal(last('launch_installed_game'), undefined);
+  await pad('confirm');
+  await pad('right', 'confirm');
+  assert.deepEqual(last('launch_installed_game'), { gameId: 'steam:1', targetMode: null, closeRunning: true });
+  emit('vesper://launch', { game_id: 'steam:1', state: 'front', message: null });
+  replies.resumable_game = null;
+
+  // Le jeu en cours lui-même : on y retourne
+  emit('vesper://tv-state', { ...status(true), active_game_title: 'Jeu 1' });
+  assert.equal($('btnPlayLabel').textContent, 'Reprendre');
+  emit('vesper://tv-state', status(true));
+  assert.equal($('btnPlayLabel').textContent, 'Jouer');
+});
+
 test('raccourci direct Favori à la manette (west)', async () => {
   const favIds = new Set(state.favoriteGameIds);
   replies.set_game_favorite = ({ gameId, favorite }) => {
@@ -409,6 +483,256 @@ test('réglages Streaming (Moonlight) et passage en mode Streaming', async () =>
 
   state.tvStatus.tv_mode_active = false;
   state.tvStatus.stream_mode_active = false;
+});
+
+// --- Accueil vers le bas, collections, mode nuit, bilan
+
+test('vers le bas, les informations du jeu et non d’autres jeux', async () => {
+  state.gameMeta['steam:1'] = { times: { main: 36000, full: 72000 } };
+  state.play = { sessions: [{ game_id: 'steam:1', title: 'Jeu 1', start: 1_700_000_000, seconds: 18000 }], shops: {}, playnite: [] };
+  await pad('down');
+  assert.equal(state.zone, 'details');
+  assert.notEqual(state.homeRowId, 'favorites');
+  assert.equal($('homeDetails').hidden, false);
+  assert.match($('homeDetails').textContent, /Histoire10 h/);
+  assert.match($('homeDetails').textContent, /Vous y avez joué 5 h\. Encore 5 h environ/);
+
+  const focused = () => document.querySelector('.tv-stage .focused-row');
+  assert.equal(focused().dataset.info, 'duration');
+  await pad('right');
+  assert.match(focused().textContent, /Temps de jeu/);
+  await pad('down', 'down');
+  assert.equal(focused().dataset.line, '2');
+  await pad('up', 'up');
+  assert.equal(focused().parentElement.className, 'hero-actions');
+  await pad('up');
+  assert.equal(state.zone, 'cards');
+  assert.equal($('homeDetails').hidden, true);
+
+  await pad('down', 'cancel');
+  assert.equal(state.zone, 'cards', 'rond remonte aux jeux');
+  delete state.gameMeta['steam:1'];
+});
+
+test('durées écrites à la main', async () => {
+  const { parseHours } = await import('../src/js/durations.js');
+  assert.equal(parseHours('12'), 43200);
+  assert.equal(parseHours('12,5'), 45000);
+  assert.equal(parseHours('12 h 30'), 45000);
+  assert.equal(parseHours('45 min'), 2700);
+  assert.equal(parseHours('long'), null);
+});
+
+test('une collection devient une rangée de l’accueil', async () => {
+  const { getGameCollectionSettings } = await import('../src/js/collections.js');
+  replies.save_collections = ({ collections }) => collections;
+  const rows = () => getGameCollectionSettings(state.games[1], () => {}).rows;
+  await rows().at(-1).input.save('À deux');
+  assert.deepEqual(last('save_collections').collections[0].game_ids, [state.games[1].id]);
+  const tabs = () => [...document.querySelectorAll('.row-tab')].map((t) => t.textContent);
+  assert.ok(tabs().includes('À deux'));
+  assert.equal(rows()[0].value, true);
+  await rows()[0].run();
+  assert.ok(!tabs().includes('À deux'), 'vide, elle ne prend pas de place');
+  state.collections = [];
+});
+
+test('mode nuit : volume réduit de moitié, puis remis', async () => {
+  const { toggleNight } = await import('../src/js/night.js');
+  let percent = 60;
+  replies.get_volume = () => ({ percent, muted: false });
+  replies.change_volume = ({ delta }) => ({ percent: (percent += delta), muted: false });
+  await toggleNight();
+  assert.equal(percent, 30);
+  assert.ok(document.documentElement.classList.contains('night'));
+  await toggleNight();
+  assert.equal(percent, 60);
+  await toggleNight();
+  percent = 45;
+  await toggleNight();
+  assert.equal(percent, 45, 'changé à la main : on n’y touche pas');
+  assert.equal(state.night, null);
+});
+
+test('bilan de l’année : Vesper et Playnite sans compter deux fois', async () => {
+  const { openYear, yearReview } = await import('../src/js/year.js');
+  const at = (month, day) => new Date(2026, month, day, 20).getTime() / 1000;
+  state.play = {
+    sessions: [{ game_id: 'steam:1', title: 'Jeu 1', start: at(5, 2), seconds: 3600 }],
+    shops: {},
+    playnite: [
+      { game_id: 'playnite:a', title: 'JEU 1', start: at(5, 2) + 60, seconds: 3500 },
+      { game_id: 'playnite:b', title: 'Ailleurs', start: at(6, 3), seconds: 7200 },
+      { game_id: 'playnite:b', title: 'Ailleurs', start: new Date(2025, 1, 1).getTime() / 1000, seconds: 7200 }
+    ]
+  };
+  const review = yearReview(2026);
+  assert.equal(review.total, 10800);
+  assert.deepEqual(review.top.map((g) => g.title), ['Ailleurs', 'Jeu 1']);
+  openYear(2026);
+  const pages = state.year.pages.length;
+  for (let i = 1; i < pages; i++) await pad('confirm');
+  assert.equal(state.year.index, pages - 1);
+  await pad('left');
+  assert.equal(state.year.index, pages - 2);
+  await pad('cancel');
+  assert.equal(state.year, null);
+  assert.ok(!$('yearReview').classList.contains('open'));
+});
+
+test('sons : déplacement, bord de rangée, menu et lancement', async () => {
+  const played = [];
+  const real = window.VesperSounds.play;
+  window.VesperSounds.play = (name) => played.push(name);
+  state.globalProfile.menu_sounds = true;
+  state.homeRowId = null;
+  state.screen = 'home';
+  await pad('right', 'left', 'left', 'guide', 'cancel', 'down', 'cancel');
+  assert.deepEqual(played, ['move', 'move', 'limit', 'open', 'close', 'move', 'back']);
+  state.night = { from: null, to: null };
+  await pad('right');
+  assert.equal(played.length, 7, 'muets en mode nuit');
+  state.night = null;
+  state.globalProfile.menu_sounds = false;
+  window.VesperSounds.play = real;
+});
+
+test('joueurs : chacun ses favoris, son temps de jeu et son thème', async () => {
+  const { applyPlayers, openWho } = await import('../src/js/players.js');
+  const { playedSeconds } = await import('../src/js/play-time.js');
+  const players = [
+    { id: 'owner', name: 'Un', color: '#7db4ff' },
+    { id: 'p-2', name: 'Deux', color: '#ffa27c', theme: 'prune' }
+  ];
+  const before = { favorites: state.favoriteGameIds, collections: state.collections, play: state.play };
+  const owner = { players, active_player: 'owner', favorite_game_ids: ['steam:3'], collections: [] };
+  replies.switch_player = ({ id }) => (id === 'owner' ? owner : { ...owner, active_player: id, favorite_game_ids: ['gog:8'] });
+  state.play = {
+    sessions: [
+      { game_id: 'steam:1', title: 'Jeu 1', start: 1000, seconds: 3600 },
+      { game_id: 'steam:1', title: 'Jeu 1', start: 9000, seconds: 600, player: 'p-2' }
+    ],
+    shops: {},
+    playnite: []
+  };
+  applyPlayers(owner);
+  const bg = () => document.documentElement.style.getPropertyValue('--bg');
+  const night = bg();
+  assert.equal(playedSeconds('steam:1'), 3600);
+
+  openWho();
+  await pad('right', 'confirm');
+  assert.equal(state.who, null);
+  assert.equal(state.profile.name, 'Deux');
+  assert.deepEqual(state.favoriteGameIds, ['gog:8']);
+  assert.equal(playedSeconds('steam:1'), 600);
+  assert.notEqual(bg(), night);
+
+  openWho();
+  await pad('left', 'confirm');
+  assert.equal(state.profile.id, 'owner');
+  assert.equal(playedSeconds('steam:1'), 3600);
+  assert.equal(bg(), night);
+
+  openWho();
+  await pad('right', 'cancel');
+  assert.equal(state.profile.id, 'owner', 'rond : on reste le même');
+  state.favoriteGameIds = before.favorites;
+  state.collections = before.collections;
+  state.play = before.play;
+});
+
+test('écran de veille : images, puis presque noir, et un appui réveille sans rien lancer', async () => {
+  const { checkIdle, isResting, slideList } = await import('../src/js/idle.js');
+  const hasFocus = document.hasFocus;
+  document.hasFocus = () => true;
+  const tv = state.tvStatus.tv_mode_active;
+  state.tvStatus.tv_mode_active = true;
+  const clips = state.clips;
+  state.clips = [{ id: 'a', kind: 'image', path: 'a.png', game: 'Jeu 1' }, { id: 'b', kind: 'video', path: 'b.mp4', game: 'Jeu 2' }];
+  assert.deepEqual(slideList().map((s) => s.src), ['a.png'], 'jamais une vidéo');
+  checkIdle(Date.now() + 6 * 60000);
+  assert.ok(isResting());
+  assert.ok(!$('restScreen').classList.contains('deep'));
+  checkIdle(Date.now() + 36 * 60000);
+  assert.ok($('restScreen').classList.contains('deep'));
+  const launches = calls.filter((c) => /launch/.test(c.cmd)).length;
+  await pad('confirm');
+  assert.ok(!isResting());
+  assert.equal(calls.filter((c) => /launch/.test(c.cmd)).length, launches);
+  state.tvStatus.tv_mode_active = tv;
+  state.clips = clips;
+  document.hasFocus = hasFocus;
+});
+
+test('musique d’ambiance : seulement sur l’accueil, quand rien d’autre ne joue', async () => {
+  const { ambienceFits } = await import('../src/js/ambience.js');
+  const { prefs } = await import('../src/js/prefs.js');
+  const hasFocus = document.hasFocus;
+  const prevMenuSounds = state.globalProfile.menu_sounds;
+  const prevPack = prefs.sounds;
+  document.hasFocus = () => true;
+  state.globalProfile.menu_sounds = true;
+  prefs.sounds = 'auto';
+  prefs.ambience = true;
+  assert.ok(ambienceFits());
+  const off = (set, undo) => {
+    set();
+    assert.ok(!ambienceFits(), String(set));
+    undo();
+  };
+  const now = state.music.now;
+  off(() => (state.music.now = { playing: true }), () => (state.music.now = now));
+  off(() => (state.night = {}), () => (state.night = null));
+  off(() => (state.overGame = true), () => (state.overGame = false));
+  off(() => (document.hasFocus = () => false), () => (document.hasFocus = () => true));
+  off(() => (state.globalProfile.menu_sounds = false), () => (state.globalProfile.menu_sounds = true));
+  off(() => (prefs.sounds = 'none'), () => (prefs.sounds = 'auto'));
+  prefs.ambience = false;
+  assert.ok(!ambienceFits());
+  prefs.sounds = prevPack;
+  state.globalProfile.menu_sounds = prevMenuSounds;
+  document.hasFocus = hasFocus;
+});
+
+test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et menu rapide', async () => {
+  const { openSetupWizard } = await import('../src/js/setup.js');
+  const prevDesktopOnly = state.globalProfile.desktop_only;
+  const prevLaunchMode = state.globalProfile.desktop_launch_mode;
+  const monitor = { id: 'desk', name: 'M27Q', label: 'M27Q', is_active: true, current_width: 2560, current_height: 1440, current_hz: 170, resolutions: ['2560x1440'], refresh_rates: [170] };
+  replies.refresh_hardware = { displays: [monitor], audio_outputs: [], xinput_controllers: 1 };
+  state.globalProfile.setup_completed = false;
+  state.globalProfile.desktop_only = false;
+  state.globalProfile.desktop_launch_mode = 'ask';
+
+  openSetupWizard();
+  await settle();
+  // Deuxième choix de l'étape 1 : « Pas de télé — utiliser uniquement sur le Bureau »
+  await pad('down', 'confirm');
+  assert.equal(state.setupOpen, false);
+  assert.equal(state.globalProfile.desktop_only, true);
+  assert.equal(state.globalProfile.setup_completed, true);
+  assert.equal($('btnToggleTvMode').hidden, true, 'bouton télé masqué');
+
+  // Lancer un jeu part directement sur le Bureau sans modale de choix
+  calls.length = 0;
+  state.tvStatus.tv_mode_active = false;
+  state.screen = 'home';
+  state.zone = 'cards';
+  await pad('confirm');
+  assert.equal(state.launchModeModal.open, false);
+  assert.equal(last('launch_installed_game').targetMode, 'desktop');
+
+  // Menu rapide sans bouton Télé ni Image
+  await pad('guide');
+  assert.equal(state.quickMenu.open, true);
+  const dockLabels = [...document.querySelectorAll('#quickMenuDock button')].map((b) => b.getAttribute('aria-label'));
+  assert.ok(!dockLabels.includes('Télé'));
+  assert.ok(!dockLabels.includes('Image'));
+  await pad('cancel');
+
+  state.globalProfile.desktop_only = prevDesktopOnly;
+  state.globalProfile.desktop_launch_mode = prevLaunchMode;
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

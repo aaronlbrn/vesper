@@ -1,14 +1,17 @@
 /* Son : volume général, sortie, puis chaque application */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
+import { prefs, setPref } from './prefs.js';
 import { renderQuickMenu, showQuickPage } from './quick-menu.js';
-import { state } from './state.js';
+import { hasTauri, state } from './state.js';
+import { applyTheme, areVesperSoundsMuted, syncSoundsMuted } from './theme.js';
 
 /* Son : volume général, sortie, puis chaque application */
 
 export function getSoundItems() {
   const { volume, sound } = state.quickMenu;
   const current = sound && sound.outputs.find((o) => o.current);
+  const vesperMuted = areVesperSoundsMuted();
   return [
     {
       label: 'Volume général',
@@ -27,6 +30,13 @@ export function getSoundItems() {
       confirmLabel: 'Changer de sortie',
       keepOpen: true,
       run: () => sound && showQuickPage('output')
+    },
+    {
+      label: 'Sons de Vesper',
+      sub: vesperMuted ? 'Désactivés' : 'Activés',
+      confirmLabel: vesperMuted ? 'Activer' : 'Couper',
+      keepOpen: true,
+      run: toggleVesperSounds
     },
     ...((sound && sound.sessions) || []).map((app) => ({
       label: app.name,
@@ -99,4 +109,23 @@ export async function changeVolume(command, args) {
     showToast(String(err), true);
   }
   if (state.quickMenu.open) renderQuickMenu();
+}
+
+async function toggleVesperSounds() {
+  const enable = areVesperSoundsMuted();
+  state.globalProfile.menu_sounds = enable;
+  if (enable && prefs.sounds === 'none') {
+    setPref('sounds', 'auto');
+    applyTheme();
+  } else {
+    syncSoundsMuted();
+  }
+  if (state.quickMenu.open) renderQuickMenu();
+  if (hasTauri) {
+    try {
+      await invokeBackend('save_global_profile', { profile: state.globalProfile });
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  }
 }

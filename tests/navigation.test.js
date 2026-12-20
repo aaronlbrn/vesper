@@ -25,10 +25,11 @@ test('au démarrage, le dernier jeu joué est choisi', () => {
 test('accueil : gauche / droite, rangées et en-tête', async () => {
   await press('right');
   assert.equal(chosen().getAttribute('aria-label'), 'Jeu 2');
-  await press('down');
+  await press('rt');
   assert.equal(state.homeRowId, 'favorites');
+  assert.equal(document.querySelector('.row-tab.active').textContent, 'Favoris');
   assert.equal(chosen().getAttribute('aria-label'), 'Jeu 3');
-  await press('up');
+  await press('lt');
   assert.equal(chosen().getAttribute('aria-label'), 'Jeu 2', 'la rangée se souvient de son jeu');
   await press('up');
   assert.equal(state.zone, 'header');
@@ -100,6 +101,32 @@ test('une erreur de Vesper est affichée et notée dans le journal', async () =>
 test('les durées : morceaux en millisecondes, clips en secondes', () => {
   assert.equal(format.formatTrackTime(180000), '3:00');
   assert.equal(format.formatClipLength(95), '1:35');
+});
+
+test('menu rapide sur le Bureau : ouvre en transparence et referme sans toucher à la télé', async () => {
+  calls.length = 0;
+  emit('vesper://guide-over-game', { title: null, over_game: true, desktop_overlay: true });
+  await settle();
+  assert.equal(state.quickMenu.open, true);
+  assert.equal(state.quickMenu.fromDesktopOverlay, true);
+  assert.equal(state.overGame, true);
+  assert.ok(
+    document.getElementById('quickMenuHints').textContent.includes('Fermer'),
+    'sur le Bureau sans jeu, Rond affiche Fermer'
+  );
+  await press('cancel');
+  assert.equal(state.quickMenu.open, false);
+  assert.ok(calls.some((c) => c.cmd === 'dismiss_desktop_overlay'));
+  assert.ok(!calls.some((c) => c.cmd === 'activate_tv_mode'));
+
+  // Re-ouvert puis fermé par perte de focus côté Windows
+  emit('vesper://guide-over-game', { title: null, over_game: true, desktop_overlay: true });
+  await settle();
+  assert.equal(state.quickMenu.open, true);
+  emit('vesper://desktop-overlay-dismissed');
+  await settle();
+  assert.equal(state.quickMenu.open, false);
+  assert.equal(state.overGame, false);
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

@@ -1,4 +1,6 @@
 /* Réglages de Vesper */
+import { getCollectionRows } from './collections.js';
+import { getIgdbRows } from './durations.js';
 import { invokeBackend } from './backend.js';
 import { openClips } from './clips.js';
 import { BUTTON_STYLE_LABELS, BUTTON_STYLE_MODES, DPI_OPTIONS } from './constants.js';
@@ -14,11 +16,14 @@ import {
 import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
 import { getHiddenGames } from './games.js';
+import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
+import { prefs, setPref } from './prefs.js';
 import { closeSettings } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
+import { applyTheme, areVesperSoundsMuted, getThemeRows, syncSoundsMuted } from './theme.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
 const AFTER_CLOSE_OPTIONS = [
@@ -70,42 +75,61 @@ export function getGlobalSettings() {
   });
   const found = state.watchedCandidates.count;
   const hidden = getHiddenGames().length;
+  const desktopOnly = Boolean(gp.desktop_only);
   return [
     {
-      label: 'Télé',
-      note: 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
+      label: desktopOnly ? 'Mode Bureau seul' : 'Télé',
+      note: desktopOnly
+        ? 'Vesper fonctionne uniquement comme launcher PC, sans bascule vers une télé.'
+        : 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
       rows: [
         {
-          id: 'display',
-          label: 'Écran de la télé',
-          value: display && display.id,
-          options: displayOptions(),
-          set: (id) => {
-            const d = state.hardware.displays.find((x) => x.id === id);
-            if (!d) return; // télé débranchée : garder son nom
-            gp.target_display = id;
-            gp.target_display_name = d.name;
+          id: 'desktop_only',
+          label: 'Mode Bureau seul (sans télé)',
+          hint: 'Masque la bascule télé et lance toujours les jeux sur votre écran PC',
+          toggle: true,
+          value: desktopOnly,
+          set: (on) => {
+            gp.desktop_only = Boolean(on);
+            if (gp.desktop_only) gp.desktop_launch_mode = 'desktop';
+            renderStage();
           }
         },
-        setting('multi_monitor_mode', { label: 'Écrans du bureau pendant le jeu', options: DESK_SCREENS_OPTIONS }),
-        setting('audio_device_id', { id: 'audio', label: 'Sortie du son', options: audioOptions() }),
-        setting('resolution', { id: 'resolution', label: 'Résolution', options: resolutionOptions() }),
-        setting('refresh_hz', {
-          label: 'Fréquence',
-          options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de la télé' }))
-        }),
-        setting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
-        setting('dpi_scale', {
-          label: 'Taille du texte de Windows',
-          options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
-        }),
-        {
-          label: 'Refaire la configuration de la télé',
-          run: () => {
-            closeSettings();
-            openSetupWizard();
-          }
-        }
+        ...(desktopOnly
+          ? []
+          : [
+              {
+                id: 'display',
+                label: 'Écran de la télé',
+                value: display && display.id,
+                options: displayOptions(),
+                set: (id) => {
+                  const d = state.hardware.displays.find((x) => x.id === id);
+                  if (!d) return; // télé débranchée : garder son nom
+                  gp.target_display = id;
+                  gp.target_display_name = d.name;
+                }
+              },
+              setting('multi_monitor_mode', { label: 'Écrans du bureau pendant le jeu', options: DESK_SCREENS_OPTIONS }),
+              setting('audio_device_id', { id: 'audio', label: 'Sortie du son', options: audioOptions() }),
+              setting('resolution', { id: 'resolution', label: 'Résolution', options: resolutionOptions() }),
+              setting('refresh_hz', {
+                label: 'Fréquence',
+                options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de la télé' }))
+              }),
+              setting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
+              setting('dpi_scale', {
+                label: 'Taille du texte de Windows',
+                options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
+              }),
+              {
+                label: 'Refaire la configuration de la télé',
+                run: () => {
+                  closeSettings();
+                  openSetupWizard();
+                }
+              }
+            ])
       ]
     },
     {
@@ -156,6 +180,7 @@ export function getGlobalSettings() {
         }
       ]
     },
+    { label: 'Apparence et ambiance', rows: getThemeRows() },
     {
       label: 'Manette et raccourcis',
       rows: [
@@ -166,10 +191,24 @@ export function getGlobalSettings() {
         }),
         setting('guide_wake_enabled', {
           label: 'Ouvrir Vesper avec la manette',
-          hint: 'Bouton PS ou Guide, Options + Rond (Menu + B), ou L1 + R1 + Menu, quand Vesper est en veille',
+          hint: 'Bouton PS ou Guide pour le menu rapide sur le Bureau, Options + Rond (Menu + B) pour passer sur la télé',
           toggle: true
         }),
-        setting('menu_sounds', { label: 'Sons des menus', toggle: true }),
+        {
+          label: 'Sons de Vesper',
+          hint: 'Menus, démarrage, succès et musique d’ambiance',
+          toggle: true,
+          value: !areVesperSoundsMuted(),
+          set: (on) => {
+            gp.menu_sounds = Boolean(on);
+            if (on && prefs.sounds === 'none') {
+              setPref('sounds', 'auto');
+              applyTheme();
+            } else {
+              syncSoundsMuted();
+            }
+          }
+        },
         setting('menu_vibrations', {
           label: 'Vibrations dans les menus',
           hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
@@ -177,18 +216,13 @@ export function getGlobalSettings() {
         }),
         setting('overlay_notifications', {
           label: 'Notifications sur les jeux',
-          hint: 'Alerte discrète en haut à droite (clips, batterie, manette, son), sans toucher au jeu',
+          hint: 'Alerte discrète en haut à droite (succès, clips, batterie, son), sans toucher au jeu',
           toggle: true
         }),
         {
           label: 'Tester une notification',
-          hint: 'Affiche un aperçu dans le menu et en overlay',
+          hint: 'Un exemple de succès débloqué, avec son propre son',
           run: () => {
-            showToast('Notifications style PlayStation activées', false, {
-              kind: 'pad',
-              title: 'Notifications actives',
-              body: 'Aperçu affiché dans le menu et par-dessus vos jeux'
-            });
             invokeBackend('test_overlay_notification').catch(() => {});
           }
         },
@@ -205,12 +239,16 @@ export function getGlobalSettings() {
     {
       label: 'Lancement',
       rows: [
-        setting('desktop_launch_mode', {
-          label: 'Jeu lancé depuis le Bureau',
-          value: gp.desktop_launch_mode || 'ask',
-          options: DESKTOP_LAUNCH_OPTIONS
-        }),
-        setting('after_game_close', { label: 'Quand un jeu se ferme', options: AFTER_CLOSE_OPTIONS }),
+        ...(desktopOnly
+          ? []
+          : [
+              setting('desktop_launch_mode', {
+                label: 'Jeu lancé depuis le Bureau',
+                value: gp.desktop_launch_mode || 'ask',
+                options: DESKTOP_LAUNCH_OPTIONS
+              }),
+              setting('after_game_close', { label: 'Quand un jeu se ferme', options: AFTER_CLOSE_OPTIONS })
+            ]),
         setting('start_with_windows', {
           label: 'Démarrer avec Windows',
           hint: 'Vesper reste en veille près de l’horloge',
@@ -254,6 +292,7 @@ export function getGlobalSettings() {
       note: 'Vos jeux de consoles, lancés avec les émulateurs de ce PC.',
       rows: getEmulationRows()
     },
+    { label: 'Collections', note: 'Vos propres rangées sur l’accueil.', rows: getCollectionRows() },
     {
       label: 'Bibliothèque',
       rows: [
@@ -293,7 +332,8 @@ export function getGlobalSettings() {
             note: 'Clé gratuite sur steamgriddb.com, dans Preferences puis API. Elle reste sur ce PC. Laissez vide pour l’effacer.',
             save: saveSgdbKey
           }
-        }
+        },
+        ...getIgdbRows()
       ]
     }
   ];

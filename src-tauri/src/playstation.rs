@@ -193,7 +193,7 @@ fn select_active_pad(
 #[cfg(windows)]
 pub use reader::battery;
 #[cfg(windows)]
-pub(crate) use reader::{active_pad, poll, start};
+pub(crate) use reader::{active_pad, poll, start, turn_off};
 
 #[cfg(not(windows))]
 pub(crate) fn active_pad() -> Option<ActivePadInfo> {
@@ -201,8 +201,22 @@ pub(crate) fn active_pad() -> Option<ActivePadInfo> {
 }
 
 #[cfg(not(windows))]
+pub(crate) fn turn_off() -> usize {
+    0
+}
+
+#[cfg(not(windows))]
 pub fn battery() -> Option<PadBattery> {
     None
+}
+
+/// "d42f4b9cfc61", the serial number of a Bluetooth controller, is its address.
+fn bluetooth_address(serial: &str) -> Option<u64> {
+    let digits: String = serial.chars().filter(char::is_ascii_hexdigit).collect();
+    (digits.len() == 12)
+        .then(|| u64::from_str_radix(&digits, 16).ok())
+        .flatten()
+        .filter(|address| *address != 0)
 }
 
 #[cfg(windows)]
@@ -220,7 +234,7 @@ mod reader {
     };
     use windows::Win32::Devices::HumanInterfaceDevice::{
         HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData,
-        HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
+        HidD_GetSerialNumberString, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
     };
     use windows::Win32::Foundation::{GENERIC_READ, HANDLE};
     use windows::Win32::Storage::FileSystem::{
@@ -327,6 +341,52 @@ mod reader {
         });
     }
 
+    /// Cuts the Bluetooth link of every PlayStation controller, which turns them off.
+    pub(crate) fn turn_off() -> usize {
+        let wireless: Vec<String> = pads()
+            .iter()
+            .filter(|(_, p)| p.transport == Transport::Bluetooth)
+            .map(|(path, _)| path.clone())
+            .collect();
+        wireless
+            .iter()
+            .filter_map(|path| Device::open(path)?.address())
+            .filter(|address| disconnect(*address))
+            .count()
+    }
+
+    fn disconnect(address: u64) -> bool {
+        use windows::Win32::Devices::Bluetooth::{
+            BluetoothFindFirstRadio, BluetoothFindRadioClose, BLUETOOTH_FIND_RADIO_PARAMS,
+        };
+        use windows::Win32::System::IO::DeviceIoControl;
+        const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x0041_000C;
+        let params = BLUETOOTH_FIND_RADIO_PARAMS {
+            dwSize: std::mem::size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
+        };
+        unsafe {
+            // Windows drives one Bluetooth radio at a time
+            let mut radio = HANDLE::default();
+            let Ok(search) = BluetoothFindFirstRadio(&params, &mut radio) else {
+                return false;
+            };
+            let radio = Owned::new(radio);
+            let _ = BluetoothFindRadioClose(search);
+            let mut written = 0u32;
+            DeviceIoControl(
+                *radio,
+                IOCTL_BTH_DISCONNECT_DEVICE,
+                Some(&address as *const u64 as *const _),
+                std::mem::size_of::<u64>() as u32,
+                None,
+                0,
+                Some(&mut written),
+                None,
+            )
+            .is_ok()
+        }
+    }
+
     pub(super) fn sony_hid_paths() -> Vec<String> {
         unsafe {
             let hid = HidD_GetHidGuid();
@@ -404,6 +464,15 @@ mod reader {
             }
         }
 
+        fn address(&self) -> Option<u64> {
+            let mut text = [0u16; 64];
+            let size = std::mem::size_of_val(&text) as u32;
+            let ok = unsafe { HidD_GetSerialNumberString(*self.handle, text.as_mut_ptr().cast(), size) };
+            let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+            ok.then(|| bluetooth_address(&String::from_utf16_lossy(&text[..end])))
+                .flatten()
+        }
+
         fn idle(&self) -> PadButtons {
             PadButtons {
                 connected: true,
@@ -433,6 +502,14 @@ mod tests {
         r[sticks..sticks + 4].fill(128);
         r[buttons..buttons + 3].copy_from_slice(&b);
         r
+    }
+
+    #[test]
+    fn the_serial_number_is_the_address() {
+        assert_eq!(bluetooth_address("d42f4b9cfc61"), Some(0xd42f_4b9c_fc61));
+        assert_eq!(bluetooth_address("D4:2F:4B:9C:FC:61"), Some(0xd42f_4b9c_fc61));
+        assert_eq!(bluetooth_address(""), None);
+        assert_eq!(bluetooth_address("000000000000"), None);
     }
 
     #[test]

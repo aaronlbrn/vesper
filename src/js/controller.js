@@ -1,10 +1,12 @@
 /* Actions de la manette, envoyées à l’écran affiché */
+import { endBoot, isBooting } from './boot.js';
 import { viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { openKeyboardFor, refreshBattery } from './controller-help.js';
-import { refreshGlyphs, withFeedback } from './feedback.js';
+import { hidePointer, refreshGlyphs, withFeedback } from './feedback.js';
 import { gameHubAction, openGameHub, toggleSelectedFavorite } from './game-hub.js';
 import { confirmFocus, goBack, movePage, moveSelection, openSearch, showScreen } from './home.js';
+import { wakeUp } from './idle.js';
 import {
   closeLaunchModeModal,
   confirmLaunchModeChoice,
@@ -25,6 +27,8 @@ import { quickMenuBack, quickMenuDirection, runQuickItem, toggleQuickMenu } from
 import { openSettings, settingsAction } from './settings.js';
 import { getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
+import { whoAction } from './players.js';
+import { yearAction } from './year.js';
 
 /* Routeur d'action manette unifié (appelé par Rust `vesper://pad` ET en secours par Web Gamepad API) */
 export function dispatchControllerAction(action, brand) {
@@ -36,9 +40,15 @@ export function dispatchControllerAction(action, brand) {
     refreshBattery();
     return;
   }
+  if (isBooting()) {
+    endBoot();
+    return;
+  }
+  if (wakeUp() && action !== 'guide') return;
   if (state.busyMessage) return;
 
   state.usingPad = true;
+  hidePointer(true);
   document.getElementById('librarySearch').blur();
   withFeedback(action, () => runPadAction(action));
 }
@@ -55,6 +65,14 @@ function runPadAction(action) {
   }
   if (state.viewer && !state.confirmModal.open) {
     viewerAction(action);
+    return;
+  }
+  if (state.who) {
+    whoAction(action);
+    return;
+  }
+  if (state.year) {
+    yearAction(action);
     return;
   }
   if (window.VesperKeyboard.handle(action)) {

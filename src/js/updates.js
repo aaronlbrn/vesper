@@ -18,7 +18,7 @@ const UPDATE_LABELS = {
   installing: 'Installation',
   available: 'Mise à jour disponible'
 };
-const isUpdating = (update) => update.state === 'downloading' || update.state === 'installing';
+export const isUpdating = (update) => update.state === 'downloading' || update.state === 'installing';
 
 // Un même jeu peut être connu par deux boutiques : le nom les rapproche
 function gameOfUpdate(update) {

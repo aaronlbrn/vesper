@@ -4,10 +4,13 @@ import { PROFILE_COLORS } from './constants.js';
 import { showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, formatUnlockDate, plural } from './format.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
+import { renderHomeDetails } from './home-details.js';
 import { renderHeroDetails } from './home.js';
 import { getPlayTimeRows, playedThisWeek } from './play-time.js';
+import { getPlayerRows } from './players.js';
 import { refreshSettings, renderSettings } from './settings.js';
 import { hasTauri, saveProfile, state } from './state.js';
+import { openYear } from './year.js';
 
 let achievementsRequest = 0;
 
@@ -21,6 +24,7 @@ export async function loadAchievements() {
       if (request !== achievementsRequest) return;
       state.achievements = overview;
       renderHeroDetails();
+      renderHomeDetails();
       if (state.settings.mode === 'profile') refreshSettings();
     }
   } catch (err) {
@@ -48,7 +52,13 @@ export function getProfileSettings() {
   const data = state.achievements;
   const games = data ? data.games : [];
   const loading = data ? '' : 'Recherche des succès…';
+  const year = new Date().getFullYear();
   return [
+    {
+      label: `Bilan ${year}`,
+      note: 'Votre année en quelques pages : jeux les plus joués, habitudes et succès.',
+      rows: [{ id: 'year', label: `Voir mon bilan ${year}`, hint: 'Tout est calculé sur ce PC, rien n’est envoyé', run: () => openYear(year) }]
+    },
     {
       label: 'Derniers succès',
       note: loading || (data.recent.length ? '' : 'Vos prochains succès apparaîtront ici.'),
@@ -71,10 +81,11 @@ export function getProfileSettings() {
     {
       label: 'Temps de jeu',
       note: getPlayTimeRows().length
-        ? 'Jeux lancés depuis Vesper. Pour Steam, le total est celui de Steam.'
+        ? 'Jeux lancés depuis Vesper ou Playnite. Pour Steam, le total est celui de Steam.'
         : 'Le temps passé dans les jeux lancés depuis Vesper apparaîtra ici.',
       rows: getPlayTimeRows()
     },
+    { label: 'Joueurs', note: 'Chacun a ses favoris, ses collections, son temps de jeu, son bilan et son thème.', rows: getPlayerRows() },
     { label: 'Comptes', rows: getAccountRows() },
     {
       label: 'Image et nom',

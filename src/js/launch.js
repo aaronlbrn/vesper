@@ -1,5 +1,6 @@
 /* Lancement : du bouton Jouer jusqu’au jeu affiché */
 import { invokeBackend } from './backend.js';
+import { openConfirmModal } from './confirm.js';
 import { padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
@@ -9,7 +10,31 @@ import { renderStage } from './home.js';
 import { POINTER_HELP } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
 
+// Le jeu suivi sur la télé : le choisir y ramène
+export function isRunning(game) {
+  const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
+  return Boolean(tv && title && game.title === title);
+}
+
+// Un seul jeu à la fois sur la télé : deux jeux en plein écran se disputent l'image et la manette
+async function otherRunningGame(g) {
+  const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
+  if (!hasTauri || !tv || !title || title === g.title) return null;
+  return invokeBackend('resumable_game').catch(() => null);
+}
+
 async function executeLaunchGame(g, targetMode) {
+  const running = g && (await otherRunningGame(g));
+  if (!running || running === g.title) return startGame(g, targetMode);
+  openConfirmModal({
+    title: `Fermer ${running} ?`,
+    message: `Il est encore ouvert. Enregistrez votre partie avant de lancer ${g.title} : ce qui ne l’est pas peut être perdu.`,
+    confirmLabel: 'Fermer et lancer',
+    onConfirm: () => startGame(g, targetMode, true)
+  });
+}
+
+async function startGame(g, targetMode, closeRunning) {
   if (!g) return;
   if (!hasTauri) {
     if (targetMode === 'tv') {
@@ -30,7 +55,8 @@ async function executeLaunchGame(g, targetMode) {
   try {
     const updatedLib = await invokeBackend('launch_installed_game', {
       gameId: g.id,
-      targetMode: targetMode || null
+      targetMode: targetMode || null,
+      ...(closeRunning ? { closeRunning } : {})
     });
     launching.pending = false;
     if (updatedLib && Array.isArray(updatedLib.games)) {
@@ -215,6 +241,11 @@ export async function activatePrimaryAction() {
   const g = current.game;
   if (state.tvStatus && state.tvStatus.tv_mode_active) {
     await executeLaunchGame(g, null);
+    return;
+  }
+
+  if (state.globalProfile.desktop_only) {
+    await executeLaunchGame(g, 'desktop');
     return;
   }
 

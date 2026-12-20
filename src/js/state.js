@@ -1,7 +1,11 @@
 /* État de l’interface et profil local */
+import { invokeBackend } from './backend.js';
 import { GAME_HUB_META_KEY, LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
 
 export const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
+
+/** Le premier joueur de ce PC */
+export const OWNER = 'owner';
 
 export const state = {
   games: [],
@@ -40,6 +44,7 @@ export const state = {
     custom_playnite_path: null,
     steamgriddb_api_key: null,
     setup_completed: false,
+    desktop_only: false,
     guide_wake_enabled: true,
     global_hotkeys_enabled: true,
     start_with_windows: false,
@@ -109,13 +114,21 @@ export const state = {
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
-  zone: 'cards', // 'cards' | 'header'
+  zone: 'cards', // 'cards' | 'header' | 'details' (accueil, sous le jeu)
+  homeFocus: { row: 1, col: 0 },
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
-  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, volume: null },
+  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null },
   profile: loadProfile(),
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
+  igdb: { client_id: '', client_secret: '' },
+  durations: {}, // jeu -> { main, extra, full } en secondes (durations.rs)
+  collections: [], // { id, name, game_ids }
+  night: null, // mode nuit : { from, to }, volumes avant et pendant
+  players: [], // { id, name, color, avatar, theme }, celui qui joue compris
+  who: null, // écran « Qui joue ? » : { index }
+  year: null, // bilan de l'année affiché : { index, pages }
   emulation: {
     settings: { emulators: {}, folders: [] },
     found: { emulators: [], folders: [] },
@@ -143,7 +156,7 @@ export const state = {
     lyricsLoading: false,
     activeLyricIndex: -1
   },
-  play: { sessions: [], shops: {} }, // temps de jeu (play.rs)
+  play: { sessions: [], shops: {}, playnite: [] }, // temps de jeu (play.rs)
   clips: null, // clips et captures, du plus récent au plus ancien
   clipStatus: null,
   viewer: null, // clip affiché en grand
@@ -167,7 +180,7 @@ export const state = {
     focusIndex: 0,
     editingNote: false
   },
-  gameMeta: loadGameMeta(),
+  gameMeta: {},
   toastTimer: null,
   homeRowId: null, // rangée affichée à l'accueil, la première par défaut
   rowIndexes: {}, // dernier jeu choisi dans chaque rangée
@@ -185,25 +198,37 @@ function loadLibrarySort() {
 
 // Profil local : rien n'est envoyé en ligne
 function loadProfile() {
-  const profile = { name: 'Joueur', color: PROFILE_COLORS[0].value, avatar: null };
+  const profile = { id: OWNER, name: 'Joueur', color: PROFILE_COLORS[0].value, avatar: null, theme: null };
   try {
     const saved = JSON.parse(localStorage.getItem(PROFILE_KEY)) || {};
     if (typeof saved.name === 'string' && saved.name.trim()) profile.name = saved.name;
     if (PROFILE_COLORS.some((c) => c.value === saved.color)) profile.color = saved.color;
-    if (typeof saved.avatar === 'string') profile.avatar = saved.avatar;
+    for (const key of ['id', 'avatar', 'theme']) if (typeof saved[key] === 'string') profile[key] = saved[key];
   } catch (_) {}
   return profile;
 }
 
+/** Enregistre le joueur en cours, ici et dans la liste des joueurs */
 export function saveProfile() {
+  rememberProfile();
+  const known = state.players.find((p) => p.id === state.profile.id);
+  if (!known) return;
+  Object.assign(known, state.profile);
+  invokeBackend('save_player', { player: { ...state.profile } }).catch(() => {});
+}
+
+export function rememberProfile() {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile));
   } catch (_) {}
 }
 
-function loadGameMeta() {
+const metaKey = () => (state.profile.id === OWNER ? GAME_HUB_META_KEY : `${GAME_HUB_META_KEY}.${state.profile.id}`);
+
+// Statuts, notes et durées écrites à la main : à chaque joueur les siens
+export function loadGameMeta() {
   try {
-    const saved = JSON.parse(localStorage.getItem(GAME_HUB_META_KEY));
+    const saved = JSON.parse(localStorage.getItem(metaKey()));
     return saved && typeof saved === 'object' ? saved : {};
   } catch (_) {
     return {};
@@ -212,6 +237,8 @@ function loadGameMeta() {
 
 export function saveGameMeta() {
   try {
-    localStorage.setItem(GAME_HUB_META_KEY, JSON.stringify(state.gameMeta));
+    localStorage.setItem(metaKey(), JSON.stringify(state.gameMeta));
   } catch (_) {}
 }
+
+state.gameMeta = loadGameMeta();

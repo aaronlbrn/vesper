@@ -6,6 +6,7 @@ pub mod clips;
 pub mod commands;
 pub mod covers;
 pub mod displays;
+pub mod durations;
 pub mod emulation;
 pub mod gamepad;
 pub mod haptics;
@@ -30,6 +31,7 @@ pub mod spotify;
 pub mod stores;
 pub mod switcher;
 pub mod tray;
+pub mod desk_watch;
 pub mod tv_watch;
 pub mod updates;
 pub mod volume;
@@ -311,6 +313,7 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     let state = app.state::<AppState>();
     let _guard =
         TransitionGuard::try_acquire(&state.transition_in_progress, app, "Passage sur la Télé…")?;
+    over_game::clear_desktop_overlay();
     mixer::clear_manual_choice();
 
     let profile = {
@@ -349,6 +352,7 @@ pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, St
         app,
         "Passage en mode Streaming (Moonlight)…",
     )?;
+    over_game::clear_desktop_overlay();
     mixer::clear_manual_choice();
 
     let base_profile = {
@@ -392,7 +396,17 @@ pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, St
 /// TV mode asked from the controller, a shortcut or the tray, with Vesper hidden: a failure must be heard
 /// and seen, since the message is written in the window.
 pub(crate) fn wake_tv(app: &AppHandle) {
-    if app.state::<AppState>().transition_in_progress.load(Ordering::SeqCst) {
+    let state = app.state::<AppState>();
+    if state.transition_in_progress.load(Ordering::SeqCst) {
+        return;
+    }
+    if state
+        .persisted
+        .lock()
+        .map(|p| p.global_profile.desktop_only)
+        .unwrap_or(false)
+    {
+        bring_vesper_to_front(app);
         return;
     }
     if activate_tv_mode_internal(app).is_err() {
@@ -421,6 +435,7 @@ pub fn restore_desktop_internal(
     let state = app.state::<AppState>();
     let _guard =
         TransitionGuard::try_acquire(&state.transition_in_progress, app, "Retour au Bureau…")?;
+    over_game::clear_desktop_overlay();
 
     state.watchdog.cancel();
     launch::cancel();
@@ -519,6 +534,31 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<String>) -> Resu
     }
 }
 
+/// Windows went back to the desk screens by itself: the TV is lit again, and the running game goes on there.
+pub(crate) fn relight_tv(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let _guard = TransitionGuard::try_acquire_quietly(
+        &state.transition_in_progress,
+        app,
+        "La Télé n’affiche plus rien, elle est rallumée…",
+    )?;
+    if !state.tv_mode_active.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let mut profile = state
+        .persisted
+        .lock()
+        .map_err(|_| "State lock poisoned".to_string())?
+        .global_profile
+        .clone();
+    keep_chosen_output(&mut profile);
+    let notes = switcher::reenter_tv_mode(&profile)?;
+    logs::info(format!("Télé rallumée : {}", notes.join(" ; ")));
+    position_window_on_tv(app, &profile);
+    commands::game::bring_game_back(app);
+    Ok(())
+}
+
 /// The game has just gone: the home screen comes at once, before knowing whether the game restarts.
 /// Returns false when something else has the screen.
 pub(crate) fn welcome_back(app: &AppHandle) -> bool {
@@ -542,11 +582,13 @@ pub(crate) fn welcome_back(app: &AppHandle) -> bool {
 struct GuideEvent {
     /// Game that can be resumed
     title: Option<String>,
-    /// The game stays visible behind the menu
+    /// The game or desktop stays visible behind the menu
     over_game: bool,
+    /// Opened as a floating overlay on the desktop (not in TV mode)
+    desktop_overlay: bool,
 }
 
-/// Guide / PS button in TV mode: Vesper comes to the front with its quick menu, a running game keeps running.
+/// Guide / PS button: Vesper comes to the front with its quick menu, over a running game or the desktop.
 pub(crate) fn open_quick_menu(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.transition_in_progress.load(Ordering::SeqCst) {
@@ -554,25 +596,47 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
     }
     // The user wants Vesper: a game still starting stays behind
     launch::cancel();
-    if !gamepad::is_vesper_foreground() {
-        state
-            .game_window
-            .store(foreground::current(), Ordering::SeqCst);
-    }
+    let prev_fg = if !gamepad::is_vesper_foreground() {
+        let fg = foreground::current();
+        state.game_window.store(fg, Ordering::SeqCst);
+        fg
+    } else {
+        0
+    };
+    let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
+    let desktop_overlay = !tv_active;
     let game = commands::game::running_game_window(&state);
-    let over_game = over_game::can_show_behind(app, game);
+    let over_game = if desktop_overlay {
+        true
+    } else {
+        over_game::can_show_behind(app, game)
+    };
     let title = (game != 0)
         .then(|| state.active_game_title.lock().ok().and_then(|t| t.clone()))
         .flatten();
     over_game::prepare();
-    let _ = app.emit("vesper://guide-over-game", GuideEvent { title, over_game });
+    let _ = app.emit(
+        "vesper://guide-over-game",
+        GuideEvent {
+            title,
+            over_game,
+            desktop_overlay,
+        },
+    );
     if over_game {
         over_game::wait_for_interface();
-        over_game::watch(app, game);
-    } else {
-        over_game::stop();
     }
-    bring_vesper_to_front(app);
+    if desktop_overlay {
+        over_game::stop();
+        over_game::enter_desktop_overlay(app, prev_fg);
+    } else {
+        if over_game {
+            over_game::watch(app, game);
+        } else {
+            over_game::stop();
+        }
+        bring_vesper_to_front(app);
+    }
 }
 
 /// Windows may refuse the focus to an application in the background: being on top for a moment gives it.
@@ -599,7 +663,7 @@ pub(crate) fn bring_vesper_to_front(app: &AppHandle) {
 }
 
 #[cfg(windows)]
-mod foreground {
+pub(crate) mod foreground {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, IsIconic, IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE,
@@ -631,7 +695,7 @@ mod foreground {
 }
 
 #[cfg(not(windows))]
-mod foreground {
+pub(crate) mod foreground {
     pub fn current() -> isize {
         0
     }
@@ -757,6 +821,7 @@ pub fn run() {
             });
             overlay::start_monitors(app.handle().clone());
             tv_watch::start(app.handle().clone());
+            desk_watch::start(app.handle().clone());
             updates::start(app.handle().clone());
             commands::clips::configure_clips(app.handle());
             commands::system::spawn_first_scan(app.handle().clone(), sgdb_key.clone());
@@ -767,18 +832,35 @@ pub fn run() {
             if window.label() != "tv" {
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let app_handle = window.app_handle().clone();
-                let state = app_handle.state::<AppState>();
-                if state.tv_mode_active.load(Ordering::SeqCst) {
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let _ = restore_desktop_internal(&app_handle, true);
-                    });
-                } else if !state.transition_in_progress.load(Ordering::SeqCst) {
-                    let _ = window.set_fullscreen(false);
-                    let _ = window.hide();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let app_handle = window.app_handle().clone();
+                    let state = app_handle.state::<AppState>();
+                    if state.tv_mode_active.load(Ordering::SeqCst) {
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = restore_desktop_internal(&app_handle, true);
+                        });
+                    } else if !state.transition_in_progress.load(Ordering::SeqCst) {
+                        over_game::clear_desktop_overlay();
+                        let _ = window.set_fullscreen(false);
+                        let _ = window.hide();
+                    }
                 }
+                WindowEvent::Focused(false) => {
+                    let app_handle = window.app_handle();
+                    let state = app_handle.state::<AppState>();
+                    if !state.tv_mode_active.load(Ordering::SeqCst)
+                        && !state.transition_in_progress.load(Ordering::SeqCst)
+                        && over_game::desktop_overlay_ready_to_blur()
+                    {
+                        over_game::stop();
+                        if over_game::dismiss_desktop_overlay(app_handle) {
+                            let _ = app_handle.emit_to("tv", "vesper://desktop-overlay-dismissed", ());
+                        }
+                    }
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -794,6 +876,7 @@ pub fn run() {
             commands::game::resume_game,
             commands::game::leave_launch,
             commands::game::over_game_state,
+            commands::game::dismiss_desktop_overlay,
             commands::game::show_launcher,
             commands::game::close_game,
             commands::game::pad_battery,
@@ -806,6 +889,15 @@ pub fn run() {
             commands::clips::clip_delete,
             commands::clips::clip_reveal,
             commands::game::play_time,
+            commands::game::pad_turn_off,
+            commands::durations::durations_known,
+            commands::durations::game_duration,
+            commands::durations::save_igdb_account,
+            commands::durations::open_howlongtobeat,
+            commands::durations::save_collections,
+            commands::players::save_player,
+            commands::players::switch_player,
+            commands::players::remove_player,
             commands::sound::get_volume,
             commands::sound::change_volume,
             commands::sound::toggle_mute,
@@ -973,6 +1065,7 @@ mod tests {
         );
         let eff = gp.for_stream().expect("configured stream display");
         assert_eq!(eff.target_display, r"\\?\DISPLAY#VDD0001#1");
+        assert!(eff.is_stream() && !gp.is_stream());
         assert_eq!(eff.multi_monitor_mode, "tv_only");
         assert_eq!(eff.resolution, "2560x1440");
         assert_eq!(eff.refresh_hz, 120);
