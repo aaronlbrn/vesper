@@ -379,6 +379,7 @@ fn listen(app: AppHandle) {
         // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
         thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
 
+        let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
         let cur = poll_all_controllers();
         let brand = if cur.brand.is_empty() {
             "xbox"
@@ -576,7 +577,9 @@ fn listen(app: AppHandle) {
 
 #[cfg(windows)]
 pub(crate) fn is_vesper_foreground() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
@@ -584,7 +587,13 @@ pub(crate) fn is_vesper_foreground() -> bool {
         }
         let mut fg_pid: u32 = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut fg_pid));
-        fg_pid == std::process::id()
+        if fg_pid != std::process::id() {
+            return false;
+        }
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return false;
+        }
+        !crate::running_game::is_covered_by_other_window(hwnd.0 as isize)
     }
 }
 

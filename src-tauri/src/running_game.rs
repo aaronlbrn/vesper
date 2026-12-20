@@ -45,8 +45,9 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 
 pub(crate) use crate::switcher::pids_where;
 pub use native::{
-    covers_screen, cover_everything, exclusive_fullscreen, front_pid, front_window, monitor_of, owns_front, process_path,
-    put_behind, put_in_front, stop_covering,
+    covers_screen, cover_everything, exclusive_fullscreen, front_pid, front_window,
+    is_covered_by_other_window, monitor_of, owns_front, process_path, put_behind, put_in_front,
+    stop_covering,
 };
 
 /// Often in fullscreen, without being games
@@ -113,6 +114,7 @@ fn wait_for_exit(target: &WatchTarget) -> bool {
 mod native {
     use windows::core::{BOOL, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
@@ -123,9 +125,10 @@ mod native {
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW,
         GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindowAsync, GW_OWNER, GWL_STYLE, GWL_EXSTYLE,
-        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, WINDOWPLACEMENT,
-        WM_CLOSE, WS_CAPTION, WS_EX_TOPMOST,
+        PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindowAsync, GW_HWNDPREV, GW_OWNER,
+        GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SW_RESTORE, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
     use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 
@@ -169,6 +172,60 @@ mod native {
             && window.top <= screen.top
             && window.right >= screen.right
             && window.bottom >= screen.bottom
+    }
+
+    fn is_cloaked(hwnd: HWND) -> bool {
+        let mut cloaked: u32 = 0;
+        unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                std::mem::size_of::<u32>() as u32,
+            )
+            .is_ok()
+                && cloaked != 0
+        }
+    }
+
+    /// True when another process's visible fullscreen window sits above `handle` in Z-order on the same
+    /// monitor (e.g. a game in front of Vesper while Windows kept foreground focus on Vesper).
+    pub fn is_covered_by_other_window(handle: isize) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        let target = HWND(handle as *mut _);
+        let my_pid = std::process::id();
+        unsafe {
+            if !IsWindow(Some(target)).as_bool() {
+                return false;
+            }
+            let target_mon = MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
+            let mut cur = GetWindow(target, GW_HWNDPREV);
+            while let Ok(above) = cur {
+                if above.0.is_null() {
+                    break;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(above, Some(&mut pid));
+                if pid != 0 && pid != my_pid && IsWindowVisible(above).as_bool() && !IsIconic(above).as_bool() {
+                    let ex = GetWindowLongW(above, GWL_EXSTYLE) as u32;
+                    let is_tool = (ex & WS_EX_TOOLWINDOW.0) != 0;
+                    let is_click_through =
+                        (ex & WS_EX_TRANSPARENT.0) != 0 && (ex & WS_EX_NOACTIVATE.0) != 0;
+                    if !is_tool
+                        && !is_click_through
+                        && !is_cloaked(above)
+                        && MonitorFromWindow(above, MONITOR_DEFAULTTONEAREST) == target_mon
+                        && covers(above)
+                    {
+                        return true;
+                    }
+                }
+                cur = GetWindow(above, GW_HWNDPREV);
+            }
+        }
+        false
     }
 
     /// Keeps this window above all the others, without giving it the focus.
@@ -367,6 +424,9 @@ mod native {
         false
     }
     pub fn covers_screen(_handle: isize) -> bool {
+        false
+    }
+    pub fn is_covered_by_other_window(_handle: isize) -> bool {
         false
     }
     pub fn cover_everything(_handle: isize) {}

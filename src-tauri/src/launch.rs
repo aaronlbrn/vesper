@@ -90,9 +90,13 @@ pub fn is_hiding_launchers() -> bool {
     COVER.load(Ordering::SeqCst) != 0
 }
 
-/// A launcher behind the launch screen may have the focus: the buttons still are for Vesper.
+/// A launcher behind the launch screen may have the focus: the buttons still are for Vesper,
+/// unless the game has focus or another fullscreen window is already covering Vesper.
 pub fn pad_is_ours() -> bool {
-    COVER.load(Ordering::SeqCst) != 0 && !GAME_HAS_FOCUS.load(Ordering::SeqCst)
+    let cover = COVER.load(Ordering::SeqCst);
+    cover != 0
+        && !GAME_HAS_FOCUS.load(Ordering::SeqCst)
+        && !running_game::is_covered_by_other_window(cover)
 }
 
 /// The window the launch screen must give way to, if any.
@@ -292,7 +296,7 @@ fn who_is_in_front(game_pids: &[u32]) -> InFront {
         InFront::Vesper
     } else if game_pids.contains(&pid) {
         InFront::Game
-    } else if running_game::process_path(pid).is_none_or(|path| is_launcher(&path)) {
+    } else if running_game::process_path(pid).is_some_and(|path| is_launcher(&path)) {
         InFront::Launcher
     } else {
         InFront::Other
