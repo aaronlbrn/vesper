@@ -1,0 +1,346 @@
+//! Lightweight PlayStation-style notification overlay displayed over games and desktop
+//! without DirectX injection or stealing focus (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`).
+
+use crate::{gamepad, logs, playstation, AppState};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub const OVERLAY_LABEL: &str = "overlay";
+const DEFAULT_DURATION_MS: u64 = 4500;
+const MIN_DURATION_MS: u64 = 2000;
+const MAX_DURATION_MS: u64 = 10000;
+const HIDE_GRACE_MS: u64 = 650;
+const MAX_PENDING: usize = 5;
+const LOW_BATTERY_TRIGGER: u8 = 15;
+const LOW_BATTERY_REARM: u8 = 25;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OverlayNotification {
+    /// Visual category: "info" | "success" | "warning" | "error" | "clip" | "battery" | "music" | "audio" | "update" | "pad" | "tv" | "trophy"
+    pub kind: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub thumb: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+}
+
+impl OverlayNotification {
+    pub fn new(kind: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            title: title.into(),
+            body: None,
+            thumb: None,
+            duration_ms: None,
+        }
+    }
+
+    pub fn body(mut self, body: impl Into<String>) -> Self {
+        let text = body.into();
+        if !text.trim().is_empty() {
+            self.body = Some(text);
+        }
+        self
+    }
+
+    pub fn thumb(mut self, thumb: Option<String>) -> Self {
+        self.thumb = thumb.filter(|s| !s.trim().is_empty());
+        self
+    }
+
+    pub fn duration_ms(mut self, ms: u64) -> Self {
+        self.duration_ms = Some(clamp_duration(ms));
+        self
+    }
+}
+
+pub fn clamp_duration(ms: u64) -> u64 {
+    ms.clamp(MIN_DURATION_MS, MAX_DURATION_MS)
+}
+
+static OVERLAY_READY: AtomicBool = AtomicBool::new(false);
+static HIDE_GEN: AtomicU64 = AtomicU64::new(0);
+static PENDING: Mutex<Vec<OverlayNotification>> = Mutex::new(Vec::new());
+
+/// Sends a notification to the right place:
+/// - If Vesper's main window is in front, renders inside the main UI.
+/// - Otherwise, if overlay notifications are enabled, shows the click-through overlay over the active monitor.
+pub fn notify(app: &AppHandle, notif: OverlayNotification) {
+    if gamepad::is_vesper_foreground() {
+        let _ = app.emit_to("tv", "vesper://notify", &notif);
+        return;
+    }
+    let enabled = app
+        .state::<AppState>()
+        .persisted
+        .lock()
+        .map(|p| p.global_profile.overlay_notifications)
+        .unwrap_or(true);
+    if !enabled {
+        return;
+    }
+    show_on_overlay(app, notif);
+}
+
+/// Explicitly displays a notification on the Windows overlay (used by the Settings test button).
+pub fn notify_overlay_now(app: &AppHandle, notif: OverlayNotification) {
+    show_on_overlay(app, notif);
+}
+
+/// Called by `overlay.js` once its listener is registered; returns any notifications queued during startup.
+pub fn mark_ready_and_drain() -> Vec<OverlayNotification> {
+    OVERLAY_READY.store(true, Ordering::SeqCst);
+    let mut guard = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    std::mem::take(&mut *guard)
+}
+
+fn show_on_overlay(app: &AppHandle, mut notif: OverlayNotification) {
+    let duration = clamp_duration(notif.duration_ms.unwrap_or(DEFAULT_DURATION_MS));
+    notif.duration_ms = Some(duration);
+
+    let gen = HIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let app_for_ui = app.clone();
+    let app_for_hide = app.clone();
+
+    let _ = app.run_on_main_thread(move || {
+        let win = match ensure_overlay_window(&app_for_ui) {
+            Ok(w) => w,
+            Err(err) => {
+                logs::error(format!("Overlay : {err}"));
+                return;
+            }
+        };
+
+        #[cfg(windows)]
+        if let Ok(hwnd) = win.hwnd() {
+            win32::configure_and_show(hwnd.0 as isize);
+        }
+
+        if OVERLAY_READY.load(Ordering::SeqCst) {
+            let _ = app_for_ui.emit_to(OVERLAY_LABEL, "vesper://overlay-notify", &notif);
+        } else {
+            let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.len() >= MAX_PENDING {
+                pending.remove(0);
+            }
+            pending.push(notif);
+        }
+    });
+
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(duration + HIDE_GRACE_MS));
+        if HIDE_GEN.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        let app_hide = app_for_hide.clone();
+        let _ = app_for_hide.run_on_main_thread(move || {
+            if HIDE_GEN.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            if let Some(win) = app_hide.get_webview_window(OVERLAY_LABEL) {
+                #[cfg(windows)]
+                if let Ok(hwnd) = win.hwnd() {
+                    win32::hide(hwnd.0 as isize);
+                    return;
+                }
+                let _ = win.hide();
+            }
+        });
+    });
+}
+
+fn ensure_overlay_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(win) = app.get_webview_window(OVERLAY_LABEL) {
+        return Ok(win);
+    }
+    OVERLAY_READY.store(false, Ordering::SeqCst);
+    let win = WebviewWindowBuilder::new(
+        app,
+        OVERLAY_LABEL,
+        WebviewUrl::App("overlay.html".into()),
+    )
+    .title("Vesper — Notifications")
+    .transparent(true)
+    .decorations(false)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .focused(false)
+    .visible(false)
+    .inner_size(440.0, 320.0)
+    .build()
+    .map_err(|e| e.to_string())?;
+    let _ = win.set_ignore_cursor_events(true);
+    Ok(win)
+}
+
+/// Computes the top-right physical rectangle `(x, y, width, height)` for the overlay on a given monitor.
+pub fn overlay_rect_for_monitor(left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
+    let mon_w = (right - left).max(640);
+    let mon_h = (bottom - top).max(480);
+    let width = ((mon_w as f64) * 0.24).round().clamp(380.0, 560.0) as i32;
+    let height = ((mon_h as f64) * 0.36).round().clamp(280.0, 440.0) as i32;
+    let margin = ((mon_w as f64) * 0.018).round().clamp(16.0, 42.0) as i32;
+    let x = (right - width - margin).max(left);
+    let y = top + margin;
+    (x, y, width.min(mon_w), height.min(mon_h))
+}
+
+#[derive(Debug, Default)]
+struct BatteryAlertState {
+    alerted: bool,
+}
+
+impl BatteryAlertState {
+    /// Returns `Some(percent)` once when battery drops to or below 15% while discharging.
+    fn update(&mut self, battery: Option<playstation::PadBattery>) -> Option<u8> {
+        let Some(bat) = battery else {
+            self.alerted = false;
+            return None;
+        };
+        if bat.charging || bat.percent >= LOW_BATTERY_REARM {
+            self.alerted = false;
+            return None;
+        }
+        if !self.alerted && bat.percent <= LOW_BATTERY_TRIGGER {
+            self.alerted = true;
+            return Some(bat.percent);
+        }
+        None
+    }
+}
+
+/// Lightweight background monitor for in-game battery alerts (reads cached HID state, zero polling overhead).
+pub fn start_monitors(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut battery_state = BatteryAlertState::default();
+        loop {
+            std::thread::sleep(Duration::from_secs(25));
+            if let Some(percent) = battery_state.update(playstation::battery()) {
+                if !gamepad::is_vesper_foreground() {
+                    notify(
+                        &app,
+                        OverlayNotification::new("battery", "Batterie de la manette faible")
+                            .body(format!("{percent} % restants · Branchez la manette"))
+                            .duration_ms(6000),
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+mod win32 {
+    use super::overlay_rect_for_monitor;
+    use std::mem::size_of;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SW_HIDE,
+        WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    };
+
+    fn as_hwnd(raw: isize) -> HWND {
+        HWND(raw as *mut _)
+    }
+
+    pub fn configure_and_show(raw_hwnd: isize) {
+        let hwnd = as_hwnd(raw_hwnd);
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let desired = (ex & !(WS_EX_APPWINDOW.0 as isize))
+                | (WS_EX_NOACTIVATE.0 as isize)
+                | (WS_EX_TRANSPARENT.0 as isize)
+                | (WS_EX_TOOLWINDOW.0 as isize)
+                | (WS_EX_TOPMOST.0 as isize);
+            if desired != ex {
+                let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+            }
+
+            let fg = GetForegroundWindow();
+            let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let (x, y, w, h) = if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                let r = info.rcMonitor;
+                overlay_rect_for_monitor(r.left, r.top, r.right, r.bottom)
+            } else {
+                overlay_rect_for_monitor(0, 0, 1920, 1080)
+            };
+
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
+    pub fn hide(raw_hwnd: isize) {
+        unsafe {
+            let _ = ShowWindow(as_hwnd(raw_hwnd), SW_HIDE);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playstation::PadBattery;
+
+    #[test]
+    fn battery_alert_fires_once_and_rearms_when_charged() {
+        let mut s = BatteryAlertState::default();
+        assert_eq!(s.update(Some(PadBattery { percent: 40, charging: false })), None);
+        assert_eq!(s.update(Some(PadBattery { percent: 15, charging: false })), Some(15));
+        assert_eq!(s.update(Some(PadBattery { percent: 10, charging: false })), None);
+        assert_eq!(s.update(Some(PadBattery { percent: 18, charging: false })), None);
+        assert_eq!(s.update(Some(PadBattery { percent: 25, charging: false })), None);
+        assert_eq!(s.update(Some(PadBattery { percent: 14, charging: false })), Some(14));
+        assert_eq!(s.update(Some(PadBattery { percent: 14, charging: true })), None);
+        assert_eq!(s.update(Some(PadBattery { percent: 14, charging: false })), Some(14));
+        assert_eq!(s.update(None), None);
+        assert_eq!(s.update(Some(PadBattery { percent: 12, charging: false })), Some(12));
+    }
+
+    #[test]
+    fn overlay_rect_places_top_right_for_1080p_4k_and_negative_monitor() {
+        let (x, y, w, h) = overlay_rect_for_monitor(0, 0, 1920, 1080);
+        assert_eq!((w, h), (461, 389));
+        assert_eq!(x, 1920 - w - 35);
+        assert_eq!(y, 35);
+
+        let (x4, y4, w4, h4) = overlay_rect_for_monitor(0, 0, 3840, 2160);
+        assert_eq!((w4, h4), (560, 440));
+        assert_eq!(x4, 3840 - 560 - 42);
+        assert_eq!(y4, 42);
+
+        let (xn, yn, wn, _hn) = overlay_rect_for_monitor(-1920, 0, 0, 1080);
+        assert!(xn < 0 && xn + wn < 0);
+        assert_eq!(yn, 35);
+    }
+
+    #[test]
+    fn duration_is_clamped_to_sensible_bounds() {
+        assert_eq!(clamp_duration(200), MIN_DURATION_MS);
+        assert_eq!(clamp_duration(4500), 4500);
+        assert_eq!(clamp_duration(60000), MAX_DURATION_MS);
+    }
+}

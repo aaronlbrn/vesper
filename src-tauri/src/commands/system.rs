@@ -32,6 +32,21 @@ pub(crate) fn log_frontend_error(message: String) {
 }
 
 #[tauri::command]
+pub(crate) fn overlay_ready() -> Vec<overlay::OverlayNotification> {
+    overlay::mark_ready_and_drain()
+}
+
+#[tauri::command(async)]
+pub(crate) fn test_overlay_notification(app: AppHandle) {
+    overlay::notify_overlay_now(
+        &app,
+        overlay::OverlayNotification::new("pad", "Notifications actives")
+            .body("Aperçu de l’overlay léger affiché par-dessus vos jeux")
+            .duration_ms(4200),
+    );
+}
+
+#[tauri::command]
 pub(crate) async fn quit_vesper(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || quit_internal(&app))
         .await

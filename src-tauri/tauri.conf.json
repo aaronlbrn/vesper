@@ -20,7 +20,7 @@
         "fullscreen": false,
         "decorations": true,
         "resizable": true,
-        "backgroundColor": "#0b0d11",
+        "transparent": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],

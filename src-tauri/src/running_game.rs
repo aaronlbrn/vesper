@@ -44,7 +44,10 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 }
 
 pub(crate) use crate::switcher::pids_where;
-pub use native::{front_pid, monitor_of, process_path, put_in_front};
+pub use native::{
+    covers_screen, cover_everything, exclusive_fullscreen, front_pid, front_window, monitor_of, owns_front, process_path,
+    put_behind, put_in_front, stop_covering,
+};
 
 /// Often in fullscreen, without being games
 const NOT_GAMES: &[&str] = &[
@@ -119,10 +122,91 @@ mod native {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW,
-        GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, ShowWindowAsync, GW_OWNER, GWL_STYLE, SW_RESTORE, WINDOWPLACEMENT,
-        WM_CLOSE, WS_CAPTION,
+        GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+        PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindowAsync, GW_OWNER, GWL_STYLE, GWL_EXSTYLE,
+        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, WINDOWPLACEMENT,
+        WM_CLOSE, WS_CAPTION, WS_EX_TOPMOST,
     };
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+
+    /// A game that owns the screen: Windows minimises it as soon as something else comes in front.
+    pub fn exclusive_fullscreen() -> bool {
+        unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
+    }
+
+    /// Is the window in front one of the program that has this window?
+    pub fn owns_front(handle: isize) -> bool {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(HWND(handle as *mut _), Some(&mut pid)) };
+        pid != 0 && pid == front_pid()
+    }
+
+    /// The window is there, not minimised, and leaves nothing of its screen uncovered.
+    pub fn covers_screen(handle: isize) -> bool {
+        let hwnd = HWND(handle as *mut _);
+        unsafe {
+            if !IsWindow(Some(hwnd)).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                return false;
+            }
+        }
+        covers(hwnd)
+    }
+
+    fn covers(hwnd: HWND) -> bool {
+        let mut window = RECT::default();
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if GetWindowRect(hwnd, &mut window).is_err() || !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return false;
+            }
+        }
+        let screen = info.rcMonitor;
+        window.left <= screen.left
+            && window.top <= screen.top
+            && window.right >= screen.right
+            && window.bottom >= screen.bottom
+    }
+
+    /// Keeps this window above all the others, without giving it the focus.
+    pub fn cover_everything(handle: isize) {
+        move_to(handle, HWND_TOPMOST);
+    }
+
+    pub fn stop_covering(handle: isize) {
+        move_to(handle, HWND_NOTOPMOST);
+    }
+
+    /// Stops covering, right behind this window: it may have the focus without being above Vesper.
+    pub fn put_behind(handle: isize, front: isize) {
+        let front = HWND(front as *mut _);
+        let on_top = unsafe { GetWindowLongW(front, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+        move_to(handle, HWND_NOTOPMOST);
+        if !on_top {
+            move_to(handle, front);
+        }
+    }
+
+    fn move_to(handle: isize, place: HWND) {
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(handle as *mut _),
+                Some(place),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    pub fn front_window() -> isize {
+        unsafe { GetForegroundWindow() }.0 as isize
+    }
 
     /// Process of the window in front, 0 when there is none.
     pub fn front_pid() -> u32 {
@@ -183,22 +267,7 @@ mod native {
             if hwnd.0.is_null() || GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
                 return false;
             }
-            let mut window = RECT::default();
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-            if GetWindowRect(hwnd, &mut window).is_err()
-                || !GetMonitorInfoW(monitor, &mut info).as_bool()
-            {
-                return false;
-            }
-            let screen = info.rcMonitor;
-            window.left <= screen.left
-                && window.top <= screen.top
-                && window.right >= screen.right
-                && window.bottom >= screen.bottom
+            covers(hwnd)
         }
     }
 
@@ -276,6 +345,9 @@ mod native {
     pub fn front_pid() -> u32 {
         0
     }
+    pub fn front_window() -> isize {
+        0
+    }
     pub fn process_path(_pid: u32) -> Option<String> {
         None
     }
@@ -288,6 +360,18 @@ mod native {
     pub fn front_fills_screen() -> bool {
         false
     }
+    pub fn exclusive_fullscreen() -> bool {
+        false
+    }
+    pub fn owns_front(_handle: isize) -> bool {
+        false
+    }
+    pub fn covers_screen(_handle: isize) -> bool {
+        false
+    }
+    pub fn cover_everything(_handle: isize) {}
+    pub fn stop_covering(_handle: isize) {}
+    pub fn put_behind(_handle: isize, _front: isize) {}
     pub fn put_in_front(_handle: isize) -> bool {
         false
     }
@@ -305,6 +389,55 @@ mod tests {
             assert!(!may_be_a_game(&format!(r"C:\Apps\{app}.exe")), "{app}");
         }
         assert!(may_be_a_game(r"D:\Games\Hades\Hades2.exe"));
+    }
+
+    /// Opens two small windows for a moment: `cargo test -- --ignored windows_change_places`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn windows_change_places() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetWindow, GW_HWNDNEXT, WINDOW_EX_STYLE, WS_POPUP, WS_VISIBLE,
+        };
+        let open = || unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0), w!("STATIC"), w!("Vesper test"), WS_POPUP | WS_VISIBLE,
+                40, 40, 60, 60, None, None, None, None,
+            )
+            .unwrap()
+        };
+        let is_above = |a: windows::Win32::Foundation::HWND, b| {
+            let mut next = unsafe { GetWindow(a, GW_HWNDNEXT) };
+            while let Ok(w) = next {
+                if w == b {
+                    return true;
+                }
+                next = unsafe { GetWindow(w, GW_HWNDNEXT) };
+            }
+            false
+        };
+        let (vesper, game) = (open(), open());
+        let (v, g) = (vesper.0 as isize, game.0 as isize);
+        assert!(is_above(game, vesper));
+        cover_everything(v);
+        assert!(is_above(vesper, game), "the launch screen hides the others");
+        put_behind(v, g);
+        assert!(is_above(game, vesper), "the game is uncovered");
+        cover_everything(g);
+        cover_everything(v);
+        put_behind(v, g);
+        assert!(is_above(game, vesper), "even when it stays on top of everything");
+        stop_covering(g);
+        cover_everything(v);
+        stop_covering(v);
+        assert!(is_above(vesper, game), "a message to read stays visible");
+        assert!(!covers_screen(g));
+        unsafe {
+            let _ = DestroyWindow(vesper);
+            let _ = DestroyWindow(game);
+        }
+        assert!(!covers_screen(g));
     }
 
     #[test]

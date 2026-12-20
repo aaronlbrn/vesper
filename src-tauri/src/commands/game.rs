@@ -23,13 +23,28 @@ pub(crate) fn running_game_window(state: &AppState) -> isize {
 }
 
 pub(crate) fn bring_game_back(app: &AppHandle) -> bool {
-    if !foreground::bring_back(running_game_window(&app.state::<AppState>())) {
+    let window = running_game_window(&app.state::<AppState>());
+    if !foreground::bring_back(window) {
         return false;
     }
-    if let Some(win) = app.get_webview_window("tv") {
-        let _ = win.minimize();
+    over_game::stop();
+    // Behind a game that fills the screen, Vesper stays ready: no coming back from the taskbar
+    if !running_game::covers_screen(window) {
+        if let Some(win) = app.get_webview_window("tv") {
+            let _ = win.minimize();
+        }
     }
     true
+}
+
+/// The menu is drawn without its background, or has it back.
+#[tauri::command]
+pub(crate) fn over_game_state(shown: bool) {
+    if shown {
+        over_game::interface_is_ready();
+    } else {
+        over_game::stop();
+    }
 }
 
 /// Title of the game that `resume_game` can bring back.
@@ -52,8 +67,11 @@ pub(crate) fn resume_game(app: AppHandle) -> Result<(), String> {
 
 /// The launch screen was left: the game goes on starting, without coming in front by itself.
 #[tauri::command]
-pub(crate) fn leave_launch() {
-    launch::cancel();
+pub(crate) fn leave_launch(app: AppHandle) {
+    // A launcher hidden by the launch screen may have the focus
+    if launch::cancel() {
+        bring_vesper_to_front(&app);
+    }
 }
 
 /// Shows the game or the launcher that waits for an answer.

@@ -202,4 +202,120 @@ test('l’assistant se fait entièrement à la manette', async () => {
   assert.equal(last('activate_tv_mode'), undefined, 'resté sur cet écran');
 });
 
+// --- Centre de contrôle PS5 et notifications
+
+test('le Centre de contrôle navigue entre le dock, les cartes et le tiroir Son', async () => {
+  replies.get_volume = { percent: 60, muted: false };
+  replies.sound_mixer = { outputs: [{ id: 'tv', name: 'TV HDMI', current: true }], sessions: [] };
+  replies.change_volume = ({ delta }) => ({ percent: 60 + delta, muted: false });
+
+  await pad('guide');
+  assert.equal(state.quickMenu.open, true);
+  assert.equal(state.quickMenu.zone, 'dock');
+  assert.ok(document.querySelectorAll('#quickMenuDock .quick-dock-btn').length >= 5);
+  assert.ok(document.querySelectorAll('#quickMenuItems .quick-card').length >= 1);
+
+  // Haut passe sur les cartes d'activité, Bas revient sur le dock
+  await pad('up');
+  assert.equal(state.quickMenu.zone, 'cards');
+  await pad('down');
+  assert.equal(state.quickMenu.zone, 'dock');
+
+  // Aller sur l'icône Son, ouvrir le tiroir, ajuster le volume à droite, puis revenir
+  const dockButtons = [...document.querySelectorAll('#quickMenuDock .quick-dock-btn')];
+  const soundIdx = dockButtons.findIndex((b) => b.getAttribute('aria-label') === 'Son');
+  assert.ok(soundIdx >= 0);
+  for (let i = 0; i < soundIdx; i++) await pad('right');
+  assert.equal(state.quickMenu.dockIndex, soundIdx);
+
+  await pad('confirm');
+  assert.equal(state.quickMenu.page, 'sound');
+  assert.ok($('quickMenuSurface').classList.contains('is-popover'));
+  await pad('right');
+  assert.deepEqual(last('change_volume'), { delta: 5 });
+
+  await pad('cancel');
+  assert.equal(state.quickMenu.page, 'main');
+  assert.equal(state.quickMenu.zone, 'dock');
+  assert.equal(state.quickMenu.dockIndex, soundIdx, 'revient sur l’icône ouverte');
+
+  await pad('cancel');
+  assert.equal(state.quickMenu.open, false);
+});
+
+test('les notifications style PlayStation s’affichent pour les événements menu et Rust', async () => {
+  $('notifStack').innerHTML = '';
+  emit('vesper://notify', {
+    kind: 'clip',
+    title: 'Clip enregistré',
+    body: 'Jeu 1 · 1 min',
+    thumb: 'http://vesper-clip.localhost/thumb.jpg'
+  });
+  await settle();
+  const card = document.querySelector('#notifStack .ps-notif.ps-notif-clip');
+  assert.ok(card);
+  assert.match(card.textContent, /Clip enregistré/);
+  assert.match(card.textContent, /Jeu 1 · 1 min/);
+  assert.ok(card.querySelector('.ps-notif-thumb img'));
+});
+
+// --- Centre de contrôle par-dessus le jeu
+
+const overGame = () => document.documentElement.classList.contains('over-game');
+const guide = async (over = true) => {
+  emit('vesper://guide-over-game', { title: 'Jeu 1', over_game: over });
+  await settle();
+};
+const backToGame = () => new Promise((resolve) => setTimeout(resolve, 450));
+
+test('bouton PS en jeu : le menu s’ouvre par-dessus, rond ramène au jeu', async () => {
+  state.tvStatus = status(true);
+  replies.resumable_game = 'Jeu 1';
+  await guide();
+  assert.ok(overGame());
+  assert.deepEqual(last('over_game_state'), { shown: true }, 'Vesper attend cette réponse pour se montrer');
+  assert.equal(state.quickMenu.resumeTitle, 'Jeu 1');
+  assert.match($('quickMenuHints').textContent, /Retour au jeu/);
+
+  await pad('cancel');
+  assert.ok(last('resume_game') === undefined && calls.some((c) => c.cmd === 'resume_game'));
+  assert.ok(overGame(), 'l’accueil ne doit pas passer à l’écran avant le jeu');
+  await backToGame();
+  assert.equal(overGame(), false);
+});
+
+test('par-dessus le jeu : fermer demande confirmation, annuler ramène au menu', async () => {
+  await guide();
+  await pad('confirm', 'down', 'confirm');
+  assert.equal(state.confirmModal.open, true);
+  assert.ok(overGame());
+  await pad('cancel');
+  assert.equal(state.quickMenu.open, true);
+  assert.ok(overGame());
+
+  replies.close_game = true;
+  await pad('confirm', 'down', 'confirm', 'right', 'confirm');
+  assert.deepEqual(last('close_game'), { force: false });
+  assert.equal(overGame(), false, 'le jeu fermé, il n’y a plus que le Bureau derrière');
+  assert.equal(state.quickMenu.open, false);
+});
+
+test('Accueil, ou un jeu qui se réduit : Vesper reprend son fond', async () => {
+  await guide();
+  await pad('right', 'confirm');
+  assert.equal(overGame(), false);
+  assert.equal(calls.some((c) => c.cmd === 'resume_game'), false);
+
+  await guide();
+  emit('vesper://over-game', false);
+  assert.equal(overGame(), false);
+  assert.equal(state.quickMenu.open, true, 'le menu reste ouvert');
+  await pad('cancel');
+
+  await guide(false);
+  assert.equal(overGame(), false, 'plein écran exclusif : menu habituel');
+  await pad('cancel');
+  replies.resumable_game = null;
+});
+
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

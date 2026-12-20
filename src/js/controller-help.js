@@ -14,7 +14,11 @@ export async function refreshBattery() {
   } catch (_) {}
   const isLow = (b) => Boolean(b && !b.charging && b.percent <= LOW_BATTERY);
   if (isLow(battery) && !isLow(state.padBattery)) {
-    showToast(`Batterie de la manette faible (${battery.percent} %) : branchez-la.`, true);
+    showToast(`Batterie de la manette faible (${battery.percent} %) : branchez-la.`, true, {
+      kind: 'battery',
+      title: 'Batterie de la manette faible',
+      body: `${battery.percent} % restants · Branchez la manette`
+    });
   }
   state.padBattery = battery;
   const el = document.getElementById('padBattery');

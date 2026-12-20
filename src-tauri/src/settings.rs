@@ -55,6 +55,9 @@ pub struct GlobalTvProfile {
     /// Vibrations of the controller in the menus
     #[serde(default = "default_true")]
     pub menu_vibrations: bool,
+    /// Lightweight PlayStation-style notifications shown over games and desktop
+    #[serde(default = "default_true")]
+    pub overlay_notifications: bool,
     /// Keeps the last seconds of each game, to save them as a clip
     #[serde(default)]
     pub clips_enabled: bool,
@@ -108,6 +111,7 @@ impl Default for GlobalTvProfile {
             desktop_launch_mode: default_desktop_launch_mode(),
             menu_sounds: true,
             menu_vibrations: true,
+            overlay_notifications: true,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),

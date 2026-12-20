@@ -73,8 +73,30 @@ pub(crate) fn save_clip_in_game(app: &AppHandle) {
             return;
         }
         let saved = clips::save_clip();
-        if let Err(e) = &saved {
-            logs::error(format!("Clip : {e}"));
+        match &saved {
+            Ok(clip) => {
+                let secs = (clip.duration_ms.unwrap_or(0) / 1000).max(1);
+                let dur = if secs < 60 {
+                    format!("{secs} s")
+                } else if secs % 60 == 0 {
+                    format!("{} min", secs / 60)
+                } else {
+                    format!("{} min {:02} s", secs / 60, secs % 60)
+                };
+                overlay::notify(
+                    &app,
+                    overlay::OverlayNotification::new("clip", "Clip enregistré")
+                        .body(format!("{} · {dur}", clip.game))
+                        .thumb(clip.thumb.clone()),
+                );
+            }
+            Err(e) => {
+                logs::error(format!("Clip : {e}"));
+                overlay::notify(
+                    &app,
+                    overlay::OverlayNotification::new("error", "Clip impossible").body(e),
+                );
+            }
         }
         volume::notify(saved.is_ok());
         let _ = app.emit("vesper://clip", saved);
@@ -107,6 +129,14 @@ pub(crate) fn clip_screenshot(app: AppHandle) -> Result<clips::Clip, String> {
         return Err("Le jeu n’est pas revenu à l’écran : rien n’a été enregistré.".to_string());
     }
     let saved = clips::screenshot();
+    if let Ok(clip) = &saved {
+        overlay::notify(
+            &app,
+            overlay::OverlayNotification::new("clip", "Capture enregistrée")
+                .body(&clip.game)
+                .thumb(clip.thumb.clone()),
+        );
+    }
     volume::notify(saved.is_ok());
     saved
 }

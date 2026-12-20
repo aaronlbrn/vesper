@@ -96,7 +96,7 @@ export function getGlobalSettings() {
         }),
         setting('guide_wake_enabled', {
           label: 'Ouvrir Vesper avec la manette',
-          hint: 'Bouton PS ou Guide, ou L1 + R1 + Menu, quand Vesper est en veille',
+          hint: 'Bouton PS ou Guide, Options + Rond (Menu + B), ou L1 + R1 + Menu, quand Vesper est en veille',
           toggle: true
         }),
         setting('menu_sounds', { label: 'Sons des menus', toggle: true }),
@@ -105,6 +105,23 @@ export function getGlobalSettings() {
           hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
           toggle: true
         }),
+        setting('overlay_notifications', {
+          label: 'Notifications sur les jeux',
+          hint: 'Alerte discrète en haut à droite (clips, batterie, manette, son), sans toucher au jeu',
+          toggle: true
+        }),
+        {
+          label: 'Tester une notification',
+          hint: 'Affiche un aperçu dans le menu et en overlay',
+          run: () => {
+            showToast('Notifications style PlayStation activées', false, {
+              kind: 'pad',
+              title: 'Notifications actives',
+              body: 'Aperçu affiché dans le menu et par-dessus vos jeux'
+            });
+            invokeBackend('test_overlay_notification').catch(() => {});
+          }
+        },
         setting('global_hotkeys_enabled', {
           label: 'Raccourcis clavier',
           hint:

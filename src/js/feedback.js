@@ -1,18 +1,63 @@
 /* Messages, sons, vibrations, horloge et icônes de la manette */
 import { invokeBackend } from './backend.js';
 import { renderHeader } from './header.js';
+import { inferKindFromMessage, pushNotification } from './notifications.js';
 import { hasTauri, state } from './state.js';
 
-export function showToast(msg, isError) {
+function computeToastDuration(msg, isError) {
+  return Math.min(10000, Math.max(isError ? 6200 : 3800, 2200 + String(msg || '').length * 55));
+}
+
+export function showNotification(notif) {
+  if (!notif || !notif.title) return;
+  const isError = notif.kind === 'error';
+  const live = document.getElementById('toast');
+  if (live) {
+    live.textContent = notif.body ? `${notif.title} — ${notif.body}` : notif.title;
+    live.classList.toggle('error', isError);
+  }
+  if (isError) feedback('error');
+  const stack = document.getElementById('notifStack');
+  pushNotification(stack, {
+    ...notif,
+    duration_ms: notif.duration_ms || computeToastDuration(notif.body || notif.title, isError)
+  });
+}
+
+export function showToast(msg, isError, extra) {
+  const text = String(msg == null ? '' : msg);
   const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.toggle('error', Boolean(isError));
-  el.classList.add('visible');
+  if (el) {
+    el.textContent = text;
+    el.classList.toggle('error', Boolean(isError));
+    el.classList.add('visible');
+  }
   if (isError) feedback('error');
   if (state.toastTimer) clearTimeout(state.toastTimer);
-  // Le temps de le lire depuis le canapé
-  const shown = Math.min(14000, Math.max(isError ? 7000 : 3600, 2200 + String(msg).length * 70));
-  state.toastTimer = setTimeout(() => el.classList.remove('visible'), shown);
+  const shown = computeToastDuration(text, isError);
+  state.toastTimer = setTimeout(() => el && el.classList.remove('visible'), shown);
+  if (state.toastTimer && typeof state.toastTimer.unref === 'function') state.toastTimer.unref();
+
+  const stack = document.getElementById('notifStack');
+  if (stack) {
+    const kind = (extra && extra.kind) || inferKindFromMessage(text, isError);
+    let title = (extra && extra.title) || text;
+    let body = (extra && extra.body) || '';
+    if (!extra || !extra.title) {
+      const sep = text.indexOf(' : ');
+      if (sep > 0 && sep < 42 && text.length > 48) {
+        title = text.slice(0, sep);
+        body = text.slice(sep + 3);
+      }
+    }
+    pushNotification(stack, {
+      kind,
+      title,
+      body: body || null,
+      thumb: (extra && extra.thumb) || null,
+      duration_ms: shown
+    });
+  }
 }
 
 // Son et petite vibration des menus
@@ -29,7 +74,7 @@ function focusSignature() {
   const { settings: st, quickMenu: qm, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
   return JSON.stringify([
     [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter],
-    [qm.open, qm.page, qm.index],
+    [qm.open, qm.page, qm.zone, qm.index],
     [st.mode, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
     [library.open, library.tab, library.focusIndex],

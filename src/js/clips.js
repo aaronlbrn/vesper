@@ -24,7 +24,7 @@ export function getClipItems() {
           sub: 'Pour garder les meilleurs moments',
           run: () => openSettings('global', 'clips')
         },
-    { label: 'Prendre une capture', sub: 'Revient au jeu, puis prend l’image', run: takeScreenshot },
+    { label: 'Prendre une capture', sub: 'Revient au jeu, puis prend l’image', toGame: true, run: takeScreenshot },
     { label: 'Voir mes clips', sub: 'Vidéos et captures', run: openClips }
   ];
 }
@@ -50,7 +50,16 @@ export function clipSaved(clip) {
   if (!clip) return;
   if (state.clips) state.clips = [clip, ...state.clips.filter((c) => c.id !== clip.id)];
   if (state.settings.mode === 'clips') renderSettings();
-  showToast(clip.kind === 'video' ? `Clip enregistré : ${formatClipLength(clip.duration_ms / 1000)}.` : 'Capture enregistrée.');
+  showToast(
+    clip.kind === 'video' ? `Clip enregistré : ${formatClipLength(clip.duration_ms / 1000)}.` : 'Capture enregistrée.',
+    false,
+    {
+      kind: 'clip',
+      title: clip.kind === 'video' ? 'Clip enregistré' : 'Capture enregistrée',
+      body: clip.kind === 'video' ? `${clip.game} · ${formatClipLength(clip.duration_ms / 1000)}` : clip.game,
+      thumb: clip.thumb || null
+    }
+  );
 }
 
 export async function openClips() {

@@ -123,6 +123,27 @@ pub fn start(app: AppHandle) {
             let sources = discover_sources();
             let updates = tracker.poll_sources(&sources, Instant::now(), SystemTime::now());
             if updates != last_emitted {
+                if !crate::gamepad::is_vesper_foreground() {
+                    for old in &last_emitted {
+                        if old.state.is_active()
+                            && !updates.iter().any(|u| u.game_id == old.game_id)
+                        {
+                            let body = if old.new_install {
+                                format!("{} est installé", old.title)
+                            } else {
+                                format!("{} est à jour", old.title)
+                            };
+                            crate::overlay::notify(
+                                &app,
+                                crate::overlay::OverlayNotification::new(
+                                    "update",
+                                    "Téléchargement terminé",
+                                )
+                                .body(body),
+                            );
+                        }
+                    }
+                }
                 if let Ok(mut guard) = CURRENT.lock() {
                     *guard = updates.clone();
                 }

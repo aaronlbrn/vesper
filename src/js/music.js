@@ -35,7 +35,10 @@ function currentMusicPositionMs() {
 
 // Le morceau en cours n'est suivi que lorsqu'il est affiché
 function musicIsShown() {
-  return (state.quickMenu.open && state.quickMenu.page === 'music') || state.settings.mode === 'music';
+  return (
+    (state.quickMenu.open && (state.quickMenu.page === 'music' || Boolean(state.music.now))) ||
+    state.settings.mode === 'music'
+  );
 }
 
 export function isMusicPlayerCategory() {

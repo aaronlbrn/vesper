@@ -120,6 +120,18 @@ impl PadButtons {
         self.lb && self.rb && self.menu
     }
 
+    /// Options (Menu) and Circle (B) together, without any other button: from the desk to the TV
+    fn tv_combo(&self) -> bool {
+        self.menu
+            && self.cancel
+            && !PadButtons {
+                menu: false,
+                cancel: false,
+                ..self.clone()
+            }
+            .any_pressed()
+    }
+
     fn any_besides_guide(&self) -> bool {
         PadButtons {
             guide: false,
@@ -348,6 +360,7 @@ fn listen(app: AppHandle) {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
+    let started_at = Instant::now();
     let mut prev = PadButtons::default();
     let mut last_brand = "";
     let mut dir_repeat = HoldRepeat::default();
@@ -362,7 +375,7 @@ fn listen(app: AppHandle) {
     let mut create_hold = CreateHold::default();
 
     loop {
-        let fg = is_vesper_foreground();
+        let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
         // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
         thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
 
@@ -396,6 +409,38 @@ fn listen(app: AppHandle) {
             SEEN.store(true, Ordering::Relaxed);
         }
 
+        if started_at.elapsed() >= Duration::from_secs(3) {
+            if cur.connected && !prev.connected {
+                let mut detail = if brand == "playstation" {
+                    "Manette PlayStation".to_string()
+                } else {
+                    "Manette Xbox".to_string()
+                };
+                if brand == "playstation" {
+                    if let Some(bat) = crate::playstation::battery() {
+                        detail.push_str(&format!(
+                            " · {} %{}",
+                            bat.percent,
+                            if bat.charging { " (en charge)" } else { "" }
+                        ));
+                    }
+                }
+                crate::overlay::notify(
+                    &app,
+                    crate::overlay::OverlayNotification::new("pad", "Manette connectée")
+                        .body(detail)
+                        .duration_ms(3800),
+                );
+            } else if !cur.connected && prev.connected {
+                crate::overlay::notify(
+                    &app,
+                    crate::overlay::OverlayNotification::new("pad", "Manette déconnectée")
+                        .body("Rebranchez ou rallumez la manette")
+                        .duration_ms(4000),
+                );
+            }
+        }
+
         let state = app.state::<crate::AppState>();
         let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
         if (fg || tv_active)
@@ -406,15 +451,17 @@ fn listen(app: AppHandle) {
             keep_screen_awake();
         }
 
+        // Only from the desk: in TV mode these buttons belong to the game
+        let tv_combo = !tv_active && cur.tv_combo() && !prev.tv_combo();
+
         if !fg {
             if create_held {
                 crate::save_clip_in_game(&app);
             }
-            // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu wake.
-            // During a game LB+RB+Menu belongs to the game.
+            // Background standby mode: listen ONLY for Xbox Guide / PS button / LB+RB+Menu / Options+Circle wake.
+            // During a game these combos belong to the game.
             let combo = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle
-                && cur.wake_combo()
-                && !prev.wake_combo();
+                && (tv_combo || (cur.wake_combo() && !prev.wake_combo()));
             if (guide_tapped || combo)
                 && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
             {
@@ -433,6 +480,12 @@ fn listen(app: AppHandle) {
                         if last_refusal.is_none_or(|t| t.elapsed() >= REFUSAL_REMINDER) {
                             last_refusal = Some(now);
                             crate::volume::notify(false);
+                            crate::overlay::notify(
+                                &app,
+                                crate::overlay::OverlayNotification::new("tv", "Mode Télé ignoré")
+                                    .body("Un jeu tourne sur le Bureau · Ctrl+Alt+T pour forcer")
+                                    .duration_ms(4200),
+                            );
                         }
                         prev = cur;
                         continue;
@@ -448,6 +501,18 @@ fn listen(app: AppHandle) {
             dir_repeat.suspend(active_dir);
             lt_repeat.suspend(lt_on.then_some("lt"));
             rt_repeat.suspend(rt_on.then_some("rt"));
+            continue;
+        }
+
+        // Vesper already open in its window on the desk
+        if tv_combo
+            && is_vesper_foreground()
+            && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            last_wake = Some(now);
+            let app = app.clone();
+            thread::spawn(move || crate::wake_tv(&app));
+            prev = cur;
             continue;
         }
 
@@ -1076,6 +1141,20 @@ mod tests {
             ..Default::default()
         };
         assert!(!with_create.wake_combo());
+    }
+
+    #[test]
+    fn tv_combo_is_options_and_circle_alone() {
+        let both = PadButtons {
+            connected: true,
+            menu: true,
+            cancel: true,
+            ..Default::default()
+        };
+        assert!(both.tv_combo());
+        assert!(!PadButtons { cancel: false, ..both.clone() }.tv_combo());
+        assert!(!PadButtons { menu: false, ..both.clone() }.tv_combo());
+        assert!(!PadButtons { lb: true, ..both }.tv_combo());
     }
 
     #[test]

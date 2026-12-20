@@ -515,6 +515,8 @@ pub enum WatchTarget {
 
 const WATCHDOG_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
 const WATCHDOG_POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// Looking whether known processes are still there costs nothing: the home screen comes back sooner.
+const WATCHDOG_EXIT_POLL: Duration = Duration::from_millis(400);
 /// Games restart themselves, and launchers close a few seconds before the game appears.
 const WATCHDOG_EXIT_GRACE: Duration = Duration::from_secs(7);
 
@@ -561,7 +563,7 @@ pub fn spawn_game_watchdog(
             // its picture settings are left alone.
             if has_override && crate::gamepad::is_vesper_foreground() {
                 let note = format!("{game_title} n’a pas démarré : réglages de la Télé rétablis");
-                let _ = crate::return_to_tv_home_internal(&app, note);
+                let _ = crate::return_to_tv_home_internal(&app, Some(note));
             } else {
                 crate::forget_active_game(&app);
             }
@@ -573,16 +575,22 @@ pub fn spawn_game_watchdog(
         }
 
         // Phase 2: wait until all tracked game processes exit (normal exit OR crash)
+        let to_home = global_profile.after_game_close != "restore_desktop";
+        let mut welcomed = false;
+        let mut last_rate_check = Instant::now();
         loop {
             if !watchdog_state.is_current(gen) {
                 return;
             }
-            thread::sleep(WATCHDOG_POLL_INTERVAL);
+            thread::sleep(WATCHDOG_EXIT_POLL);
             if !watchdog_state.is_current(gen) {
                 return;
             }
-            lowered_hz = rate_was_lowered(expected_hz, tv_hz(&global_profile)).or(lowered_hz);
-            watchdog_state.set_lowered_hz(lowered_hz);
+            if last_rate_check.elapsed() >= WATCHDOG_POLL_INTERVAL {
+                last_rate_check = Instant::now();
+                lowered_hz = rate_was_lowered(expected_hz, tv_hz(&global_profile)).or(lowered_hz);
+                watchdog_state.set_lowered_hz(lowered_hz);
+            }
             let still_running = tracked_pids.iter().any(|&pid| is_pid_alive(pid));
             if !still_running {
                 let gone_since = Instant::now();
@@ -594,13 +602,21 @@ pub fn spawn_game_watchdog(
                     {
                         break more;
                     }
-                    thread::sleep(Duration::from_secs(1));
+                    if to_home && !welcomed {
+                        welcomed = crate::welcome_back(&app);
+                    }
+                    thread::sleep(Duration::from_millis(700));
                     if !watchdog_state.is_current(gen) {
                         return;
                     }
                 };
                 if tracked_pids.is_empty() {
                     break;
+                }
+                // The game restarted itself behind the home screen
+                if welcomed {
+                    welcomed = false;
+                    crate::launch::bring_back_when_ready(&app, game_title.clone(), target.clone());
                 }
             }
         }
@@ -621,8 +637,11 @@ pub fn spawn_game_watchdog(
                 crate::emit_tv_error(&app, &message);
             }
         } else {
-            let note =
-                slowed.unwrap_or_else(|| format!("{game_title} fermé — retour à l’accueil Télé"));
+            let note = match slowed {
+                None if welcomed && !has_override => None,
+                None => Some(format!("{game_title} fermé — retour à l’accueil Télé")),
+                slowed => slowed,
+            };
             let _ = crate::return_to_tv_home_internal(&app, note);
         }
     });

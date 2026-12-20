@@ -17,6 +17,8 @@ pub mod lyrics;
 pub mod media;
 pub mod mixer;
 pub mod official;
+pub mod over_game;
+pub mod overlay;
 pub mod play;
 pub mod playstation;
 pub mod pointer;
@@ -164,17 +166,13 @@ pub fn should_focus_on_second_instance(args: &[String]) -> bool {
 struct TransitionGuard<'a> {
     flag: &'a AtomicBool,
     app: AppHandle,
+    /// Nothing is said on screen
+    quiet: bool,
 }
 
 impl<'a> TransitionGuard<'a> {
     fn try_acquire(flag: &'a AtomicBool, app: &AppHandle, message: &str) -> Result<Self, String> {
-        if flag
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return Err("Un changement d’écran est déjà en cours…".to_string());
-        }
-        logs::info(format!("Écran : {message}"));
+        let mut guard = Self::try_acquire_quietly(flag, app, message)?;
         let _ = app.emit(
             "vesper://tv-busy",
             TvBusyEvent {
@@ -182,9 +180,22 @@ impl<'a> TransitionGuard<'a> {
                 message: message.to_string(),
             },
         );
+        guard.quiet = false;
+        Ok(guard)
+    }
+
+    fn try_acquire_quietly(flag: &'a AtomicBool, app: &AppHandle, message: &str) -> Result<Self, String> {
+        if flag
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("Un changement d’écran est déjà en cours…".to_string());
+        }
+        logs::info(format!("Écran : {message}"));
         Ok(Self {
             flag,
             app: app.clone(),
+            quiet: true,
         })
     }
 }
@@ -192,6 +203,9 @@ impl<'a> TransitionGuard<'a> {
 impl Drop for TransitionGuard<'_> {
     fn drop(&mut self) {
         self.flag.store(false, Ordering::SeqCst);
+        if self.quiet {
+            return;
+        }
         let _ = self.app.emit(
             "vesper://tv-busy",
             TvBusyEvent {
@@ -240,6 +254,12 @@ pub(crate) fn emit_tv_error(app: &AppHandle, message: &str) {
             message: message.to_string(),
         },
     );
+    if !gamepad::is_vesper_foreground() {
+        overlay::notify(
+            app,
+            overlay::OverlayNotification::new("error", "Mode Télé").body(message),
+        );
+    }
 }
 
 /// A sound output chosen in the quick menu wins over the one of the settings.
@@ -366,15 +386,18 @@ pub fn restore_desktop_internal(
 
 /// Re-applies the global TV profile and refocuses Vesper after a game closes in TV mode.
 /// When the TV is gone, the desk is given back instead.
-pub fn return_to_tv_home_internal(app: &AppHandle, note: String) -> Result<TvModeStatus, String> {
+/// Without note, the home screen is already there: the TV is only checked, and nothing is said.
+pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<String>) -> Result<TvModeStatus, String> {
     let state = app.state::<AppState>();
     clear_active_game_title(app);
 
-    let guard = TransitionGuard::try_acquire(
-        &state.transition_in_progress,
-        app,
-        "Retour à l’accueil Télé…",
-    )?;
+    let quiet = note.is_none();
+    let acquire = if quiet {
+        TransitionGuard::try_acquire_quietly
+    } else {
+        TransitionGuard::try_acquire
+    };
+    let guard = acquire(&state.transition_in_progress, app, "Retour à l’accueil Télé…")?;
 
     // Checked under the guard: the user may just have gone back to the desk.
     if !state.tv_mode_active.load(Ordering::SeqCst) {
@@ -394,7 +417,7 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: String) -> Result<TvMod
 
     let result = enter_tv_mode(&global_profile, None);
 
-    if let Some(win) = app.get_webview_window("tv") {
+    if let Some(win) = app.get_webview_window("tv").filter(|_| !quiet) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
@@ -402,8 +425,13 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: String) -> Result<TvMod
 
     match result {
         Ok(mut notes) => {
-            notes.insert(0, note);
+            if let Some(note) = note {
+                notes.insert(0, note);
+            }
             logs::info(format!("Accueil Télé : {}", notes.join(" ; ")));
+            if quiet {
+                notes.clear();
+            }
             let status = current_tv_status(&state, notes);
             let _ = app.emit("vesper://tv-state", status.clone());
             Ok(status)
@@ -415,6 +443,33 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: String) -> Result<TvMod
             restored
         }
     }
+}
+
+/// The game has just gone: the home screen comes at once, before knowing whether the game restarts.
+/// Returns false when something else has the screen.
+pub(crate) fn welcome_back(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    if !state.tv_mode_active.load(Ordering::SeqCst)
+        || state.transition_in_progress.load(Ordering::SeqCst)
+        || launch::is_hiding_launchers()
+        || !launch::screen_is_free()
+    {
+        return false;
+    }
+    over_game::stop();
+    let _ = app.emit_to("tv", "vesper://over-game", false);
+    if !gamepad::is_vesper_foreground() {
+        bring_vesper_to_front(app);
+    }
+    true
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct GuideEvent {
+    /// Game that can be resumed
+    title: Option<String>,
+    /// The game stays visible behind the menu
+    over_game: bool,
 }
 
 /// Guide / PS button in TV mode: Vesper comes to the front with its quick menu, a running game keeps running.
@@ -430,12 +485,24 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
             .game_window
             .store(foreground::current(), Ordering::SeqCst);
     }
+    let game = commands::game::running_game_window(&state);
+    let over_game = over_game::can_show_behind(app, game);
+    let title = (game != 0)
+        .then(|| state.active_game_title.lock().ok().and_then(|t| t.clone()))
+        .flatten();
+    over_game::prepare();
+    let _ = app.emit("vesper://guide-over-game", GuideEvent { title, over_game });
+    if over_game {
+        over_game::wait_for_interface();
+        over_game::watch(app, game);
+    } else {
+        over_game::stop();
+    }
     bring_vesper_to_front(app);
-    let _ = app.emit("vesper://guide-over-game", ());
 }
 
 /// Windows may refuse the focus to an application in the background: being on top for a moment gives it.
-fn bring_vesper_to_front(app: &AppHandle) {
+pub(crate) fn bring_vesper_to_front(app: &AppHandle) {
     let Some(win) = app.get_webview_window("tv") else {
         return;
     };
@@ -573,8 +640,19 @@ pub fn run() {
                 } else {
                     logs::error(format!("Son : {}", late.message));
                 }
+                if !gamepad::is_vesper_foreground() {
+                    overlay::notify(
+                        &audio_app,
+                        overlay::OverlayNotification::new(
+                            if late.ok { "audio" } else { "error" },
+                            "Sortie audio",
+                        )
+                        .body(&late.message),
+                    );
+                }
                 let _ = audio_app.emit("vesper://tv-audio", late);
             });
+            overlay::start_monitors(app.handle().clone());
             tv_watch::start(app.handle().clone());
             updates::start(app.handle().clone());
             commands::clips::configure_clips(app.handle());
@@ -583,6 +661,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() != "tv" {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let app_handle = window.app_handle().clone();
@@ -609,6 +690,7 @@ pub fn run() {
             commands::game::resumable_game,
             commands::game::resume_game,
             commands::game::leave_launch,
+            commands::game::over_game_state,
             commands::game::show_launcher,
             commands::game::close_game,
             commands::game::pad_battery,
@@ -649,6 +731,8 @@ pub fn run() {
             commands::system::quit_vesper,
             commands::system::open_logs,
             commands::system::log_frontend_error,
+            commands::system::overlay_ready,
+            commands::system::test_overlay_notification,
             commands::tv::save_game_tv_override,
             commands::tv::activate_tv_mode,
             commands::tv::restore_desktop_now,

@@ -4,12 +4,12 @@
 use crate::running_game::{self, GameWindow};
 use crate::switcher::{find_game_pids, WatchTarget};
 use serde::Serialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
-const POLL: Duration = Duration::from_millis(400);
+const POLL: Duration = Duration::from_millis(250);
 /// A window that does not fill the screen may be a loading picture: it has to stay that long.
 const SMALL_WINDOW_DELAY: Duration = Duration::from_secs(5);
 /// In front for that long, a window was not only passing by.
@@ -50,9 +50,61 @@ struct LaunchEvent {
 /// Launch being followed. Anything that changes it stops the previous one.
 static CURRENT: AtomicU64 = AtomicU64::new(0);
 
+/// Vesper's window while its launch screen hides the launchers, 0 otherwise.
+static COVER: AtomicIsize = AtomicIsize::new(0);
+/// The game itself has the focus: the controller is its own.
+static GAME_HAS_FOCUS: AtomicBool = AtomicBool::new(false);
+
 /// The user went somewhere else: the game must not come in front by itself any more.
-pub fn cancel() {
+/// Returns whether the launch screen was hiding the launchers.
+pub fn cancel() -> bool {
     CURRENT.fetch_add(1, Ordering::SeqCst);
+    uncover(None)
+}
+
+/// On the TV, the windows of the launchers open behind the launch screen.
+fn cover(app: &AppHandle) {
+    let Some(vesper) = app.get_webview_window("tv").and_then(|w| w.hwnd().ok()) else {
+        return;
+    };
+    let vesper = vesper.0 as isize;
+    GAME_HAS_FOCUS.store(false, Ordering::SeqCst);
+    COVER.store(vesper, Ordering::SeqCst);
+    running_game::cover_everything(vesper);
+}
+
+/// Vesper goes behind `front` when there is one, and stays visible otherwise.
+fn uncover(front: Option<isize>) -> bool {
+    let vesper = COVER.swap(0, Ordering::SeqCst);
+    if vesper == 0 {
+        return false;
+    }
+    match front {
+        Some(front) if front != 0 => running_game::put_behind(vesper, front),
+        _ => running_game::stop_covering(vesper),
+    }
+    true
+}
+
+pub fn is_hiding_launchers() -> bool {
+    COVER.load(Ordering::SeqCst) != 0
+}
+
+/// A launcher behind the launch screen may have the focus: the buttons still are for Vesper.
+pub fn pad_is_ours() -> bool {
+    COVER.load(Ordering::SeqCst) != 0 && !GAME_HAS_FOCUS.load(Ordering::SeqCst)
+}
+
+/// The window the launch screen must give way to, if any.
+fn gives_way_to(step: Step, seen: Seen, settling: bool) -> Option<Option<isize>> {
+    match step {
+        Step::Show(window) => Some(Some(window)),
+        // Something has to be read or answered
+        Step::Tell(LaunchState::Slow | LaunchState::Behind) => Some(None),
+        Step::Tell(LaunchState::Front) | Step::Wait if settling => Some(seen.window.map(|w| w.handle)),
+        Step::Stop(_) => Some(seen.window.map(|w| w.handle)),
+        Step::Tell(_) | Step::Wait => None,
+    }
 }
 
 fn emit(app: &AppHandle, game_id: &str, state: LaunchState, message: Option<String>) {
@@ -247,16 +299,36 @@ fn who_is_in_front(game_pids: &[u32]) -> InFront {
     }
 }
 
+/// Nothing the user opened is on screen: Vesper may take it.
+pub fn screen_is_free() -> bool {
+    who_is_in_front(&[]) != InFront::Other
+}
+
 /// Follows the game just started until it is in front.
 pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget) {
-    let turn = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
+    let on_tv = app.state::<crate::AppState>().tv_mode_active.load(Ordering::SeqCst);
+    start(app, game_id, title, target, on_tv);
+}
+
+/// For a game that restarted itself while the home screen was already back.
+pub fn bring_back_when_ready(app: &AppHandle, title: String, target: WatchTarget) {
+    start(app, String::new(), title, target, false);
+}
+
+fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, hide_launchers: bool) {
+    cancel();
+    let turn = CURRENT.load(Ordering::SeqCst);
     let app = app.clone();
     emit(&app, &game_id, LaunchState::Starting, None);
+    let unknown = match &target {
+        WatchTarget::Folder(path) | WatchTarget::ExactExe(path) => path.trim().is_empty(),
+    };
+    // A game that cannot be recognised must not stay hidden
+    if hide_launchers && !unknown {
+        cover(&app);
+    }
     thread::spawn(move || {
         let is_current = || CURRENT.load(Ordering::SeqCst) == turn;
-        let unknown = match &target {
-            WatchTarget::Folder(path) | WatchTarget::ExactExe(path) => path.trim().is_empty(),
-        };
         if unknown {
             thread::sleep(BLIND_DELAY);
             if is_current() {
@@ -283,9 +355,21 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
                 window: running_game::main_window(&pids),
                 in_front: who_is_in_front(&pids),
             };
+            GAME_HAS_FOCUS.store(seen.in_front == InFront::Game, Ordering::SeqCst);
             let step = follower.step(start.elapsed(), seen);
             if !is_current() {
                 return;
+            }
+            if let Some(front) = gives_way_to(step, seen, follower.front_since.is_some()) {
+                // What the user has opened stays above
+                let front = match step {
+                    Step::Stop(_) if seen.in_front == InFront::Other => Some(running_game::front_window()),
+                    _ => front,
+                };
+                // The message of the launch screen is answered with the controller
+                if uncover(front) && front.is_none() {
+                    crate::bring_vesper_to_front(&app);
+                }
             }
             match step {
                 Step::Wait => {}
@@ -348,6 +432,34 @@ fn is_shell(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_launch_screen_hides_launchers_until_the_game_is_ready() {
+        let mut f = Follower::default();
+        let launcher = seen(None, InFront::Launcher);
+        let step = f.step(at(250), launcher);
+        assert_eq!(gives_way_to(step, launcher, f.front_since.is_some()), None);
+
+        // A loading picture stays hidden, even with the focus
+        let splash = seen(Some(SPLASH), InFront::Game);
+        let step = f.step(at(500), splash);
+        assert_eq!(gives_way_to(step, splash, f.front_since.is_some()), None);
+
+        // The game appears at once, before it has settled
+        let game = seen(Some(GAME), InFront::Game);
+        let step = f.step(at(750), game);
+        assert_eq!(step, Step::Wait);
+        assert_eq!(gives_way_to(step, game, f.front_since.is_some()), Some(Some(GAME.handle)));
+    }
+
+    #[test]
+    fn a_launcher_that_waits_is_reported_over_the_launch_screen() {
+        let mut f = Follower::default();
+        let launcher = seen(None, InFront::Launcher);
+        let step = f.step(SLOW_AFTER, launcher);
+        assert_eq!(step, Step::Tell(LaunchState::Slow));
+        assert_eq!(gives_way_to(step, launcher, false), Some(None));
+    }
 
     const GAME: GameWindow = GameWindow {
         handle: 7,

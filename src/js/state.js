@@ -43,7 +43,8 @@ export const state = {
     guide_wake_enabled: true,
     global_hotkeys_enabled: true,
     start_with_windows: false,
-    desktop_launch_mode: 'ask'
+    desktop_launch_mode: 'ask',
+    overlay_notifications: true
   },
   hotkeyWarning: null,
   setupOpen: false,
@@ -99,7 +100,8 @@ export const state = {
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
   zone: 'cards', // 'cards' | 'header'
   headerIndex: 0,
-  quickMenu: { open: false, page: 'main', index: 0, resumeTitle: null, volume: null },
+  overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
+  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, volume: null },
   profile: loadProfile(),
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },

@@ -15,6 +15,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Attend l'utilisateur
 
+- 🙋 **Tester le menu par-dessus le jeu sur la télé** : lancer un jeu en « fenêtré plein écran », appuyer sur PS (le jeu reste visible), puis ○ (retour au jeu). Vérifier aussi que les boutiques restent cachées au lancement et que l'accueil revient vite en quittant un jeu.
 - 🙋 **Tester le bouton PS / Guide pendant un jeu sur le Bureau** : la télé ne doit plus s'allumer, et les réveils ignorés sont notés dans les journaux.
 - 🙋 **Tester sur la vraie télé** (rien de ceci n'a été essayé en vrai) : écran de lancement et passage du jeu devant, vibrations et sons des menus, souris à la manette dans les boutiques, volumes par application et sortie du son, mises à jour en direct, clips (à activer dans *Réglages > Clips*) et temps de jeu. Ensuite : fusion de `lot-2-fluidite-et-jeux` dans `main`.
 - 🙋 **Tester le Lot 4 avec la vraie télé** (allumée, puis en veille) : Bureau → Télé, son sur la télé, puis retour au Bureau et vérification de la position des écrans.
@@ -27,6 +28,10 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 
 ## Fait
 
+- ✅ **Sans coupure entre Vesper et le jeu (20/12)** :
+  - **Centre de contrôle par-dessus le jeu** ([over_game.rs](src-tauri/src/over_game.rs), [over-game.js](src/js/over-game.js)) : la fenêtre de Vesper devient transparente, rien n'est injecté. ○ et PS ramènent au jeu. En plein écran exclusif, ou si le jeu se réduit, le menu garde son fond.
+  - **Boutiques cachées au lancement** ([launch.rs](src-tauri/src/launch.rs)) : l'écran de lancement reste devant jusqu'à la fenêtre du jeu, 25 s au plus si rien ne s'affiche. Sur la télé seulement.
+  - **Retour rapide** ([switcher.rs](src-tauri/src/switcher.rs)) : l'accueil revient dès que le jeu se ferme ; s'il redémarre tout seul, il repasse devant.
 - ✅ **Corrections du 2e audit (20/12)** :
   - **Quitter depuis l'icône** ([tray.rs](src-tauri/src/tray.rs)) : Vesper reste ouvert si les écrans du Bureau ne reviennent pas.
   - **Échec audible et visible** ([lib.rs](src-tauri/src/lib.rs)) : télé absente au bouton PS, au raccourci ou à l'icône, Vesper fait un son, vibre et affiche le message. Appui ignoré pendant un jeu : un son, au plus toutes les 10 minutes.

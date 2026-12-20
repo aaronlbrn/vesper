@@ -1,0 +1,206 @@
+/* Notifications légères style PlayStation 5 (menu normal + overlay en jeu) */
+
+.notif-stack {
+  position: fixed;
+  top: 4.8rem;
+  right: 2.2rem;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.7rem;
+  width: min(26rem, calc(100vw - 3rem));
+  pointer-events: none;
+}
+
+.notif-stack.overlay-mode {
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.ps-notif {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.85rem 1.15rem 0.85rem 0.9rem;
+  border-radius: 1.05rem;
+  background: linear-gradient(135deg, rgba(22, 28, 42, 0.94), rgba(13, 17, 26, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(78, 161, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(22px) saturate(1.35);
+  color: #f5f7fb;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateX(1.6rem) scale(0.97);
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ps-notif::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--notif-accent, #4ea1ff);
+  box-shadow: 0 0 10px var(--notif-accent, #4ea1ff);
+}
+
+.ps-notif.show {
+  opacity: 1;
+  transform: none;
+}
+
+.ps-notif.leave {
+  opacity: 0;
+  transform: translateX(1.2rem) scale(0.98);
+}
+
+.ps-notif-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: 50%;
+  background: rgba(78, 161, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--notif-accent, #7cbcff);
+}
+
+.ps-notif-icon svg {
+  width: 1.32rem;
+  height: 1.32rem;
+}
+
+.ps-notif-thumb {
+  flex: none;
+  width: 3.4rem;
+  height: 2.4rem;
+  border-radius: 0.55rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.ps-notif-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ps-notif-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+
+.ps-notif-title {
+  font-size: 0.96rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #f7f9fc;
+  word-break: break-word;
+}
+
+.ps-notif-body {
+  font-size: 0.84rem;
+  line-height: 1.3;
+  color: rgba(214, 222, 236, 0.82);
+  word-break: break-word;
+}
+
+/* Accents subtils par type de notification */
+.ps-notif-info,
+.ps-notif-tv,
+.ps-notif-pad,
+.ps-notif-audio,
+.ps-notif-update {
+  --notif-accent: #4ea1ff;
+}
+
+.ps-notif-success,
+.ps-notif-clip {
+  --notif-accent: #38c996;
+}
+
+.ps-notif-success .ps-notif-icon,
+.ps-notif-clip .ps-notif-icon {
+  background: rgba(56, 201, 150, 0.18);
+}
+
+.ps-notif-music {
+  --notif-accent: #6ee7b7;
+}
+
+.ps-notif-music .ps-notif-icon {
+  background: rgba(110, 231, 183, 0.16);
+}
+
+.ps-notif-trophy {
+  --notif-accent: #f2c14e;
+}
+
+.ps-notif-trophy .ps-notif-icon {
+  background: rgba(242, 193, 78, 0.18);
+}
+
+.ps-notif-battery,
+.ps-notif-warning {
+  --notif-accent: #f59e0b;
+}
+
+.ps-notif-battery .ps-notif-icon,
+.ps-notif-warning .ps-notif-icon {
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.ps-notif-error {
+  --notif-accent: #f05a5a;
+}
+
+.ps-notif-error .ps-notif-icon {
+  background: rgba(240, 90, 90, 0.18);
+}
+
+/* Quand l'overlay tourne dans sa propre fenêtre transparente */
+html.is-overlay {
+  font-size: clamp(13px, 3.6vw, 17px);
+  background: transparent !important;
+}
+
+html.is-overlay body {
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  overflow: hidden;
+  font-family: 'Sora', 'Segoe UI Variable Display', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Texte accessible pour lecteurs d'écran et compatibilité tests */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

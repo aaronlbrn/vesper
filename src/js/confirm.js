@@ -2,23 +2,27 @@
 import { escapeHtml } from './format.js';
 import { state } from './state.js';
 
-export function openConfirmModal({ title, message, confirmLabel, onConfirm }) {
+export function openConfirmModal({ title, message, confirmLabel, onConfirm, onCancel }) {
   state.confirmModal = {
     open: true,
     title,
     message,
     confirmLabel: confirmLabel || 'Confirmer',
     focusIndex: 0,
-    onConfirm
+    onConfirm,
+    onCancel
   };
   renderConfirmModal();
   document.getElementById('confirmModal').classList.add('open');
 }
 
 export function closeConfirmModal() {
+  const { onCancel } = state.confirmModal;
   state.confirmModal.open = false;
   state.confirmModal.onConfirm = null;
+  state.confirmModal.onCancel = null;
   document.getElementById('confirmModal').classList.remove('open');
+  if (onCancel) onCancel();
 }
 
 export function renderConfirmModal() {
@@ -39,6 +43,7 @@ export function renderConfirmModal() {
   document.getElementById('btnConfirmCancel').onclick = closeConfirmModal;
   document.getElementById('btnConfirmOk').onclick = async () => {
     const fn = cm.onConfirm;
+    cm.onCancel = null;
     closeConfirmModal();
     if (fn) await fn();
   };

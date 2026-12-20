@@ -4,7 +4,7 @@ import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
-import { setBusy, showToast, withFeedback } from './feedback.js';
+import { setBusy, showNotification, showToast, withFeedback } from './feedback.js';
 import { clearSearch, setSearchQuery } from './games.js';
 import {
   changeHomeRow,
@@ -28,10 +28,13 @@ import {
   renderLaunchModeModal
 } from './launch.js';
 import { applyWatchedCandidates, closeLibraryModal, openAddGame, switchStoreFilter } from './library.js';
+import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
 import { loadPlayTime } from './play-time.js';
 import {
   closeQuickMenu,
+  handleQuickMenuClick,
+  openMenuFromGame,
   quickMenuBack,
   quickMenuDirection,
   recoverDesktop,
@@ -77,11 +80,7 @@ export function bindEvents() {
     const choice = e.target.closest('[data-launch]');
     if (choice) LAUNCH_CHOICES[Number(choice.getAttribute('data-launch'))].run();
   };
-  document.getElementById('quickMenu').onclick = (e) => {
-    const item = e.target.closest('[data-quick]');
-    if (item) runQuickItem(Number(item.getAttribute('data-quick')));
-    else closeQuickMenu();
-  };
+  document.getElementById('quickMenu').onclick = handleQuickMenuClick;
 
   // Image introuvable ou hors ligne : garder la case vide
   document.getElementById('settingsRows').addEventListener('error', (e) => e.target.remove(), true);
@@ -377,9 +376,11 @@ export function bindEvents() {
       if (ev && ev.payload) applyLaunchState(ev.payload);
     });
 
-    window.__TAURI__.event.listen('vesper://guide-over-game', () => {
-      closeLaunchScreen();
-      if (!state.quickMenu.open) toggleQuickMenu();
+    window.__TAURI__.event.listen('vesper://guide-over-game', (ev) => openMenuFromGame(ev && ev.payload));
+
+    // Le jeu s'est fermé ou réduit : sans fond, on verrait le Bureau de Windows
+    window.__TAURI__.event.listen('vesper://over-game', (ev) => {
+      if (ev && !ev.payload) setOverGame(false);
     });
 
     window.__TAURI__.event.listen('vesper://cover-ready', (ev) => {
@@ -423,6 +424,10 @@ export function bindEvents() {
     window.__TAURI__.event.listen('vesper://tv-busy', (ev) => {
       if (!ev || !ev.payload) return;
       setBusy(ev.payload.busy ? (ev.payload.message || 'Changement en cours…') : null);
+    });
+
+    window.__TAURI__.event.listen('vesper://notify', (ev) => {
+      if (ev && ev.payload) showNotification(ev.payload);
     });
 
     window.__TAURI__.event.listen('vesper://tv-error', (ev) => {
