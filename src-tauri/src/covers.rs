@@ -435,6 +435,14 @@ pub struct SgdbChoicesPayload {
 pub struct EpicCatalogEntry {
     pub title: String,
     pub wide_image_url: Option<String>,
+    /// Catalog id of the game this add-on belongs to (new launcher only).
+    pub main_game_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawEpicMainGame {
+    #[serde(default)]
+    id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -447,6 +455,8 @@ struct RawEpicCatalogItem {
     title: String,
     #[serde(rename = "keyImages", default)]
     key_images: Vec<RawEpicKeyImage>,
+    #[serde(rename = "mainGameItem", default)]
+    main_game_item: Option<RawEpicMainGame>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -570,8 +580,52 @@ pub fn humanize_compact_title(title: &str) -> String {
     out
 }
 
-pub fn load_epic_catalog_cache() -> HashMap<String, EpicCatalogEntry> {
+fn insert_epic_catalog_item(map: &mut HashMap<String, EpicCatalogEntry>, item: RawEpicCatalogItem) {
+    if item.id.is_empty() {
+        return;
+    }
+    let entry = EpicCatalogEntry {
+        title: item.title.trim().to_string(),
+        wide_image_url: pick_best_epic_wide_image(&item.key_images),
+        main_game_id: item.main_game_item.map(|m| m.id).filter(|id| !id.is_empty()),
+    };
+    if !item.namespace.is_empty() {
+        map.insert(format!("{}:{}", item.namespace, item.id), entry.clone());
+    }
+    map.insert(item.id, entry);
+}
+
+/// Catalog of the new Epic launcher: `{"items": {"<id>": {"item": {…}}}}`.
+pub(crate) fn load_epic_launcher_catalog(path: &Path) -> HashMap<String, EpicCatalogEntry> {
     let mut map = HashMap::new();
+    let Some(mut root) = fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+    else {
+        return map;
+    };
+    let Some(items) = root.get_mut("items").and_then(|i| i.as_object_mut()) else {
+        return map;
+    };
+    for cached in items.values_mut() {
+        let Some(item) = cached.get_mut("item").map(serde_json::Value::take) else {
+            continue;
+        };
+        if let Ok(item) = serde_json::from_value(item) {
+            insert_epic_catalog_item(&mut map, item);
+        }
+    }
+    map
+}
+
+pub fn load_epic_catalog_cache() -> HashMap<String, EpicCatalogEntry> {
+    use crate::stores::epic_launcher;
+    let mut map = epic_launcher::locate_data_dir()
+        .map(|dir| load_epic_launcher_catalog(&epic_launcher::catalog_path(&dir)))
+        .unwrap_or_default();
+    if !map.is_empty() {
+        return map;
+    }
     let mut candidates = vec![PathBuf::from(
         r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Catalog\catcache.bin",
     )];
@@ -614,18 +668,7 @@ pub fn load_epic_catalog_cache() -> HashMap<String, EpicCatalogEntry> {
         };
 
         for item in items {
-            if item.id.is_empty() {
-                continue;
-            }
-            let wide_url = pick_best_epic_wide_image(&item.key_images);
-            let entry = EpicCatalogEntry {
-                title: item.title.trim().to_string(),
-                wide_image_url: wide_url,
-            };
-            map.insert(item.id.clone(), entry.clone());
-            if !item.namespace.is_empty() {
-                map.insert(format!("{}:{}", item.namespace, item.id), entry);
-            }
+            insert_epic_catalog_item(&mut map, item);
         }
         if !map.is_empty() {
             break;

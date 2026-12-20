@@ -2,10 +2,14 @@
 //!
 //! Strictly read-only, no network calls, no store API keys, no live SQLite locks:
 //! - Steam: `appmanifest_*.acf` across all Steam library folders.
-//! - Epic Games: `Manifests/*.item`, `Manifests/Pending/*.item`, and `<game>/.egstore/{Pending,bps}`.
+//! - Epic Games, new launcher: its log (see `stores::epic_launcher`) and `Manifests/*.item`.
+//! - Epic Games, old launcher: `Manifests/*.item`, `Manifests/Pending/*.item`, and `<game>/.egstore/{Pending,bps}`.
 //! - Riot Games: `<ProgramData>/Riot Games/Metadata/<id>/<id>.update-status.json`.
 
-use crate::covers::{humanize_compact_title, load_epic_catalog_cache, EpicCatalogEntry};
+use crate::covers::{
+    humanize_compact_title, load_epic_catalog_cache, load_epic_launcher_catalog, EpicCatalogEntry,
+};
+use crate::stores::epic_launcher::{self, Activity, LauncherLog};
 use crate::stores::{epic, open_uri, riot, steam};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -194,6 +198,8 @@ fn poll_interval(updates: &[GameUpdate]) -> Duration {
 struct UpdateSources {
     steam_libraries: Vec<PathBuf>,
     epic_manifest_dirs: Vec<PathBuf>,
+    /// Data folder of the new Epic launcher; `None` with the old one.
+    epic_launcher_dir: Option<PathBuf>,
     riot_metadata_dir: Option<PathBuf>,
 }
 
@@ -217,6 +223,7 @@ fn discover_sources() -> UpdateSources {
     UpdateSources {
         steam_libraries,
         epic_manifest_dirs,
+        epic_launcher_dir: epic_launcher::locate_data_dir(),
         riot_metadata_dir,
     }
 }
@@ -315,6 +322,8 @@ struct UpdateTracker {
     epic_cache: HashMap<PathBuf, CachedFile<Option<EpicItemEntry>>>,
     epic_staging_prev: HashMap<String, StagingSnapshot>,
     epic_catalog: HashMap<String, EpicCatalogEntry>,
+    epic_catalog_stamp: Option<FileStamp>,
+    epic_log: LauncherLog,
     riot_cache: HashMap<PathBuf, CachedFile<Option<RiotUpdateStatus>>>,
     riot_settings_cache: HashMap<PathBuf, CachedFile<Option<RiotProductInfo>>>,
     speed_trackers: HashMap<String, SpeedSample>,
@@ -331,6 +340,8 @@ impl UpdateTracker {
             epic_cache: HashMap::new(),
             epic_staging_prev: HashMap::new(),
             epic_catalog,
+            epic_catalog_stamp: None,
+            epic_log: LauncherLog::default(),
             riot_cache: HashMap::new(),
             riot_settings_cache: HashMap::new(),
             speed_trackers: HashMap::new(),
@@ -345,7 +356,12 @@ impl UpdateTracker {
     ) -> Vec<GameUpdate> {
         let mut updates = Vec::new();
         self.poll_steam(&sources.steam_libraries, &mut updates);
-        self.poll_epic(&sources.epic_manifest_dirs, now_wall, &mut updates);
+        match sources.epic_launcher_dir {
+            Some(ref dir) => {
+                self.poll_epic_launcher(dir, &sources.epic_manifest_dirs, now_wall, &mut updates)
+            }
+            None => self.poll_epic(&sources.epic_manifest_dirs, now_wall, &mut updates),
+        }
         if let Some(ref riot_dir) = sources.riot_metadata_dir {
             self.poll_riot(riot_dir, &mut updates);
         }
@@ -576,6 +592,105 @@ impl UpdateTracker {
 
         self.epic_staging_prev
             .retain(|k, _| active_staging_keys.contains(k));
+    }
+
+    /// New Epic launcher: its log names the waiting updates, the manifests tell what is installed.
+    fn poll_epic_launcher(
+        &mut self,
+        data_dir: &Path,
+        manifest_dirs: &[PathBuf],
+        now_wall: SystemTime,
+        out: &mut Vec<GameUpdate>,
+    ) {
+        let catalog_path = epic_launcher::catalog_path(data_dir);
+        let stamp = FileStamp::from_path(&catalog_path);
+        if stamp.is_some() && stamp != self.epic_catalog_stamp {
+            let catalog = load_epic_launcher_catalog(&catalog_path);
+            // Empty while the launcher rewrites it: keep the previous one, retry next poll
+            if !catalog.is_empty() {
+                self.epic_catalog = catalog;
+                self.epic_catalog_stamp = stamp;
+            }
+        }
+
+        let mut installed: Vec<EpicItemEntry> = Vec::new();
+        for dir in manifest_dirs {
+            let Ok(entries) = fs::read_dir(dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("item") {
+                    installed.extend(
+                        self.read_epic_item_cached(&path)
+                            .filter(|item| !item.is_incomplete),
+                    );
+                }
+            }
+        }
+
+        let mut found: HashMap<String, GameUpdate> = HashMap::new();
+        for (app_name, app) in self.epic_log.poll(data_dir, now_wall) {
+            let entry = self.epic_catalog.get(&app.item_id);
+            // An add-on counts as its game
+            let main_id = entry.and_then(|e| e.main_game_id.as_deref());
+            let game = match main_id {
+                Some(id) => installed.iter().find(|i| i.catalog_item_id == id),
+                None => installed.iter().find(|i| i.app_name == app_name),
+            };
+
+            let state = match app.activity {
+                Some(Activity::Queued) => UpdateState::Queued,
+                Some(Activity::Downloading) => UpdateState::Downloading,
+                Some(Activity::Paused) => UpdateState::Paused,
+                None => {
+                    let Some(outdated) = &app.outdated_version else {
+                        continue;
+                    };
+                    // Updated since the launcher wrote that line
+                    if main_id.is_none() && game.is_some_and(|g| g.version != *outdated) {
+                        continue;
+                    }
+                    UpdateState::Available
+                }
+            };
+
+            let (app_name, title, new_install) = match game {
+                Some(game) => (
+                    game.app_name.clone(),
+                    resolve_epic_title(game, &self.epic_catalog),
+                    false,
+                ),
+                None if main_id.is_none() && app.new_install && app.activity.is_some() => {
+                    match entry.filter(|e| !e.title.is_empty()) {
+                        Some(e) => (app_name, e.title.clone(), true),
+                        None => continue,
+                    }
+                }
+                None => continue,
+            };
+            let update = GameUpdate {
+                game_id: format!("epic:{app_name}"),
+                store: "epic".to_string(),
+                title,
+                state,
+                progress: None,
+                downloaded: None,
+                total: None,
+                speed: None,
+                new_install,
+            };
+            // The game and its add-ons share one line: the most active state wins
+            found
+                .entry(update.game_id.clone())
+                .and_modify(|kept| {
+                    if update.state.sort_rank() < kept.state.sort_rank() {
+                        *kept = update.clone();
+                    }
+                })
+                .or_insert(update);
+        }
+        out.extend(found.into_values());
     }
 
     fn read_epic_item_cached(&mut self, path: &Path) -> Option<EpicItemEntry> {
@@ -1018,6 +1133,8 @@ fn steam_progress(
 struct RawEpicItem {
     #[serde(rename = "DisplayName", default)]
     display_name: String,
+    #[serde(rename = "AppVersionString", default)]
+    version: String,
     #[serde(rename = "InstallLocation", default)]
     install_location: String,
     #[serde(rename = "StagingLocation", default)]
@@ -1037,6 +1154,7 @@ struct RawEpicItem {
 #[derive(Clone, Debug)]
 struct EpicItemEntry {
     display_name: String,
+    version: String,
     install_location: String,
     staging_location: String,
     app_name: String,
@@ -1061,6 +1179,7 @@ fn parse_epic_item_entry(raw: &str) -> Result<Option<EpicItemEntry>, serde_json:
 
     Ok(Some(EpicItemEntry {
         display_name: item.display_name,
+        version: item.version,
         install_location: item.install_location,
         staging_location: item.staging_location,
         app_name: item.app_name,
@@ -1583,6 +1702,7 @@ mod tests {
         .unwrap();
 
         let sources = UpdateSources {
+            epic_launcher_dir: None,
             steam_libraries: vec![dir.clone()],
             ..Default::default()
         };
@@ -1786,6 +1906,7 @@ mod tests {
         fs::write(manifests.join("DDD.item"), paused_json.to_string()).unwrap();
 
         let sources = UpdateSources {
+            epic_launcher_dir: None,
             epic_manifest_dirs: vec![manifests],
             ..Default::default()
         };
@@ -1841,6 +1962,7 @@ mod tests {
         fs::write(&pending_path, item.to_string()).unwrap();
 
         let sources = UpdateSources {
+            epic_launcher_dir: None,
             epic_manifest_dirs: vec![manifests],
             ..Default::default()
         };
@@ -1861,6 +1983,73 @@ mod tests {
         assert_eq!(r1[0].game_id, "epic:Fortnite");
         assert_eq!(r1[0].state, UpdateState::Queued);
 
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn epic_new_launcher_reports_waiting_updates_and_groups_add_ons() {
+        use crate::stores::epic_launcher::tests::{available, transition};
+        let dir = temp_dir("eglv2");
+        let manifests = dir.join("Manifests");
+        let catalog = epic_launcher::catalog_path(&dir);
+        fs::create_dir_all(&manifests).unwrap();
+        fs::create_dir_all(dir.join("logs")).unwrap();
+        fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+        for (app, item, version) in [("9631", "among", "7489"), ("Sugar", "rl", "62"), ("Fortnite", "fn1", "44")] {
+            let json = serde_json::json!({
+                "DisplayName": app, "AppName": app, "AppVersionString": version,
+                "CatalogItemId": item, "CatalogNamespace": "ns", "AppCategories": ["games"]
+            });
+            fs::write(manifests.join(format!("{app}.item")), json.to_string()).unwrap();
+        }
+        let item = |id: &str, title: &str, main: Option<&str>| {
+            serde_json::json!({ "item": {
+                "id": id, "namespace": "ns", "title": title, "keyImages": [],
+                "mainGameItem": main.map(|m| serde_json::json!({ "id": m }))
+            }})
+        };
+        let json = serde_json::json!({ "items": {
+            "among": item("among", "Among Us", None),
+            "fn1": item("fn1", "Fortnite", None),
+            "lego": item("lego", "Contenu de LEGO Fortnite", Some("fn1")),
+            "new": item("new", "Alan Wake 2", None),
+            "broken": { "item": { "id": 12 } }
+        }});
+        fs::write(&catalog, json.to_string()).unwrap();
+
+        let log = [
+            available("ns:among:9631", "7489", "7793"),
+            // Already updated: the manifest moved on to 62
+            available("ns:rl:Sugar", "61", "62"),
+            transition("ns:fn1:Fortnite", "Some(Queued)", "Updating"),
+            available("ns:lego:LegoApp", "43", "44"),
+            transition("ns:new:Wake", "Some(CanInstall)", "Queued"),
+            // Neither installed nor being installed
+            available("ns:ghost:Ghost", "1", "2"),
+        ]
+        .concat();
+        fs::write(dir.join("logs").join("EpicGamesLauncher_2026-12-19_08-30-32.log"), log).unwrap();
+
+        let sources = UpdateSources {
+            epic_manifest_dirs: vec![manifests],
+            epic_launcher_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let mut tracker = UpdateTracker::new_with_catalog(HashMap::new());
+        let updates = tracker.poll_sources(&sources, Instant::now(), SystemTime::now());
+        let mut seen: Vec<_> = updates
+            .iter()
+            .map(|u| (u.game_id.as_str(), u.title.as_str(), u.state, u.new_install))
+            .collect();
+        seen.sort_by_key(|u| u.0);
+        assert_eq!(
+            seen,
+            [
+                ("epic:9631", "Among Us", UpdateState::Available, false),
+                ("epic:Fortnite", "Fortnite", UpdateState::Downloading, false),
+                ("epic:Wake", "Alan Wake 2", UpdateState::Queued, true),
+            ]
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1905,6 +2094,7 @@ mod tests {
         add_riot("bacon.live", None, true, true);
 
         let sources = UpdateSources {
+            epic_launcher_dir: None,
             riot_metadata_dir: Some(meta),
             ..Default::default()
         };

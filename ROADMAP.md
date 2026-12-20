@@ -50,7 +50,7 @@ Légende : 🔨 en cours · ⏳ à faire · 🙋 attend l'utilisateur · ✅ fai
 - ✅ **Confort console (19/12)** :
   - **Clips et captures** ([clips/](src-tauri/src/clips/mod.rs)) : les dernières 30 s à 5 min gardées en mémoire, enregistrées avec Create gardé appuyé ou le bouton PS. Capture de l'écran par Windows et encodage par la carte graphique, sans rien toucher au jeu. Désactivés par défaut.
   - **Temps de jeu** ([play.rs](src-tauri/src/play.rs)) : parties lancées depuis Vesper, plus le total de Steam ; profil, fiche du jeu et tri « Les plus joués ».
-  - **Mises à jour en direct** ([updates.rs](src-tauri/src/updates.rs)) : Steam, Epic et Riot. Les autres boutiques n'écrivent rien de fiable sur le PC.
+  - **Mises à jour en direct** ([updates.rs](src-tauri/src/updates.rs)) : Steam, Epic et Riot. Pour le nouveau lanceur Epic, lecture de son journal ([epic_launcher.rs](src-tauri/src/stores/epic_launcher.rs)) : mises à jour disponibles et état, sans pourcentage. Les autres boutiques n'écrivent rien de fiable sur le PC.
   - **Écran de lancement** ([launch.rs](src-tauri/src/launch.rs)), **souris à la manette** ([pointer.rs](src-tauri/src/pointer.rs)), **vibrations** ([haptics.rs](src-tauri/src/haptics.rs)), **sons des menus** ([sounds.js](src/js/sounds.js)), **volumes par application** ([mixer.rs](src-tauri/src/mixer.rs)).
   - **Fluidité** : accueil par rangées, jaquettes en une seule passe ([covers.rs](src-tauri/src/covers.rs)), copie de secours des réglages.
 - ✅ **Lot 6 — Choix Bureau/Télé au lancement, nouveaux launchers, navigation & raccourcis globaux (19/12)** :

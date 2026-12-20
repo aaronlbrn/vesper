@@ -34,7 +34,7 @@ function updateOfGame(game) {
   return state.updates.find((u) => gameOfUpdate(u) === game) || null;
 }
 
-function updateText(update) {
+export function updateText(update) {
   const percent = update.progress == null ? '' : `${Math.floor(update.progress * 100)} %`;
   const speed = update.state === 'downloading' && update.speed ? `${formatBytes(update.speed)}/s` : '';
   const left = update.state === 'downloading' ? remainingTime(update) : '';

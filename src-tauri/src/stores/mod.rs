@@ -1,6 +1,7 @@
 pub mod battlenet;
 pub mod ea;
 pub mod epic;
+pub(crate) mod epic_launcher;
 pub mod gog;
 mod launcher_common;
 pub mod manual;

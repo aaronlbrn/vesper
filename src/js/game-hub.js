@@ -23,6 +23,7 @@ import { playedSeconds } from './play-time.js';
 import { achievementsOfGame, loadAchievements, openAchievements, progressHtml } from './profile.js';
 import { openSettings } from './settings.js';
 import { hasTauri, saveGameMeta, state } from './state.js';
+import { updateText } from './updates.js';
 
 export function getGameMeta(gameId) {
   return (gameId && state.gameMeta[gameId]) || {};
@@ -205,7 +206,7 @@ export function renderGameHub() {
     `<span class="hub-pill">${escapeHtml(game.store_name)}</span>`,
     status.id ? `<span class="hub-pill hub-pill-status status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>` : '',
     preset.hasCustom ? '<span class="hub-pill hub-pill-accent">Profil télé personnalisé</span>' : '',
-    update ? `<span class="hub-pill hub-pill-accent">Mise à jour ${Math.round(update.percent || 0)} %</span>` : ''
+    update ? `<span class="hub-pill hub-pill-accent">${escapeHtml(updateText(update))}</span>` : ''
   ]
     .filter(Boolean)
     .join('');
