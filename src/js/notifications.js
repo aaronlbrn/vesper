@@ -55,9 +55,12 @@ export function pushNotification(stackEl, notif) {
     ? `<span class="ps-notif-thumb"><img src="${escapeText(notif.thumb)}" alt="" /></span>`
     : `<span class="ps-notif-icon">${NOTIF_ICONS[kind]}</span>`;
   const body = notif.body ? `<span class="ps-notif-body">${escapeText(notif.body)}</span>` : '';
+  const glyph = notif.actionGlyph
+    ? `<span class="pad-glyph" data-pad-btn="${escapeText(notif.actionGlyph)}"></span>`
+    : '';
   const action =
     notif.actionLabel && typeof notif.onAction === 'function'
-      ? `<button type="button" class="ps-notif-action">${escapeText(notif.actionLabel)}</button>`
+      ? `<button type="button" class="ps-notif-action">${glyph}${escapeText(notif.actionLabel)}</button>`
       : '';
   card.innerHTML = `${media}<div class="ps-notif-copy"><strong class="ps-notif-title">${escapeText(notif.title)}</strong>${body}</div>${action}`;
 

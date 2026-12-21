@@ -5,7 +5,7 @@ import { escapeHtml, formatBytes, normalizeText, plural, remainingTime } from '.
 import { getVisibleItems, isEmulated } from './games.js';
 import { renderHeader } from './header.js';
 import { applyLibrarySettingsUpdate } from './library.js';
-import { POINTER_HELP, renderQuickMenu } from './quick-menu.js';
+import { pointerHelpText, renderQuickMenu } from './quick-menu.js';
 import { renderSettings } from './settings.js';
 import { state } from './state.js';
 
@@ -104,7 +104,7 @@ async function openStoreDownloads(update) {
   try {
     await invokeBackend('open_store_downloads', { store: update.store });
     if (state.usingPad) await invokeBackend('set_pointer', { on: true });
-    showToast(`Ouverture de ${store ? store.name : 'la boutique'}… ${state.usingPad ? POINTER_HELP : ''}`);
+    showToast(`Ouverture de ${store ? store.name : 'la boutique'}… ${state.usingPad ? pointerHelpText() : ''}`);
   } catch (err) {
     showToast(String(err), true);
   }

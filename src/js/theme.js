@@ -82,6 +82,11 @@ export function getThemeRows() {
       }
     },
     choice('backdrop', { label: 'Fond de l’accueil', options: BACKDROPS }),
+    choice('video_preview', {
+      label: 'Aperçu vidéo sur l’accueil',
+      hint: 'Lance un aperçu muet (votre clip ou la bande-annonce officielle) après 1,5 s sur un jeu',
+      toggle: true
+    }),
     choice('density', {
       label: 'Taille d’interface',
       hint: 'Adapte la densité entre un moniteur de bureau et un salon 10-foot',

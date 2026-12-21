@@ -1,6 +1,7 @@
 /* Réglages de Vesper */
 import { appUpdateSettingsRow } from './app-update.js';
 import { getCollectionRows } from './collections.js';
+import { checkPadConflicts, padLabels } from './controller-help.js';
 import { getIgdbRows } from './durations.js';
 import { invokeBackend } from './backend.js';
 import { openClips } from './clips.js';
@@ -209,7 +210,7 @@ export function getGlobalSettings() {
         }),
         setting('guide_wake_enabled', {
           label: 'Ouvrir Vesper avec la manette',
-          hint: 'Bouton PS ou Guide pour le menu rapide sur le Bureau, Options + Rond (Menu + B) pour passer sur la télé',
+          hint: `${padLabels(true).guide.replace(/^./, (c) => c.toUpperCase())} pour le menu rapide sur le Bureau, ${padLabels(true).tvCombo} pour passer sur la télé`,
           toggle: true
         }),
         {
@@ -232,6 +233,29 @@ export function getGlobalSettings() {
           hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
           toggle: true
         }),
+        {
+          label: 'Conflits manette (Steam / DS4Windows)',
+          text:
+            state.padConflicts && state.padConflicts.length
+              ? state.padConflicts.map((c) => c.app_name).join(', ')
+              : 'Aucun détecté',
+          hint:
+            state.padConflicts && state.padConflicts.length
+              ? state.padConflicts[0].advice
+              : `Vérifie DS4Windows, DualSenseX, reWASD et Steam Big Picture. Raccourci alternatif : ${padLabels(true).lb} + ${padLabels(true).rb} + ${padLabels(true).menu}.`,
+          run: async () => {
+            const list = await checkPadConflicts(false);
+            if (list.length) {
+              showToast(`${list[0].app_name} détecté : ${list[0].advice}`, false, {
+                kind: 'pad',
+                title: `Conflit manette : ${list[0].app_name}`,
+                body: list[0].advice
+              });
+            } else {
+              showToast('Aucun conflit manette détecté (DS4Windows / Steam Big Picture).');
+            }
+          }
+        },
         setting('overlay_notifications', {
           label: 'Notifications sur les jeux',
           hint: 'Alerte discrète en haut à droite (succès, clips, batterie, son), sans toucher au jeu',
@@ -242,6 +266,18 @@ export function getGlobalSettings() {
           hint: 'Affiche « Console Vesper » et vos jeux émulés/hors-launcher sur Discord',
           toggle: true
         }),
+        {
+          id: 'discord_client_id',
+          label: 'ID d’application Discord',
+          hint: 'Requis pour activer Rich Presence : créez une app « Vesper » sur discord.com/developers/applications',
+          text: gp.discord_client_id ? gp.discord_client_id : 'Non défini',
+          input: {
+            current: gp.discord_client_id || '',
+            maxLength: 24,
+            note: 'Collez l’Application ID numérique (17-20 chiffres) depuis discord.com/developers/applications.',
+            save: saveDiscordClientId
+          }
+        },
         {
           label: 'Tester une notification',
           hint: 'Un exemple de succès débloqué, avec son propre son',
@@ -324,7 +360,13 @@ export function getGlobalSettings() {
             { value: 2160, label: '4K' }
           ]
         }),
-        { label: 'Voir mes clips', hint: 'En jeu : bouton Create gardé appuyé une seconde, ou bouton PS puis Clips', run: openClips }
+        {
+          label: 'Voir mes clips',
+          hint: state.usingPad
+            ? `En jeu : bouton ${padLabels().create} gardé appuyé une seconde, ou ${padLabels().guide} puis Clips`
+            : 'En jeu : ouvrez le Centre de contrôle puis Clips',
+          run: openClips
+        }
       ]
     },
     {
@@ -384,6 +426,16 @@ async function saveSgdbKey(key) {
   await invokeBackend('save_steamgriddb_key', { apiKey: key });
   state.globalProfile.steamgriddb_api_key = key || null;
   showToast(key ? 'Clé enregistrée. Recherche des titres et des images…' : 'Clé effacée.');
+}
+
+async function saveDiscordClientId(raw) {
+  const clean = (raw || '').trim();
+  if (clean && !/^\d{15,24}$/.test(clean)) {
+    throw new Error('L’ID d’application Discord doit contenir uniquement des chiffres (15 à 24).');
+  }
+  state.globalProfile.discord_client_id = clean || null;
+  await invokeBackend('save_global_profile', { profile: state.globalProfile });
+  showToast(clean ? 'ID Discord enregistré.' : 'ID Discord effacé.');
 }
 
 async function copySunshineCommands() {

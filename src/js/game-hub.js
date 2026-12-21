@@ -1,10 +1,10 @@
 /* Hub complet d’un jeu et raccourci direct Favori */
-import { durationsOf } from './durations.js';
 import { invokeBackend } from './backend.js';
-import { openViewer } from './clips.js';
+import { openClips, openViewer } from './clips.js';
 import { GAME_STATUSES, PEGI_LOGOS } from './constants.js';
-import { openKeyboardFor, padHintsHtml } from './controller-help.js';
+import { closeKeyboard, openKeyboardFor, padHintsHtml, padLabels } from './controller-help.js';
 import { effectivePresetForGame, findAudioName } from './displays.js';
+import { DURATION_KINDS, durationsOf, igdbReady, saveOwnTime } from './durations.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import {
   escapeHtml,
@@ -18,6 +18,7 @@ import {
   normalizeText
 } from './format.js';
 import { getVisibleItems, isFavorite } from './games.js';
+import { renderDetailsPeek, renderHeroDetails } from './home.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
 import { setGameFavorite } from './library.js';
 import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
@@ -57,7 +58,25 @@ export function saveGameNote(gameId, rawNote) {
   else delete state.gameMeta[gameId];
   saveGameMeta();
   state.gameHub.editingNote = false;
+  closeKeyboard();
   showToast(note ? 'Note personnelle enregistrée.' : 'Note effacée.');
+  if (state.gameHub.open && state.gameHub.gameId === gameId) renderGameHub();
+}
+
+export function saveGameDuration(gameId, kind, rawValue) {
+  if (!gameId || !kind) return;
+  const game = state.games.find((g) => g.id === gameId);
+  if (!game) return;
+  const clean = String(rawValue || '').trim();
+  try {
+    saveOwnTime(game, kind, clean);
+  } catch (err) {
+    showToast(err && err.message ? err.message : String(err), true);
+    return;
+  }
+  state.gameHub.editingDuration = null;
+  closeKeyboard();
+  showToast(clean ? 'Durée enregistrée.' : 'Durée personnelle effacée.');
   if (state.gameHub.open && state.gameHub.gameId === gameId) renderGameHub();
 }
 
@@ -106,7 +125,7 @@ export function openGameHub(gameId) {
   const game = state.games.find((g) => g.id === id);
   if (!game) return;
 
-  state.gameHub = { open: true, gameId: game.id, focusIndex: 0, editingNote: false };
+  state.gameHub = { open: true, gameId: game.id, focusIndex: 0, editingNote: false, editingDuration: null };
   document.body.classList.add('hub-open');
   renderGameHub();
 
@@ -132,18 +151,161 @@ export function loadGameExtras(refresh) {
 
 export function closeGameHub() {
   if (!state.gameHub.open) return;
+  closeKeyboard();
   state.gameHub.open = false;
   state.gameHub.editingNote = false;
+  state.gameHub.editingDuration = null;
   document.body.classList.remove('hub-open');
   const el = document.getElementById('gameHub');
   if (el) {
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '';
   }
+  renderHeroDetails();
+  renderDetailsPeek();
 }
 
 function hubFocusElements() {
   return Array.from(document.querySelectorAll('#gameHub [data-hub-focus]'));
+}
+
+// Rectangles 2D : vraies positions à l'écran, ou grille visuelle fidèle en test (jsdom)
+function hubElementRects(els) {
+  const real = els.map((el) => {
+    const r = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+    if (!r) return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, cx: 0, cy: 0 };
+    return {
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      width: r.width,
+      height: r.height,
+      cx: (r.left + r.right) / 2,
+      cy: (r.top + r.bottom) / 2
+    };
+  });
+  if (real.some((r) => r.width > 0 && r.height > 0)) return real;
+
+  // Secours structurel 2D pour jsdom (reproduit exactement les colonnes et rangées visuelles)
+  const map = new Map();
+  const box = (left, top, width, height) => ({
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+    cx: left + width / 2,
+    cy: top + height / 2
+  });
+
+  const actions = Array.from(document.querySelectorAll('#gameHub .hub-actions [data-hub-focus]'));
+  actions.forEach((el, i) => map.set(el, box(200 + i * 170, 0, 155, 50)));
+
+  const kpis = Array.from(document.querySelectorAll('#gameHub .hub-kpis [data-hub-focus]'));
+  kpis.forEach((el, i) => map.set(el, box(250 + i * 260, 100, 240, 80)));
+
+  const cols = document.querySelectorAll('#gameHub .hub-col');
+  const leftCol = cols[0];
+  const rightCol = cols[1];
+
+  if (leftCol) {
+    let y = 220;
+    const leftEls = Array.from(leftCol.querySelectorAll('[data-hub-focus]'));
+    const handled = new Set();
+    leftEls.forEach((el) => {
+      if (handled.has(el)) return;
+      const group = el.closest('.hub-duration-actions');
+      if (group) {
+        const siblings = Array.from(group.querySelectorAll('[data-hub-focus]'));
+        siblings.forEach((sib, idx) => {
+          map.set(sib, box(idx * 250, y, 235, 50));
+          handled.add(sib);
+        });
+        y += 70;
+      } else {
+        map.set(el, box(0, y, 490, 56));
+        handled.add(el);
+        y += 76;
+      }
+    });
+  }
+
+  if (rightCol) {
+    let y = 220;
+    const clips = Array.from(rightCol.querySelectorAll('.hub-clips-grid [data-hub-focus]'));
+    clips.forEach((el, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      map.set(el, box(520 + col * 240, y + row * 120, 220, 100));
+    });
+    if (clips.length) y += Math.ceil(clips.length / 2) * 120 + 20;
+    const rest = Array.from(rightCol.querySelectorAll('[data-hub-focus]')).filter((el) => !map.has(el));
+    rest.forEach((el) => {
+      map.set(el, box(520, y, 460, 56));
+      y += 76;
+    });
+  }
+
+  return els.map((el, i) => map.get(el) || box(0, 600 + i * 60, 200, 50));
+}
+
+function findSpatialNext(els, currentIdx, direction) {
+  const rects = hubElementRects(els);
+  const cur = rects[currentIdx];
+  if (!cur) return -1;
+  let bestIdx = -1;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < rects.length; i++) {
+    if (i === currentIdx) continue;
+    const cand = rects[i];
+    let primaryGap = 0;
+    let perpGap = 0;
+    let centerPerp = 0;
+
+    if (direction === 'right') {
+      if (cand.cx <= cur.cx + 2) continue;
+      if (cand.left < cur.right - 2 && cand.right <= cur.right + 2) continue;
+      primaryGap = Math.max(0, cand.left - cur.right);
+      perpGap = cand.top > cur.bottom ? cand.top - cur.bottom : cur.top > cand.bottom ? cur.top - cand.bottom : 0;
+      centerPerp = Math.abs(cand.cy - cur.cy);
+    } else if (direction === 'left') {
+      if (cand.cx >= cur.cx - 2) continue;
+      if (cand.right > cur.left + 2 && cand.left >= cur.left - 2) continue;
+      primaryGap = Math.max(0, cur.left - cand.right);
+      perpGap = cand.top > cur.bottom ? cand.top - cur.bottom : cur.top > cand.bottom ? cur.top - cand.bottom : 0;
+      centerPerp = Math.abs(cand.cy - cur.cy);
+    } else if (direction === 'down') {
+      if (cand.cy <= cur.cy + 2) continue;
+      if (cand.top < cur.bottom - 2 && cand.bottom <= cur.bottom + 2) continue;
+      primaryGap = Math.max(0, cand.top - cur.bottom);
+      perpGap = cand.left > cur.right ? cand.left - cur.right : cur.left > cand.right ? cur.left - cand.right : 0;
+      centerPerp =
+        perpGap === 0 && cand.width < cur.width * 0.7
+          ? Math.abs(cand.left - cur.left)
+          : Math.abs(cand.cx - cur.cx);
+    } else if (direction === 'up') {
+      if (cand.cy >= cur.cy - 2) continue;
+      if (cand.bottom > cur.top + 2 && cand.top >= cur.top - 2) continue;
+      primaryGap = Math.max(0, cur.top - cand.bottom);
+      perpGap = cand.left > cur.right ? cand.left - cur.right : cur.left > cand.right ? cur.left - cand.right : 0;
+      centerPerp =
+        perpGap === 0 && cand.width < cur.width * 0.7
+          ? Math.abs(cand.left - cur.left)
+          : Math.abs(cand.cx - cur.cx);
+    } else {
+      continue;
+    }
+
+    const score = primaryGap + perpGap * 4 + centerPerp * 0.25;
+    if (score < bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
 }
 
 export function applyGameHubFocus() {
@@ -159,6 +321,7 @@ export function applyGameHubFocus() {
 }
 
 function startNoteEdit(game) {
+  state.gameHub.editingDuration = null;
   state.gameHub.editingNote = true;
   renderGameHub();
   const input = document.getElementById('hubNoteInput');
@@ -175,6 +338,87 @@ function startNoteEdit(game) {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }
+}
+
+function startDurationEdit(game, kind) {
+  state.gameHub.editingNote = false;
+  state.gameHub.editingDuration = kind;
+  renderGameHub();
+  const input = document.getElementById('hubDurationInput');
+  if (!input) return;
+  if (state.usingPad) {
+    openKeyboardFor(input, {
+      onConfirm: () => saveGameDuration(game.id, kind, input.value),
+      onClose: () => {
+        state.gameHub.editingDuration = null;
+        renderGameHub();
+      }
+    });
+  } else {
+    input.focus();
+    input.select();
+  }
+}
+
+function durationCardHtml(game, times, played) {
+  const own = (state.gameMeta[game.id] || {}).times || {};
+  const known = times || {};
+  let summaryHtml = '';
+  if (times) {
+    const longest = Math.max(times.main, times.extra, times.full);
+    const lines = DURATION_KINDS.filter(({ id }) => times[id])
+      .map(({ id, label }) => {
+        const size = (times[id] * 100) / longest;
+        const done = Math.min(100, (played * 100) / times[id]);
+        return `<span class="time-line"><span>${escapeHtml(label)}</span><span class="time-track"><i style="width:${size}%"><b style="width:${done}%"></b></i></span><strong class="mono">${escapeHtml(formatPlayed(times[id]))}</strong></span>`;
+      })
+      .join('');
+    const goal = times.main || times.extra || times.full;
+    const left = goal - played;
+    const you =
+      played < 60
+        ? 'Vous n’avez pas encore commencé.'
+        : left > 0
+          ? `Vous y avez joué ${formatPlayed(played)}. Encore ${formatPlayed(left)} environ${times.main ? ' pour finir l’histoire' : ''}.`
+          : `Vous y avez joué ${formatPlayed(played)}, plus que la durée habituelle${times.main ? ' de l’histoire' : ''}.`;
+    summaryHtml = `<div class="time-lines">${lines}</div><p class="hub-muted">${escapeHtml(you)}</p>`;
+  } else {
+    const why = igdbReady()
+      ? 'Aucune durée fiable, comme souvent pour les jeux en ligne. Vous pouvez l’écrire ci-dessous.'
+      : 'Pas encore connue. Vous pouvez l’ajouter ci-dessous ou connecter IGDB.';
+    summaryHtml = `<p class="hub-muted">${escapeHtml(why)}</p>`;
+  }
+
+  const rowsHtml = DURATION_KINDS.map(({ id, label }) => {
+    if (state.gameHub.editingDuration === id) {
+      const current = own[id] ? formatPlayed(own[id]) : '';
+      return `<div class="hub-duration-editor">
+        <label class="hub-duration-edit-label" for="hubDurationInput">${escapeHtml(label)} (en heures, ex. 12 ou 12h30)</label>
+        <input type="text" id="hubDurationInput" data-edit="${escapeHtml(game.id)}|${id}" class="hub-note-input mono" maxlength="10" value="${escapeHtml(current)}" placeholder="Ex. 12 ou 12h30 (vide pour effacer)" autocomplete="off" />
+        <div class="hub-note-actions">
+          <button type="button" class="btn-play btn-compact" data-hub-action="save-duration" data-duration-kind="${id}">Enregistrer</button>
+          <button type="button" class="btn-secondary btn-compact" data-hub-action="cancel-duration">Annuler</button>
+        </div>
+      </div>`;
+    }
+    const val = known[id] ? formatPlayed(known[id]) : 'Définir';
+    return `<button type="button" class="hub-duration-row" data-hub-focus data-hub-action="edit-duration" data-duration-kind="${id}">
+      <span>${escapeHtml(label)}${own[id] ? ' <small class="hub-duration-own">(saisie)</small>' : ''}</span>
+      <strong class="mono">${escapeHtml(val)}</strong>
+    </button>`;
+  }).join('');
+
+  const actionsHtml = `<div class="hub-duration-actions">
+    <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="hltb">HowLongToBeat</button>
+    ${!igdbReady() ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="igdb-settings">Remplir via IGDB</button>' : ''}
+  </div>`;
+
+  return `<section class="hub-card">
+    <h3>Durée du jeu</h3>
+    ${summaryHtml}
+    <div class="hub-duration-list">${rowsHtml}</div>
+    ${actionsHtml}
+  </section>`;
 }
 
 export function renderGameHub() {
@@ -254,23 +498,28 @@ export function renderGameHub() {
           <span class="hub-clip-date">${escapeHtml(formatMoment(clip.created))}</span>
         </button>`
         )
-        .join('')}</div>`
+        .join('')}</div>
+      <div class="hub-card-foot">
+        <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="all-clips">Voir tous mes clips</button>
+      </div>`
     : `<div class="hub-empty">
-        <p>${
+        <p ${state.globalProfile.clips_enabled ? 'data-device-clip-hint' : ''}>${
           state.globalProfile.clips_enabled
-            ? 'Aucun clip ni capture pour ce jeu. En partie, maintenez Create ou ouvrez le Centre de contrôle.'
+            ? state.usingPad
+              ? `Aucun clip ni capture pour ce jeu. En partie, maintenez ${escapeHtml(padLabels().create)} ou ouvrez le Centre de contrôle.`
+              : 'Aucun clip ni capture pour ce jeu. En partie, ouvrez le Centre de contrôle.'
             : 'Aucun clip pour ce jeu. Activez les clips dans Réglages pour enregistrer vos meilleurs moments.'
         }</p>
         ${
-          !state.globalProfile.clips_enabled
-            ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="clips-settings">Activer les clips</button>'
-            : ''
+          state.globalProfile.clips_enabled
+            ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="all-clips">Voir tous mes clips</button>'
+            : '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="clips-settings">Activer les clips</button>'
         }
       </div>`;
 
   const noteHtml = state.gameHub.editingNote
     ? `<div class="hub-note-editor">
-        <input type="text" id="hubNoteInput" class="hub-note-input" maxlength="240" value="${escapeHtml(meta.note || '')}" placeholder="Ex. Chapitre 4, battre le boss de feu…" autocomplete="off" />
+        <input type="text" id="hubNoteInput" data-edit="${escapeHtml(game.id)}|note" class="hub-note-input" maxlength="240" value="${escapeHtml(meta.note || '')}" placeholder="Ex. Chapitre 4, battre le boss de feu…" autocomplete="off" />
         <div class="hub-note-actions">
           <button type="button" class="btn-play btn-compact" data-hub-action="save-note">Enregistrer</button>
           <button type="button" class="btn-secondary btn-compact" data-hub-action="cancel-note">Annuler</button>
@@ -323,6 +572,12 @@ export function renderGameHub() {
       </section>`
     : '';
 
+  // Un redessin venu du fond (succès, durées, clips) ne doit ni effacer une saisie ni remonter la page
+  const scrollTop = el.querySelector('.hub-shell')?.scrollTop || 0;
+  const typing = el.querySelector('[data-edit]');
+  const typingFocused = typing && typing === document.activeElement;
+  const caret = typingFocused ? [typing.selectionStart, typing.selectionEnd] : null;
+
   el.innerHTML = `
     <div class="hub-backdrop" aria-hidden="true">
       ${heroSrc ? `<img src="${escapeHtml(heroSrc)}" alt="" />` : ''}
@@ -371,9 +626,16 @@ export function renderGameHub() {
       <div class="hub-kpis">
         <div class="hub-kpi">
           <span class="hub-kpi-label">Temps de jeu</span>
-          <strong class="hub-kpi-value mono">${played >= 60 ? escapeHtml(formatPlayed(played)) : '—'}</strong>
+          <strong class="hub-kpi-value mono">${
+            played >= 60 ? escapeHtml(formatPlayed(played)) : lastPlayed(game) > 0 ? 'Non mesuré' : 'Jamais joué'
+          }</strong>
           <span class="hub-kpi-sub">${escapeHtml(lastPlayedLabel)}</span>
         </div>
+        <button type="button" class="hub-kpi hub-kpi-btn" data-hub-focus data-hub-action="options">
+          <span class="hub-kpi-label">Profil Télé (${preset.hasCustom ? 'personnalisé' : 'global'})</span>
+          <strong class="hub-kpi-value">${escapeHtml(`${formatRes(preset.resolution)} · ${formatHz(preset.refresh_hz)}`)}</strong>
+          <span class="hub-kpi-sub">${escapeHtml(`${formatHdr(preset.hdr_mode)} · ${audioName}`)}</span>
+        </button>
         <div class="hub-kpi">
           <span class="hub-kpi-label">Succès</span>
           <strong class="hub-kpi-value mono">${progress ? `${progress.unlocked} / ${progress.total}` : '—'}</strong>
@@ -383,16 +645,11 @@ export function renderGameHub() {
               : 'Aucun suivi disponible'
           }</span>
         </div>
-        <button type="button" class="hub-kpi hub-kpi-btn" data-hub-focus data-hub-action="options">
-          <span class="hub-kpi-label">Profil Télé (${preset.hasCustom ? 'personnalisé' : 'global'})</span>
-          <strong class="hub-kpi-value">${escapeHtml(`${formatRes(preset.resolution)} · ${formatHz(preset.refresh_hz)}`)}</strong>
-          <span class="hub-kpi-sub">${escapeHtml(`${formatHdr(preset.hdr_mode)} · ${audioName}`)}</span>
-        </button>
         <div class="hub-kpi">
           <span class="hub-kpi-label">Durée du jeu</span>
           <strong class="hub-kpi-value mono">${times ? formatPlayed(times.main || times.extra || times.full) : '—'}</strong>
           <span class="hub-kpi-sub">${
-            times ? (times.full ? `${formatPlayed(times.full)} pour tout faire` : times.main ? 'Pour finir l’histoire' : 'Avec les extras') : 'À ajouter dans Options'
+            times ? (times.full ? `${formatPlayed(times.full)} pour tout faire` : times.main ? 'Pour finir l’histoire' : 'Avec les extras') : 'À renseigner ci-dessous'
           }</span>
         </div>
       </div>
@@ -410,6 +667,7 @@ export function renderGameHub() {
             <h3>Note personnelle</h3>
             ${noteHtml}
           </section>
+          ${durationCardHtml(game, times, played)}
           ${sessionsHtml}
         </div>
         <div class="hub-col">
@@ -417,7 +675,7 @@ export function renderGameHub() {
             <h3>Clips et captures (${clips.length})</h3>
             ${clipsSectionHtml}
           </section>
-          ${achievementsSectionHtml}
+          ${achievementsSectionHtml || '<section class="hub-card"><h3>Succès</h3><p class="hub-muted">Aucun succès suivi pour ce jeu.</p></section>'}
         </div>
       </div>
 
@@ -432,8 +690,19 @@ export function renderGameHub() {
     </div>
   `;
 
+  const fresh = el.querySelector('[data-edit]');
+  if (typing && fresh && typing.dataset.edit === fresh.dataset.edit) {
+    fresh.replaceWith(typing);
+    if (typingFocused) {
+      typing.focus({ preventScroll: true });
+      typing.setSelectionRange(...caret);
+    }
+  }
+  const shell = el.querySelector('.hub-shell');
+  if (scrollTop) shell.scrollTop = scrollTop;
+
   refreshGlyphs();
-  applyGameHubFocus();
+  if (!fresh) applyGameHubFocus();
 }
 
 export function handleGameHubClick(e) {
@@ -441,6 +710,8 @@ export function handleGameHubClick(e) {
   if (!btn) return;
   const game = state.games.find((g) => g.id === state.gameHub.gameId);
   if (!game) return;
+  const at = hubFocusElements().indexOf(btn);
+  if (at >= 0) state.gameHub.focusIndex = at;
   const action = btn.getAttribute('data-hub-action');
   if (action === 'play') {
     closeGameHub();
@@ -459,13 +730,30 @@ export function handleGameHubClick(e) {
     const input = document.getElementById('hubNoteInput');
     saveGameNote(game.id, input ? input.value : '');
   } else if (action === 'cancel-note') {
+    closeKeyboard();
     state.gameHub.editingNote = false;
     renderGameHub();
+  } else if (action === 'edit-duration') {
+    const kind = btn.getAttribute('data-duration-kind');
+    if (kind) startDurationEdit(game, kind);
+  } else if (action === 'save-duration') {
+    const kind = btn.getAttribute('data-duration-kind') || state.gameHub.editingDuration;
+    const input = document.getElementById('hubDurationInput');
+    saveGameDuration(game.id, kind, input ? input.value : '');
+  } else if (action === 'cancel-duration') {
+    closeKeyboard();
+    state.gameHub.editingDuration = null;
+    renderGameHub();
+  } else if (action === 'hltb') {
+    invokeBackend('open_howlongtobeat', { title: game.title }).catch((err) => showToast(String(err), true));
+  } else if (action === 'igdb-settings') {
+    openSettings('global', 'igdb');
+  } else if (action === 'all-clips') {
+    openClips();
   } else if (action === 'clip') {
     const id = btn.getAttribute('data-clip-id');
     if (id) openViewer(id);
   } else if (action === 'clips-settings') {
-    closeGameHub();
     openSettings('global', 'clips');
   } else if (action === 'achievements') {
     const progress = achievementsOfGame(game.id);
@@ -487,12 +775,15 @@ export function gameHubAction(action) {
     if (state.gameHub.editingNote) {
       state.gameHub.editingNote = false;
       renderGameHub();
+    } else if (state.gameHub.editingDuration) {
+      state.gameHub.editingDuration = null;
+      renderGameHub();
     } else {
       closeGameHub();
     }
     return;
   }
-  if (state.gameHub.editingNote) return;
+  if (state.gameHub.editingNote || state.gameHub.editingDuration) return;
   if (action === 'west') {
     toggleSelectedFavorite(game);
     return;
@@ -503,12 +794,12 @@ export function gameHubAction(action) {
   }
   const els = hubFocusElements();
   if (!els.length) return;
-  if (action === 'right' || action === 'down') {
-    state.gameHub.focusIndex = (state.gameHub.focusIndex + 1) % els.length;
-    applyGameHubFocus();
-  } else if (action === 'left' || action === 'up') {
-    state.gameHub.focusIndex = (state.gameHub.focusIndex - 1 + els.length) % els.length;
-    applyGameHubFocus();
+  if (['left', 'right', 'up', 'down'].includes(action)) {
+    const nextIdx = findSpatialNext(els, state.gameHub.focusIndex, action);
+    if (nextIdx >= 0) {
+      state.gameHub.focusIndex = nextIdx;
+      applyGameHubFocus();
+    }
   } else if (action === 'confirm') {
     const target = els[state.gameHub.focusIndex];
     if (target) target.click();

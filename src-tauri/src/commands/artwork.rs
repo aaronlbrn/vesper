@@ -118,6 +118,7 @@ pub(crate) async fn pick_local_artwork(
             ArtKind::Hero => "Choisir un fond d’écran local",
             ArtKind::Logo => "Choisir un logo local",
         };
+        let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app
             .dialog()
             .file()

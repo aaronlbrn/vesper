@@ -1,6 +1,6 @@
 /* Visite guidée interactive en 4 étapes sur l’écran d’accueil */
 import { invokeBackend } from './backend.js';
-import { padHintsHtml } from './controller-help.js';
+import { padHintsHtml, padLabels } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { showScreen } from './home.js';
@@ -26,26 +26,35 @@ function getTourSteps() {
       : {
           target: '#btnToggleTvMode',
           title: 'Passez sur la Télé en un geste',
-          body: 'Cliquez ici pour basculer image et son vers votre télé, ou utilisez Options + Rond (Ctrl + Alt + T) depuis Windows. Vesper remettra votre bureau automatiquement en quittant.'
+          body: state.usingPad
+            ? `Cliquez ici pour basculer image et son vers votre télé, ou utilisez ${padLabels().tvCombo} (Ctrl + Alt + T) depuis Windows. Vesper remettra votre bureau automatiquement en quittant.`
+            : 'Cliquez ici pour basculer image et son vers votre télé, ou utilisez Ctrl + Alt + T depuis Windows. Vesper remettra votre bureau automatiquement en quittant.'
         };
 
+  const b = padLabels();
   return [
     {
       target: '#gameRail',
       title: 'Vos jeux réunis au même endroit',
-      body: 'Parcourez vos jeux avec le stick, les flèches ou la souris. Utilisez L2 / R2 pour changer de rangée (Récents, Favoris, Collections) et L1 / R1 pour ouvrir toute la Bibliothèque.'
+      body: state.usingPad
+        ? `Parcourez vos jeux avec le stick, les flèches ou la souris. Utilisez ${b.lt} / ${b.rt} pour changer de rangée (Récents, Favoris, Collections) et ${b.lb} / ${b.rb} pour ouvrir toute la Bibliothèque.`
+        : 'Parcourez vos jeux avec les flèches ou la souris. Utilisez Page préc. / Page suiv. pour changer de rangée (Récents, Favoris, Collections) et cliquez sur Bibliothèque pour voir tous vos jeux.'
     },
     {
       target: '#heroDetails',
       title: 'Durée, succès et clips vers le bas',
-      body: 'Allez vers le bas (ou cliquez sur les détails) pour afficher la durée du jeu, vos succès, vos clips enregistrés et la description complète.'
+      body: 'Allez vers le bas (ou cliquez sur Fiche) pour ouvrir la fiche complète : durée du jeu, succès, clips enregistrés et description.'
     },
     {
       target: '#btnQuickMenu',
       title: 'Le Centre de contrôle toujours à portée',
       body: isHandheld
-        ? 'Appuyez sur le bouton Guide / PS ou cliquez sur cette icône pour régler le volume, la luminosité, la musique (tous lecteurs hors navigateurs), les clips ou le mode nuit.'
-        : 'Appuyez sur le bouton Guide / PS (même en plein jeu ou sur le Bureau) ou cliquez sur cette icône pour le mixeur audio, la musique avec paroles, les clips et le mode nuit.'
+        ? state.usingPad
+          ? `Appuyez sur le ${b.guide} ou cliquez sur cette icône pour régler le volume, la luminosité, la musique (tous lecteurs hors navigateurs), les clips ou le mode nuit.`
+          : 'Cliquez sur cette icône pour régler le volume, la luminosité, la musique (tous lecteurs hors navigateurs), les clips ou le mode nuit.'
+        : state.usingPad
+          ? `Appuyez sur le ${b.guide} (même en plein jeu ou sur le Bureau) ou cliquez sur cette icône pour le mixeur audio, la musique avec paroles, les clips et le mode nuit.`
+          : 'Cliquez sur cette icône pour ouvrir le Centre de contrôle : mixeur audio, musique avec paroles, clips et mode nuit.'
     },
     step4
   ];
@@ -145,4 +154,10 @@ export function renderTour() {
   const prev = document.getElementById('btnTourPrev');
   if (prev) prev.onclick = () => tourAction('left');
   refreshGlyphs();
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('vesper-device', () => {
+    if (state.tour && state.tour.open) renderTour();
+  });
 }

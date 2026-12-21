@@ -7,7 +7,7 @@
 use crate::gamepad::PadButtons;
 use crate::switcher::{process_path_matches_target, WatchTarget, WatchdogPhase};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -24,9 +24,32 @@ const SCROLL_EXPONENT: f32 = 1.8;
 const WHEEL_DELTA_STEP: i32 = 120;
 const SCROLL_NOTCHES_PER_SEC: f32 = 14.0;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PointerProfile {
+    /// Store / launcher / desktop pointer mode (Square = right click, Circle = Escape).
+    Standard = 0,
+    /// Temporary pointer mode while Vesper owns a native Windows file/folder dialog.
+    Dialog = 1,
+    /// Living-room web media remote (Netflix, Twitch, Crunchyroll, web Plex/Jellyfin):
+    /// Cross = click, Circle = browser back, Square = Space (play/pause), Triangle = F (fullscreen).
+    MediaRemote = 2,
+}
+
+impl PointerProfile {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Dialog,
+            2 => Self::MediaRemote,
+            _ => Self::Standard,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PointerEventPayload {
     pub active: bool,
+    pub profile: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,9 +243,11 @@ pub(crate) enum PointerButton {
     Right,
     BrowserBack,
     BrowserForward,
+    Space,
+    KeyF,
 }
 
-const ALL_BUTTONS: [PointerButton; 10] = [
+const ALL_BUTTONS: [PointerButton; 12] = [
     PointerButton::LeftClick,
     PointerButton::RightClick,
     PointerButton::Escape,
@@ -233,6 +258,8 @@ const ALL_BUTTONS: [PointerButton; 10] = [
     PointerButton::Right,
     PointerButton::BrowserBack,
     PointerButton::BrowserForward,
+    PointerButton::Space,
+    PointerButton::KeyF,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,44 +268,73 @@ pub(crate) enum ButtonEvent {
     Up(PointerButton),
 }
 
-fn read_button_states(pad: &PadButtons) -> [bool; 10] {
+fn read_button_states_for(pad: &PadButtons, profile: PointerProfile) -> [bool; 12] {
     if !pad.connected {
-        return [false; 10];
+        return [false; 12];
     }
-    // Triangle (north) is intentionally unmapped; PS (guide) keeps its normal role in gamepad.rs.
-    [
-        pad.confirm, // Cross -> Left click (hold = drag)
-        pad.west,    // Square -> Right click
-        pad.cancel,  // Circle -> Escape
-        pad.menu,    // Options -> Enter
-        pad.dpad_up, // D-pad -> Arrow keys (left stick moves cursor only)
-        pad.dpad_down,
-        pad.dpad_left,
-        pad.dpad_right,
-        pad.lb, // L1 -> Browser back
-        pad.rb, // R1 -> Browser forward
-    ]
+    match profile {
+        PointerProfile::MediaRemote => [
+            pad.confirm,              // Cross / A -> Left click
+            false,                    // Square / X is Play/Pause in media mode
+            false,                    // Circle / B is Browser Back in media mode
+            pad.menu,                 // Options / Menu -> Enter
+            pad.dpad_up,              // D-pad -> Arrow keys (volume / seek)
+            pad.dpad_down,
+            pad.dpad_left,
+            pad.dpad_right,
+            pad.lb || pad.cancel,     // L1 or Circle / B -> Browser back
+            pad.rb,                   // R1 -> Browser forward
+            pad.west,                 // Square / X -> Space (play / pause)
+            pad.north,                // Triangle / Y -> F (fullscreen toggle)
+        ],
+        PointerProfile::Standard | PointerProfile::Dialog => [
+            pad.confirm, // Cross -> Left click (hold = drag)
+            pad.west,    // Square -> Right click
+            pad.cancel,  // Circle -> Escape
+            pad.menu,    // Options -> Enter
+            pad.dpad_up, // D-pad -> Arrow keys (left stick moves cursor only)
+            pad.dpad_down,
+            pad.dpad_left,
+            pad.dpad_right,
+            pad.lb, // L1 -> Browser back
+            pad.rb, // R1 -> Browser forward
+            false,
+            false,
+        ],
+    }
 }
 
 /// Tracks held virtual buttons/keys, suppresses inputs already held on entry, and guarantees
 /// every held input is released on deactivation.
 #[derive(Debug, Default)]
 pub(crate) struct HeldInputs {
-    held: [bool; 10],
-    suppressed: [bool; 10],
+    held: [bool; 12],
+    suppressed: [bool; 12],
     initialized: bool,
+    profile: u8,
 }
 
 impl HeldInputs {
+    pub(crate) fn with_profile(profile: PointerProfile) -> Self {
+        Self {
+            profile: profile as u8,
+            ..Self::default()
+        }
+    }
+
+    fn current_profile(&self) -> PointerProfile {
+        PointerProfile::from_u8(self.profile)
+    }
+
     /// Marks buttons already pressed when entering active pointer control so activating
     /// pointer mode with Cross does not immediately fire a stray click.
     pub(crate) fn sync_initial(&mut self, pad: &PadButtons) {
-        self.suppressed = read_button_states(pad);
+        self.suppressed = read_button_states_for(pad, self.current_profile());
         self.initialized = true;
     }
 
     pub(crate) fn update(&mut self, pad: &PadButtons) -> Vec<ButtonEvent> {
-        let desired = read_button_states(pad);
+        let desired = read_button_states_for(pad, self.current_profile());
         if !self.initialized {
             self.suppressed = desired;
             self.initialized = true;
@@ -318,13 +374,14 @@ impl HeldInputs {
     }
 
     pub(crate) fn clear_without_sending(&mut self) {
-        self.held = [false; 10];
-        self.suppressed = [false; 10];
+        self.held = [false; 12];
+        self.suppressed = [false; 12];
         self.initialized = false;
     }
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static PROFILE: AtomicU8 = AtomicU8::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RUNTIME: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
 
@@ -332,8 +389,25 @@ fn runtime() -> &'static Mutex<Option<JoinHandle<()>>> {
     RUNTIME.get_or_init(|| Mutex::new(None))
 }
 
+fn profile_name(profile: PointerProfile) -> &'static str {
+    match profile {
+        PointerProfile::Standard => "standard",
+        PointerProfile::Dialog => "dialog",
+        PointerProfile::MediaRemote => "media",
+    }
+}
+
+fn current_profile() -> PointerProfile {
+    PointerProfile::from_u8(PROFILE.load(Ordering::SeqCst))
+}
+
 fn emit_state(app: &AppHandle, active: bool) {
-    let _ = app.emit("vesper://pointer", PointerEventPayload { active });
+    let profile = if active {
+        profile_name(current_profile())
+    } else {
+        "standard"
+    };
+    let _ = app.emit("vesper://pointer", PointerEventPayload { active, profile });
 }
 
 /// Returns whether gamepad-as-mouse pointer mode is currently active.
@@ -341,11 +415,68 @@ pub fn is_active() -> bool {
     ACTIVE.load(Ordering::SeqCst)
 }
 
-/// Manually enables or disables gamepad-as-mouse pointer mode.
+/// Returns true while Vesper has temporarily enabled gamepad-as-mouse for a native Windows file/folder dialog.
+pub fn is_dialog_active() -> bool {
+    ACTIVE.load(Ordering::SeqCst) && current_profile() == PointerProfile::Dialog
+}
+
+/// RAII guard that activates gamepad-as-mouse for the lifetime of a blocking Windows file/folder picker.
+pub struct DialogPointerGuard {
+    app: AppHandle,
+    enabled_here: bool,
+}
+
+impl DialogPointerGuard {
+    pub fn enter(app: &AppHandle) -> Self {
+        if is_active() {
+            return Self {
+                app: app.clone(),
+                enabled_here: false,
+            };
+        }
+        let enabled_here = set_active_with_profile(app, true, PointerProfile::Dialog).is_ok();
+        if enabled_here && crate::gamepad::poll_all_controllers().connected {
+            crate::overlay::notify(
+                app,
+                crate::overlay::OverlayNotification::new("pad", "Sélecteur Windows à la manette")
+                    .body("Stick gauche : curseur · Valider : clic · Retour : annuler")
+                    .duration_ms(5500),
+            );
+        }
+        Self {
+            app: app.clone(),
+            enabled_here,
+        }
+    }
+}
+
+impl Drop for DialogPointerGuard {
+    fn drop(&mut self) {
+        if self.enabled_here {
+            let _ = set_active(&self.app, false);
+        }
+    }
+}
+
+/// Manually enables or disables gamepad-as-mouse pointer mode (standard store/launcher profile).
 /// Refuses to activate when a watched game is running and in the foreground.
 pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
+    set_active_with_profile(app, on, PointerProfile::Standard)
+}
+
+/// Enables or disables the Media Remote profile for non-TV web apps (Netflix, Twitch, Crunchyroll…).
+pub fn set_media_remote(app: &AppHandle, on: bool) -> Result<(), String> {
+    set_active_with_profile(app, on, PointerProfile::MediaRemote)
+}
+
+fn set_active_with_profile(
+    app: &AppHandle,
+    on: bool,
+    profile: PointerProfile,
+) -> Result<(), String> {
     if !on {
         ACTIVE.store(false, Ordering::SeqCst);
+        PROFILE.store(PointerProfile::Standard as u8, Ordering::SeqCst);
         GENERATION.fetch_add(1, Ordering::SeqCst);
         let handle = runtime().lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(join) = handle {
@@ -356,12 +487,16 @@ pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
         return Ok(());
     }
 
-    let fg = native::classify_current_foreground(app, &mut native::PidExeCache::default());
+    let fg = native::classify_current_foreground(app, &mut native::PidExeCache::default(), profile);
     can_activate(fg)?;
 
     let mut guard = runtime().lock().unwrap_or_else(|e| e.into_inner());
     if ACTIVE.load(Ordering::SeqCst) {
-        return Ok(());
+        if current_profile() == profile {
+            return Ok(());
+        }
+        ACTIVE.store(false, Ordering::SeqCst);
+        GENERATION.fetch_add(1, Ordering::SeqCst);
     }
     if let Some(prev) = guard.take() {
         if prev.thread().id() != thread::current().id() {
@@ -370,6 +505,7 @@ pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
     }
 
     let gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    PROFILE.store(profile as u8, Ordering::SeqCst);
     ACTIVE.store(true, Ordering::SeqCst);
     emit_state(app, true);
 
@@ -377,9 +513,10 @@ pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
     let initial_saw_non_vesper = fg == ForegroundKind::Other;
     let handle = thread::Builder::new()
         .name("vesper-pointer".to_string())
-        .spawn(move || pointer_loop(app_clone, gen, initial_saw_non_vesper))
+        .spawn(move || pointer_loop(app_clone, gen, initial_saw_non_vesper, profile))
         .map_err(|e| {
             ACTIVE.store(false, Ordering::SeqCst);
+            PROFILE.store(PointerProfile::Standard as u8, Ordering::SeqCst);
             emit_state(app, false);
             format!("Impossible de démarrer le mode souris : {e}")
         })?;
@@ -387,14 +524,19 @@ pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn pointer_loop(app: AppHandle, gen: u64, mut saw_non_vesper: bool) {
+fn pointer_loop(
+    app: AppHandle,
+    gen: u64,
+    mut saw_non_vesper: bool,
+    profile: PointerProfile,
+) {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
-    let mut held = HeldInputs::default();
+    let mut held = HeldInputs::with_profile(profile);
     let mut pixels = PixelAccumulator::default();
     let mut scroll = ScrollAccumulator::default();
     let mut pid_cache = native::PidExeCache::default();
@@ -412,7 +554,7 @@ fn pointer_loop(app: AppHandle, gen: u64, mut saw_non_vesper: bool) {
         last_tick = now;
 
         let active = ACTIVE.load(Ordering::SeqCst) && GENERATION.load(Ordering::SeqCst) == gen;
-        let fg = native::classify_current_foreground(&app, &mut pid_cache);
+        let fg = native::classify_current_foreground(&app, &mut pid_cache, profile);
 
         match decide_tick(active, fg, saw_non_vesper) {
             PointerDecision::Deactivate { release_inputs } => break release_inputs,
@@ -445,7 +587,7 @@ fn pointer_loop(app: AppHandle, gen: u64, mut saw_non_vesper: bool) {
                 if (dx != 0 || dy != 0 || wheel != 0 || !button_events.is_empty())
                     && ACTIVE.load(Ordering::SeqCst)
                     && GENERATION.load(Ordering::SeqCst) == gen
-                    && native::classify_current_foreground(&app, &mut pid_cache)
+                    && native::classify_current_foreground(&app, &mut pid_cache, profile)
                         == ForegroundKind::Other
                 {
                     native::send_inputs(dx, dy, wheel, &button_events);
@@ -457,7 +599,8 @@ fn pointer_loop(app: AppHandle, gen: u64, mut saw_non_vesper: bool) {
     if release_inputs {
         let releases = held.release_all();
         if !releases.is_empty()
-            && native::classify_current_foreground(&app, &mut pid_cache) != ForegroundKind::Game
+            && native::classify_current_foreground(&app, &mut pid_cache, profile)
+                != ForegroundKind::Game
         {
             native::send_inputs(0, 0, 0, &releases);
         }
@@ -467,6 +610,7 @@ fn pointer_loop(app: AppHandle, gen: u64, mut saw_non_vesper: bool) {
 
     if GENERATION.load(Ordering::SeqCst) == gen {
         ACTIVE.store(false, Ordering::SeqCst);
+        PROFILE.store(PointerProfile::Standard as u8, Ordering::SeqCst);
     }
     emit_state(&app, false);
 }
@@ -489,7 +633,7 @@ mod native {
         KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
         MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_DOWN,
-        VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
+        VK_ESCAPE, VK_F, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
@@ -531,6 +675,7 @@ mod native {
     pub(super) fn classify_current_foreground(
         app: &AppHandle,
         cache: &mut PidExeCache,
+        profile: PointerProfile,
     ) -> ForegroundKind {
         let (fg_hwnd, fg_pid) = unsafe {
             let hwnd = GetForegroundWindow();
@@ -544,6 +689,21 @@ mod native {
         };
 
         let vesper_pid = std::process::id();
+        // Native Windows file/folder pickers opened by Vesper run in-process with a different HWND
+        // than the main `"tv"` window. While `PointerProfile::Dialog` is active, let the user drive
+        // that dialog with the controller.
+        if profile == PointerProfile::Dialog && fg_pid == vesper_pid && fg_hwnd != 0 {
+            let tv_hwnd = app
+                .get_webview_window("tv")
+                .and_then(|w| w.hwnd().ok())
+                .map(|h| h.0 as isize)
+                .unwrap_or(0);
+            if tv_hwnd != 0 && fg_hwnd != tv_hwnd {
+                return ForegroundKind::Other;
+            }
+            return ForegroundKind::Vesper;
+        }
+
         let state = app.state::<crate::AppState>();
         let phase = state.watchdog.phase();
         let game_window = state.game_window.load(Ordering::SeqCst);
@@ -553,6 +713,16 @@ mod native {
         } else {
             None
         };
+
+        // In MediaRemote mode, a browser launched as a living-room web app (Netflix, Twitch,
+        // Crunchyroll, Plex/Jellyfin web) may be tracked by the TV watchdog as `target`.
+        // Real games are never known browsers, so allowing known browsers preserves anti-cheat safety.
+        if profile == PointerProfile::MediaRemote
+            && fg_pid != vesper_pid
+            && exe.is_some_and(crate::launch::is_browser)
+        {
+            return ForegroundKind::Other;
+        }
 
         let kind = classify_foreground(
             fg_hwnd,
@@ -676,6 +846,8 @@ mod native {
                 PointerButton::Right => key_input(VK_RIGHT, true, is_up),
                 PointerButton::BrowserBack => key_input(VK_BROWSER_BACK, true, is_up),
                 PointerButton::BrowserForward => key_input(VK_BROWSER_FORWARD, true, is_up),
+                PointerButton::Space => key_input(VK_SPACE, false, is_up),
+                PointerButton::KeyF => key_input(VK_F, false, is_up),
             };
             batch.push(input);
         }
@@ -697,6 +869,7 @@ mod native {
     pub(super) fn classify_current_foreground(
         _app: &AppHandle,
         _cache: &mut PidExeCache,
+        _profile: PointerProfile,
     ) -> ForegroundKind {
         ForegroundKind::Other
     }
@@ -945,6 +1118,36 @@ mod tests {
             PointerDecision::Deactivate {
                 release_inputs: false
             }
+        );
+    }
+
+    #[test]
+    fn media_remote_maps_square_to_space_triangle_to_f_and_circle_to_back() {
+        let mut held = HeldInputs::with_profile(PointerProfile::MediaRemote);
+        let mut pad = PadButtons {
+            connected: true,
+            ..Default::default()
+        };
+        assert!(held.update(&pad).is_empty());
+
+        pad.west = true;
+        pad.north = true;
+        pad.cancel = true;
+        assert_eq!(
+            held.update(&pad),
+            vec![
+                ButtonEvent::Down(PointerButton::BrowserBack),
+                ButtonEvent::Down(PointerButton::Space),
+                ButtonEvent::Down(PointerButton::KeyF),
+            ]
+        );
+        assert_eq!(
+            held.release_all(),
+            vec![
+                ButtonEvent::Up(PointerButton::BrowserBack),
+                ButtonEvent::Up(PointerButton::Space),
+                ButtonEvent::Up(PointerButton::KeyF),
+            ]
         );
     }
 }

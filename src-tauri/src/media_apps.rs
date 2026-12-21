@@ -221,6 +221,9 @@ pub struct LaunchedMediaApp {
     pub pid: u32,
     pub exe_path: String,
     pub install_dir: Option<String>,
+    /// True when launched as a non-TV web page (Netflix, Twitch, Crunchyroll, web Plex/Jellyfin)
+    /// that benefits from Vesper's automatic gamepad Media Remote mode.
+    pub needs_media_remote: bool,
 }
 
 fn media_profile_dir(app_id: &str) -> PathBuf {
@@ -255,6 +258,7 @@ pub fn launch_media_app_process(
             pid: child.id(),
             exe_path: exe.to_string_lossy().into_owned(),
             install_dir,
+            needs_media_remote: false,
         });
     }
 
@@ -296,6 +300,7 @@ pub fn launch_media_app_process(
         install_dir: Path::new(&browser)
             .parent()
             .map(|p| p.to_string_lossy().into_owned()),
+        needs_media_remote: !spec.tv_user_agent,
     })
 }
 

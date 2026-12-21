@@ -1,10 +1,10 @@
 /* Durée des jeux : IGDB (clé gratuite) ou saisie à la main ; HowLongToBeat s'ouvre dans le navigateur */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { formatPlayed } from './format.js';
+import { renderGameHub } from './game-hub.js';
 import { getVisibleGames } from './games.js';
-import { renderHomeDetails } from './home-details.js';
-import { openSettings, refreshSettings } from './settings.js';
+import { renderDetailsPeek } from './home.js';
+import { refreshSettings } from './settings.js';
 import { hasTauri, saveGameMeta, state } from './state.js';
 
 export const DURATION_KINDS = [
@@ -37,7 +37,7 @@ export function parseHours(text) {
   return seconds <= 9999 * 3600 ? seconds : null;
 }
 
-function saveOwnTime(game, kind, text) {
+export function saveOwnTime(game, kind, text) {
   const seconds = text ? parseHours(text) : 0;
   if (seconds == null) throw new Error('Écrivez un nombre d’heures, par exemple 12 ou 12h30.');
   const meta = { ...(state.gameMeta[game.id] || {}) };
@@ -48,46 +48,8 @@ function saveOwnTime(game, kind, text) {
   if (Object.keys(meta).length) state.gameMeta[game.id] = meta;
   else delete state.gameMeta[game.id];
   saveGameMeta();
-  renderHomeDetails();
-}
-
-export function getDurationSettings(game) {
-  const own = (state.gameMeta[game.id] || {}).times || {};
-  const known = durationsOf(game) || {};
-  return {
-    label: 'Durée du jeu',
-    note: igdbReady()
-      ? 'Les durées viennent d’IGDB. Ce que vous écrivez ici passe avant.'
-      : 'Écrivez les durées vous-même, ou ajoutez une clé IGDB gratuite pour qu’elles se remplissent toutes seules.',
-    rows: [
-      ...DURATION_KINDS.map(({ id, label, hint }) => ({
-        id: `duration-${id}`,
-        label,
-        hint: own[id] ? `${hint} · saisie par vous` : hint,
-        text: known[id] ? formatPlayed(known[id]) : 'Inconnue',
-        input: {
-          current: own[id] ? formatPlayed(own[id]) : '',
-          maxLength: 8,
-          note: 'En heures, par exemple 12 ou 12h30. Laissez vide pour revenir à la durée trouvée.',
-          save: async (text) => saveOwnTime(game, id, text)
-        }
-      })),
-      ...(igdbReady()
-        ? []
-        : [
-            {
-              label: 'Remplir automatiquement',
-              hint: 'Avec une clé IGDB gratuite, pour tous vos jeux d’un coup',
-              run: () => openSettings('global', 'igdb')
-            }
-          ]),
-      {
-        label: 'Voir sur HowLongToBeat',
-        hint: 'Ouvre la page du jeu dans le navigateur',
-        run: () => invokeBackend('open_howlongtobeat', { title: game.title })
-      }
-    ]
-  };
+  renderDetailsPeek();
+  if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
 }
 
 export function getIgdbRows() {
@@ -139,7 +101,8 @@ export async function fillDurations() {
   filling = true;
   try {
     state.durations = (await invokeBackend('durations_known')) || {};
-    renderHomeDetails();
+    renderDetailsPeek();
+    if (state.gameHub.open) renderGameHub();
     if (!igdbReady()) return;
     const games = getVisibleGames();
     for (const { id, title } of games) {
@@ -148,7 +111,8 @@ export async function fillDurations() {
       if (!found) return;
       state.durations[id] = found;
       if (known && known.checked === found.checked) continue;
-      renderHomeDetails();
+      renderDetailsPeek();
+      if (state.gameHub.open && state.gameHub.gameId === id) renderGameHub();
       await new Promise((resolve) => setTimeout(resolve, 600));
     }
   } catch (err) {

@@ -7,7 +7,7 @@ import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { getVisibleItems } from './games.js';
 import { renderStage } from './home.js';
-import { POINTER_HELP } from './quick-menu.js';
+import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
 
 // Le jeu suivi sur la télé : le choisir y ramène
@@ -127,7 +127,7 @@ export function leaveLaunch() {
 async function showLauncher() {
   try {
     await invokeBackend('show_launcher');
-    showToast(POINTER_HELP);
+    if (state.usingPad) showToast(pointerHelpText());
   } catch (err) {
     showToast(String(err), true);
   }
@@ -233,7 +233,7 @@ export async function activatePrimaryAction() {
   const items = getVisibleItems();
   const current = items[state.selectedIndex];
   if (!current) {
-    const emptyAction = document.getElementById('btnEmptyAction');
+    const emptyAction = document.querySelectorAll('#gameRail [data-empty-action]')[state.emptyFocus];
     if (emptyAction) emptyAction.click();
     return;
   }

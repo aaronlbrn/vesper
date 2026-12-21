@@ -216,6 +216,24 @@ pub(crate) fn pad_battery() -> Option<playstation::PadBattery> {
     playstation::battery()
 }
 
+#[tauri::command(async)]
+pub(crate) fn pad_conflicts() -> Vec<gamepad::PadConflict> {
+    gamepad::detect_pad_conflicts()
+}
+
+#[tauri::command(async)]
+pub(crate) fn game_trailer(game_id: String, state: State<'_, AppState>) -> Option<String> {
+    let game = state
+        .library
+        .lock()
+        .ok()?
+        .games
+        .iter()
+        .find(|g| g.id == game_id)
+        .cloned()?;
+    official::fetch_game_trailer(&game)
+}
+
 /// Returns how many controllers were turned off.
 #[tauri::command(async)]
 pub(crate) fn pad_turn_off() -> Result<usize, String> {
@@ -386,6 +404,7 @@ pub(crate) async fn launch_installed_game(
                 state.tv_mode_active.store(true, Ordering::SeqCst);
                 position_window_on_tv(&app, &global_profile);
                 let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
+                tv_check::begin(&app, &global_profile, game_override.as_ref());
             }
             LaunchTvAction::ApplyGameOverride => {
                 let _guard = TransitionGuard::try_acquire(
@@ -403,9 +422,11 @@ pub(crate) async fn launch_installed_game(
                     emit_tv_error(&app, &err);
                     return Err(err);
                 }
+                tv_check::begin(&app, &global_profile, game_override.as_ref());
             }
             LaunchTvAction::KeepCurrentTv | LaunchTvAction::KeepDesktop => {}
         }
+        tv_check::wait()?;
 
         logs::info(format!("Lancement de {title} ({game_id}), {action:?}"));
         let resolved_exe = match launch_game_target(&target) {

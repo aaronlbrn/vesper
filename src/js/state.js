@@ -115,20 +115,25 @@ export const state = {
   },
   detectedPadBrand: null, // 'xbox' | 'playstation' | null
   padBattery: null, // { percent, charging }, inconnue sur beaucoup de manettes
+  padConflicts: [], // [{ id, app_name, detail, advice }] (DS4Windows, Steam Big Picture…)
   bluetooth: { loaded: false, available: true, loading: false, scanning: false, busyAddress: null, devices: [], nearby: [] },
   systemBattery: null, // { present, percent, charging, plugged_in, power_saver, remaining_minutes }
   brightness: { supported: false, percent: 100 },
   libraryFilters: { status: '', collection: '', genre: '', duration: '', unplayed: false },
+  filterDrawer: { open: false, focusIndex: 0 },
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
   appUpdate: { current_version: '0.1.0', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
+  tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
+  loading: 'loading', // jeux : 'loading' | 'ready' | 'error'
+  loadError: null,
+  emptyFocus: 0, // bouton choisi quand il n'y a aucun jeu à afficher
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
-  zone: 'cards', // 'cards' | 'header' | 'details' (accueil, sous le jeu)
-  homeFocus: { row: 1, col: 0 },
+  zone: 'cards', // 'cards' | 'header'
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
   quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null },
@@ -194,7 +199,8 @@ export const state = {
     open: false,
     gameId: null,
     focusIndex: 0,
-    editingNote: false
+    editingNote: false,
+    editingDuration: null
   },
   gameMeta: {},
   toastTimer: null,

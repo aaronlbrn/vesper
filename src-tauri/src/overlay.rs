@@ -68,6 +68,32 @@ pub fn clamp_duration(ms: u64) -> u64 {
 static OVERLAY_READY: AtomicBool = AtomicBool::new(false);
 static HIDE_GEN: AtomicU64 = AtomicU64::new(0);
 static PENDING: Mutex<Vec<OverlayNotification>> = Mutex::new(Vec::new());
+const MAX_OVERLAY_RETRIES: u8 = 2;
+
+/// Pre-creates the hidden overlay WebView2 window at startup while the desktop is idle,
+/// avoiding `HRESULT 0x8007139F` errors when creating a WebView2 while a D3D game runs.
+pub fn prewarm(app: AppHandle) {
+    std::thread::spawn(move || {
+        for delay_ms in [1200u64, 3000, 6000] {
+            std::thread::sleep(Duration::from_millis(delay_ms));
+            if app.get_webview_window(OVERLAY_LABEL).is_some() {
+                return;
+            }
+            let app_ui = app.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let scheduled = app.run_on_main_thread(move || {
+                let ok = ensure_overlay_window(&app_ui).is_ok();
+                let _ = tx.send(ok);
+            });
+            if scheduled.is_err() {
+                return;
+            }
+            if rx.recv_timeout(Duration::from_secs(5)).unwrap_or(false) {
+                return;
+            }
+        }
+    });
+}
 
 /// Sends a notification to the right place:
 /// - If Vesper's main window is in front, renders inside the main UI.
@@ -104,16 +130,29 @@ pub fn mark_ready_and_drain() -> Vec<OverlayNotification> {
 fn show_on_overlay(app: &AppHandle, mut notif: OverlayNotification) {
     let duration = clamp_duration(notif.duration_ms.unwrap_or(DEFAULT_DURATION_MS));
     notif.duration_ms = Some(duration);
+    show_on_overlay_attempt(app, notif, 0);
+}
 
+fn show_on_overlay_attempt(app: &AppHandle, notif: OverlayNotification, attempt: u8) {
+    let duration = clamp_duration(notif.duration_ms.unwrap_or(DEFAULT_DURATION_MS));
     let gen = HIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let app_for_ui = app.clone();
     let app_for_hide = app.clone();
+    let notif_for_retry = notif.clone();
 
     let _ = app.run_on_main_thread(move || {
         let win = match ensure_overlay_window(&app_for_ui) {
             Ok(w) => w,
             Err(err) => {
-                logs::error(format!("Overlay : {err}"));
+                if attempt < MAX_OVERLAY_RETRIES {
+                    let retry_app = app_for_ui.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(650));
+                        show_on_overlay_attempt(&retry_app, notif_for_retry, attempt + 1);
+                    });
+                } else {
+                    logs::error(format!("Overlay : {err}"));
+                }
                 return;
             }
         };
@@ -179,6 +218,10 @@ fn ensure_overlay_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String
     .build()
     .map_err(|e| e.to_string())?;
     let _ = win.set_ignore_cursor_events(true);
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        win32::apply_stealth_styles(hwnd.0 as isize);
+    }
     Ok(win)
 }
 
@@ -286,7 +329,7 @@ mod win32 {
         HWND(raw as *mut _)
     }
 
-    pub fn configure_and_show(raw_hwnd: isize) {
+    pub fn apply_stealth_styles(raw_hwnd: isize) {
         let hwnd = as_hwnd(raw_hwnd);
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -298,6 +341,13 @@ mod win32 {
             if desired != ex {
                 let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
             }
+        }
+    }
+
+    pub fn configure_and_show(raw_hwnd: isize) {
+        apply_stealth_styles(raw_hwnd);
+        let hwnd = as_hwnd(raw_hwnd);
+        unsafe {
 
             let fg = GetForegroundWindow();
             let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);

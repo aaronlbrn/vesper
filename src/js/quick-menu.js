@@ -5,7 +5,7 @@ import { bluetoothSummary, getBluetoothItems, loadBluetooth } from './bluetooth.
 import { clipLength, getClipItems, openClips } from './clips.js';
 import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
-import { batteryText, closeKeyboard, padHintsHtml, refreshBattery } from './controller-help.js';
+import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
 import { refreshGlyphs, setBusy, showToast } from './feedback.js';
 import { escapeHtml, formatHz, formatPlayed, formatRes, safeColor, safeCssUrl } from './format.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
@@ -422,7 +422,7 @@ function getPadItems() {
     },
     {
       label: 'Éteindre la manette',
-      sub: 'Pour économiser la batterie. Bouton PS pour la rallumer',
+      sub: `Pour économiser la batterie. ${padLabels(true).guide.replace(/^./, (c) => c.toUpperCase())} pour la rallumer`,
       run: turnPadOff
     },
     { label: 'Réglages de la manette', sub: 'Boutons, sons, vibrations', run: () => openSettings('global', 'buttons') }
@@ -437,14 +437,17 @@ async function turnPadOff() {
   }
 }
 
-export const POINTER_HELP = 'Stick gauche : souris. Croix : clic. Stick droit : défiler. Bouton PS : revenir à Vesper.';
+export function pointerHelpText() {
+  const b = padLabels(true);
+  return `Stick gauche : souris. ${b.confirm} : clic. Stick droit : défiler. ${b.guide.replace(/^./, (c) => c.toUpperCase())} : revenir à Vesper.`;
+}
 
 // Jamais dans un jeu : le mode s'arrête de lui-même quand un jeu ou Vesper passe devant
 async function setPointer(on) {
   try {
     // Afficher la fenêtre qui attend met aussi la souris en marche
     await (on ? invokeBackend('show_launcher') : invokeBackend('set_pointer', { on: false }));
-    if (on) showToast(POINTER_HELP);
+    if (on) showToast(pointerHelpText());
   } catch (err) {
     showToast(String(err), true);
   }
@@ -490,7 +493,9 @@ function getPowerItems(isTv) {
           title: 'Quitter Vesper ?',
           message: isTv
             ? 'Vos écrans de bureau seront rallumés avant la fermeture.'
-            : 'Le bouton PS / Guide ne pourra plus ouvrir Vesper tant qu’il sera fermé.',
+            : state.usingPad
+              ? `Le ${padLabels().guide} ne pourra plus ouvrir Vesper tant qu’il sera fermé.`
+              : 'Vesper ne restera plus en arrière-plan tant qu’il sera fermé.',
           confirmLabel: 'Quitter',
           onConfirm: quitVesper
         })

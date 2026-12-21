@@ -29,6 +29,7 @@
 
 /* Tout grandit avec l'écran : 1 rem = 1 % de la largeur, donc la même proportion sur le bureau et la télé */
 html {
+  color-scheme: dark; /* barres de défilement et listes de Windows sombres, comme le reste */
   font-size: max(10px, min(1vw, 1.7778vh));
 }
 
@@ -110,12 +111,13 @@ button:focus-visible {
 
 /* Écran principal. Toutes les tailles sont en rem : voir la taille de base sur html */
 .tv-stage {
+  --stage-x: 3.25rem;
   position: relative;
   z-index: 10;
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: 1.9rem 3.25rem 2.4rem;
+  padding: 1.9rem var(--stage-x) 2.4rem;
 }
 
 .tv-header {
@@ -149,7 +151,8 @@ button:focus-visible {
 
 @media (max-width: 1120px) {
   .tv-stage {
-    padding: 1.3rem 1.8rem 1.8rem;
+    --stage-x: 1.8rem;
+    padding: 1.3rem var(--stage-x) 1.8rem;
   }
   .screen-tab {
     font-size: 1.12rem;
@@ -505,9 +508,14 @@ button:focus-visible {
 .hero-title {
   font-size: 3.4rem;
   font-weight: 700;
-  line-height: 1.05;
+  line-height: 1.08;
   letter-spacing: -0.02em;
-  max-width: 16ch;
+  max-width: 18ch;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
 }
 
 /* Le titre dans l'écriture du jeu */
@@ -535,8 +543,8 @@ button:focus-visible {
 }
 
 .override-indicator {
-  font-size: 0.85rem;
-  padding: 0.16rem 0.5rem;
+  font-size: 0.96rem;
+  padding: 0.16rem 0.55rem;
   border-radius: 0.35rem;
   background: rgb(var(--bg-rgb) / 0.6);
   color: var(--ok);
@@ -638,6 +646,34 @@ button:focus-visible {
   height: 1.5rem;
 }
 
+/* Touches clavier quand le dernier périphérique utilisé est le clavier ou la souris */
+.pad-hint-empty {
+  display: none !important;
+}
+
+.key-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.5rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 0.34rem;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.key-cap.on-light {
+  color: var(--bg);
+  border-color: rgba(11, 13, 17, 0.36);
+  background: rgba(11, 13, 17, 0.08);
+}
+
 /* Bibliothèque : filtres et recherche */
 .library-bar {
   display: none;
@@ -713,11 +749,11 @@ button:focus-visible {
 
 .count-badge {
   min-width: 1.3rem;
-  padding: 0.08rem 0.35rem;
+  padding: 0.08rem 0.38rem;
   border-radius: 0.65rem;
   background: var(--ok);
   color: #06130e;
-  font-size: 0.8rem;
+  font-size: 0.95rem;
   font-weight: 600;
   text-align: center;
 }
@@ -734,8 +770,8 @@ button:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: var(--card-gap);
-  margin: 1.4rem -3.25rem 0;
-  padding: 0.5rem 60vw 0.5rem 3.25rem;
+  margin: 1.4rem calc(-1 * var(--stage-x)) 0;
+  padding: 0.5rem 60vw 0.5rem var(--stage-x);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -835,16 +871,32 @@ button:focus-visible {
   line-height: 1.25;
 }
 
+/* Conteneur jaquettes + index A–Z latéral en Bibliothèque */
+.stage-rail-wrap {
+  display: contents;
+}
+
+.library-mode .stage-rail-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  margin-top: 0.9rem;
+}
+
 .library-mode .game-rail {
   --card: auto;
   --lib-col-min: 11.5rem;
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--lib-col-min), 1fr));
   grid-auto-rows: max-content;
   gap: 1.5rem;
-  margin: 1rem -0.6rem 0;
+  margin: 0 -0.6rem;
   padding: 0.6rem;
   overflow-x: hidden;
   overflow-y: auto;
@@ -875,9 +927,7 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .row-name[hidden],
 .details-peek[hidden],
-.home-details[hidden],
-.library-mode :is(.row-name, .details-peek, .home-details),
-.details-mode :is(.row-name, .game-rail, .hero-details) {
+.library-mode :is(.row-name, .details-peek) {
   display: none;
 }
 
@@ -891,7 +941,7 @@ html[data-density='tv'] .library-mode .game-rail {
 .row-tab {
   flex: none;
   padding: 0.3rem 0.8rem;
-  font-size: 1.1rem;
+  font-size: 1.15rem;
   color: var(--ink-soft);
   transition: color 0.18s ease;
 }
@@ -905,15 +955,15 @@ html[data-density='tv'] .library-mode .game-rail {
   font-weight: 700;
 }
 
-.row-name + .game-rail {
+.row-name + .stage-rail-wrap .game-rail {
   margin-top: 0.4rem;
 }
 
-.library-mode .row-name + .game-rail {
-  margin-top: 1rem;
+.library-mode .row-name + .stage-rail-wrap .game-rail {
+  margin-top: 0;
 }
 
-/* Ce qui attend vers le bas */
+/* Ce qui attend vers le bas : ouvre la Fiche du jeu choisi */
 .details-peek {
   display: flex;
   align-items: center;
@@ -930,145 +980,6 @@ html[data-density='tv'] .library-mode .game-rail {
   margin-right: -0.6rem;
 }
 
-/* Vers le bas : tout sur le jeu choisi */
-.backdrop.deep .backdrop-scrim {
-  background-color: rgb(var(--bg-rgb) / 0.5);
-}
-
-.details-mode .hero-title {
-  font-size: 2.6rem;
-}
-
-.details-mode .hero-logo {
-  max-height: 6.5rem;
-}
-
-.home-details {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  grid-auto-rows: 14.5rem;
-  gap: 1.2rem;
-  margin-top: 2rem;
-}
-
-.info-card {
-  grid-column: span 3;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.7rem;
-  min-width: 0;
-  padding: 1.3rem 1.5rem;
-  border-radius: 1rem;
-  background: rgb(var(--surface-rgb) / 0.88);
-  color: var(--ink);
-  text-align: left;
-  overflow: hidden;
-  transition: background 0.18s ease;
-}
-
-.info-card.wide {
-  grid-column: span 6;
-}
-
-.info-card:hover,
-.info-card.focused-row {
-  background: rgba(44, 52, 68, 0.95);
-}
-
-.info-card.focused-row {
-  outline: 0.22rem solid var(--ink);
-  outline-offset: 0.22rem;
-}
-
-.info-name {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-
-.info-big {
-  font-size: 2.3rem;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.info-sub,
-.info-empty {
-  font-size: 1.05rem;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-
-.info-sub {
-  margin-top: auto;
-}
-
-.info-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 1.05rem;
-  line-height: 1.5;
-}
-
-.info-last {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  max-width: 100%;
-  margin-top: auto;
-  font-size: 1rem;
-  color: var(--ink-soft);
-}
-
-.info-last img {
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: 0.4rem;
-}
-
-.info-last span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.info-thumbs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.8rem;
-  width: 100%;
-}
-
-.info-thumb {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  border-radius: 0.6rem;
-  overflow: hidden;
-  background: #1a202b;
-}
-
-.info-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.info-thumb i {
-  position: absolute;
-  right: 0.5rem;
-  bottom: 0.5rem;
-  padding: 0.1rem 0.5rem;
-  border-radius: 0.4rem;
-  background: rgba(8, 10, 14, 0.8);
-  font-size: 0.9rem;
-  font-style: normal;
-}
-
 .time-lines {
   display: grid;
   gap: 0.6rem;
@@ -1077,15 +988,16 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .time-line {
   display: grid;
-  grid-template-columns: 10.5rem 1fr 5.5rem;
+  grid-template-columns: minmax(8.5rem, 11.5rem) 1fr auto;
   align-items: center;
-  gap: 1rem;
-  font-size: 1.05rem;
+  gap: 0.85rem;
+  font-size: 1rem;
 }
 
 .time-line strong {
   text-align: right;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .time-track i,
@@ -1109,10 +1021,12 @@ html[data-density='tv'] .library-mode .game-rail {
   align-items: center;
   margin-top: 0;
   padding-top: 1.1rem;
+  gap: 1.5rem;
 }
 
 .library-mode .hero-main {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 1.2rem;
@@ -1121,14 +1035,23 @@ html[data-density='tv'] .library-mode .game-rail {
 .library-mode .hero-title {
   font-size: 1.5rem;
   max-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .library-mode .hero-meta {
   margin-top: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .library-mode .hero-actions {
   margin: 0 0 0 auto;
+  flex-shrink: 0;
 }
 
 .library-mode .hero-details {
@@ -1144,6 +1067,59 @@ html[data-density='tv'] .library-mode .game-rail {
   align-items: center;
   gap: 1.5rem;
   font-size: 1.05rem;
+}
+
+.tv-stage:not(.library-mode) .game-rail:has(.empty-box) {
+  flex-wrap: wrap;
+  padding-right: 3.25rem;
+  overflow: hidden;
+}
+
+.empty-box.is-loading {
+  flex: 0 0 100%;
+  gap: 0.9rem;
+}
+
+.empty-box.is-error {
+  border: 1px solid rgba(224, 82, 82, 0.55);
+}
+
+.empty-copy strong {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.empty-copy p {
+  margin-top: 0.4rem;
+  max-width: 60ch;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.empty-actions {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.empty-actions button {
+  white-space: nowrap;
+}
+
+.poster-ghost {
+  opacity: 0.6;
+  animation: ghost-breath 1.6s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poster-ghost {
+    animation: none;
+  }
+}
+
+@keyframes ghost-breath {
+  to {
+    opacity: 0.25;
+  }
 }
 
 /* Centre de contrôle façon PlayStation 5 (bouton PS / Guide) */
@@ -2430,6 +2406,27 @@ body:has(.quick-menu.open) .notif-stack {
   transition-delay: 2.5s;
 }
 
+.clip-viewer.playing.awake .clip-bar,
+.clip-viewer.playing .clip-bar:focus-within {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.clip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.clip-actions .btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.clip-progress .set-bar {
+  cursor: pointer;
+}
+
 .clip-title {
   display: flex;
   align-items: baseline;
@@ -2597,6 +2594,35 @@ button:disabled {
   width: min(92vw, 30rem);
 }
 
+/* Les boutons restent visibles quand le formulaire dépasse */
+.library-panel .modal-footer {
+  position: sticky;
+  bottom: -2rem;
+  margin-bottom: -2rem;
+  padding-bottom: 1.5rem;
+  background: var(--surface);
+}
+
+/* Au-dessus de tout, écran de repos compris */
+.tv-check {
+  z-index: 95;
+}
+
+.tv-check-actions {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.tv-check-actions button {
+  justify-content: center;
+}
+
+/* Un seul bouton plein : celui qui répondra */
+.tv-check-actions .focused-row {
+  background: var(--ink);
+  color: #0b0d11;
+}
+
 .modal-header {
   display: flex;
   align-items: flex-start;
@@ -2743,7 +2769,7 @@ button:disabled {
 .btn-compact {
   height: 2.5rem;
   padding: 0 1rem;
-  font-size: 0.9rem;
+  font-size: 0.96rem;
   border-radius: 1.25rem;
 }
 
@@ -3390,9 +3416,9 @@ html.over-game .quick-menu {
   display: inline-flex;
   align-items: center;
   width: fit-content;
-  padding: 0.25rem 0.7rem;
+  padding: 0.25rem 0.75rem;
   border-radius: 999px;
-  font-size: 0.85rem;
+  font-size: 0.96rem;
   font-weight: 600;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid var(--line-strong);
@@ -3541,6 +3567,7 @@ html.over-game .quick-menu {
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .hub-logo {
@@ -3583,6 +3610,7 @@ html.over-game .quick-menu {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
   padding: 1rem 1.25rem;
   border-radius: 1rem;
   background: rgb(var(--surface-rgb) / 0.72);
@@ -3599,7 +3627,7 @@ html.over-game .quick-menu {
 }
 
 .hub-kpi-label {
-  font-size: 0.85rem;
+  font-size: 0.96rem;
   color: var(--ink-muted);
 }
 
@@ -3607,14 +3635,13 @@ html.over-game .quick-menu {
   font-size: 1.35rem;
   font-weight: 700;
   color: var(--ink);
+  overflow-wrap: break-word;
 }
 
 .hub-kpi-sub {
-  font-size: 0.85rem;
+  font-size: 0.96rem;
   color: var(--ink-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .hub-grid {
@@ -3654,14 +3681,71 @@ html.over-game .quick-menu {
 }
 
 .hub-description {
-  font-size: 0.98rem;
+  font-size: 1rem;
   line-height: 1.6;
   color: var(--ink-soft);
 }
 
 .hub-muted {
-  font-size: 0.88rem;
+  font-size: 0.96rem;
   color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+/* Durées éditables dans la Fiche du jeu */
+.hub-duration-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.hub-duration-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.65rem 0.95rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  font-size: 0.98rem;
+  color: var(--ink);
+  text-align: left;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.hub-duration-row:hover,
+.hub-duration-row.focused-row {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--ink);
+}
+
+.hub-duration-own {
+  font-size: 0.96rem;
+  color: var(--ink-muted);
+}
+
+.hub-duration-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line-strong);
+}
+
+.hub-duration-edit-label {
+  font-size: 0.96rem;
+  color: var(--ink-soft);
+}
+
+.hub-duration-actions,
+.hub-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
 }
 
 .hub-note-box {
@@ -3697,7 +3781,7 @@ html.over-game .quick-menu {
 
 .hub-note-cta {
   flex-shrink: 0;
-  font-size: 0.86rem;
+  font-size: 0.96rem;
   font-weight: 600;
   color: var(--ink-soft);
 }
@@ -3738,7 +3822,7 @@ html.over-game .quick-menu {
   padding: 0.55rem 0.75rem;
   border-radius: 0.65rem;
   background: rgba(255, 255, 255, 0.03);
-  font-size: 0.92rem;
+  font-size: 0.96rem;
   color: var(--ink-soft);
 }
 
@@ -3790,12 +3874,12 @@ html.over-game .quick-menu {
   padding: 0.15rem 0.45rem;
   border-radius: 0.4rem;
   background: rgb(var(--bg-rgb) / 0.82);
-  font-size: 0.76rem;
+  font-size: 0.95rem;
   color: var(--ink);
 }
 
 .hub-clip-date {
-  font-size: 0.82rem;
+  font-size: 0.95rem;
   color: var(--ink-muted);
   padding: 0 0.2rem;
 }
@@ -3805,7 +3889,7 @@ html.over-game .quick-menu {
   flex-direction: column;
   align-items: flex-start;
   gap: 0.75rem;
-  font-size: 0.92rem;
+  font-size: 0.96rem;
   color: var(--ink-muted);
   line-height: 1.5;
 }
@@ -3835,13 +3919,13 @@ html.over-game .quick-menu {
 
 .hub-ach-list strong {
   display: block;
-  font-size: 0.92rem;
+  font-size: 0.98rem;
   color: var(--ink);
 }
 
 .hub-ach-list span {
   display: block;
-  font-size: 0.82rem;
+  font-size: 0.95rem;
   color: var(--ink-muted);
 }
 
@@ -4634,10 +4718,9 @@ body.handheld-mode .setup-panel {
 /* --- Onglet Multimédia façon PS5 --- */
 .tv-stage.media-mode .library-bar,
 .tv-stage.media-mode .row-name,
-.tv-stage.media-mode .game-rail,
+.tv-stage.media-mode .stage-rail-wrap,
 .tv-stage.media-mode .hero,
-.tv-stage.media-mode .details-peek,
-.tv-stage.media-mode .home-details {
+.tv-stage.media-mode .details-peek {
   display: none !important;
 }
 
@@ -4839,19 +4922,17 @@ body.handheld-mode .setup-panel {
   flex-wrap: wrap;
 }
 
-.lib-select,
 .lib-chip {
   font-family: inherit;
-  font-size: 0.86rem;
+  font-size: 0.96rem;
   color: var(--ink-soft);
   background: rgb(var(--surface-rgb) / 0.82);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  padding: 0.34rem 0.68rem;
+  border-radius: 0.6rem;
+  padding: 0.36rem 0.78rem;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
-.lib-select:hover,
 .lib-chip:hover:not(:disabled) {
   color: var(--ink);
   border-color: var(--line-strong);
@@ -4876,33 +4957,42 @@ body.handheld-mode .setup-panel {
 }
 
 .lib-batch-count {
-  font-size: 0.85rem;
+  font-size: 0.96rem;
   color: var(--ink);
   margin-right: 0.25rem;
 }
 
+/* Index A–Z vertical discret sur le côté droit, affiché uniquement en tri A–Z */
 .library-az {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 0.15rem;
-  overflow-x: auto;
+  flex: 0 0 auto;
+  padding: 0.35rem 0.25rem;
+  border-radius: 0.75rem;
+  background: rgb(var(--surface-rgb) / 0.55);
+  border: 1px solid var(--line);
+  overflow-y: auto;
   scrollbar-width: none;
 }
 
 .az-btn {
   flex: none;
-  min-width: 1.55rem;
-  height: 1.55rem;
-  font-size: 0.76rem;
+  min-width: 1.9rem;
+  min-height: 1.65rem;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.95rem;
   font-weight: 600;
   color: var(--ink-soft);
-  border-radius: 0.35rem;
+  border-radius: 0.38rem;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.az-btn:hover:not(:disabled) {
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.14);
+.az-btn:hover:not(:disabled),
+.az-btn.active {
+  color: var(--bg);
+  background: var(--ink);
 }
 
 .az-btn.empty,
@@ -4942,13 +5032,13 @@ body.handheld-mode .setup-panel {
   position: absolute;
   top: 0.55rem;
   left: 0.55rem;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.65rem;
+  height: 1.65rem;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.75);
   background: rgba(11, 13, 17, 0.65);
   color: #0b0d11;
-  font-size: 0.9rem;
+  font-size: 0.96rem;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -4961,4 +5051,254 @@ body.handheld-mode .setup-panel {
 
 .poster.batch-selected {
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Lettre géante A–Z en surimpression lors du saut LT/RT en Bibliothèque */
+.az-hud {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.86);
+  width: 6.4rem;
+  height: 6.4rem;
+  border-radius: 1.4rem;
+  background: rgb(var(--surface-rgb) / 0.88);
+  backdrop-filter: blur(22px);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+  display: grid;
+  place-items: center;
+  font-size: 3.1rem;
+  font-weight: 700;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 64;
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.az-hud.visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+/* Tiroir Filtres, Tri & Sélection (100 % manette) */
+.library-filter-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 66;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 8, 12, 0.62);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.library-filter-drawer.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.filter-drawer-panel {
+  width: min(40rem, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.5rem 1.7rem;
+  border-radius: 1.25rem;
+  background: rgb(var(--surface-rgb) / 0.96);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
+}
+
+.filter-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.filter-drawer-head h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.filter-drawer-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.96rem;
+  color: var(--ink-soft);
+}
+
+.filter-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  overflow-y: auto;
+}
+
+.filter-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.78rem 1rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+  color: var(--ink);
+  font-size: 1rem;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.filter-drawer-row:hover,
+.filter-drawer-row.focused-row {
+  background: rgb(var(--accent-rgb) / 0.22);
+  border-color: var(--accent);
+}
+
+.filter-drawer-val {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.filter-drawer-foot {
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: center;
+}
+
+.header-btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Aperçu vidéo silencieux (clip du joueur ou bande-annonce officielle) en fondu sur le fond d'accueil */
+.backdrop-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.65s ease;
+}
+
+.backdrop-video.active {
+  opacity: 1;
+}
+
+html[data-backdrop='color'] .backdrop-video {
+  display: none;
+}
+
+html[data-backdrop='soft'] .backdrop-video {
+  filter: blur(18px) brightness(0.76);
+  transform: scale(1.04);
+}
+
+/* Lisibilité TV à 3 m (densité "tv" : aucun texte lisible sous 24 px en 1920x1080) */
+html[data-density='tv'] :is(
+  .header-btn,
+  .count-badge,
+  .avatar-btn,
+  .pad-battery,
+  .recovery-banner,
+  .store-tab,
+  .library-search,
+  .lib-chip,
+  .lib-batch-count,
+  .az-btn,
+  .poster-check,
+  .poster-name,
+  .poster-update,
+  .see-all-label,
+  .row-tab,
+  .hero-meta,
+  .override-indicator,
+  .btn-play,
+  .btn-secondary,
+  .btn-compact,
+  .hero-details,
+  .hero-status-pill,
+  .details-peek,
+  .empty-box,
+  .key-cap,
+  .pad-hints,
+  .filter-drawer-sub,
+  .filter-drawer-row,
+  .hub-pill,
+  .hub-meta-line,
+  .hub-kpi-label,
+  .hub-kpi-sub,
+  .hub-description,
+  .hub-muted,
+  .hub-note-text,
+  .hub-note-cta,
+  .hub-note-input,
+  .hub-duration-row,
+  .hub-duration-own,
+  .hub-duration-edit-label,
+  .hub-sessions li,
+  .hub-clip-badge,
+  .hub-clip-date,
+  .hub-empty,
+  .hub-ach-list strong,
+  .hub-ach-list span,
+  .time-line
+) {
+  font-size: 1.13rem;
+}
+
+html[data-density='tv'] .hub-card h3 {
+  font-size: 1.24rem;
+}
+
+html[data-density='tv'] .filter-drawer-panel {
+  width: min(44rem, 92vw);
+}
+
+html[data-density='tv'] .tv-stage {
+  --stage-x: 2.6rem;
+  padding: 1.5rem var(--stage-x) 1.8rem;
+}
+
+html[data-density='tv'] .tv-stage:not(.library-mode) .game-rail {
+  --card: 9.2rem;
+}
+
+html[data-density='tv'] .tv-stage:not(.library-mode) .poster.selected {
+  width: 13.2rem;
+}
+
+html[data-density='tv'] .hero-title {
+  font-size: 2.85rem;
+}
+
+html[data-density='tv'] .library-mode .hero-title {
+  font-size: 1.5rem;
+}
+
+@media (max-width: 1120px) {
+  html[data-density='tv'] .tv-stage {
+    --stage-x: 1.8rem;
+    padding: 1.3rem var(--stage-x) 1.8rem;
+  }
+  .hub-shell {
+    padding: 1.5rem 1.8rem 1.4rem;
+  }
+  .hub-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library-search {
+    width: 13.5rem;
+  }
 }

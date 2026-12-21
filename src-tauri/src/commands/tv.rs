@@ -125,6 +125,7 @@ pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
             state.tv_mode_active.store(true, Ordering::SeqCst);
             position_window_on_tv(app, &profile);
             tell(notes);
+            tv_check::begin(app, &profile, None);
         }
         Err(err) => {
             if !state.tv_mode_active.load(Ordering::SeqCst) {
@@ -204,6 +205,12 @@ pub(crate) async fn activate_tv_mode(app: AppHandle) -> Result<TvModeStatus, Str
     tauri::async_runtime::spawn_blocking(move || activate_tv_mode_internal(&app))
         .await
         .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// The user sees the TV: these picture settings are good.
+#[tauri::command]
+pub(crate) fn keep_tv_settings(app: AppHandle) -> Result<(), String> {
+    tv_check::keep(&app)
 }
 
 #[tauri::command]

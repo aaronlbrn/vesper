@@ -3,9 +3,9 @@ import { invokeBackend } from './backend.js';
 import { PROFILE_COLORS } from './constants.js';
 import { showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, formatUnlockDate, plural, safeColor } from './format.js';
+import { renderGameHub } from './game-hub.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
-import { renderHomeDetails } from './home-details.js';
-import { renderHeroDetails } from './home.js';
+import { renderDetailsPeek, renderHeroDetails } from './home.js';
 import { getPlayTimeRows, playedThisWeek } from './play-time.js';
 import { getPlayerRows } from './players.js';
 import { refreshSettings, renderSettings } from './settings.js';
@@ -24,7 +24,8 @@ export async function loadAchievements() {
       if (request !== achievementsRequest) return;
       state.achievements = overview;
       renderHeroDetails();
-      renderHomeDetails();
+      renderDetailsPeek();
+      if (state.gameHub.open) renderGameHub();
       if (state.settings.mode === 'profile') refreshSettings();
     }
   } catch (err) {

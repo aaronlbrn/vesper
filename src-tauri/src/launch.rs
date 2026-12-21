@@ -313,6 +313,11 @@ fn is_launcher(path: &str) -> bool {
     LAUNCHERS.contains(&stem(path).as_str())
 }
 
+/// Known web browsers (sign-in windows and fullscreen web media apps).
+pub fn is_browser(path: &str) -> bool {
+    BROWSERS.contains(&stem(path).as_str())
+}
+
 /// Windows the controller may act on as a mouse: known ones only, so that a game, even one started
 /// without Vesper, never receives anything.
 pub fn accepts_pointer(path: &str) -> bool {

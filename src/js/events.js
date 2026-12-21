@@ -5,31 +5,34 @@ import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
-import { hidePointer, playSound, setBusy, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
+import { hidePointer, playSound, setBusy, setUsingPad, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
 import {
   closeGameHub,
   gameHubAction,
   handleGameHubClick,
   openGameHub,
   renderGameHub,
+  saveGameDuration,
   saveGameNote,
   toggleSelectedFavorite
 } from './game-hub.js';
 import { clearLibraryFilters, clearSearch, getVisibleItems, setSearchQuery } from './games.js';
-import { handleHomeDetailsClick, openHomeDetails } from './home-details.js';
 import {
   chooseHomeRow,
+  closeFilterDrawer,
   confirmFocus,
-  cycleLibrarySort,
+  filterDrawerAction,
   goBack,
   jumpToLetter,
   movePage,
   moveSelection,
+  openFilterDrawer,
   openSearch,
   openSeeAll,
   renderStage,
   runBatchAction,
-  showScreen
+  showScreen,
+  stopBackdropVideo
 } from './home.js';
 import { checkIdle, wakeUp } from './idle.js';
 import {
@@ -42,7 +45,7 @@ import {
   launchScreenAction,
   renderLaunchModeModal
 } from './launch.js';
-import { applyWatchedCandidates, closeLibraryModal, openAddGame, switchStoreFilter } from './library.js';
+import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame, switchStoreFilter } from './library.js';
 import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
 import { loadPlayTime } from './play-time.js';
@@ -72,7 +75,9 @@ import {
 import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
+import { leaveTab, moveTab, pressTabbed, tabbedButton } from './tab-focus.js';
 import { tourAction } from './tour.js';
+import { applyTvCheck, tvCheckAction } from './tv-check.js';
 import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
 import { applyUpdates } from './updates.js';
 import { endBoot, isBooting } from './boot.js';
@@ -85,9 +90,23 @@ export function bindEvents() {
     btn.onclick = () => showScreen(btn.getAttribute('data-screen'));
   });
   document.getElementById('btnSearch').onclick = openSearch;
-  document.getElementById('btnSort').onclick = cycleLibrarySort;
-  document.getElementById('detailsPeek').onclick = openHomeDetails;
-  document.getElementById('homeDetails').onclick = handleHomeDetailsClick;
+  const filtersBtn = document.getElementById('btnFilters');
+  if (filtersBtn) filtersBtn.onclick = openFilterDrawer;
+  const filterDrawerEl = document.getElementById('libraryFilterDrawer');
+  if (filterDrawerEl) {
+    filterDrawerEl.onclick = (e) => {
+      if (e.target === filterDrawerEl || e.target.closest('[data-filter-close]')) {
+        closeFilterDrawer();
+        return;
+      }
+      const row = e.target.closest('[data-filter-row]');
+      if (row) {
+        state.filterDrawer.focusIndex = Number(row.getAttribute('data-filter-row'));
+        filterDrawerAction('confirm');
+      }
+    };
+  }
+  document.getElementById('detailsPeek').onclick = () => openGameHub();
   document.getElementById('rowTabs').onclick = (e) => {
     const tab = e.target.closest('[data-home-row]');
     if (tab) chooseHomeRow(tab.getAttribute('data-home-row'));
@@ -204,16 +223,11 @@ export function bindEvents() {
   });
   const libTools = document.getElementById('libraryTools');
   if (libTools) {
-    libTools.addEventListener('change', (e) => {
-      const sel = e.target.closest('[data-lib-filter]');
-      if (!sel) return;
-      state.libraryFilters[sel.getAttribute('data-lib-filter')] = sel.value;
-      state.selectedIndex = 0;
-      renderStage();
-    });
     libTools.addEventListener('click', (e) => {
-      if (e.target.closest('[data-lib-unplayed]')) {
-        state.libraryFilters.unplayed = !state.libraryFilters.unplayed;
+      const rem = e.target.closest('[data-remove-filter]');
+      if (rem) {
+        const key = rem.getAttribute('data-remove-filter');
+        state.libraryFilters[key] = key === 'unplayed' ? false : '';
         state.selectedIndex = 0;
         renderStage();
       } else if (e.target.closest('[data-lib-reset]')) {
@@ -230,6 +244,21 @@ export function bindEvents() {
       if (btn && !btn.disabled) jumpToLetter(btn.getAttribute('data-az'));
     });
   }
+  // Une molette ne fait défiler que de haut en bas : ces listes vont de gauche à droite
+  for (const id of ['gameRail', 'rowTabs', 'storeTabList']) {
+    const list = document.getElementById(id);
+    list.addEventListener(
+      'wheel',
+      (e) => {
+        const grid = id === 'gameRail' && state.screen === 'library';
+        if (grid || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || list.scrollWidth <= list.clientWidth) return;
+        e.preventDefault();
+        list.scrollLeft += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
+      },
+      { passive: false }
+    );
+  }
+  window.addEventListener('mousedown', leaveTab, true);
   const search = document.getElementById('librarySearch');
   search.addEventListener('input', () => setSearchQuery(search.value));
   search.addEventListener('keydown', (e) => {
@@ -250,7 +279,7 @@ export function bindEvents() {
   window.addEventListener(
     'keydown',
     (e) => {
-      state.usingPad = false;
+      setUsingPad(false);
       const skipped = isBooting();
       endBoot();
       if (wakeUp() || skipped) {
@@ -277,11 +306,15 @@ export function bindEvents() {
   window.addEventListener('mousemove', (e) => {
     // L'apparition d'une fenêtre envoie des mouvements nuls
     if (!e.movementX && !e.movementY) return;
-    state.usingPad = false;
+    setUsingPad(false);
     hidePointer(false);
     wakeUp();
   });
   window.addEventListener('focus', wakeUp);
+  window.addEventListener('blur', stopBackdropVideo);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopBackdropVideo();
+  });
   setInterval(checkIdle, 5000);
 
   window.addEventListener('keydown', (e) => {
@@ -289,8 +322,30 @@ export function bindEvents() {
       e.preventDefault();
       return;
     }
+    if (e.key === 'Tab') {
+      if (!e.ctrlKey && !e.altKey && !e.metaKey) moveTab(e);
+      return;
+    }
+    const tabbed = tabbedButton();
+    if (tabbed && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      if (!e.repeat) withFeedback('confirm', () => pressTabbed(tabbed));
+      return;
+    }
+    if (e.key.startsWith('Arrow')) leaveTab();
+    if (state.tvCheck) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key];
+      if (action && !e.repeat) withFeedback(action, () => tvCheckAction(action));
+      return;
+    }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') {
-      if (e.key === 'Escape') {
+      if (state.libraryModal.open && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
+        e.preventDefault();
+        state.libraryModal.focusIndex = Math.max(0, getLibraryModalActionElements().indexOf(document.activeElement));
+        document.activeElement.blur();
+        libraryModalAction(e.key === 'ArrowUp' ? 'up' : 'down');
+      } else if (e.key === 'Escape') {
         document.activeElement.blur();
         if (state.launchModeModal.open) closeLaunchModeModal();
         else if (state.confirmModal.open) closeConfirmModal();
@@ -299,6 +354,9 @@ export function bindEvents() {
         else if (state.gameHub.open && state.gameHub.editingNote) {
           state.gameHub.editingNote = false;
           renderGameHub();
+        } else if (state.gameHub.open && state.gameHub.editingDuration) {
+          state.gameHub.editingDuration = null;
+          renderGameHub();
         }
       } else if (e.key === 'Enter' && document.activeElement.id === 'settingsInput') {
         e.preventDefault();
@@ -306,6 +364,9 @@ export function bindEvents() {
       } else if (e.key === 'Enter' && document.activeElement.id === 'hubNoteInput') {
         e.preventDefault();
         saveGameNote(state.gameHub.gameId, document.activeElement.value);
+      } else if (e.key === 'Enter' && document.activeElement.id === 'hubDurationInput') {
+        e.preventDefault();
+        saveGameDuration(state.gameHub.gameId, state.gameHub.editingDuration, document.activeElement.value);
       }
       return;
     }
@@ -329,7 +390,8 @@ export function bindEvents() {
 
     if (state.viewer && !state.confirmModal.open) {
       e.preventDefault();
-      const action = e.key === 'Delete' ? 'west' : SETTINGS_KEYS[e.key];
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const action = e.key === 'Delete' ? 'west' : SETTINGS_KEYS[low];
       if (action) withFeedback(action, () => viewerAction(action));
       return;
     }
@@ -372,11 +434,11 @@ export function bindEvents() {
       if (e.key === 'Escape') {
         e.preventDefault();
         closeConfirmModal();
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      } else if (e.key.startsWith('Arrow')) {
         e.preventDefault();
         state.confirmModal.focusIndex = state.confirmModal.focusIndex === 0 ? 1 : 0;
         renderConfirmModal();
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         const btn = document.getElementById(
           state.confirmModal.focusIndex === 1 ? 'btnConfirmOk' : 'btnConfirmCancel'
@@ -387,9 +449,11 @@ export function bindEvents() {
     }
 
     if (state.libraryModal.open) {
-      if (e.key === 'Escape') {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if (action) {
         e.preventDefault();
-        closeLibraryModal();
+        withFeedback(action, () => libraryModalAction(action));
       }
       return;
     }
@@ -458,6 +522,17 @@ export function bindEvents() {
       return;
     }
 
+    if (state.filterDrawer && state.filterDrawer.open) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const action = SETTINGS_KEYS[low];
+      if (action) {
+        e.preventDefault();
+        withFeedback(action, () => filterDrawerAction(action));
+      }
+      return;
+    }
+
     if (e.key === '/' || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f')) {
       e.preventDefault();
       openSearch();
@@ -488,7 +563,7 @@ export function bindEvents() {
     } else if (e.key.toLowerCase() === 'i' || e.key.toLowerCase() === 'h') {
       e.preventDefault();
       withFeedback('confirm', () => openGameHub());
-    } else if (e.key === 'Tab' || e.key.toLowerCase() === 'm') {
+    } else if (e.key.toLowerCase() === 'm') {
       e.preventDefault();
       openSettings('global');
     } else if (e.key === 'Escape' || e.key.toLowerCase() === 'b') {
@@ -568,6 +643,15 @@ export function bindEvents() {
       wakeUp();
       renderStage();
       tellUnexpected(ev.payload.last_actions);
+    });
+
+    window.__TAURI__.event.listen('vesper://tv-check', (ev) => {
+      if (!ev || !ev.payload) return;
+      if (ev.payload.seconds) {
+        endBoot(true);
+        wakeUp();
+      }
+      applyTvCheck(ev.payload);
     });
 
     window.__TAURI__.event.listen('vesper://tv-audio', (ev) => {

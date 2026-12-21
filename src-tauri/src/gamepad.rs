@@ -13,6 +13,124 @@ const REPEAT_MIN_VERTICAL_MS: f32 = 45.0;
 const REPEAT_MIN_HORIZONTAL_MS: f32 = 80.0;
 const REPEAT_FULL_SPEED_HOLD_MS: f32 = 1500.0;
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PadConflict {
+    pub id: String,
+    pub app_name: String,
+    pub detail: String,
+    pub advice: String,
+}
+
+pub(crate) fn classify_pad_conflicts(
+    running_exes: &[String],
+    steam_big_picture_visible: bool,
+) -> Vec<PadConflict> {
+    let mut out = Vec::new();
+    let has_exe = |names: &[&str]| {
+        running_exes.iter().any(|e| {
+            let low = e.to_ascii_lowercase();
+            names.iter().any(|n| low == *n)
+        })
+    };
+    if has_exe(&["ds4windows.exe"]) {
+        out.push(PadConflict {
+            id: "ds4windows".into(),
+            app_name: "DS4Windows".into(),
+            detail: "DS4Windows émule une manette virtuelle Xbox en parallèle de la manette PlayStation, ce qui peut provoquer des doubles entrées dans Vesper.".into(),
+            advice: "Vesper gère déjà les manettes DualSense / DualShock en natif : fermez DS4Windows ou masquez la manette réelle avec HidHide.".into(),
+        });
+    }
+    if has_exe(&["dualsensex.exe", "dsx.exe"]) {
+        out.push(PadConflict {
+            id: "dsx".into(),
+            app_name: "DualSenseX (DSX)".into(),
+            detail: "DualSenseX crée une manette virtuelle qui peut déclencher des doubles appuis.".into(),
+            advice: "Fermez DualSenseX dans Vesper ou passez-le en mode natif sans émulation Xbox.".into(),
+        });
+    }
+    if has_exe(&["rewasd.exe", "rewasdengine.exe"]) {
+        out.push(PadConflict {
+            id: "rewasd".into(),
+            app_name: "reWASD".into(),
+            detail: "reWASD remappe la manette en arrière-plan et peut interférer avec les raccourcis.".into(),
+            advice: "Désactivez le remapping global pour Vesper ou utilisez L1 + R1 + Options (LB + RB + Menu).".into(),
+        });
+    }
+    if steam_big_picture_visible {
+        out.push(PadConflict {
+            id: "steam_big_picture".into(),
+            app_name: "Steam Big Picture".into(),
+            detail: "Steam Big Picture est ouvert et intercepte aussi le bouton Guide / PS et les directions.".into(),
+            advice: "Fermez Big Picture ou ouvrez Vesper avec le raccourci alternatif L1 + R1 + Options (LB + RB + Menu).".into(),
+        });
+    }
+    out
+}
+
+#[cfg(windows)]
+pub fn detect_pad_conflicts() -> Vec<PadConflict> {
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, IsWindowVisible,
+    };
+    use windows::core::BOOL;
+
+    let mut exes = Vec::new();
+    unsafe {
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            if Process32FirstW(snap, &mut entry).is_ok() {
+                loop {
+                    let len = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    exes.push(String::from_utf16_lossy(&entry.szExeFile[..len]));
+                    if Process32NextW(snap, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+
+    let mut big_picture = false;
+    unsafe extern "system" fn check_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut buf = [0u16; 128];
+        let len = GetWindowTextW(hwnd, &mut buf);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if title.eq_ignore_ascii_case("Steam Big Picture Mode") {
+                *(lparam.0 as *mut bool) = true;
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let _ = EnumWindows(Some(check_window), LPARAM(&mut big_picture as *mut bool as isize));
+    }
+
+    classify_pad_conflicts(&exes, big_picture)
+}
+
+#[cfg(not(windows))]
+pub fn detect_pad_conflicts() -> Vec<PadConflict> {
+    Vec::new()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PadEventPayload {
     pub action: String,
@@ -639,6 +757,9 @@ fn listen(app: AppHandle) {
 
 #[cfg(windows)]
 pub(crate) fn is_vesper_foreground() -> bool {
+    if crate::pointer::is_dialog_active() {
+        return false;
+    }
     use windows::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     };
@@ -1284,5 +1405,15 @@ mod tests {
             decide_background_action(true, false, true, false, false),
             BackgroundAction::OpenQuickMenu
         );
+    }
+
+    #[test]
+    fn detects_ds4windows_dsx_rewasd_and_steam_big_picture_conflicts() {
+        let none = classify_pad_conflicts(&["explorer.exe".into(), "steam.exe".into()], false);
+        assert!(none.is_empty());
+
+        let both = classify_pad_conflicts(&["DS4Windows.exe".into(), "reWASD.exe".into()], true);
+        let ids: Vec<&str> = both.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, vec!["ds4windows", "rewasd", "steam_big_picture"]);
     }
 }

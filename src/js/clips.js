@@ -1,7 +1,7 @@
 /* Clips et captures */
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
-import { padHintsHtml } from './controller-help.js';
+import { padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes, formatClipLength, formatMoment } from './format.js';
 import { openSettings, refreshSettings, renderSettings } from './settings.js';
@@ -95,7 +95,9 @@ export function getClipSettings() {
     {
       label: 'Clips',
       note: state.globalProfile.clips_enabled
-        ? 'Aucun clip pour le moment. En jeu, gardez le bouton Create appuyé une seconde, ou passez par le bouton PS.'
+        ? state.usingPad
+          ? `Aucun clip pour le moment. En jeu, gardez le bouton ${padLabels().create} appuyé une seconde, ou passez par le ${padLabels().guide}.`
+          : 'Aucun clip pour le moment. En jeu, passez par le Centre de contrôle.'
         : 'Aucun clip pour le moment. L’enregistrement est désactivé.',
       rows: [{ label: 'Réglages des clips', run: () => openSettings('global', 'clips') }]
     }
@@ -122,11 +124,12 @@ function viewerClips() {
 }
 
 function renderViewer() {
-  const { clip } = viewerClips();
+  const { clip, list } = viewerClips();
   if (!clip) {
     closeViewer();
     return;
   }
+  const at = list.indexOf(clip);
   const isVideo = clip.kind === 'video';
   const el = document.getElementById('clipViewer');
   el.innerHTML = `
@@ -138,14 +141,26 @@ function renderViewer() {
     <div class="clip-bar">
       <div class="clip-title"><strong>${escapeHtml(clip.game)}</strong><span>${formatMoment(clip.created)}</span></div>
       ${isVideo ? '<div class="clip-progress"><span class="set-bar"><span></span></span><span class="clip-time"></span></div>' : ''}
-      ${padHintsHtml([
-        ...(isVideo ? [['confirm', 'Lecture, pause'], ['dpad', 'Reculer, avancer']] : []),
-        ['lb rb', 'Précédent, suivant'],
-        ['north', 'Ouvrir le dossier'],
-        ['west', 'Supprimer'],
-        ['cancel', 'Retour']
-      ])}
+      <div class="clip-actions">
+        ${[
+          ...(isVideo ? [['confirm', 'Lecture, pause']] : []),
+          ['lb', 'Précédent', at <= 0],
+          ['rb', 'Suivant', at >= list.length - 1],
+          ['north', 'Ouvrir le dossier'],
+          ['west', 'Supprimer'],
+          ['cancel', 'Retour']
+        ]
+          .map(
+            ([action, label, off]) =>
+              `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${off ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${label}</button>`
+          )
+          .join('')}
+      </div>
     </div>`;
+  el.querySelectorAll('[data-clip-action]').forEach((btn) => {
+    btn.onclick = () => viewerAction(btn.getAttribute('data-clip-action'));
+  });
+  el.onmousemove = showClipBar;
   el.classList.add('open');
   const video = el.querySelector('video');
   if (video) {
@@ -161,9 +176,24 @@ function renderViewer() {
     video.onplay = bar;
     video.onpause = bar;
     video.onclick = () => viewerAction('confirm');
+    el.querySelector('.clip-progress .set-bar').onclick = (e) => {
+      const { left, width } = e.currentTarget.getBoundingClientRect();
+      if (width && total()) video.currentTime = Math.max(0, Math.min(1, (e.clientX - left) / width)) * total();
+    };
     show();
   }
   refreshGlyphs();
+}
+
+// La souris bouge : la barre revient sur la vidéo, puis s'efface
+let barTimer = null;
+
+function showClipBar() {
+  const el = document.getElementById('clipViewer');
+  el.classList.add('awake');
+  clearTimeout(barTimer);
+  barTimer = setTimeout(() => el.classList.remove('awake'), 2500);
+  if (typeof barTimer.unref === 'function') barTimer.unref();
 }
 
 export function viewerAction(action) {

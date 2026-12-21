@@ -1,7 +1,7 @@
 /* En-tête et image du profil */
-import { AVATARS, LIBRARY_SORTS } from './constants.js';
+import { AVATARS } from './constants.js';
 import { escapeHtml, safeColor } from './format.js';
-import { getVisibleGames } from './games.js';
+import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { state } from './state.js';
@@ -33,9 +33,21 @@ export function renderHeader() {
   avatar.title = `Profil de ${state.profile.name}`;
   avatar.setAttribute('aria-label', avatar.title);
 
-  const sortBtn = document.getElementById('btnSort');
-  sortBtn.hidden = state.screen !== 'library';
-  sortBtn.textContent = LIBRARY_SORTS.find((s) => s.id === state.librarySort).label;
+  const searchBtn = document.getElementById('btnSearch');
+  if (searchBtn) searchBtn.hidden = state.screen === 'library';
+
+  const filtersBtn = document.getElementById('btnFilters');
+  if (filtersBtn) {
+    filtersBtn.hidden = state.screen !== 'library';
+    const f = state.libraryFilters || {};
+    const activeCount = [f.status, f.collection, f.genre, f.duration, f.unplayed].filter(Boolean).length;
+    filtersBtn.textContent = state.batchMode
+      ? `Sélection (${state.batchSelectedIds.size})`
+      : activeCount > 0
+        ? `Filtres (${activeCount})`
+        : 'Filtres';
+    filtersBtn.classList.toggle('is-active', activeCount > 0 || state.batchMode);
+  }
 
   renderStoreTabs();
   renderAddGameBadge();

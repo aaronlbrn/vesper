@@ -2,10 +2,10 @@
 import { endBoot, isBooting } from './boot.js';
 import { viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
-import { openKeyboardFor, refreshBattery } from './controller-help.js';
-import { hidePointer, refreshGlyphs, withFeedback } from './feedback.js';
+import { refreshBattery } from './controller-help.js';
+import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
 import { gameHubAction, openGameHub, toggleSelectedFavorite } from './game-hub.js';
-import { confirmFocus, goBack, movePage, moveSelection, openSearch, showScreen } from './home.js';
+import { confirmFocus, filterDrawerAction, goBack, movePage, moveSelection, openSearch, runBatchAction, showScreen } from './home.js';
 import { wakeUp } from './idle.js';
 import {
   closeLaunchModeModal,
@@ -14,20 +14,14 @@ import {
   leaveLaunch,
   renderLaunchModeModal
 } from './launch.js';
-import {
-  applyLibraryModalFocus,
-  closeLibraryModal,
-  getLibraryModalActionElements,
-  leaveManualEdit,
-  renderLibraryModal,
-  switchStoreFilter,
-  syncLibraryFormFromDom
-} from './library.js';
+import { libraryModalAction, switchStoreFilter } from './library.js';
 import { quickMenuBack, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
 import { openSettings, settingsAction } from './settings.js';
 import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
+import { leaveTab } from './tab-focus.js';
 import { tourAction } from './tour.js';
+import { tvCheckAction } from './tv-check.js';
 import { whoAction } from './players.js';
 import { yearAction } from './year.js';
 
@@ -48,13 +42,18 @@ export function dispatchControllerAction(action, brand) {
   if (wakeUp() && action !== 'guide') return;
   if (state.busyMessage) return;
 
-  state.usingPad = true;
+  setUsingPad(true);
+  leaveTab();
   hidePointer(true);
   document.getElementById('librarySearch').blur();
   withFeedback(action, () => runPadAction(action));
 }
 
 function runPadAction(action) {
+  if (state.tvCheck) {
+    tvCheckAction(action);
+    return;
+  }
   if (action === 'guide') {
     leaveLaunch();
     toggleQuickMenu();
@@ -109,35 +108,7 @@ function runPadAction(action) {
   }
 
   if (state.libraryModal.open) {
-    const modalTabs = ['form', 'folders', 'hidden'];
-    if (action === 'cancel') {
-      closeLibraryModal();
-    } else if (action === 'lb' || action === 'rb') {
-      if (state.libraryModal.tab === 'form') syncLibraryFormFromDom();
-      const curIdx = modalTabs.indexOf(state.libraryModal.tab);
-      const delta = action === 'rb' ? 1 : -1;
-      state.libraryModal.tab = modalTabs[(curIdx + delta + modalTabs.length) % modalTabs.length];
-      if (state.libraryModal.tab !== 'form') leaveManualEdit();
-      state.libraryModal.focusIndex = 0;
-      renderLibraryModal();
-    } else if (action === 'down' || action === 'right') {
-      const els = getLibraryModalActionElements();
-      if (els.length) {
-        state.libraryModal.focusIndex = (state.libraryModal.focusIndex + 1) % els.length;
-        applyLibraryModalFocus();
-      }
-    } else if (action === 'up' || action === 'left') {
-      const els = getLibraryModalActionElements();
-      if (els.length) {
-        state.libraryModal.focusIndex = (state.libraryModal.focusIndex - 1 + els.length) % els.length;
-        applyLibraryModalFocus();
-      }
-    } else if (action === 'confirm') {
-      const els = getLibraryModalActionElements();
-      const target = els[state.libraryModal.focusIndex];
-      if (target && target.tagName === 'INPUT') openKeyboardFor(target);
-      else if (target && !target.disabled) target.click();
-    }
+    libraryModalAction(action);
     return;
   }
 
@@ -190,6 +161,16 @@ function runPadAction(action) {
     return;
   }
 
+  if (state.filterDrawer && state.filterDrawer.open) {
+    filterDrawerAction(action);
+    return;
+  }
+
+  if (action === 'create' && state.pendingUndo && Date.now() < state.pendingUndo.expires) {
+    state.pendingUndo.run();
+    return;
+  }
+
   if (action === 'menu') openSettings('global');
   else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
   else if (action === 'confirm') confirmFocus();
@@ -200,9 +181,12 @@ function runPadAction(action) {
     if (state.activeFilter === 'all') showScreen('home');
     else switchStoreFilter(-1);
   } else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
-  else if (action === 'north') openSettings('game');
-  else if (action === 'west') {
+  else if (action === 'north') {
+    if (state.screen === 'library' && state.batchMode) runBatchAction('hide');
+    else openSettings('game');
+  } else if (action === 'west') {
     if (state.zone === 'header') openSearch();
+    else if (state.screen === 'library' && state.batchMode) runBatchAction('favorite');
     else toggleSelectedFavorite();
   } else if (action === 'create') openGameHub();
   else if (action === 'lt' || action === 'rt') movePage(action === 'rt' ? 1 : -1);

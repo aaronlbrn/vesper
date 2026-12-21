@@ -6,6 +6,7 @@ use crate::*;
 #[tauri::command]
 pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app
             .dialog()
             .file()
@@ -44,6 +45,7 @@ pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFi
 #[tauri::command]
 pub(crate) async fn pick_cover_image(app: AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app
             .dialog()
             .file()
@@ -66,6 +68,7 @@ pub(crate) async fn pick_cover_image(app: AppHandle) -> Result<Option<String>, S
 #[tauri::command]
 pub(crate) async fn pick_watched_folder(app: AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app
             .dialog()
             .file()

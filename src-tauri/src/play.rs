@@ -270,7 +270,7 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
         seconds: 0,
         player: current_player(app),
     };
-    let trophies = crate::achievements::Watch::start(app, game_id);
+    let trophies = crate::achievements::Watch::start(app, game_id, title);
     let mut played = Duration::ZERO;
     let mut saved = 0;
     let mut last_look = Instant::now();

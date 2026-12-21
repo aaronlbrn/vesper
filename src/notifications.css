@@ -212,6 +212,9 @@ html.is-overlay body {
 .ps-notif-action {
   flex: none;
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   padding: 0.35rem 0.7rem;
   border-radius: 0.45rem;
   font-size: 0.78rem;
@@ -219,6 +222,16 @@ html.is-overlay body {
   color: #0b0d11;
   background: var(--accent, #7db4ff);
   cursor: pointer;
+}
+
+.ps-notif-action .pad-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ps-notif-action .pad-glyph svg {
+  width: 1.05rem;
+  height: 1.05rem;
 }
 
 .ps-notif-action:hover {

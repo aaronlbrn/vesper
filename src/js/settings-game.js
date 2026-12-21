@@ -9,7 +9,6 @@ import {
 } from './displays.js';
 import { saveEmulation } from './emulation.js';
 import { getGameCollectionSettings } from './collections.js';
-import { getDurationSettings } from './durations.js';
 import { showToast } from './feedback.js';
 import { formatRes } from './format.js';
 import { openGameHub } from './game-hub.js';
@@ -233,7 +232,6 @@ export function getGameSettings(game) {
     { label: 'Images du jeu', rows: images },
     { label: 'Bibliothèque', rows: library },
     getGameCollectionSettings(game, () => state.settings.mode && renderSettings()),
-    getDurationSettings(game),
     ...(progress
       ? [{ label: 'Succès', rows: [{ label: 'Voir les succès', progress, run: () => openAchievements(progress) }] }]
       : [])

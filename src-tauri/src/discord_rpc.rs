@@ -80,10 +80,7 @@ pub fn build_set_activity_payload(
         Some(a) => {
             let mut obj = json!({
                 "details": a.details,
-                "state": a.state,
-                "assets": {
-                    "large_text": "Vesper · Console de salon"
-                }
+                "state": a.state
             });
             if let Some(start) = a.started_at {
                 obj["timestamps"] = json!({ "start": start });
@@ -222,25 +219,27 @@ fn open_discord_pipe() -> Option<std::fs::File> {
     None
 }
 
-fn read_ipc_response(pipe: &mut std::fs::File) -> Result<(), std::io::Error> {
+fn read_ipc_response(pipe: &mut std::fs::File) -> Result<(u32, String), std::io::Error> {
     use std::io::Read;
     let mut header = [0u8; 8];
     pipe.read_exact(&mut header)?;
+    let opcode = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
     let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+    let mut body = String::new();
     if len > 0 && len <= 65_536 {
         let mut buf = vec![0u8; len];
         pipe.read_exact(&mut buf)?;
+        body = String::from_utf8_lossy(&buf).to_string();
     }
-    Ok(())
+    Ok((opcode, body))
 }
 
-fn send_ipc(pipe: &mut std::fs::File, opcode: u32, payload: &Value) -> Result<(), std::io::Error> {
+fn send_ipc(pipe: &mut std::fs::File, opcode: u32, payload: &Value) -> Result<(u32, String), std::io::Error> {
     use std::io::Write;
     let frame = encode_ipc_frame(opcode, payload);
     pipe.write_all(&frame)?;
     pipe.flush()?;
-    let _ = read_ipc_response(pipe);
-    Ok(())
+    read_ipc_response(pipe)
 }
 
 fn worker_loop() {
@@ -248,6 +247,7 @@ fn worker_loop() {
     let pid = std::process::id();
     let mut pipe: Option<std::fs::File> = None;
     let mut connected_client_id = String::new();
+    let mut warned_client_id = String::new();
     let mut seq: u64 = 0;
 
     while !rt.shutdown.load(Ordering::SeqCst) {
@@ -278,10 +278,22 @@ fn worker_loop() {
         if pipe.is_none() {
             if let Some(mut p) = open_discord_pipe() {
                 let hs = json!({ "v": 1, "client_id": client_id });
-                if send_ipc(&mut p, OP_HANDSHAKE, &hs).is_ok() {
-                    connected_client_id = client_id.clone();
-                    pipe = Some(p);
-                    rt.dirty.store(true, Ordering::SeqCst);
+                match send_ipc(&mut p, OP_HANDSHAKE, &hs) {
+                    Ok((op, body)) if op != OP_CLOSE && !body.contains("\"ERROR\"") => {
+                        connected_client_id = client_id.clone();
+                        warned_client_id.clear();
+                        pipe = Some(p);
+                        rt.dirty.store(true, Ordering::SeqCst);
+                    }
+                    Ok((_, body)) => {
+                        if warned_client_id != client_id {
+                            warned_client_id = client_id.clone();
+                            crate::logs::error(format!(
+                                "Discord RPC refusé (client_id={client_id}) : {body}"
+                            ));
+                        }
+                    }
+                    Err(_) => {}
                 }
             }
         }
@@ -292,9 +304,12 @@ fn worker_loop() {
                 seq += 1;
                 let payload =
                     build_set_activity_payload(pid, desired.as_ref(), &format!("vesper-{seq}"));
-                if send_ipc(p, OP_FRAME, &payload).is_err() {
-                    pipe = None;
-                    rt.dirty.store(true, Ordering::SeqCst);
+                match send_ipc(p, OP_FRAME, &payload) {
+                    Ok((op, _)) if op != OP_CLOSE => {}
+                    _ => {
+                        pipe = None;
+                        rt.dirty.store(true, Ordering::SeqCst);
+                    }
                 }
             }
         }

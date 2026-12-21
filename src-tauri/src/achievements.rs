@@ -441,89 +441,250 @@ pub fn game_achievements(key: &str, accounts: &AchievementAccounts) -> Result<Ve
 
 /* ---------------------------------- During a game ---------------------------------- */
 
-/// Looks for achievements while a game runs, where they are known at once: Steam writes them on this PC,
-/// RetroAchievements answers for the emulated games. The other shops say nothing before Playnite is refreshed.
+/// Looks for achievements while a game runs:
+/// - Steam writes local stats files on this PC;
+/// - GOG Galaxy 2.0 writes `galaxy-2.0.db` (GOG + synced providers);
+/// - Xbox polls OpenXBL lightly (or falls back to GOG Galaxy);
+/// - RetroAchievements answers for emulated games.
 pub struct Watch {
     /// Dropped with the game: the search ends
     _stop: Option<Sender<()>>,
 }
 
+struct LiveSnapshot {
+    unlocked: Vec<Achievement>,
+    total: usize,
+}
+
 enum Live {
     Steam(String),
+    Gog {
+        release_key: Option<String>,
+        game_title: String,
+        last_fingerprint: Option<(u64, u64)>,
+    },
+    Xbox {
+        account: XboxAccount,
+        title_id: Option<String>,
+        game_title: String,
+    },
     Retro(RetroAccount),
 }
 
 impl Live {
-    fn of(game_id: &str, retro: &RetroAccount) -> Option<Self> {
+    fn of(game_id: &str, game_title: &str, retro: &RetroAccount, xbox: &XboxAccount) -> Option<Self> {
         if let Some(appid) = game_id.strip_prefix("steam:") {
             return Some(Self::Steam(appid.to_string()));
         }
-        (game_id.starts_with("emu") && retro.is_complete()).then(|| Self::Retro(retro.clone()))
+        if let Some(product_id) = game_id.strip_prefix("gog:") {
+            if GalaxyDb::locate_dir().is_some() {
+                return Some(Self::Gog {
+                    release_key: Some(format!("gog_{product_id}")),
+                    game_title: game_title.to_string(),
+                    last_fingerprint: None,
+                });
+            }
+        }
+        if game_id.starts_with("xbox:") {
+            if xbox.is_complete() {
+                return Some(Self::Xbox {
+                    account: xbox.clone(),
+                    title_id: resolve_cached_xbox_title_id(game_id, game_title),
+                    game_title: game_title.to_string(),
+                });
+            }
+            if GalaxyDb::locate_dir().is_some() {
+                return Some(Self::Gog {
+                    release_key: None,
+                    game_title: game_title.to_string(),
+                    last_fingerprint: None,
+                });
+            }
+        }
+        if game_id.starts_with("emu") && retro.is_complete() {
+            return Some(Self::Retro(retro.clone()));
+        }
+        // Fallback: if GOG Galaxy tracks this non-Steam title locally, watch it too
+        if !game_title.trim().is_empty() && GalaxyDb::locate_dir().is_some() {
+            if let Some(db) = GalaxyDb::open() {
+                if let Some(key) = db.find_release_key_by_title(game_title) {
+                    return Some(Self::Gog {
+                        release_key: Some(key),
+                        game_title: game_title.to_string(),
+                        last_fingerprint: None,
+                    });
+                }
+            }
+        }
+        None
     }
 
     fn every(&self) -> Duration {
-        Duration::from_secs(if matches!(self, Self::Steam(_)) { 10 } else { 45 })
+        match self {
+            Self::Steam(_) => Duration::from_secs(10),
+            Self::Gog { .. } => Duration::from_secs(12),
+            Self::Xbox { .. } => Duration::from_secs(30),
+            Self::Retro(_) => Duration::from_secs(45),
+        }
     }
 
-    /// None when it cannot be read for now.
-    fn unlocked(&self) -> Option<Vec<Achievement>> {
+    /// None when it cannot be read for now or nothing changed on disk since last check.
+    fn poll(&mut self) -> Option<LiveSnapshot> {
         match self {
             Self::Steam(appid) => {
                 let game = SteamFiles::locate()?.read(appid)?;
-                Some(game.achievements.into_iter().filter(|a| a.unlocked).collect())
+                let total = game.achievements.len();
+                let unlocked = game.achievements.into_iter().filter(|a| a.unlocked).collect();
+                Some(LiveSnapshot { unlocked, total })
+            }
+            Self::Gog {
+                release_key,
+                game_title,
+                last_fingerprint,
+            } => {
+                let dir = GalaxyDb::locate_dir()?;
+                let fp = GalaxyDb::fingerprint(&dir)?;
+                if last_fingerprint.is_some_and(|prev| prev == fp) {
+                    return None;
+                }
+                let db = GalaxyDb::open_from_dir(&dir)?;
+                let key = match release_key.clone() {
+                    Some(k) => k,
+                    None => {
+                        let found = db.find_release_key_by_title(game_title)?;
+                        *release_key = Some(found.clone());
+                        found
+                    }
+                };
+                let all = db.read_game(&key);
+                *last_fingerprint = Some(fp);
+                if all.is_empty() {
+                    return None;
+                }
+                let total = all.len();
+                let unlocked = all.into_iter().filter(|a| a.unlocked).collect();
+                Some(LiveSnapshot { unlocked, total })
+            }
+            Self::Xbox {
+                account,
+                title_id,
+                game_title,
+            } => {
+                let tid = match title_id.clone() {
+                    Some(id) => id,
+                    None => {
+                        let data = fetch_xbox(account).ok()?;
+                        let wanted = normalize_alnum(game_title);
+                        let found = data.games.iter().find(|g| {
+                            !wanted.is_empty() && normalize_alnum(&g.title) == wanted
+                        })?;
+                        let id = found.key.strip_prefix("xbox:")?.to_string();
+                        *title_id = Some(id.clone());
+                        id
+                    }
+                };
+                let all = fetch_xbox_game(account, &tid).ok()?;
+                let total = all.len();
+                let unlocked = all.into_iter().filter(|a| a.unlocked).collect();
+                Some(LiveSnapshot { unlocked, total })
             }
             Self::Retro(account) => {
                 let list = retro_call(&agent(), account, "GetUserRecentAchievements", "&m=60").ok()?;
-                Some(retro_recent(&list).into_iter().map(|u| u.achievement).collect())
+                let unlocked: Vec<Achievement> = retro_recent(&list)
+                    .into_iter()
+                    .map(|u| u.achievement)
+                    .collect();
+                Some(LiveSnapshot { unlocked, total: 0 })
             }
         }
     }
+}
+
+fn resolve_cached_xbox_title_id(game_id: &str, game_title: &str) -> Option<String> {
+    let cache = load_cache();
+    let xbox = cache.xbox.as_ref()?;
+    let wanted = normalize_alnum(game_title);
+    xbox.games
+        .iter()
+        .find(|g| {
+            g.library_id.as_deref() == Some(game_id)
+                || (!wanted.is_empty() && normalize_alnum(&g.title) == wanted)
+        })
+        .and_then(|g| g.key.strip_prefix("xbox:"))
+        .map(str::to_string)
 }
 
 /// What was not there at the last look. The first look only remembers.
 #[derive(Default)]
-struct Seen(Option<HashSet<String>>);
+struct Seen {
+    known: Option<HashSet<String>>,
+    had_platinum: bool,
+}
 
 impl Seen {
-    fn new_ones(&mut self, list: Vec<Achievement>) -> Vec<Achievement> {
+    fn new_ones(&mut self, list: Vec<Achievement>, total: usize) -> (Vec<Achievement>, bool) {
         let key = |a: &Achievement| format!("{}|{}", a.title, a.description);
-        let Some(seen) = self.0.as_mut() else {
-            self.0 = Some(list.iter().map(key).collect());
-            return Vec::new();
+        let unlocked_count = list.len();
+        let Some(seen) = self.known.as_mut() else {
+            self.known = Some(list.iter().map(key).collect());
+            self.had_platinum = total > 0 && unlocked_count >= total;
+            return (Vec::new(), false);
         };
-        list.into_iter().filter(|a| seen.insert(key(a))).collect()
+        let new: Vec<Achievement> = list.into_iter().filter(|a| seen.insert(key(a))).collect();
+        let just_platinum = !new.is_empty() && !self.had_platinum && total > 0 && unlocked_count >= total;
+        if just_platinum {
+            self.had_platinum = true;
+        }
+        (new, just_platinum)
     }
 }
 
 fn trophy_text(a: &Achievement) -> String {
+    let mut parts: Vec<String> = Vec::new();
     match a.rarity.filter(|r| *r > 0.0) {
-        Some(r) => format!(
-            "{} · {} % des joueurs l’ont",
-            if r < 10.0 { "Succès rare" } else { "Succès débloqué" },
-            format!("{r:.1}").replace('.', ",")
-        ),
-        None => "Succès débloqué".to_string(),
+        Some(r) => {
+            parts.push(if r < 10.0 {
+                "Succès rare".to_string()
+            } else {
+                "Succès débloqué".to_string()
+            });
+            if let Some(pts) = a.points.filter(|p| *p > 0) {
+                parts.push(format!("{pts} G"));
+            }
+            parts.push(format!(
+                "{} % des joueurs l’ont",
+                format!("{r:.1}").replace('.', ",")
+            ));
+        }
+        None => {
+            parts.push("Succès débloqué".to_string());
+            if let Some(pts) = a.points.filter(|p| *p > 0) {
+                parts.push(format!("{pts} G"));
+            }
+        }
     }
+    parts.join(" · ")
 }
 
 impl Watch {
-    pub fn start(app: &AppHandle, game_id: &str) -> Self {
-        let retro = app
+    pub fn start(app: &AppHandle, game_id: &str, game_title: &str) -> Self {
+        let (retro, xbox) = app
             .state::<crate::AppState>()
             .persisted
             .lock()
-            .map(|p| p.retro_account.clone())
+            .map(|p| (p.retro_account.clone(), p.xbox_account.clone()))
             .unwrap_or_default();
-        let Some(live) = Live::of(game_id, &retro) else {
+        let Some(mut live) = Live::of(game_id, game_title, &retro, &xbox) else {
             return Self { _stop: None };
         };
         let (stop, stopped) = channel();
         let app = app.clone();
+        let title_owned = game_title.to_string();
         std::thread::spawn(move || {
             let mut seen = Seen::default();
             loop {
-                if let Some(list) = live.unlocked() {
-                    let mut new = seen.new_ones(list);
+                if let Some(snap) = live.poll() {
+                    let (mut new, just_platinum) = seen.new_ones(snap.unlocked, snap.total);
                     if let (Live::Steam(appid), false) = (&live, new.is_empty()) {
                         add_steam_rarity(appid, &mut new);
                     }
@@ -534,6 +695,17 @@ impl Watch {
                                 .body(trophy_text(a))
                                 .thumb(a.icon.clone())
                                 .duration_ms(7000),
+                        );
+                    }
+                    if just_platinum && !title_owned.trim().is_empty() {
+                        crate::overlay::notify(
+                            &app,
+                            crate::overlay::OverlayNotification::new(
+                                "trophy",
+                                format!("100 % — {title_owned}"),
+                            )
+                            .body("Tous les succès débloqués !")
+                            .duration_ms(8500),
                         );
                     }
                     if !new.is_empty() {
@@ -1188,15 +1360,64 @@ impl Drop for GalaxyDb {
 }
 
 impl GalaxyDb {
-    fn open() -> Option<Self> {
-        static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    fn locate_dir() -> Option<PathBuf> {
         let dir = PathBuf::from(env::var_os("ProgramData")?).join(GALAXY_STORAGE);
-        if !dir.join("galaxy-2.0.db").is_file() {
+        dir.join("galaxy-2.0.db").is_file().then_some(dir)
+    }
+
+    fn fingerprint(dir: &Path) -> Option<(u64, u64)> {
+        let meta = |name: &str| -> (u64, u64) {
+            let Ok(m) = fs::metadata(dir.join(name)) else {
+                return (0, 0);
+            };
+            let secs = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            (secs, m.len())
+        };
+        let (t1, s1) = meta("galaxy-2.0.db");
+        if s1 == 0 {
             return None;
         }
+        let (t2, s2) = meta("galaxy-2.0.db-wal");
+        Some((t1.wrapping_add(t2), s1.wrapping_add(s2)))
+    }
+
+    fn open_from_dir(dir: &Path) -> Option<Self> {
+        static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let copy = env::temp_dir().join(format!("vesper-galaxy-{}-{n}", std::process::id()));
-        Self::copy_from(&dir, copy)
+        Self::copy_from(dir, copy)
+    }
+
+    fn open() -> Option<Self> {
+        let dir = Self::locate_dir()?;
+        Self::open_from_dir(&dir)
+    }
+
+    fn find_release_key_by_title(&self, title: &str) -> Option<String> {
+        let wanted = normalize_alnum(title);
+        if wanted.is_empty() {
+            return None;
+        }
+        let (titles, _) = self.load_titles_and_images();
+        // Prefer gog_ or xboxone_ release keys when matching a title
+        let mut fallback = None;
+        for (key, t) in titles {
+            if normalize_alnum(&t) != wanted {
+                continue;
+            }
+            let low = key.to_ascii_lowercase();
+            if low.starts_with("gog_") || low.starts_with("xbox") {
+                return Some(key);
+            }
+            if fallback.is_none() && !low.starts_with("steam_") {
+                fallback = Some(key);
+            }
+        }
+        fallback
     }
 
     fn copy_from(folder: &Path, copy: PathBuf) -> Option<Self> {
@@ -2077,12 +2298,17 @@ mod tests {
     fn only_new_achievements_are_announced() {
         let a = |title: &str, rarity| Achievement { title: title.into(), rarity, ..Default::default() };
         let mut seen = Seen::default();
-        assert!(seen.new_ones(vec![a("Un", None)]).is_empty(), "déjà là au départ");
-        let new = seen.new_ones(vec![a("Un", None), a("Deux", Some(3.44))]);
+        let (init, plat0) = seen.new_ones(vec![a("Un", None)], 2);
+        assert!(init.is_empty() && !plat0, "déjà là au départ");
+        let (new, plat1) = seen.new_ones(vec![a("Un", None), a("Deux", Some(3.44))], 2);
         assert_eq!(new.len(), 1);
+        assert!(plat1, "100 % atteint au deuxième succès");
         assert_eq!(trophy_text(&new[0]), "Succès rare · 3,4 % des joueurs l’ont");
         assert_eq!(trophy_text(&a("X", Some(52.0))), "Succès débloqué · 52,0 % des joueurs l’ont");
-        assert!(seen.new_ones(vec![a("Un", None), a("Deux", None)]).is_empty());
+        let xbox_ach = Achievement { title: "Chef".into(), rarity: Some(4.5), points: Some(50), ..Default::default() };
+        assert_eq!(trophy_text(&xbox_ach), "Succès rare · 50 G · 4,5 % des joueurs l’ont");
+        let (again, plat2) = seen.new_ones(vec![a("Un", None), a("Deux", None)], 2);
+        assert!(again.is_empty() && !plat2, "platine annoncé une seule fois");
     }
 
     #[test]

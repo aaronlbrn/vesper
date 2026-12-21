@@ -1,6 +1,6 @@
 /* Onglet Multimédia façon PS5 : YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll */
 import { invokeBackend } from './backend.js';
-import { padHintsHtml } from './controller-help.js';
+import { padHintsHtml, padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor } from './format.js';
 import { hasTauri, state } from './state.js';
@@ -161,7 +161,11 @@ export async function launchSelectedMediaApp() {
   }
   try {
     const name = await invokeBackend('launch_media_app', { appId: app.id });
-    showToast(`${name} ouvert — bouton PS pour le Centre de contrôle.`);
+    showToast(
+      state.usingPad
+        ? `${name} ouvert — ${padLabels().guide} pour le Centre de contrôle.`
+        : `${name} ouvert.`
+    );
   } catch (err) {
     showToast(String(err), true);
   }

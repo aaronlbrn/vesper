@@ -182,18 +182,94 @@
     };
   }
 
+  function keyLabelFor(btn, el) {
+    if (!el || !btn) return null;
+    if (el.hasAttribute('data-key-label')) {
+      const custom = el.getAttribute('data-key-label');
+      return custom || null;
+    }
+    if (el.closest('#tvHeader')) return null;
+    if (el.closest('#clipViewer')) {
+      return { confirm: 'Entrée', cancel: 'Échap', lb: 'Q', rb: 'E', west: 'Suppr' }[btn] || null;
+    }
+    if (el.closest('#setupModal')) {
+      return { confirm: 'Entrée', cancel: 'Échap' }[btn] || null;
+    }
+    if (el.closest('#notifStack')) {
+      return btn === 'view' ? 'Ctrl+Z' : null;
+    }
+    if (el.closest('#gameHub')) {
+      return { confirm: 'Entrée', cancel: 'Échap', west: 'F', north: 'Y', dpad: 'Flèches' }[btn] || null;
+    }
+    if (el.closest('.hero-actions')) {
+      return { confirm: 'Entrée', west: 'F', view: 'I', north: 'Y' }[btn] || null;
+    }
+    if (el.closest('#rowName')) {
+      return { lt: 'Page préc.', rt: 'Page suiv.' }[btn] || null;
+    }
+    return (
+      {
+        confirm: 'Entrée',
+        cancel: 'Échap',
+        dpad: 'Flèches',
+        lb: 'Q',
+        rb: 'E',
+        lt: 'Page préc.',
+        rt: 'Page suiv.',
+        menu: 'M'
+      }[btn] || null
+    );
+  }
+
   window.VesperGlyphs = {
     render(family, btn, onLight, colored) {
       return family === 'playstation'
         ? playstationIcon(btn, Boolean(onLight), Boolean(colored))
         : xboxIcon(btn, Boolean(onLight), Boolean(colored));
     },
-    applyAll(configuredMode, detectedBrand) {
+    keyLabelFor,
+    applyAll(configuredMode, detectedBrand, usingPad = true) {
+      const pad = Boolean(usingPad);
       const spec = parseStyleSpec(configuredMode, detectedBrand);
+      if (document.documentElement) {
+        document.documentElement.classList.toggle('input-pad', pad);
+        document.documentElement.classList.toggle('input-kbd', !pad);
+      }
       document.querySelectorAll('[data-pad-btn]').forEach((el) => {
         const btn = el.getAttribute('data-pad-btn');
         const onLight = el.getAttribute('data-pad-theme') === 'on-light';
-        el.innerHTML = this.render(spec.family, btn, onLight, spec.colored);
+        if (pad) {
+          const cacheKey = `pad|${spec.family}|${spec.colored ? 1 : 0}|${onLight ? 1 : 0}|${btn}`;
+          el.classList.remove('is-key-cap', 'pad-hint-empty');
+          if (el.dataset.glyphKey !== cacheKey) {
+            el.dataset.glyphKey = cacheKey;
+            el.innerHTML = this.render(spec.family, btn, onLight, spec.colored);
+          }
+          return;
+        }
+        const label = keyLabelFor(btn, el);
+        if (!label) {
+          el.classList.remove('is-key-cap');
+          el.classList.add('pad-hint-empty');
+          if (el.dataset.glyphKey !== 'kbd|empty') {
+            el.dataset.glyphKey = 'kbd|empty';
+            el.innerHTML = '';
+          }
+          return;
+        }
+        const cacheKey = `kbd|${onLight ? 1 : 0}|${label}`;
+        el.classList.remove('pad-hint-empty');
+        el.classList.add('is-key-cap');
+        if (el.dataset.glyphKey !== cacheKey) {
+          el.dataset.glyphKey = cacheKey;
+          el.innerHTML = `<kbd class="key-cap${onLight ? ' on-light' : ''}">${label}</kbd>`;
+        }
+      });
+      document.querySelectorAll('.pad-hints > span').forEach((item) => {
+        const glyphs = item.querySelectorAll('[data-pad-btn]');
+        if (!glyphs.length) return;
+        const allEmpty = Array.from(glyphs).every((g) => g.classList.contains('pad-hint-empty'));
+        item.classList.toggle('pad-hint-empty', allEmpty);
       });
     }
   };

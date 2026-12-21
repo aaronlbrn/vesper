@@ -33,6 +33,84 @@ export function batteryText(battery) {
   return `${battery.percent} %${battery.charging ? ', en charge' : ''}`;
 }
 
+export async function checkPadConflicts(announce = false) {
+  if (!hasTauri) return state.padConflicts || [];
+  try {
+    const list = await invokeBackend('pad_conflicts');
+    const conflicts = Array.isArray(list) ? list : [];
+    const prevKey = (state.padConflicts || []).map((c) => c.id).join(',');
+    const nextKey = conflicts.map((c) => c.id).join(',');
+    state.padConflicts = conflicts;
+    if (announce && conflicts.length && nextKey !== prevKey) {
+      const first = conflicts[0];
+      showToast(first.advice, false, {
+        kind: 'pad',
+        title: `Conflit manette possible : ${first.app_name}`,
+        body: first.advice
+      });
+    }
+    return conflicts;
+  } catch (_) {
+    return state.padConflicts || [];
+  }
+}
+
+export function padFamily() {
+  const mode = (state.globalProfile && state.globalProfile.button_style) || 'auto';
+  if (mode === 'playstation' || mode === 'playstation_color') return 'playstation';
+  if (mode === 'xbox' || mode === 'xbox_color') return 'xbox';
+  return state.detectedPadBrand === 'playstation' ? 'playstation' : 'xbox';
+}
+
+export function padLabels(forcePad = false) {
+  if (!forcePad && !state.usingPad) {
+    return {
+      guide: 'Centre de contrôle',
+      create: 'I',
+      menu: 'M',
+      confirm: 'Entrée',
+      cancel: 'Échap',
+      west: 'F',
+      north: 'Y',
+      lb: 'Q',
+      rb: 'E',
+      lt: 'Page préc.',
+      rt: 'Page suiv.',
+      tvCombo: 'Ctrl + Alt + T'
+    };
+  }
+  if (padFamily() === 'playstation') {
+    return {
+      guide: 'bouton PS',
+      create: 'Create',
+      menu: 'Options',
+      confirm: 'Croix',
+      cancel: 'Rond',
+      west: 'Carré',
+      north: 'Triangle',
+      lb: 'L1',
+      rb: 'R1',
+      lt: 'L2',
+      rt: 'R2',
+      tvCombo: 'Options + Rond'
+    };
+  }
+  return {
+    guide: 'bouton Xbox',
+    create: 'Affichage (View)',
+    menu: 'Menu',
+    confirm: 'A',
+    cancel: 'B',
+    west: 'X',
+    north: 'Y',
+    lb: 'LB',
+    rb: 'RB',
+    lt: 'LT',
+    rt: 'RT',
+    tvCombo: 'Menu + B'
+  };
+}
+
 // Aide des boutons en bas d'une fenêtre, avec les icônes de la manette utilisée
 export function padHintsHtml(hints) {
   return `<span class="pad-hints">${hints

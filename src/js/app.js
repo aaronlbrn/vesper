@@ -3,13 +3,13 @@ import { applyAppUpdateStatus, refreshAppUpdateStatus } from './app-update.js';
 import { invokeBackend, logError } from './backend.js';
 import { BROWSER_DEMO_GAMES } from './constants.js';
 import { pollBrowserGamepadFallback } from './controller.js';
-import { refreshBattery } from './controller-help.js';
+import { checkPadConflicts, refreshBattery } from './controller-help.js';
 import { applyHardware } from './displays.js';
 import { applyEmulation } from './emulation.js';
 import { bindEvents } from './events.js';
 import { refreshGlyphs, showToast, updateClock } from './feedback.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
-import { renderStage } from './home.js';
+import { renderStage, stopBackdropVideo } from './home.js';
 import { refreshMusic } from './music.js';
 import { fillDurations } from './durations.js';
 import { loadNight } from './night.js';
@@ -58,6 +58,7 @@ export function applyBootstrap(payload) {
   refreshGlyphs();
   renderStage();
   loadAchievements();
+  checkPadConflicts(true);
   if (payload.settings_from_backup) {
     showToast('Le fichier des réglages était abîmé : Vesper a repris sa dernière copie.', true);
   }
@@ -74,17 +75,21 @@ function initModalA11y() {
     { id: 'settingsView', open: () => document.body.classList.contains('settings-open') },
     { id: 'setupModal', open: (el) => el.classList.contains('open') },
     { id: 'libraryModal', open: (el) => el.classList.contains('open') },
+    { id: 'libraryFilterDrawer', open: (el) => el.classList.contains('open') },
     { id: 'confirmModal', open: (el) => el.classList.contains('open') },
     { id: 'launchModeModal', open: (el) => el.classList.contains('open') },
     { id: 'clipViewer', open: (el) => el.classList.contains('open') },
     { id: 'yearReview', open: (el) => el.classList.contains('open') },
-    { id: 'whoScreen', open: (el) => el.classList.contains('open') }
+    { id: 'whoScreen', open: (el) => el.classList.contains('open') },
+    { id: 'tvCheck', open: (el) => el.classList.contains('open') }
   ];
   const sync = () => {
+    let anyOpen = false;
     for (const spec of specs) {
       const el = document.getElementById(spec.id);
       if (!el) continue;
       const isOpen = spec.open(el);
+      if (isOpen) anyOpen = true;
       const hidden = String(!isOpen);
       if (el.getAttribute('aria-hidden') !== hidden) el.setAttribute('aria-hidden', hidden);
       if (isOpen) {
@@ -95,6 +100,7 @@ function initModalA11y() {
         if (!el.hasAttribute('inert')) el.setAttribute('inert', '');
       }
     }
+    if (anyOpen) stopBackdropVideo();
   };
   sync();
   if (typeof MutationObserver === 'function') {
@@ -105,6 +111,53 @@ function initModalA11y() {
       if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
     }
   }
+}
+
+/** Cherche les jeux et les réglages. Peut être refait après un échec */
+async function loadLibrary() {
+  if (state.loading !== 'loading') {
+    state.loading = 'loading';
+    renderStage();
+  }
+  state.loadError = null;
+  try {
+    const payload = await invokeBackend('get_bootstrap_state');
+    state.loading = 'ready';
+    applyBootstrap(payload);
+    return true;
+  } catch (err) {
+    state.loading = 'error';
+    state.loadError = String(err);
+    renderStage();
+    return false;
+  } finally {
+    bootReady();
+  }
+}
+
+let polling = false;
+
+export async function startLibrary() {
+  if (!(await loadLibrary())) return;
+  afterBoot(() => {
+    if (state.players.length > 1 && !state.overGame && !state.launching && !state.setupOpen && !state.tour.open) openWho();
+  });
+  refreshMusic();
+  refreshBattery();
+  refreshSystemBattery();
+  refreshBrightness();
+  refreshAppUpdateStatus();
+  loadPlayTime();
+  fillDurations();
+  if (!polling) {
+    polling = true;
+    setInterval(() => {
+      refreshBattery();
+      refreshSystemBattery();
+    }, 60000);
+  }
+  // Un échec est déjà dans le journal : les jeux, eux, sont là
+  applyUpdates((await invokeBackend('game_updates').catch(() => null)) || []);
 }
 
 async function init() {
@@ -122,30 +175,8 @@ async function init() {
   refreshGlyphs();
 
   if (hasTauri) {
-    try {
-      const payload = await invokeBackend('get_bootstrap_state');
-      applyBootstrap(payload);
-      bootReady();
-      afterBoot(() => {
-        if (state.players.length > 1 && !state.overGame && !state.launching && !state.setupOpen && !state.tour.open) openWho();
-      });
-      refreshMusic();
-      refreshBattery();
-      refreshSystemBattery();
-      refreshBrightness();
-      refreshAppUpdateStatus();
-      loadPlayTime();
-      fillDurations();
-      applyUpdates(await invokeBackend('game_updates'));
-      setInterval(() => {
-        refreshBattery();
-        refreshSystemBattery();
-      }, 60000);
-    } catch (err) {
-      bootReady();
-      showToast(`Erreur au chargement : ${err}`, true);
-      renderStage();
-    }
+    renderStage();
+    await startLibrary();
   } else {
     state.games = BROWSER_DEMO_GAMES;
     state.stores = [
@@ -156,6 +187,7 @@ async function init() {
       { id: 'manual', name: 'Ajoutés', count: 0 }
     ];
     state.playniteInstalled = true;
+    state.loading = 'ready';
     applyAppUpdateStatus(state.appUpdate);
     bootReady();
     renderStage();

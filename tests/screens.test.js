@@ -499,30 +499,62 @@ test('réglages Streaming (Moonlight) et passage en mode Streaming', async () =>
 
 // --- Accueil vers le bas, collections, mode nuit, bilan
 
-test('vers le bas, les informations du jeu et non d’autres jeux', async () => {
+test('vers le bas et #detailsPeek ouvrent la Fiche du jeu, édition de durée et retour sur le même jeu', async () => {
+  const { getGameSettings } = await import('../src/js/settings-game.js');
   state.gameMeta['steam:1'] = { times: { main: 36000, full: 72000 } };
   state.play = { sessions: [{ game_id: 'steam:1', title: 'Jeu 1', start: 1_700_000_000, seconds: 18000 }], shops: {}, playnite: [] };
+
+  assert.equal($('homeDetails'), null, 'le panneau doublon sous l’accueil a été supprimé');
+  assert.ok(
+    !getGameSettings(state.games[0]).some((c) => c.label === 'Durée du jeu'),
+    'la durée n’est plus dupliquée dans Options'
+  );
+
+  // Ouvrir la Fiche avec Bas depuis l'accueil
   await pad('down');
-  assert.equal(state.zone, 'details');
-  assert.notEqual(state.homeRowId, 'favorites');
-  assert.equal($('homeDetails').hidden, false);
-  assert.match($('homeDetails').textContent, /Histoire10 h/);
-  assert.match($('homeDetails').textContent, /Vous y avez joué 5 h\. Encore 5 h environ/);
+  assert.equal(state.gameHub.open, true);
+  assert.equal(state.gameHub.gameId, 'steam:1');
+  assert.match($('gameHub').textContent, /Histoire/);
+  assert.match($('gameHub').textContent, /10 h/);
+  assert.match($('gameHub').textContent, /Vous y avez joué 5 h\. Encore 5 h environ/);
 
-  const focused = () => document.querySelector('.tv-stage .focused-row');
-  assert.equal(focused().dataset.info, 'duration');
+  // Modifier la durée directement depuis la Fiche
+  document.querySelector('#gameHub [data-hub-action="edit-duration"][data-duration-kind="main"]').click();
+  assert.equal(state.gameHub.editingDuration, 'main');
+  $('hubDurationInput').value = '8h30';
+  document.querySelector('#gameHub [data-hub-action="save-duration"]').click();
+  assert.equal(state.gameHub.editingDuration, null);
+  assert.equal(state.gameMeta['steam:1'].times.main, 8.5 * 3600);
+  assert.match($('gameHub').textContent, /8 h 30/);
+
+  // Retour (B) ramène sur le même jeu dans la même rangée
+  await pad('cancel');
+  assert.equal(state.gameHub.open, false);
+  assert.equal(state.screen, 'home');
+  assert.equal(state.selectedIndex, 0);
+
+  // Depuis un autre jeu et une autre rangée, via #detailsPeek et Échap : retour exact sur le même jeu
   await pad('right');
-  assert.match(focused().textContent, /Temps de jeu/);
-  await pad('down', 'down');
-  assert.equal(focused().dataset.line, '2');
-  await pad('up', 'up');
-  assert.equal(focused().parentElement.className, 'hero-actions');
-  await pad('up');
-  assert.equal(state.zone, 'cards');
-  assert.equal($('homeDetails').hidden, true);
+  const secondIdx = state.selectedIndex;
+  await pad('down');
+  assert.equal(state.gameHub.open, true);
+  await pad('cancel');
+  assert.equal(state.gameHub.open, false);
+  assert.equal(state.selectedIndex, secondIdx, 'retour sur le même jeu de la rangée');
 
-  await pad('down', 'cancel');
-  assert.equal(state.zone, 'cards', 'rond remonte aux jeux');
+  await pad('rt');
+  const otherRow = state.homeRowId;
+  assert.ok(otherRow && otherRow !== 'main', 'changé de rangée sur l’accueil');
+  const savedIdx = state.selectedIndex;
+  $('detailsPeek').click();
+  assert.equal(state.gameHub.open, true);
+  document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(state.gameHub.open, false);
+  assert.equal(state.homeRowId, otherRow);
+  assert.equal(state.selectedIndex, savedIdx);
+
+  await pad('lt');
   delete state.gameMeta['steam:1'];
 });
 
@@ -883,6 +915,262 @@ test('Bluetooth dans le Centre de contrôle et réglage Discord Rich Presence', 
     .flatMap((c) => c.rows)
     .find((r) => r.label === 'Discord Rich Presence');
   assert.ok(rpcRow && rpcRow.toggle === true);
+});
+
+test('Bibliothèque 100 % manette : tiroir Filtres, saut A–Z sur LT/RT, Undo et labels dynamiques', async () => {
+  const { openFilterDrawer, showScreen } = await import('../src/js/home.js');
+  const { padLabels } = await import('../src/js/controller-help.js');
+  const { showToast } = await import('../src/js/feedback.js');
+
+  // Noms de boutons dynamiques selon la manette
+  state.globalProfile.button_style = 'playstation';
+  assert.equal(padLabels().guide, 'bouton PS');
+  assert.equal(padLabels().create, 'Create');
+  state.globalProfile.button_style = 'xbox';
+  assert.equal(padLabels().guide, 'bouton Xbox');
+  assert.equal(padLabels().create, 'Affichage (View)');
+  state.globalProfile.button_style = 'auto';
+
+  // Tiroir Filtres pilotable à la manette
+  showScreen('library');
+  openFilterDrawer();
+  assert.equal(state.filterDrawer.open, true);
+  assert.match($('libraryFilterDrawer').textContent, /Filtres, tri et sélection/);
+  await pad('down', 'right');
+  assert.ok(state.libraryFilters.status, 'le statut a été modifié au D-pad');
+  await pad('cancel');
+  assert.equal(state.filterDrawer.open, false);
+
+  // Réinitialiser les filtres et tester le saut alphabétique LT/RT avec grande lettre HUD
+  state.libraryFilters = { status: '', collection: '', genre: '', duration: '', unplayed: false };
+  state.librarySort = 'name';
+  const savedGames = state.games;
+  state.games = [
+    { ...savedGames[0], id: 'steam:a', title: 'Apex Legends' },
+    { ...savedGames[0], id: 'steam:z', title: 'Zelda Echoes' }
+  ];
+  showScreen('library');
+  await pad('rt');
+  assert.equal($('azHud').textContent, 'Z');
+  assert.ok($('azHud').classList.contains('visible'));
+  await pad('lt');
+  assert.equal($('azHud').textContent, 'A');
+  state.games = savedGames;
+  showScreen('home');
+
+  // Annuler (Undo) directement à la manette pendant que le toast Undo est actif
+  let undone = false;
+  showToast('Jeu masqué.', false, { actionLabel: 'Annuler', onAction: () => { undone = true; } });
+  await pad('create');
+  assert.equal(undone, true, 'Create déclenche Annuler quand un toast Undo est actif');
+  assert.equal(state.gameHub.open, false);
+});
+
+test('Hub jeu : navigation 2D entre rangées et colonnes + détection conflits manette', async () => {
+  state.clips = [
+    { id: 'c1', game: state.games[0].title, kind: 'video', path: 'vesper-clip://c1', thumb: '', duration_ms: 15000, size: 512, created: 1734301200 },
+    { id: 'c2', game: state.games[0].title, kind: 'video', path: 'vesper-clip://c2', thumb: '', duration_ms: 15000, size: 512, created: 1734301201 }
+  ];
+  await pad('create');
+  assert.equal(state.gameHub.open, true);
+  // Ligne 0 : Jouer -> Bas va sur la ligne 1 (Profil Télé KPI) -> Bas va sur la ligne 2 (Note) -> Droite va sur le 1er clip
+  await pad('down');
+  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-hub-action'), 'options');
+  await pad('down');
+  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-hub-action'), 'edit-note');
+  await pad('right');
+  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-clip-id'), 'c1');
+  await pad('right');
+  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-clip-id'), 'c2');
+  await pad('cancel');
+  assert.equal(state.gameHub.open, false);
+
+  // Vérification des conflits manette dans Réglages
+  replies.pad_conflicts = [{ id: 'ds4windows', app_name: 'DS4Windows', detail: 'Double entrée', advice: 'Fermez DS4Windows.' }];
+  const { checkPadConflicts } = await import('../src/js/controller-help.js');
+  const found = await checkPadConflicts(false);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].app_name, 'DS4Windows');
+  const { getGlobalSettings } = await import('../src/js/settings-global.js');
+  const conflictRow = getGlobalSettings()
+    .flatMap((c) => c.rows)
+    .find((r) => r.label.includes('Conflits manette'));
+  assert.ok(conflictRow && conflictRow.text.includes('DS4Windows'));
+  state.padConflicts = [];
+});
+
+test('Fiche : déplacement 2D entre colonnes et rangées (Note, Durée, Clips, Succès)', async () => {
+  state.clips = [
+    { id: 'c1', game: state.games[0].title, kind: 'video', path: 'vesper-clip://c1', thumb: '', duration_ms: 15000, size: 512, created: 1734301200 },
+    { id: 'c2', game: state.games[0].title, kind: 'video', path: 'vesper-clip://c2', thumb: '', duration_ms: 15000, size: 512, created: 1734301201 }
+  ];
+  await pad('down');
+  assert.equal(state.gameHub.open, true);
+  const cur = () => document.querySelector('#gameHub .focused-row');
+  // Jouer -> Bas (Profil Télé) -> Bas (Note) -> Bas (Durée Histoire)
+  await pad('down', 'down', 'down');
+  assert.equal(cur()?.getAttribute('data-hub-action'), 'edit-duration');
+  assert.equal(cur()?.getAttribute('data-duration-kind'), 'main');
+  // Haut revient sur Note, Droite passe dans la colonne droite (c1), Gauche revient sur Note
+  await pad('up');
+  assert.equal(cur()?.getAttribute('data-hub-action'), 'edit-note');
+  await pad('right');
+  assert.equal(cur()?.getAttribute('data-clip-id'), 'c1');
+  await pad('left');
+  assert.equal(cur()?.getAttribute('data-hub-action'), 'edit-note');
+  // Descendre jusqu'aux boutons HowLongToBeat / IGDB côte à côte, puis Droite / Gauche
+  await pad('down', 'down', 'down', 'down');
+  assert.equal(cur()?.getAttribute('data-hub-action'), 'hltb');
+  await pad('right');
+  assert.equal(cur()?.getAttribute('data-hub-action'), 'igdb-settings');
+  await pad('left');
+  assert.equal(cur()?.getAttribute('data-hub-action'), 'hltb');
+  await pad('cancel');
+  assert.equal(state.gameHub.open, false);
+});
+
+test('Bibliothèque allégée : un seul champ recherche, un seul Filtres, puces retirables et index A–Z', async () => {
+  const { renderStage, showScreen } = await import('../src/js/home.js');
+  // Sur l'accueil, le bouton Rechercher est visible
+  showScreen('home');
+  assert.equal($('btnSearch').hidden, false);
+
+  // En Bibliothèque, pas de doublon Rechercher ni de <select> en ligne, et barre outils cachée sans filtre
+  showScreen('library');
+  assert.equal($('btnSearch').hidden, true);
+  assert.equal($('btnSort'), null);
+  assert.equal($('btnFilters').hidden, false);
+  assert.equal(document.querySelectorAll('#libraryTools select').length, 0);
+  assert.equal($('libraryTools').hidden, true);
+
+  // Activer deux filtres : les puces apparaissent et se retirent au clic sans ouvrir le tiroir
+  state.libraryFilters.status = 'backlog';
+  state.libraryFilters.unplayed = true;
+  renderStage();
+  assert.equal($('libraryTools').hidden, false);
+  const statusChip = document.querySelector('#libraryTools [data-remove-filter="status"]');
+  const unplayedChip = document.querySelector('#libraryTools [data-remove-filter="unplayed"]');
+  assert.ok(statusChip, 'puce Statut affichée');
+  assert.ok(unplayedChip, 'puce Jamais joué affichée');
+
+  statusChip.click();
+  assert.equal(state.libraryFilters.status, '');
+  assert.equal(state.libraryFilters.unplayed, true);
+  assert.equal(document.querySelector('#libraryTools [data-remove-filter="status"]'), null);
+  assert.equal($('libraryTools').hidden, false);
+
+  document.querySelector('#libraryTools [data-remove-filter="unplayed"]').click();
+  assert.equal(state.libraryFilters.unplayed, false);
+  assert.equal($('libraryTools').hidden, true, 'barre masquée quand plus aucun filtre n’est actif');
+
+  // Index A–Z affiché uniquement quand le tri est A–Z
+  state.librarySort = 'recent';
+  renderStage();
+  assert.equal($('libraryAzBar').hidden, true);
+  state.librarySort = 'name';
+  const savedGames = state.games;
+  state.games = [
+    { ...savedGames[0], id: 'steam:a', title: 'Apex' },
+    { ...savedGames[0], id: 'steam:b', title: 'Balatro' }
+  ];
+  renderStage();
+  assert.equal($('libraryAzBar').hidden, false);
+  state.games = savedGames;
+  state.librarySort = 'recent';
+  showScreen('home');
+});
+
+test('aides de boutons : bascule en direct entre manette et clavier/souris + visionneuse de clips', async () => {
+  const { openViewer, closeViewer } = await import('../src/js/clips.js');
+  const { padLabels } = await import('../src/js/controller-help.js');
+
+  // 1) Manette PlayStation active
+  await pad('right');
+  assert.equal(state.usingPad, true);
+  assert.equal(padLabels().guide, 'bouton PS');
+  assert.ok(document.querySelector('#btnPlay .pad-glyph svg'), 'glyphe manette dans Jouer');
+  assert.ok(!document.querySelector('#tvHeader .screen-tabs .bumper-hint').classList.contains('pad-hint-empty'));
+
+  // 2) Frappe clavier : bascule immédiate sur les touches réelles
+  document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true, cancelable: true }));
+  assert.equal(state.usingPad, false);
+  assert.equal(document.querySelector('#btnPlay .pad-glyph')?.textContent, 'Entrée');
+  assert.equal(document.querySelector('#btnGameFavorite .pad-glyph')?.textContent, 'F');
+  assert.equal(document.querySelector('#btnGameHub .pad-glyph')?.textContent, 'I');
+  assert.equal(document.querySelector('#btnGameOptions .pad-glyph')?.textContent, 'Y');
+  assert.equal(document.querySelector('#rowName [data-pad-btn="lt"]')?.textContent, 'Page préc.');
+  assert.equal(document.querySelector('#rowName [data-pad-btn="rt"]')?.textContent, 'Page suiv.');
+  assert.ok(
+    document.querySelector('#tvHeader .screen-tabs [data-pad-btn="lb"]').classList.contains('pad-hint-empty'),
+    'aucune touche inventée pour LB/RB sur l’accueil'
+  );
+  assert.doesNotMatch(padLabels().guide, /bouton PS|bouton Xbox/i);
+  assert.doesNotMatch($('btnQuickMenu').title, /bouton PS|bouton Xbox/i);
+
+  // 3) Visionneuse de clips : touches réelles (Suppr, Q, E) et libellé conservé quand aucune touche (north)
+  state.clips = [
+    { id: 'v1', path: 'v1.png', kind: 'image', game: 'Jeu 1', created: 1, size: 1 },
+    { id: 'v2', path: 'v2.png', kind: 'image', game: 'Jeu 1', created: 2, size: 1 }
+  ];
+  openViewer('v1');
+  assert.equal(document.querySelector('#clipViewer [data-clip-action="lb"] .pad-glyph')?.textContent, 'Q');
+  assert.equal(document.querySelector('#clipViewer [data-clip-action="rb"] .pad-glyph')?.textContent, 'E');
+  assert.equal(document.querySelector('#clipViewer [data-clip-action="west"] .pad-glyph')?.textContent, 'Suppr');
+  assert.equal(document.querySelector('#clipViewer [data-clip-action="cancel"] .pad-glyph')?.textContent, 'Échap');
+  const folderBtn = document.querySelector('#clipViewer [data-clip-action="north"]');
+  assert.ok(folderBtn.querySelector('.pad-glyph').classList.contains('pad-hint-empty'), 'pas de touche inventée pour Ouvrir le dossier');
+  assert.match(folderBtn.textContent, /Ouvrir le dossier/, 'le bouton garde son libellé');
+
+  // 4) Un appui manette rebascule immédiatement sur les glyphes manette
+  dispatchControllerAction('right', 'xbox');
+  assert.equal(state.usingPad, true);
+  assert.ok(document.querySelector('#clipViewer [data-clip-action="west"] .pad-glyph svg'), 'retour aux glyphes manette');
+  assert.ok(!document.querySelector('#clipViewer [data-clip-action="north"] .pad-glyph').classList.contains('pad-hint-empty'));
+
+  // 5) Un mouvement souris rebascule sur les touches clavier
+  const move = new window.Event('mousemove');
+  Object.assign(move, { movementX: 4, movementY: 0 });
+  window.dispatchEvent(move);
+  assert.equal(state.usingPad, false);
+  assert.equal(document.querySelector('#clipViewer [data-clip-action="west"] .pad-glyph')?.textContent, 'Suppr');
+
+  closeViewer();
+});
+
+test('Fiche : une saisie en cours survit aux succès et durées qui arrivent en arrière-plan', async () => {
+  const { openGameHub, closeGameHub, renderGameHub } = await import('../src/js/game-hub.js');
+  const { refreshGlyphs } = await import('../src/js/feedback.js');
+  document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+  openGameHub('steam:1');
+  const press = (selector) => document.querySelector(`#gameHub ${selector}`).click();
+
+  press('[data-hub-action="edit-note"]');
+  const note = $('hubNoteInput');
+  note.value = 'Chapitre 4';
+  renderGameHub();
+  assert.equal($('hubNoteInput'), note, 'même champ : le clavier à l’écran y écrit encore');
+  assert.equal(note.value, 'Chapitre 4');
+  assert.equal(document.activeElement, note);
+  press('[data-hub-action="cancel-note"]');
+
+  // Passer d'une durée à l'autre ne reprend pas le texte de la première
+  press('[data-duration-kind="main"]');
+  $('hubDurationInput').value = '12';
+  press('[data-hub-action="edit-duration"][data-duration-kind="full"]');
+  assert.notEqual($('hubDurationInput').value, '12');
+  press('[data-hub-action="cancel-duration"]');
+
+  // Clips désactivés : on propose de les activer, pas un bouton qui ne ferait rien
+  const before = state.globalProfile.clips_enabled;
+  const clips = state.clips;
+  state.globalProfile.clips_enabled = false;
+  state.clips = [];
+  renderGameHub();
+  refreshGlyphs();
+  assert.match($('gameHub').textContent, /Activez les clips dans Réglages/);
+  state.globalProfile.clips_enabled = before;
+  state.clips = clips;
+  closeGameHub();
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

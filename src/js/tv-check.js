@@ -1,0 +1,86 @@
+/* « Garder cette image ? » : sans réponse, le Bureau revient tout seul (le compte à rebours est tenu par tv_check.rs) */
+import { invokeBackend } from './backend.js';
+import { refreshGlyphs, showToast } from './feedback.js';
+import { state } from './state.js';
+
+let ticking = null;
+
+const CHOICES = [
+  { label: 'Revenir au Bureau', run: refuse },
+  { label: 'Oui, garder cette image', run: keep }
+];
+
+/** seconds à 0 : la question ne se pose plus */
+export function applyTvCheck({ seconds }) {
+  clearInterval(ticking);
+  if (!seconds) {
+    state.tvCheck = null;
+    render();
+    return;
+  }
+  // Comme Windows : sur un écran noir, un appui au hasard ramène le Bureau
+  state.tvCheck = { end: Date.now() + seconds * 1000, focus: 0 };
+  ticking = setInterval(showSeconds, 250);
+  if (typeof ticking.unref === 'function') ticking.unref();
+  render();
+}
+
+function showSeconds() {
+  const left = document.getElementById('tvCheckSeconds');
+  if (left && state.tvCheck) left.textContent = Math.max(0, Math.ceil((state.tvCheck.end - Date.now()) / 1000));
+}
+
+async function answer(cmd) {
+  applyTvCheck({ seconds: 0 });
+  try {
+    await invokeBackend(cmd);
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+function keep() {
+  return answer('keep_tv_settings');
+}
+
+function refuse() {
+  return answer('restore_desktop_now');
+}
+
+export function tvCheckAction(action) {
+  const check = state.tvCheck;
+  if (action === 'cancel') refuse();
+  else if (action === 'confirm') CHOICES[check.focus].run();
+  else if (['left', 'right', 'up', 'down'].includes(action)) {
+    check.focus = action === 'left' || action === 'up' ? 0 : 1;
+    render();
+  }
+}
+
+function render() {
+  const el = document.getElementById('tvCheck');
+  const check = state.tvCheck;
+  el.classList.toggle('open', Boolean(check));
+  if (!check) {
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = `
+    <div class="setup-panel confirm-panel">
+      <div>
+        <h2 class="setup-title" id="tvCheckTitle">Voyez-vous bien cette image ?</h2>
+        <p class="setup-sub" id="tvCheckText">C’est la première fois que Vesper utilise ces réglages sur cette télé. Sans réponse, le Bureau revient dans <strong id="tvCheckSeconds" class="mono"></strong> s.</p>
+      </div>
+      <div class="tv-check-actions">
+        ${CHOICES.map(
+          ({ label }, i) =>
+            `<button type="button" class="btn-secondary ${i === check.focus ? 'focused-row' : ''}" data-tv-check="${i}">${label}</button>`
+        ).join('')}
+      </div>
+    </div>`;
+  el.querySelectorAll('[data-tv-check]').forEach((btn) => {
+    btn.onclick = () => CHOICES[Number(btn.getAttribute('data-tv-check'))].run();
+  });
+  showSeconds();
+  refreshGlyphs();
+}

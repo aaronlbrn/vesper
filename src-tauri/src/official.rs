@@ -4,6 +4,9 @@
 use crate::stores::DetectedGame;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 const STEAM_ASSETS: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const MS_CATALOG: &str = "https://displaycatalog.mp.microsoft.com/v7.0";
@@ -233,6 +236,72 @@ fn unescape_html(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// Picks the best playable HTTPS trailer URL from Steam `appdetails` JSON (`movies[]`).
+pub(crate) fn parse_steam_trailer_url(data: &Value) -> Option<String> {
+    let movies = data["movies"].as_array()?;
+    let pick_url = |movie: &Value| -> Option<String> {
+        let candidates = [
+            movie["mp4"]["max"].as_str(),
+            movie["mp4"]["480"].as_str(),
+            movie["webm"]["max"].as_str(),
+            movie["webm"]["480"].as_str(),
+        ];
+        candidates.into_iter().flatten().find_map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.starts_with("https://") {
+                Some(trimmed.to_string())
+            } else if let Some(rest) = trimmed.strip_prefix("http://") {
+                Some(format!("https://{rest}"))
+            } else {
+                None
+            }
+        })
+    };
+    movies
+        .iter()
+        .find(|m| m["highlight"].as_bool() == Some(true))
+        .and_then(pick_url)
+        .or_else(|| movies.iter().find_map(pick_url))
+}
+
+static TRAILER_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+
+/// Lazily resolves and caches the official Steam trailer video URL for a game (no API key).
+pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
+    if crate::emulation::is_emulated(&game.store_id) {
+        return None;
+    }
+    let cache = TRAILER_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.get(&game.id) {
+            return cached.clone();
+        }
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(6)))
+        .build()
+        .into();
+    let appid = match game.id.strip_prefix("steam:") {
+        Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Some(id.to_string()),
+        _ => crate::covers::lookup_steam_appid_by_title(&agent, &game.title)
+            .ok()
+            .flatten()
+            .map(|id| id.to_string()),
+    };
+    let url = appid.and_then(|id| {
+        let page = get_json(
+            &agent,
+            &format!("https://store.steampowered.com/api/appdetails?appids={id}&filters=movies&l=french&cc=FR"),
+        )
+        .ok()?;
+        parse_steam_trailer_url(&page[&id]["data"])
+    });
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(game.id.clone(), url.clone());
+    }
+    url
+}
+
 /* ---------- Microsoft Store ---------- */
 
 fn from_microsoft(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
@@ -437,5 +506,26 @@ mod tests {
         assert!(short.chars().count() <= MAX_DESCRIPTION_CHARS + 1);
         assert_eq!(shorten("  \n "), None);
         assert_eq!(year_in("9998-12-31T00:00:00Z"), None);
+    }
+
+    #[test]
+    fn parses_steam_trailer_preferring_highlight_and_https() {
+        let data = json!({
+            "movies": [
+                {
+                    "highlight": false,
+                    "mp4": { "480": "http://video.akamai.steamstatic.com/a_480.mp4" }
+                },
+                {
+                    "highlight": true,
+                    "mp4": { "max": "http://video.akamai.steamstatic.com/b_max.mp4" }
+                }
+            ]
+        });
+        assert_eq!(
+            parse_steam_trailer_url(&data).as_deref(),
+            Some("https://video.akamai.steamstatic.com/b_max.mp4")
+        );
+        assert_eq!(parse_steam_trailer_url(&Value::Null), None);
     }
 }

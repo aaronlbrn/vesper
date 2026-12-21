@@ -79,6 +79,7 @@ pub(crate) async fn save_emulation(
 #[tauri::command]
 pub(crate) async fn pick_emulator(app: AppHandle) -> Result<Option<emulation::FoundEmulator>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app
             .dialog()
             .file()

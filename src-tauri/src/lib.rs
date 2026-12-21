@@ -37,6 +37,7 @@ pub mod stores;
 pub mod switcher;
 pub mod tray;
 pub mod desk_watch;
+pub mod tv_check;
 pub mod tv_watch;
 pub mod updates;
 pub mod volume;
@@ -362,6 +363,7 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
 
     let status = current_tv_status(&state, notes);
     let _ = app.emit("vesper://tv-state", status.clone());
+    tv_check::begin(app, &profile, None);
     Ok(status)
 }
 
@@ -407,6 +409,7 @@ pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, St
     state.tv_mode_active.store(true, Ordering::SeqCst);
     state.stream_mode_active.store(true, Ordering::SeqCst);
     position_window_on_tv(app, &stream_profile);
+    tv_check::cancel(app);
     logs::info(format!("Mode Streaming actif : {}", notes.join(" ; ")));
 
     let status = current_tv_status(&state, notes);
@@ -480,6 +483,7 @@ pub fn restore_desktop_internal(
 
     state.tv_mode_active.store(false, Ordering::SeqCst);
     state.stream_mode_active.store(false, Ordering::SeqCst);
+    tv_check::cancel(app);
 
     if let Some(win) = app.get_webview_window("tv") {
         let _ = win.set_fullscreen(false);
@@ -544,6 +548,7 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<String>) -> Resu
             }
             let status = current_tv_status(&state, notes);
             let _ = app.emit("vesper://tv-state", status.clone());
+            tv_check::begin(app, &global_profile, None);
             Ok(status)
         }
         Err(err) => {
@@ -1038,6 +1043,7 @@ pub fn run() {
                 }
                 let _ = audio_app.emit("vesper://tv-audio", late);
             });
+            overlay::prewarm(app.handle().clone());
             overlay::start_monitors(app.handle().clone());
             tv_watch::start(app.handle().clone());
             desk_watch::start(app.handle().clone());
@@ -1107,6 +1113,8 @@ pub fn run() {
             commands::game::show_launcher,
             commands::game::close_game,
             commands::game::pad_battery,
+            commands::game::pad_conflicts,
+            commands::game::game_trailer,
             commands::game::pad_haptic,
             commands::game::set_pointer,
             commands::clips::clips_status,
@@ -1167,6 +1175,7 @@ pub fn run() {
             commands::system::test_overlay_notification,
             commands::tv::save_game_tv_override,
             commands::tv::activate_tv_mode,
+            commands::tv::keep_tv_settings,
             commands::tv::activate_stream_mode,
             commands::tv::stream_sunshine_commands,
             commands::tv::restore_desktop_now,

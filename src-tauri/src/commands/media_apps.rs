@@ -86,10 +86,26 @@ pub async fn launch_media_app(
         );
     }
 
+    if launched.needs_media_remote {
+        if let Err(err) = crate::pointer::set_media_remote(&app, true) {
+            logs::error(format!("Télécommande média : {err}"));
+        } else if crate::gamepad::poll_all_controllers().connected {
+            crate::overlay::notify(
+                &app,
+                crate::overlay::OverlayNotification::new(
+                    "pad",
+                    format!("Télécommande média active — {}", launched.name),
+                )
+                .body("Stick G : curseur · Valider : clic · Carré/X : pause · Triangle/Y : plein écran · Retour : page préc.")
+                .duration_ms(7500),
+            );
+        }
+    }
+
     discord_rpc::set_media(&launched.name);
     logs::info(format!(
-        "Multimédia : {} lancé (PID {})",
-        launched.name, launched.pid
+        "Multimédia : {} lancé (PID {}, télécommande={})",
+        launched.name, launched.pid, launched.needs_media_remote
     ));
     Ok(launched.name)
 }

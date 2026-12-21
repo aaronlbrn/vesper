@@ -2,7 +2,7 @@
 import { applyBootstrap } from './app.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
-import { padHintsHtml } from './controller-help.js';
+import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { applyEmulation } from './emulation.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb } from './format.js';
@@ -20,17 +20,26 @@ export function switchStoreFilter(delta) {
 }
 
 export async function rescanAllStores() {
-  if (state.busyMessage) return;
+  if (state.busyMessage || state.loading === 'loading') return;
   if (!hasTauri) {
     showToast('Aperçu navigateur : détection active dans l’application Windows');
     return;
   }
   try {
     showToast('Analyse de toutes vos boutiques…');
+    // Sans jeu à montrer, l'écran dit qu'il cherche
+    if (!state.games.length) {
+      state.loading = 'loading';
+      renderStage();
+    }
     const payload = await invokeBackend('rescan_library');
+    state.loading = 'ready';
     applyBootstrap(payload);
-    showToast(`${getVisibleGames().length} jeux installés détectés.`);
+    const count = getVisibleGames().length;
+    showToast(count ? `${count} jeu${count > 1 ? 'x' : ''} installé${count > 1 ? 's' : ''} détecté${count > 1 ? 's' : ''}.` : 'Toujours aucun jeu trouvé.');
   } catch (err) {
+    state.loading = 'ready';
+    renderStage();
     showToast(String(err), true);
   }
 }
@@ -269,6 +278,35 @@ export function applyLibraryModalFocus() {
   if (target && typeof target.scrollIntoView === 'function') {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+  }
+}
+
+const MODAL_TABS = ['form', 'folders', 'hidden'];
+
+// Manette et clavier
+export function libraryModalAction(action) {
+  const lm = state.libraryModal;
+  if (action === 'cancel') {
+    closeLibraryModal();
+  } else if (action === 'lb' || action === 'rb') {
+    if (lm.tab === 'form') syncLibraryFormFromDom();
+    const delta = action === 'rb' ? 1 : -1;
+    lm.tab = MODAL_TABS[(MODAL_TABS.indexOf(lm.tab) + delta + MODAL_TABS.length) % MODAL_TABS.length];
+    if (lm.tab !== 'form') leaveManualEdit();
+    lm.focusIndex = 0;
+    renderLibraryModal();
+  } else if (['up', 'down', 'left', 'right'].includes(action)) {
+    const count = getLibraryModalActionElements().length;
+    if (!count) return;
+    const delta = action === 'down' || action === 'right' ? 1 : -1;
+    lm.focusIndex = (lm.focusIndex + delta + count) % count;
+    applyLibraryModalFocus();
+  } else if (action === 'confirm') {
+    const target = getLibraryModalActionElements()[lm.focusIndex];
+    if (!target || target.disabled) return;
+    if (target.tagName !== 'INPUT') target.click();
+    else if (state.usingPad) openKeyboardFor(target);
+    else target.focus();
   }
 }
 

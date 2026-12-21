@@ -460,6 +460,9 @@ pub struct PersistedState {
     /// What the last search found, offered in the settings
     #[serde(default)]
     pub emulation_found: crate::emulation::Found,
+    /// Picture settings the user has seen working on the TV, see tv_check.rs
+    #[serde(default)]
+    pub confirmed_tv_settings: Vec<String>,
 }
 
 impl PersistedState {

@@ -1,5 +1,6 @@
 /* Messages, sons, vibrations, horloge et icônes de la manette */
 import { invokeBackend } from './backend.js';
+import { padLabels } from './controller-help.js';
 import { renderHeader } from './header.js';
 import { inferKindFromMessage, pushNotification } from './notifications.js';
 import { hasTauri, state } from './state.js';
@@ -41,12 +42,16 @@ export function showToast(msg, isError, extra) {
   if (state.toastTimer && typeof state.toastTimer.unref === 'function') state.toastTimer.unref();
 
   if (extra && typeof extra.onAction === 'function') {
+    const undoDuration = Math.max(shown, 6500);
     state.pendingUndo = {
       run: () => {
+        const cur = state.pendingUndo;
         state.pendingUndo = null;
+        if (cur && cur.card && cur.card.isConnected) cur.card.remove();
         return extra.onAction();
       },
-      expires: Date.now() + shown
+      expires: Date.now() + undoDuration,
+      card: null
     };
   }
   const stack = document.getElementById('notifStack');
@@ -61,15 +66,20 @@ export function showToast(msg, isError, extra) {
         body = text.slice(sep + 3);
       }
     }
-    pushNotification(stack, {
+    const card = pushNotification(stack, {
       kind,
       title,
       body: body || null,
       thumb: (extra && extra.thumb) || null,
       actionLabel: extra && extra.actionLabel,
+      actionGlyph: extra && extra.onAction ? 'view' : null,
       onAction: extra && extra.onAction,
       duration_ms: extra && extra.onAction ? Math.max(shown, 6500) : shown
     });
+    if (extra && typeof extra.onAction === 'function' && state.pendingUndo) {
+      state.pendingUndo.card = card;
+      refreshGlyphs();
+    }
   }
 }
 
@@ -94,9 +104,12 @@ function focusSignature() {
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
     [library.open, library.tab, library.focusIndex],
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
-    [state.zone === 'details' && state.homeFocus, state.year && state.year.index, state.who],
+    [state.year && state.year.index, state.who],
     [state.gameHub.open, state.gameHub.focusIndex],
-    state.launching && state.launching.focus
+    [state.filterDrawer && state.filterDrawer.open, state.filterDrawer && state.filterDrawer.focusIndex],
+    state.launching && state.launching.focus,
+    state.tvCheck && state.tvCheck.focus,
+    state.emptyFocus
   ]);
 }
 
@@ -201,5 +214,27 @@ export function tellUnexpected(actions) {
 }
 
 export function refreshGlyphs() {
-  window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand);
+  window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand, state.usingPad);
+  const quickBtn = document.getElementById('btnQuickMenu');
+  if (quickBtn) {
+    quickBtn.title = state.usingPad
+      ? `Ouvrir le Centre de contrôle (${padLabels().guide})`
+      : 'Ouvrir le Centre de contrôle';
+  }
+  const clipHint = document.querySelector('#gameHub [data-device-clip-hint]');
+  if (clipHint) {
+    clipHint.textContent = state.usingPad
+      ? `Aucun clip ni capture pour ce jeu. En partie, maintenez ${padLabels().create} ou ouvrez le Centre de contrôle.`
+      : 'Aucun clip ni capture pour ce jeu. En partie, ouvrez le Centre de contrôle.';
+  }
+}
+
+export function setUsingPad(next) {
+  const value = Boolean(next);
+  if (state.usingPad === value) return;
+  state.usingPad = value;
+  refreshGlyphs();
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new window.Event('vesper-device'));
+  }
 }
