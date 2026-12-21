@@ -109,6 +109,12 @@ export function openViewer(id) {
   renderViewer();
 }
 
+export function openMediaViewer({ kind, src, title, gallery = [], index = 0 }) {
+  if (!src) return;
+  state.viewer = { external: true, kind, src, title: title || '', gallery, index };
+  renderViewer();
+}
+
 export function closeViewer() {
   if (!state.viewer) return;
   state.viewer = null;
@@ -119,11 +125,81 @@ export function closeViewer() {
 
 // Les clips de la même sorte, dans l'ordre de la liste
 function viewerClips() {
+  if (state.viewer && state.viewer.external) {
+    return { clip: null, list: [] };
+  }
   const clip = state.clips.find((c) => c.id === state.viewer.id);
   return { clip, list: clip ? state.clips.filter((c) => c.kind === clip.kind) : [] };
 }
 
+function renderExternalViewer() {
+  const v = state.viewer;
+  const el = document.getElementById('clipViewer');
+  const isVideo = v.kind === 'video';
+  const gallery = Array.isArray(v.gallery) ? v.gallery : [];
+  const at = v.index || 0;
+  el.innerHTML = `
+    ${
+      isVideo
+        ? `<video src="${escapeHtml(v.src)}" autoplay controls playsinline></video>`
+        : `<img src="${escapeHtml(v.src)}" alt="${escapeHtml(v.title)}" />`
+    }
+    <div class="clip-bar">
+      <div class="clip-title"><strong>${escapeHtml(v.title)}</strong><span>${
+        isVideo ? 'Bande-annonce' : gallery.length > 1 ? `Capture ${at + 1} / ${gallery.length}` : 'Capture officielle'
+      }</span></div>
+      ${isVideo ? '<div class="clip-progress"><span class="set-bar"><span></span></span><span class="clip-time"></span></div>' : ''}
+      <div class="clip-actions">
+        ${[
+          ...(isVideo ? [['confirm', 'Lecture, pause']] : []),
+          ...(gallery.length > 1 ? [['lb', 'Précédent', at <= 0], ['rb', 'Suivant', at >= gallery.length - 1]] : []),
+          ['cancel', 'Retour']
+        ]
+          .map(
+            ([action, label, off]) =>
+              `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${off ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${label}</button>`
+          )
+          .join('')}
+      </div>
+    </div>`;
+  el.querySelectorAll('[data-clip-action]').forEach((btn) => {
+    btn.onclick = () => viewerAction(btn.getAttribute('data-clip-action'));
+  });
+  el.onmousemove = showClipBar;
+  el.classList.add('open');
+  const video = el.querySelector('video');
+  if (video) {
+    const total = () => (Number.isFinite(video.duration) ? video.duration : 0);
+    const show = () => {
+      const span = el.querySelector('.set-bar span');
+      const time = el.querySelector('.clip-time');
+      if (span) span.style.width = `${total() ? (video.currentTime * 100) / total() : 0}%`;
+      if (time) time.textContent = `${formatClipLength(video.currentTime)} / ${formatClipLength(total())}`;
+    };
+    video.ontimeupdate = show;
+    video.onloadedmetadata = show;
+    video.onerror = () => showToast('Impossible de lire la bande-annonce.', true);
+    const bar = () => el.classList.toggle('playing', !video.paused);
+    video.onplay = bar;
+    video.onpause = bar;
+    video.onclick = () => viewerAction('confirm');
+    const prog = el.querySelector('.clip-progress .set-bar');
+    if (prog) {
+      prog.onclick = (e) => {
+        const { left, width } = e.currentTarget.getBoundingClientRect();
+        if (width && total()) video.currentTime = Math.max(0, Math.min(1, (e.clientX - left) / width)) * total();
+      };
+    }
+    show();
+  }
+  refreshGlyphs();
+}
+
 function renderViewer() {
+  if (state.viewer && state.viewer.external) {
+    renderExternalViewer();
+    return;
+  }
   const { clip, list } = viewerClips();
   if (!clip) {
     closeViewer();
@@ -197,6 +273,23 @@ function showClipBar() {
 }
 
 export function viewerAction(action) {
+  if (state.viewer && state.viewer.external) {
+    const v = state.viewer;
+    const video = document.querySelector('#clipViewer video');
+    if (action === 'cancel') closeViewer();
+    else if (action === 'confirm' && video) {
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    } else if ((action === 'left' || action === 'right') && video) {
+      video.currentTime = Math.max(0, video.currentTime + (action === 'right' ? 5 : -5));
+    } else if (['lb', 'rb', 'lt', 'rt', 'left', 'right'].includes(action) && v.gallery && v.gallery.length > 1) {
+      const nextIdx = (v.index || 0) + (['rb', 'rt', 'right'].includes(action) ? 1 : -1);
+      if (nextIdx >= 0 && nextIdx < v.gallery.length) {
+        openMediaViewer({ ...v, src: v.gallery[nextIdx], index: nextIdx });
+      }
+    }
+    return;
+  }
   const { clip, list } = viewerClips();
   const video = document.querySelector('#clipViewer video');
   if (action === 'cancel') closeViewer();

@@ -1,5 +1,6 @@
 /* Thèmes : couleurs, fond de l'accueil et timbre des sons */
 import { checkAmbience } from './ambience.js';
+import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
 import { prefs, setPref } from './prefs.js';
 import { saveProfile, state } from './state.js';
 
@@ -52,6 +53,8 @@ export function applyTheme() {
   }
   root.dataset.backdrop = prefs.backdrop;
   root.dataset.density = prefs.density || 'standard';
+  if (prefs.ambilight === false) clearGameAmbilight();
+  else syncThemeLightbar();
   if (prefs.sounds !== 'none') {
     window.VesperSounds.pack = prefs.sounds === 'auto' ? theme.sounds : prefs.sounds;
   }
@@ -82,10 +85,29 @@ export function getThemeRows() {
       }
     },
     choice('backdrop', { label: 'Fond de l’accueil', options: BACKDROPS }),
+    choice('ambilight', {
+      label: 'Couleur d’accent adaptée au jeu',
+      hint: 'Teinte subtilement le halo et la barre lumineuse DualSense selon la jaquette',
+      toggle: true
+    }),
+    choice('poster_badges', {
+      label: 'Badges discrets sur les jaquettes',
+      hint: 'Affiche le statut (En cours, 100 % doré) et le temps restant estimé',
+      toggle: true
+    }),
     choice('video_preview', {
       label: 'Aperçu vidéo sur l’accueil',
-      hint: 'Lance un aperçu muet (votre clip ou la bande-annonce officielle) après 1,5 s sur un jeu',
+      hint: 'Lance un aperçu (votre clip ou la bande-annonce officielle) après 1,5 s sur un jeu',
       toggle: true
+    }),
+    choice('game_audio', {
+      label: 'Ambiance sonore par jeu',
+      hint: 'Baisse doucement la musique de l’accueil pendant l’aperçu ou joue un thème local (theme.mp3/.ogg)',
+      options: [
+        { value: 'off', label: 'Désactivée (aperçu muet)' },
+        { value: 'preview', label: 'Son de l’aperçu vidéo (fondu doux)' },
+        { value: 'theme', label: 'Thème musical du jeu (ou aperçu)' }
+      ]
     }),
     choice('density', {
       label: 'Taille d’interface',

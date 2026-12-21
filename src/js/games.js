@@ -34,9 +34,11 @@ export function getHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
   const recent = games.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
   const others = games.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
+  const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
   const raw = [
     { id: 'main', label: 'Récents et jeux PC', games: [...recent, ...others] },
     { id: 'favorites', label: 'Favoris', games: games.filter((g) => isFavorite(g.id)) },
+    ...(localCoop.length ? [{ id: 'local_coop', label: 'Soirée Canapé', games: localCoop }] : []),
     ...state.collections.map((c) => ({ id: c.id, label: c.name, games: games.filter((g) => c.game_ids.includes(g.id)) }))
   ];
   const consoles = new Map();
@@ -62,11 +64,11 @@ export function homeRowIndex(rows) {
 
 export function hasActiveLibraryFilters() {
   const f = state.libraryFilters || {};
-  return Boolean(f.status || f.collection || f.genre || f.duration || f.unplayed);
+  return Boolean(f.status || f.collection || f.genre || f.duration || f.controller || f.unplayed);
 }
 
 export function clearLibraryFilters() {
-  state.libraryFilters = { status: '', collection: '', genre: '', duration: '', unplayed: false };
+  state.libraryFilters = { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false };
   state.selectedIndex = 0;
   renderStage();
 }
@@ -95,11 +97,18 @@ function matchesLibraryFilters(game) {
   }
   if (f.duration) {
     const dur = durationsOf(game);
-    const hours = dur && dur.main ? dur.main / 3600 : 0;
+    const secs = dur ? dur.main || dur.extra || dur.full : 0;
+    const hours = secs ? secs / 3600 : 0;
     if (!hours) return false;
     if (f.duration === 'short' && hours >= 5) return false;
     if (f.duration === 'medium' && (hours < 5 || hours > 20)) return false;
     if (f.duration === 'long' && hours <= 20) return false;
+  }
+  if (f.controller) {
+    const sup = (game.details && game.details.controller_support) || '';
+    if (f.controller === 'full' && sup !== 'full') return false;
+    if (f.controller === 'any' && sup !== 'full' && sup !== 'partial') return false;
+    if (f.controller === 'coop' && !(game.details && game.details.local_coop)) return false;
   }
   if (f.unplayed && (playedSeconds(game.id) > 0 || lastPlayed(game) > 0)) return false;
   return true;

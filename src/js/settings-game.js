@@ -12,6 +12,7 @@ import { getGameCollectionSettings } from './collections.js';
 import { showToast } from './feedback.js';
 import { formatRes } from './format.js';
 import { openGameHub } from './game-hub.js';
+import { invalidateGameThemeCache } from './home.js';
 import { isEmulated, isFavorite } from './games.js';
 import {
   applyLibrarySettingsUpdate,
@@ -133,6 +134,11 @@ export function getGameSettings(game) {
       run: () => pickLocalArtwork(game, 'logo')
     },
     {
+      label: 'Importer un thème musical local',
+      hint: 'MP3, OGG ou WAV joué doucement à la sélection sur l’accueil',
+      run: () => pickGameThemeAudio(game)
+    },
+    {
       label: 'Revenir aux images automatiques',
       hint: 'Images officielles, mises à jour avec les événements du jeu',
       run: () => resetArtwork(game)
@@ -247,6 +253,18 @@ async function pickLocalArtwork(game, kind) {
       if (ev.logo_data_url) game.logo_data_url = ev.logo_data_url;
       showToast(`Image locale appliquée à ${game.title}.`);
       if (state.settings.mode) renderSettings();
+    }
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+async function pickGameThemeAudio(game) {
+  try {
+    const url = await invokeBackend('pick_game_theme_audio', { gameId: game.id });
+    if (url) {
+      invalidateGameThemeCache(game.id);
+      showToast(`Thème musical appliqué à ${game.title}.`);
     }
   } catch (err) {
     showToast(String(err), true);

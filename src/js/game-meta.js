@@ -9,7 +9,7 @@ const IMPORTED_KEY = `${GAME_HUB_META_KEY}.imported`;
 const localKey = (id) => (id === OWNER ? GAME_HUB_META_KEY : `${GAME_HUB_META_KEY}.${id}`);
 
 function cleanEntry(raw) {
-  const { status, note, times } = raw && typeof raw === 'object' ? raw : {};
+  const { status, note, times, rating, completed_at: completedAt } = raw && typeof raw === 'object' ? raw : {};
   const entry = {};
   if (status && GAME_STATUSES.some((s) => s.id === status)) entry.status = status;
   if (typeof note === 'string' && note.trim()) entry.note = note.trim().slice(0, 240);
@@ -19,6 +19,14 @@ function cleanEntry(raw) {
     if (seconds > 0) own[kind] = seconds;
   }
   if (Object.keys(own).length) entry.times = own;
+  if (rating != null && rating !== '') {
+    const num = Number(rating);
+    if (Number.isFinite(num) && num >= 1 && num <= 5) {
+      entry.rating = Math.min(5, Math.max(1, Math.round(num)));
+    }
+  }
+  const doneAt = Math.round(Number(completedAt));
+  if (Number.isFinite(doneAt) && doneAt > 0) entry.completed_at = doneAt;
   return entry;
 }
 
@@ -77,9 +85,18 @@ export async function importLocalGameMeta(settings) {
   }
 }
 
-/** Change le statut, la note ou les durées d'un jeu, et l'enregistre */
+/** Change le statut, la note, les étoiles ou les durées d'un jeu, et l'enregistre */
 export async function saveGameMeta(gameId, changes) {
-  const entry = cleanEntry({ ...state.gameMeta[gameId], ...changes });
+  const prev = state.gameMeta[gameId] || {};
+  const next = { ...prev, ...changes };
+  if (changes && 'status' in changes) {
+    if (changes.status === 'completed' || changes.status === 'platinum') {
+      if (!next.completed_at) next.completed_at = Math.floor(Date.now() / 1000);
+    } else if (!('completed_at' in changes)) {
+      next.completed_at = 0;
+    }
+  }
+  const entry = cleanEntry(next);
   if (Object.keys(entry).length) state.gameMeta[gameId] = entry;
   else delete state.gameMeta[gameId];
   try {
@@ -88,4 +105,25 @@ export async function saveGameMeta(gameId, changes) {
   } catch (err) {
     showToast(`Rien n’a été enregistré : ${err}`, true);
   }
+}
+
+/** Note personnelle d'un jeu : 0 si non noté, sinon 1..5 */
+export function getGameRating(gameId) {
+  const r = Number(gameId && state.gameMeta[gameId] && state.gameMeta[gameId].rating);
+  return Number.isFinite(r) && r >= 1 && r <= 5 ? Math.round(r) : 0;
+}
+
+/** Enregistre une note personnelle (1..5), ou efface si hors borne / 0 */
+export function setGameRating(gameId, rating) {
+  if (!gameId) return;
+  const num = Number(rating);
+  const value = Number.isFinite(num) && num >= 1 && num <= 5 ? Math.round(num) : 0;
+  return saveGameMeta(gameId, { rating: value });
+}
+
+/** Représentation textuelle des étoiles (ex. '★★★★☆', ou '' si 0) */
+export function renderStarsText(rating) {
+  const r = Math.round(Number(rating));
+  if (!Number.isFinite(r) || r < 1 || r > 5) return '';
+  return '★'.repeat(r) + '☆'.repeat(5 - r);
 }

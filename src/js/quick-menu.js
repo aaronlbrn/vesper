@@ -14,7 +14,7 @@ import { renderStage, showScreen } from './home.js';
 import { closeLaunchScreen } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
 import { playedSeconds, playedThisWeek } from './play-time.js';
-import { achievementsOfGame } from './profile.js';
+import { achievementsOfGame, openAchievements } from './profile.js';
 import { keepOverGameUntil, setOverGame } from './over-game.js';
 import { closeSettings, openSettings } from './settings.js';
 import { getOutputItems, getSoundItems, loadSound } from './sound.js';
@@ -90,19 +90,6 @@ function getDockItems() {
       icon: PS_ICONS.home,
       run: () => showScreen('home')
     },
-    ...(resumeTitle
-      ? [
-          {
-            id: 'close-game',
-            label: 'Fermer le jeu',
-            sub: resumeTitle,
-            icon: PS_ICONS.close,
-            danger: true,
-            confirmLabel: 'Fermer',
-            run: () => confirmCloseGame(resumeTitle)
-          }
-        ]
-      : []),
     ...(noTvMode && !isTv
       ? []
       : [
@@ -267,34 +254,66 @@ function getActivityCards() {
     const game = findGameByTitle(resumeTitle);
     const played = game ? playedSeconds(game.id) : 0;
     const progress = game ? achievementsOfGame(game.id) : null;
+    const session = state.quickMenu.session;
+    const sessionElapsed =
+      session && session.start_unix
+        ? Math.max(session.elapsed_seconds || 0, Math.floor(Date.now() / 1000) - session.start_unix)
+        : 0;
+    const clockText =
+      (document.getElementById('clock') && document.getElementById('clock').textContent) ||
+      `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
     const meta = [
-      played >= 60 ? `${formatPlayed(played)} de jeu` : null,
+      played >= 60 ? `${formatPlayed(played)} au total` : null,
       progress ? `${progress.unlocked}/${progress.total} succès` : null
     ]
       .filter(Boolean)
       .join(' · ');
-    cards.push(
-      {
-        id: 'resume',
-        eyebrow: 'EN COURS',
-        title: resumeTitle,
-        sub: meta || 'Appuyez pour reprendre la partie',
-        art: (game && (game.hero_data_url || game.cover_data_url)) || null,
-        progress: progress && progress.total > 0 ? Math.round((progress.unlocked * 100) / progress.total) : null,
-        confirmLabel: 'Reprendre',
-        toGame: true,
-        run: resumeGame
-      },
-      {
-        id: 'close-game',
-        eyebrow: 'QUITTER',
-        title: 'Fermer le jeu',
-        sub: resumeTitle,
-        tone: 'danger',
-        confirmLabel: 'Fermer',
-        run: () => confirmCloseGame(resumeTitle)
-      }
-    );
+    cards.push({
+      id: 'resume',
+      eyebrow: 'EN COURS',
+      title: resumeTitle,
+      sub: meta || 'Appuyez pour reprendre la partie',
+      art: (game && (game.hero_data_url || game.cover_data_url)) || null,
+      progress: progress && progress.total > 0 ? Math.round((progress.unlocked * 100) / progress.total) : null,
+      confirmLabel: 'Reprendre',
+      toGame: true,
+      run: resumeGame
+    });
+    cards.push({
+      id: 'session',
+      eyebrow: `SESSION EN COURS · ${clockText}`,
+      title: sessionElapsed >= 60 ? `En jeu depuis ${formatPlayed(sessionElapsed)}` : 'Partie démarrée',
+      sub: `${resumeTitle} · Appuyez pour reprendre`,
+      confirmLabel: 'Reprendre',
+      toGame: true,
+      run: resumeGame
+    });
+    if (progress && progress.total > progress.unlocked) {
+      const nextList =
+        state.quickMenu.nextAchievements && state.quickMenu.nextAchievements.gameKey === progress.key
+          ? state.quickMenu.nextAchievements.list
+          : null;
+      const topNext =
+        nextList && nextList.length
+          ? nextList
+              .slice(0, 3)
+              .map((a) => (a.rarity ? `${a.title} (${Math.round(a.rarity)} %)` : a.title))
+              .join(' · ')
+          : `${progress.total - progress.unlocked} succès restants sur ${progress.total}`;
+      cards.push({
+        id: 'next-achievements',
+        eyebrow: `PROCHAINS SUCCÈS · ${progress.unlocked}/${progress.total}`,
+        title: nextList && nextList.length ? nextList[0].title : 'Succès à débloquer',
+        sub: nextList && nextList.length > 1 ? topNext : nextList && nextList.length ? nextList[0].description || topNext : topNext,
+        progress: Math.round((progress.unlocked * 100) / progress.total),
+        confirmLabel: 'Voir les succès',
+        run: () => {
+          document.body.classList.add('settings-open');
+          openAchievements(progress);
+          state.settings.back = null;
+        }
+      });
+    }
   }
 
   if (state.appUpdate && state.appUpdate.state === 'ready') {
@@ -612,6 +631,26 @@ export async function recoverDesktop() {
   }
 }
 
+let sessionTicker = null;
+
+function loadNextAchievementsFor(title, menu) {
+  const game = findGameByTitle(title);
+  const progress = game ? achievementsOfGame(game.id) : null;
+  if (!progress || progress.unlocked >= progress.total) return;
+  if (menu.nextAchievements && menu.nextAchievements.gameKey === progress.key) return;
+  invokeBackend('game_achievements', { key: progress.key })
+    .then((list) => {
+      if (state.quickMenu !== menu || !menu.open || !Array.isArray(list)) return;
+      const locked = list
+        .filter((a) => !a.unlocked && !a.hidden)
+        .sort((a, b) => (b.rarity || 0) - (a.rarity || 0))
+        .slice(0, 3);
+      menu.nextAchievements = { gameKey: progress.key, list: locked };
+      renderQuickMenu();
+    })
+    .catch(() => {});
+}
+
 export async function openQuickMenu(title = null) {
   state.quickMenu = {
     open: true,
@@ -623,12 +662,22 @@ export async function openQuickMenu(title = null) {
     resumeTitle: title,
     fromGame: false,
     fromDesktopOverlay: false,
-    volume: null
+    volume: null,
+    session: null,
+    nextAchievements: null
   };
   renderQuickMenu();
   document.getElementById('quickMenu').classList.add('open');
+  clearInterval(sessionTicker);
+  sessionTicker = setInterval(() => {
+    if (state.quickMenu.open && state.quickMenu.page === 'main' && state.quickMenu.session) {
+      renderQuickMenu();
+    }
+  }, 15000);
+  if (sessionTicker && typeof sessionTicker.unref === 'function') sessionTicker.unref();
   if (!hasTauri) return;
   const menu = state.quickMenu;
+  if (title) loadNextAchievementsFor(title, menu);
   refreshBattery().then(() => {
     if (state.quickMenu === menu && menu.open) renderQuickMenu();
   });
@@ -651,15 +700,19 @@ export async function openQuickMenu(title = null) {
   fill('get_volume', (volume) => {
     menu.volume = volume;
   });
+  fill('active_session_info', (session) => {
+    menu.session = session;
+  });
   fill('game_screen_rate', (hz) => {
     showToast(
       `Ce jeu a fait passer la télé à ${hz} Hz : vérifiez la fréquence dans ses réglages vidéo.`,
       true
     );
   });
-  fill('resumable_game', (title) => {
+  fill('resumable_game', (foundTitle) => {
     const prevDock = menu.page === 'main' && menu.zone === 'dock' && menu.dockIndex > 0 ? getDockItems()[menu.dockIndex] : null;
-    menu.resumeTitle = title;
+    menu.resumeTitle = foundTitle;
+    loadNextAchievementsFor(foundTitle, menu);
     if (prevDock) {
       const nextIdx = getDockItems().findIndex((d) => d.id === prevDock.id);
       if (nextIdx >= 0) {
@@ -672,6 +725,8 @@ export async function openQuickMenu(title = null) {
 
 export function closeQuickMenu() {
   state.quickMenu.open = false;
+  clearInterval(sessionTicker);
+  sessionTicker = null;
   document.getElementById('quickMenu').classList.remove('open');
   syncMusicProgressTicker();
 }
@@ -908,6 +963,7 @@ export function renderQuickMenu() {
   else if (isMain && qm.zone === 'dock' && cards.length) hints.push('<span>Haut pour les cartes</span>');
   else if (isMain && qm.zone === 'cards') hints.push('<span>Bas pour la barre</span>');
   document.getElementById('quickMenuHints').innerHTML = `${hints.join('')}${padHintsHtml([
+    ...(!isMain ? [['lb', 'Tiroir préc.'], ['rb', 'Tiroir suiv.']] : []),
     ['confirm', (current && current.confirmLabel) || 'Choisir'],
     ['cancel', !isMain ? 'Retour' : leadsToGame() ? 'Retour au jeu' : 'Fermer']
   ])}`;
@@ -944,6 +1000,7 @@ function updateQuickMenuMeta(dock, cards, activeList) {
   else if (isMain && qm.zone === 'cards') hints.push('<span>Bas pour la barre</span>');
   const hintsEl = document.getElementById('quickMenuHints');
   const hintsHtml = `${hints.join('')}${padHintsHtml([
+    ...(!isMain ? [['lb', 'Tiroir préc.'], ['rb', 'Tiroir suiv.']] : []),
     ['confirm', (current && current.confirmLabel) || 'Choisir'],
     ['cancel', !isMain ? 'Retour' : leadsToGame() ? 'Retour au jeu' : 'Fermer']
   ])}`;
@@ -1056,6 +1113,21 @@ export function quickMenuDirection(direction) {
   }
 }
 
+// L1 / R1 dans un tiroir : glisser directement au tiroir suivant ou précédent du dock
+export function quickMenuCyclePopover(delta) {
+  const qm = state.quickMenu;
+  if (!qm.open || qm.page === 'main') return false;
+  const dock = getDockItems();
+  const popovers = dock.filter((d) => d.pageId && d.keepOpen);
+  if (popovers.length < 2) return false;
+  const currentId = qm.page === 'output' ? 'sound' : qm.page;
+  const curIdx = popovers.findIndex((d) => d.pageId === currentId);
+  const next = popovers[((curIdx >= 0 ? curIdx : 0) + Math.sign(delta) + popovers.length) % popovers.length];
+  if (!next || next.pageId === currentId) return false;
+  showQuickPage(next.pageId);
+  return true;
+}
+
 export function quickMenuBack() {
   const { page } = state.quickMenu;
   if (page === 'main') dismissQuickMenu();
@@ -1095,22 +1167,61 @@ function dismissQuickMenu() {
   else if (resume) keepOverGameUntil(resumeGame());
 }
 
+let sliderDrag = null;
+
+function applySliderAtClientX(slider, idx, clientX) {
+  const item = getPopoverItems(state.quickMenu.page)[idx];
+  if (!item || (!item.setPercent && !item.adjust)) return;
+  state.quickMenu.index = idx;
+  const rect = slider.getBoundingClientRect();
+  if (item.setPercent && rect.width > 0) {
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const pct = Math.round(ratio * 100);
+    const fill = slider.querySelector('.quick-slider-track i');
+    if (fill) fill.style.width = `${pct}%`;
+    item.setPercent(pct);
+  } else if (item.adjust) {
+    const delta = clientX - rect.left < rect.width / 2 ? -1 : 1;
+    item.adjust(delta);
+  }
+}
+
+export function handleQuickMenuPointerDown(e) {
+  const slider = e.target.closest('[data-quick-slider]');
+  if (!slider) return;
+  const idx = Number(slider.getAttribute('data-quick-slider'));
+  e.preventDefault();
+  sliderDrag = { slider, idx, lastSent: 0 };
+  applySliderAtClientX(slider, idx, e.clientX);
+
+  const onMove = (ev) => {
+    if (!sliderDrag) return;
+    const now = Date.now();
+    if (now - sliderDrag.lastSent < 45) return;
+    sliderDrag.lastSent = now;
+    const liveSlider = document.querySelector(`#quickMenu [data-quick-slider="${sliderDrag.idx}"]`) || sliderDrag.slider;
+    applySliderAtClientX(liveSlider, sliderDrag.idx, ev.clientX);
+  };
+  const onUp = (ev) => {
+    if (sliderDrag) {
+      const liveSlider = document.querySelector(`#quickMenu [data-quick-slider="${sliderDrag.idx}"]`) || sliderDrag.slider;
+      applySliderAtClientX(liveSlider, sliderDrag.idx, ev.clientX);
+      sliderDrag = null;
+    }
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
 export function handleQuickMenuClick(e) {
   const slider = e.target.closest('[data-quick-slider]');
   if (slider) {
     const idx = Number(slider.getAttribute('data-quick-slider'));
-    const item = getPopoverItems(state.quickMenu.page)[idx];
-    if (item && (item.setPercent || item.adjust)) {
-      state.quickMenu.index = idx;
-      const rect = slider.getBoundingClientRect();
-      if (item.setPercent && rect.width > 0) {
-        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        item.setPercent(Math.round(ratio * 100));
-      } else if (item.adjust) {
-        const delta = e.clientX - rect.left < rect.width / 2 ? -1 : 1;
-        item.adjust(delta);
-      }
-    }
+    applySliderAtClientX(slider, idx, e.clientX);
     return;
   }
 

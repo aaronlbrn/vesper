@@ -1,6 +1,6 @@
 /* Hub complet d’un jeu et raccourci direct Favori */
 import { invokeBackend } from './backend.js';
-import { openClips, openViewer } from './clips.js';
+import { openClips, openMediaViewer, openViewer } from './clips.js';
 import { GAME_STATUSES, PEGI_LOGOS } from './constants.js';
 import { closeKeyboard, openKeyboardFor, padHintsHtml, padLabels } from './controller-help.js';
 import { effectivePresetForGame, findAudioName } from './displays.js';
@@ -8,6 +8,7 @@ import { DURATION_KINDS, durationsOf, igdbReady, saveOwnTime } from './durations
 import { refreshGlyphs, showToast } from './feedback.js';
 import {
   escapeHtml,
+  formatBytes,
   formatClipLength,
   formatHdr,
   formatHz,
@@ -17,7 +18,7 @@ import {
   formatUnlockDate,
   normalizeText
 } from './format.js';
-import { saveGameMeta } from './game-meta.js';
+import { getGameRating, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
@@ -108,6 +109,10 @@ function gameUpdateFor(game) {
   return state.updates.find((u) => u.game_id === game.id || normalizeText(u.title || '') === low) || null;
 }
 
+const hubDiskSizeCache = new Map();
+const hubMediaCache = new Map();
+let reachedTopAt = 0;
+
 export function openGameHub(gameId) {
   let id = gameId;
   if (!id) {
@@ -118,6 +123,7 @@ export function openGameHub(gameId) {
   const game = state.games.find((g) => g.id === id);
   if (!game) return;
 
+  reachedTopAt = 0;
   state.gameHub = { open: true, gameId: game.id, focusIndex: 0, editingNote: false, editingDuration: null };
   document.body.classList.add('hub-open');
   renderGameHub();
@@ -125,6 +131,24 @@ export function openGameHub(gameId) {
   loadGameExtras(() => {
     if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
   });
+  if (hasTauri) {
+    if (!hubDiskSizeCache.has(game.id) && game.install_dir) {
+      invokeBackend('game_disk_size', { gameId: game.id })
+        .then((bytes) => {
+          hubDiskSizeCache.set(game.id, Number(bytes) || 0);
+          if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+        })
+        .catch(() => {});
+    }
+    if (!hubMediaCache.has(game.id)) {
+      invokeBackend('game_media', { gameId: game.id })
+        .then((media) => {
+          hubMediaCache.set(game.id, media || { trailer_url: null, screenshots: [] });
+          if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+        })
+        .catch(() => {});
+    }
+  }
 }
 
 // Clips et succès, demandés la première fois qu'un jeu est regardé de près
@@ -209,11 +233,12 @@ function hubElementRects(els) {
     const handled = new Set();
     leftEls.forEach((el) => {
       if (handled.has(el)) return;
-      const group = el.closest('.hub-duration-actions');
+      const group = el.closest('.hub-duration-actions, .hub-stars');
       if (group) {
         const siblings = Array.from(group.querySelectorAll('[data-hub-focus]'));
+        const w = Math.floor(490 / Math.max(1, siblings.length));
         siblings.forEach((sib, idx) => {
-          map.set(sib, box(idx * 250, y, 235, 50));
+          map.set(sib, box(idx * w, y, Math.max(50, w - 12), 50));
           handled.add(sib);
         });
         y += 70;
@@ -301,15 +326,23 @@ function findSpatialNext(els, currentIdx, direction) {
   return bestIdx;
 }
 
-export function applyGameHubFocus() {
+export function applyGameHubFocus({ scroll = true } = {}) {
   const els = hubFocusElements();
   if (!els.length) return;
   state.gameHub.focusIndex = Math.max(0, Math.min(els.length - 1, state.gameHub.focusIndex));
   els.forEach((el, idx) => el.classList.toggle('focused-row', idx === state.gameHub.focusIndex));
+  if (!scroll) return;
   const target = els[state.gameHub.focusIndex];
-  if (target && typeof target.scrollIntoView === 'function') {
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
+  if (!target) return;
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const behavior = reduced ? 'auto' : 'smooth';
+  const shell = document.querySelector('#gameHub .hub-shell');
+  if (shell && target.closest('.hub-actions') && typeof shell.scrollTo === 'function') {
+    shell.scrollTo({ top: 0, behavior });
+  } else if (shell && findSpatialNext(els, state.gameHub.focusIndex, 'down') < 0 && typeof shell.scrollTo === 'function') {
+    shell.scrollTo({ top: shell.scrollHeight, behavior });
+  } else if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' });
   }
 }
 
@@ -445,9 +478,29 @@ export function renderGameHub() {
       }" />`
     : '';
 
+  const rating = getGameRating(game.id);
+  const diskBytes = hubDiskSizeCache.get(game.id) || 0;
+  const cachedMedia = hubMediaCache.get(game.id) || {};
+  const screenshots =
+    (cachedMedia.screenshots && cachedMedia.screenshots.length ? cachedMedia.screenshots : details.screenshots) || [];
+  const trailerUrl = cachedMedia.trailer_url || null;
+
   const tags = [
     `<span class="hub-pill">${escapeHtml(game.store_name)}</span>`,
     status.id ? `<span class="hub-pill hub-pill-status status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>` : '',
+    details.controller_support === 'full'
+      ? '<span class="hub-pill hub-pill-accent">Manette complète</span>'
+      : details.controller_support === 'partial'
+        ? '<span class="hub-pill">Manette partielle</span>'
+        : '',
+    details.local_coop ? '<span class="hub-pill hub-pill-coop">Coop locale</span>' : '',
+    details.metacritic
+      ? `<span class="hub-pill hub-pill-mc mono ${details.metacritic >= 75 ? 'is-good' : ''}">Metacritic ${details.metacritic}</span>`
+      : '',
+    details.steam_review_score != null && details.steam_review_desc
+      ? `<span class="hub-pill">${escapeHtml(details.steam_review_desc)} · ${details.steam_review_score} %</span>`
+      : '',
+    diskBytes > 0 ? `<span class="hub-pill mono">${escapeHtml(formatBytes(diskBytes))}</span>` : '',
     preset.hasCustom ? '<span class="hub-pill hub-pill-accent">Profil télé personnalisé</span>' : '',
     update ? `<span class="hub-pill hub-pill-accent">${escapeHtml(updateText(update))}</span>` : ''
   ]
@@ -524,6 +577,47 @@ export function renderGameHub() {
         )}</span>
         <span class="hub-note-cta">${meta.note ? 'Modifier' : 'Écrire'}</span>
       </button>`;
+
+  const ratingSectionHtml = `<section class="hub-card">
+    <div class="hub-card-head">
+      <h3>Ma note</h3>
+      ${rating ? `<span class="hub-muted mono">${rating} / 5</span>` : '<span class="hub-muted">Non noté</span>'}
+    </div>
+    <div class="hub-stars" role="group" aria-label="Note personnelle sur 5 étoiles">
+      ${[1, 2, 3, 4, 5]
+        .map(
+          (n) =>
+            `<button type="button" class="hub-star-btn ${n <= rating ? 'is-on' : ''}" data-hub-focus data-hub-action="rate" data-rate="${n}" aria-label="${n} étoile${n > 1 ? 's' : ''}" aria-pressed="${n === rating}">★</button>`
+        )
+        .join('')}
+      ${rating ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="rate" data-rate="0">Effacer</button>' : ''}
+    </div>
+  </section>`;
+
+  const mediaSectionHtml =
+    screenshots.length || trailerUrl
+      ? `<section class="hub-card">
+          <div class="hub-card-head">
+            <h3>Médias officiels</h3>
+            ${
+              trailerUrl
+                ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="trailer">Bande-annonce</button>'
+                : ''
+            }
+          </div>
+          ${
+            screenshots.length
+              ? `<div class="hub-shots-grid">${screenshots
+                  .slice(0, 6)
+                  .map(
+                    (url, idx) =>
+                      `<button type="button" class="hub-shot-card" data-hub-focus data-hub-action="screenshot" data-shot-idx="${idx}" aria-label="Voir la capture ${idx + 1}"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></button>`
+                  )
+                  .join('')}</div>`
+              : ''
+          }
+        </section>`
+      : '';
 
   const sessionsHtml = sessions.length
     ? `<section class="hub-card">
@@ -661,9 +755,11 @@ export function renderGameHub() {
             ${noteHtml}
           </section>
           ${durationCardHtml(game, times, played)}
+          ${ratingSectionHtml}
           ${sessionsHtml}
         </div>
         <div class="hub-col">
+          ${mediaSectionHtml}
           <section class="hub-card">
             <h3>Clips et captures (${clips.length})</h3>
             ${clipsSectionHtml}
@@ -695,7 +791,7 @@ export function renderGameHub() {
   if (scrollTop) shell.scrollTop = scrollTop;
 
   refreshGlyphs();
-  if (!fresh) applyGameHubFocus();
+  if (!fresh) applyGameHubFocus({ scroll: false });
 }
 
 export function handleGameHubClick(e) {
@@ -741,6 +837,28 @@ export function handleGameHubClick(e) {
     invokeBackend('open_howlongtobeat', { title: game.title }).catch((err) => showToast(String(err), true));
   } else if (action === 'igdb-settings') {
     openSettings('global', 'igdb');
+  } else if (action === 'rate') {
+    const value = Number(btn.getAttribute('data-rate'));
+    const next = value === getGameRating(game.id) ? 0 : value;
+    setGameRating(game.id, next);
+    showToast(next ? `Note enregistrée : ${next} / 5 ★` : 'Note effacée.');
+    renderGameHub();
+    renderHeroDetails();
+  } else if (action === 'trailer') {
+    const cachedMedia = hubMediaCache.get(game.id) || {};
+    if (cachedMedia.trailer_url) {
+      openMediaViewer({ kind: 'video', src: cachedMedia.trailer_url, title: game.title });
+    }
+  } else if (action === 'screenshot') {
+    const cachedMedia = hubMediaCache.get(game.id) || {};
+    const shots =
+      (cachedMedia.screenshots && cachedMedia.screenshots.length
+        ? cachedMedia.screenshots
+        : (game.details && game.details.screenshots) || []) || [];
+    const idx = Number(btn.getAttribute('data-shot-idx')) || 0;
+    if (shots[idx]) {
+      openMediaViewer({ kind: 'image', src: shots[idx], title: game.title, gallery: shots, index: idx });
+    }
   } else if (action === 'all-clips') {
     openClips();
   } else if (action === 'clip') {
@@ -788,10 +906,32 @@ export function gameHubAction(action) {
   const els = hubFocusElements();
   if (!els.length) return;
   if (['left', 'right', 'up', 'down'].includes(action)) {
+    const prevEl = els[state.gameHub.focusIndex];
     const nextIdx = findSpatialNext(els, state.gameHub.focusIndex, action);
     if (nextIdx >= 0) {
+      const nextEl = els[nextIdx];
+      if (action === 'up' && prevEl && !prevEl.closest('.hub-actions') && nextEl && nextEl.closest('.hub-actions')) {
+        reachedTopAt = performance.now();
+      }
       state.gameHub.focusIndex = nextIdx;
-      applyGameHubFocus();
+      applyGameHubFocus({ scroll: true });
+    } else if (action === 'up') {
+      const shell = document.querySelector('#gameHub .hub-shell');
+      if (prevEl && prevEl.closest('.hub-actions')) {
+        if (shell && shell.scrollTop > 4 && typeof shell.scrollTo === 'function') {
+          const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          shell.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+          reachedTopAt = performance.now();
+        } else if (performance.now() - reachedTopAt >= 260) {
+          closeGameHub();
+        }
+      }
+    } else if (action === 'down') {
+      const shell = document.querySelector('#gameHub .hub-shell');
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (shell && typeof shell.scrollTo === 'function') {
+        shell.scrollTo({ top: shell.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+      }
     }
   } else if (action === 'confirm') {
     const target = els[state.gameHub.focusIndex];

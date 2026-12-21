@@ -487,6 +487,11 @@ export function getMusicItems() {
             icon: MUSIC_ICONS.volHigh,
             level: volume,
             adjust: (delta) => musicCommand('music_volume', { delta: delta * VOLUME_STEP }),
+            setPercent: (pct) => {
+              const cur = state.music.volume != null ? state.music.volume : 0;
+              const delta = Math.round(pct) - cur;
+              if (delta !== 0) musicCommand('music_volume', { delta });
+            },
             keepOpen: true,
             run: () => {}
           }

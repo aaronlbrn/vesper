@@ -1,7 +1,8 @@
 /* Temps de jeu */
 import { invokeBackend } from './backend.js';
 import { formatMoment, formatPlayed, normalizeText } from './format.js';
-import { renderHeroDetails } from './home.js';
+import { renderGameHub } from './game-hub.js';
+import { renderDetailsPeek, renderHeroDetails } from './home.js';
 import { refreshSettings } from './settings.js';
 import { OWNER, state } from './state.js';
 
@@ -13,6 +14,8 @@ export async function loadPlayTime() {
     if (!play) return;
     state.play = play;
     renderHeroDetails();
+    renderDetailsPeek();
+    if (state.gameHub.open) renderGameHub();
     if (state.settings.mode === 'profile') refreshSettings();
   } catch (_) {}
 }

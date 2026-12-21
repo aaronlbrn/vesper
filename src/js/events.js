@@ -1,6 +1,6 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
 import { applyAppUpdateStatus } from './app-update.js';
-import { clipSaved, viewerAction } from './clips.js';
+import { clipSaved, openViewer, viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
@@ -53,8 +53,10 @@ import {
   closeDesktopOverlayFromBackend,
   closeQuickMenu,
   handleQuickMenuClick,
+  handleQuickMenuPointerDown,
   openMenuFromGame,
   quickMenuBack,
+  quickMenuCyclePopover,
   quickMenuDirection,
   recoverDesktop,
   renderQuickMenu,
@@ -75,6 +77,8 @@ import {
 import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
+import { handleStorageClick } from './storage.js';
+import { formatPlayed, normalizeText } from './format.js';
 import { leaveTab, moveTab, pressTabbed, tabbedButton } from './tab-focus.js';
 import { tourAction } from './tour.js';
 import { applyTvCheck, tvCheckAction } from './tv-check.js';
@@ -150,10 +154,47 @@ export function bindEvents() {
     const choice = e.target.closest('[data-launch]');
     if (choice) LAUNCH_CHOICES[Number(choice.getAttribute('data-launch'))].run();
   };
-  document.getElementById('quickMenu').onclick = handleQuickMenuClick;
+  const quickMenuEl = document.getElementById('quickMenu');
+  quickMenuEl.onclick = handleQuickMenuClick;
+  quickMenuEl.addEventListener('pointerdown', handleQuickMenuPointerDown);
 
   // Image introuvable ou hors ligne : garder la case vide
   document.getElementById('settingsRows').addEventListener('error', (e) => e.target.remove(), true);
+  document.getElementById('settingsView').addEventListener('pointerdown', (e) => {
+    const vol = e.target.closest('[data-player-action="volume"]');
+    if (!vol) return;
+    e.preventDefault();
+    const applyAt = (clientX) => {
+      const bar = vol.querySelector('.apple-bar') || vol;
+      const rect = bar.getBoundingClientRect();
+      if (!rect.width) return;
+      const pct = Math.round(Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * 100);
+      const cur = state.music.volume != null ? state.music.volume : 0;
+      const fill = vol.querySelector('.apple-bar i');
+      const val = vol.querySelector('.apple-vol-val');
+      if (fill) fill.style.width = `${pct}%`;
+      if (val) val.textContent = `${pct} %`;
+      const delta = pct - cur;
+      if (delta !== 0) musicCommand('music_volume', { delta });
+    };
+    applyAt(e.clientX);
+    let lastSent = 0;
+    const onMove = (ev) => {
+      const now = Date.now();
+      if (now - lastSent < 45) return;
+      lastSent = now;
+      applyAt(ev.clientX);
+    };
+    const onUp = (ev) => {
+      applyAt(ev.clientX);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  });
   document.getElementById('settingsView').onclick = (e) => {
     const btn = e.target.closest('button');
     if (btn) btn.blur();
@@ -162,15 +203,24 @@ export function bindEvents() {
       const pick = e.target.closest('[data-pick]');
       if (pick) confirmSettingsPicker(Number(pick.getAttribute('data-pick')));
       else if (!e.target.closest('.settings-picker-panel')) closeSettingsPicker();
+    } else if (handleStorageClick(e)) {
+      return;
     } else if (e.target.closest('[data-player-action]')) {
       const target = e.target.closest('[data-player-action]');
       const act = target.getAttribute('data-player-action');
       state.settings.zone = 'rows';
       state.settings.playerFocus = act;
       if (act === 'volume') {
-        const rect = target.getBoundingClientRect();
-        const delta = e.clientX - rect.left < rect.width / 2 ? -VOLUME_STEP : VOLUME_STEP;
-        musicCommand('music_volume', { delta });
+        const bar = target.querySelector('.apple-bar') || target;
+        const rect = bar.getBoundingClientRect();
+        if (rect.width > 0 && state.music.volume != null) {
+          const pct = Math.round(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * 100);
+          const delta = pct - state.music.volume;
+          if (delta !== 0) musicCommand('music_volume', { delta });
+        } else {
+          const delta = e.clientX - rect.left < rect.width / 2 ? -VOLUME_STEP : VOLUME_STEP;
+          musicCommand('music_volume', { delta });
+        }
       } else {
         runApplePlayerAction(act);
       }
@@ -507,7 +557,10 @@ export function bindEvents() {
 
     if (state.quickMenu.open) {
       e.preventDefault();
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (e.key === 'Escape' || e.key === 'Backspace') quickMenuBack();
+      else if (low === 'q' || low === '[') quickMenuCyclePopover(-1);
+      else if (low === 'e' || low === ']') quickMenuCyclePopover(1);
       else if (e.key.startsWith('Arrow')) quickMenuDirection(e.key.slice(5).toLowerCase());
       else if (e.key === 'Enter' || e.key === ' ') runQuickItem(state.quickMenu.index);
       return;
@@ -595,6 +648,41 @@ export function bindEvents() {
     });
 
     window.__TAURI__.event.listen('vesper://played', loadPlayTime);
+    window.__TAURI__.event.listen('vesper://session-ended', (ev) => {
+      const info = ev && ev.payload;
+      if (!info || !info.seconds || info.seconds < 300) return;
+      const startUnix = info.start_unix || 0;
+      const endUnix = startUnix + info.seconds + 30;
+      const unlockedDuring =
+        state.achievements && Array.isArray(state.achievements.recent)
+          ? state.achievements.recent.filter(
+              (a) =>
+                a.unlocked_at >= startUnix &&
+                a.unlocked_at <= endUnix &&
+                normalizeText(a.game_title || '') === normalizeText(info.title || '')
+            ).length
+          : 0;
+      const sessionClip =
+        Array.isArray(state.clips) &&
+        state.clips.find(
+          (c) =>
+            c.created >= startUnix &&
+            c.created <= endUnix &&
+            normalizeText(c.game || '') === normalizeText(info.title || '')
+        );
+      const parts = [`${formatPlayed(info.seconds)} sur ${info.title}`];
+      if (unlockedDuring > 0) {
+        parts.push(`${unlockedDuring} succès débloqué${unlockedDuring > 1 ? 's' : ''}`);
+      }
+      const game = state.games.find((g) => g.id === info.game_id);
+      showToast(parts.join(' · '), false, {
+        kind: unlockedDuring > 0 ? 'trophy' : 'success',
+        title: 'Session terminée',
+        body: parts.join(' · '),
+        thumb: (sessionClip && sessionClip.thumb) || (game && game.cover_data_url) || null,
+        ...(sessionClip ? { actionLabel: 'Voir le clip', onAction: () => openViewer(sessionClip.id) } : {})
+      });
+    });
     window.__TAURI__.event.listen('vesper://achievement', loadAchievements);
 
     window.__TAURI__.event.listen('vesper://clip', (ev) => {

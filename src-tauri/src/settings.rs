@@ -112,9 +112,13 @@ pub struct GlobalTvProfile {
     /// Ctrl+Alt+T (to the TV) and Ctrl+Alt+B (back to the desk) work from any application
     #[serde(default = "default_true")]
     pub global_hotkeys_enabled: bool,
-    /// Start Vesper silently in the Windows tray at login
+    /// Start Vesper automatically when Windows logs in
     #[serde(default)]
     pub start_with_windows: bool,
+    /// When starting with Windows, open Vesper directly in fullscreen in the foreground
+    /// instead of staying silently in the system tray
+    #[serde(default)]
+    pub start_in_foreground: bool,
     /// Behavior when launching a game while on Desktop: "ask" | "tv" | "desktop"
     #[serde(default = "default_desktop_launch_mode")]
     pub desktop_launch_mode: String,
@@ -124,6 +128,9 @@ pub struct GlobalTvProfile {
     /// Vibrations of the controller in the menus
     #[serde(default = "default_true")]
     pub menu_vibrations: bool,
+    /// Optional DualSense menu effects (Lightbar RGB while Vesper is in front)
+    #[serde(default = "default_true")]
+    pub dualsense_effects: bool,
     /// Lightweight PlayStation-style notifications shown over games and desktop
     #[serde(default = "default_true")]
     pub overlay_notifications: bool,
@@ -189,9 +196,11 @@ impl Default for GlobalTvProfile {
             guide_wake_enabled: true,
             global_hotkeys_enabled: true,
             start_with_windows: false,
+            start_in_foreground: false,
             desktop_launch_mode: default_desktop_launch_mode(),
             menu_sounds: true,
             menu_vibrations: true,
+            dualsense_effects: true,
             overlay_notifications: true,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
@@ -430,6 +439,12 @@ pub struct GameMeta {
     /// "main" | "extra" | "full" -> seconds
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub times: HashMap<String, u64>,
+    /// Personal rating 1..=5 stars
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    /// Unix timestamp when marked completed / platinum
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<u64>,
 }
 
 impl GameMeta {
@@ -437,11 +452,17 @@ impl GameMeta {
         self.status = self.status.trim().chars().take(20).collect();
         self.note = self.note.trim().chars().take(240).collect();
         self.times.retain(|kind, seconds| matches!(kind.as_str(), "main" | "extra" | "full") && *seconds > 0);
+        self.rating = self.rating.filter(|&r| (1..=5).contains(&r));
+        self.completed_at = self.completed_at.filter(|&t| t > 0);
         self
     }
 
     fn is_empty(&self) -> bool {
-        self.status.is_empty() && self.note.is_empty() && self.times.is_empty()
+        self.status.is_empty()
+            && self.note.is_empty()
+            && self.times.is_empty()
+            && self.rating.is_none()
+            && self.completed_at.is_none()
     }
 }
 

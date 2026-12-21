@@ -234,6 +234,24 @@ pub(crate) fn game_trailer(game_id: String, state: State<'_, AppState>) -> Optio
     official::fetch_game_trailer(&game)
 }
 
+#[tauri::command(async)]
+pub(crate) fn game_media(game_id: String, state: State<'_, AppState>) -> official::GameMedia {
+    let Some(game) = state
+        .library
+        .lock()
+        .ok()
+        .and_then(|lib| lib.games.iter().find(|g| g.id == game_id).cloned())
+    else {
+        return official::GameMedia::default();
+    };
+    official::fetch_game_media(&game)
+}
+
+#[tauri::command]
+pub(crate) fn active_session_info() -> Option<play::ActiveSessionInfo> {
+    play::active_session()
+}
+
 /// Returns how many controllers were turned off.
 #[tauri::command(async)]
 pub(crate) fn pad_turn_off() -> Result<usize, String> {
@@ -251,9 +269,73 @@ pub(crate) fn pad_haptic(kind: String) {
     }
 }
 
+#[tauri::command]
+pub(crate) fn pad_dualsense_lightbar(r: u8, g: u8, b: u8, low_battery: Option<bool>) {
+    haptics::set_dualsense_lightbar(r, g, b, low_battery.unwrap_or(false));
+}
+
+#[tauri::command]
+pub(crate) async fn storage_overview(app: AppHandle) -> Result<storage::StorageOverview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let games = app
+            .state::<AppState>()
+            .library
+            .lock()
+            .map_err(|_| "Library lock poisoned".to_string())?
+            .games
+            .clone();
+        Ok(storage::compute_storage_overview(&games))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn game_disk_size(game_id: String, app: AppHandle) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let install_dir = app
+            .state::<AppState>()
+            .library
+            .lock()
+            .ok()
+            .and_then(|lib| {
+                lib.games
+                    .iter()
+                    .find(|g| g.id == game_id)
+                    .map(|g| g.install_dir.clone())
+            })
+            .unwrap_or_default();
+        Ok(storage::game_disk_size(&install_dir))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 #[tauri::command(async)]
-pub(crate) fn play_time() -> play::PlayTime {
-    play::play_time()
+pub(crate) fn open_game_folder(install_dir: String) -> Result<(), String> {
+    storage::open_game_folder(&install_dir)
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_pcgamingwiki(title: String) -> Result<(), String> {
+    stores::open_uri(&storage::pcgamingwiki_url(&title))
+}
+
+#[tauri::command]
+pub(crate) async fn save_year_review_png(year: u32, data_url: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || storage::save_year_review_png(year, &data_url))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command(async)]
+pub(crate) fn play_time(state: State<'_, AppState>) -> play::PlayTime {
+    let games = state
+        .library
+        .lock()
+        .map(|lib| lib.games.clone())
+        .unwrap_or_default();
+    play::play_time(&games)
 }
 
 /// The controller moves the mouse in the windows of the launchers, until Vesper or a game is back.
@@ -428,6 +510,7 @@ pub(crate) async fn launch_installed_game(
         }
         tv_check::wait()?;
 
+        haptics::reset_dualsense_effects();
         logs::info(format!("Lancement de {title} ({game_id}), {action:?}"));
         let resolved_exe = match launch_game_target(&target) {
             Ok(exe) => exe,

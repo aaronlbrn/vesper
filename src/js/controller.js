@@ -15,7 +15,7 @@ import {
   renderLaunchModeModal
 } from './launch.js';
 import { libraryModalAction, switchStoreFilter } from './library.js';
-import { quickMenuBack, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
+import { quickMenuBack, quickMenuCyclePopover, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
 import { openSettings, settingsAction } from './settings.js';
 import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
@@ -146,6 +146,7 @@ function runPadAction(action) {
 
   if (state.quickMenu.open) {
     if (action === 'cancel') quickMenuBack();
+    else if (action === 'lb' || action === 'rb') quickMenuCyclePopover(action === 'rb' ? 1 : -1);
     else if (['left', 'right', 'up', 'down'].includes(action)) quickMenuDirection(action);
     else if (action === 'confirm') runQuickItem(state.quickMenu.index);
     return;

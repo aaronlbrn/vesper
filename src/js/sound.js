@@ -19,6 +19,11 @@ export function getSoundItems() {
       ...(volume && {
         level: volume.muted ? 0 : volume.percent,
         adjust: (delta) => changeVolume('change_volume', { delta: delta * VOLUME_STEP }),
+        setPercent: (pct) => {
+          const cur = state.quickMenu.volume ? state.quickMenu.volume.percent : 0;
+          const delta = Math.round(pct) - cur;
+          if (delta !== 0) changeVolume('change_volume', { delta });
+        },
         confirmLabel: volume.muted ? 'Remettre le son' : 'Couper le son'
       }),
       keepOpen: true,
@@ -43,6 +48,15 @@ export function getSoundItems() {
       sub: app.muted ? 'Son coupé' : `${app.volume} %`,
       level: app.muted ? 0 : app.volume,
       adjust: (delta) => changeAppSound('sound_app_volume', { id: app.id, delta: delta * VOLUME_STEP }),
+      setPercent: (pct) => {
+        const latest =
+          state.quickMenu.sound &&
+          state.quickMenu.sound.sessions &&
+          state.quickMenu.sound.sessions.find((s) => s.id === app.id);
+        const cur = latest ? latest.volume : app.volume;
+        const delta = Math.round(pct) - cur;
+        if (delta !== 0) changeAppSound('sound_app_volume', { id: app.id, delta });
+      },
       confirmLabel: app.muted ? 'Remettre le son' : 'Couper le son',
       keepOpen: true,
       run: () => changeAppSound('sound_app_mute', { id: app.id })

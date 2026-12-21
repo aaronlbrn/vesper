@@ -1,0 +1,40 @@
+# Changelog — Vesper
+
+Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
+
+## [0.8.0] — Immersion console, stockage, temps de jeu multi-launchers & plein écran auto
+
+### Nouveautés
+- **Centre de contrôle PS5** : Cartes d'activité en jeu (*Session en cours* et *Prochains succès*), changement de tiroirs au `L1`/`R1` et curseurs de volume glissables à la souris.
+- **Audio & DualSense** : barre lumineuse RGB synchronisée avec la couleur dominante du jeu sélectionné (Ambilight), retours haptiques dédiés (`launch`, `trophy`, `limit`), ambiances sonores par jeu (aperçu vidéo en fondu ou musique locale `theme.mp3`/`.ogg`) et micro-détails sonores.
+- **Durées HowLongToBeat / IGDB** : table intégrée (~420 jeux PC, console et Pokémon), recherche assouplie (éditions, chiffres romains), jauge de progression temps joué vs durée et badges de statut / 100 % sur les jaquettes.
+- **Données riches sans clé API** : compatibilité manette, coop locale (rangée *Soirée Canapé*), note Metacritic, avis Steam, galerie de captures officielles (Steam & Microsoft Store) et lecteur de bande-annonce dans la Fiche.
+- **Stockage** : vue dédiée dans les Réglages avec camembert interactif par disque et taille locale de chaque jeu.
+- **Temps de jeu multi-launchers** : agrégation en lecture seule depuis Steam, GOG Galaxy 2.0 (GOG, Epic, EA, Xbox, Ubisoft, Rockstar), Xbox App, Playnite, Ryujinx et RetroArch.
+- **Profil & partage** : bilan de sortie de partie, export PNG du Bilan de l'année, notation personnelle (1–5 ★) et *Mur des jeux finis*.
+- **Démarrage console** : lancement automatique en plein écran + option **Ouvrir au premier plan au démarrage du PC** (`--foreground`) dans *Réglages → Lancement*.
+
+### Correctifs ergonomiques
+- Navigation fluide dans la Fiche (retour à l'Accueil avec `Haut` en haut de fiche, accès au bas complet à la manette, pas de saut de défilement lors des rafraîchissements en arrière-plan).
+- Bordures de sélection non coupées sur l'Accueil et la Bibliothèque, titre des Réglages fixe avec barre de défilement visible, et glyphe directionnel mis en évidence dans les astuces.
+
+## [0.7.0] — Modes Bureau/Portable, succès multi-boutiques & fiabilité
+- Modes Bureau seul et Console portable (Handheld), menu rapide flottant sur le Bureau, succès GOG / Epic / Xbox / RetroAchievements, Bluetooth, Discord Rich Presence, auto-updater, filet de sécurité télé et parité clavier/souris.
+
+## [0.6.0] — Menu par-dessus le jeu & Streaming Moonlight
+- Centre de contrôle transparent par-dessus les jeux sans injection, profil Streaming (Sunshine/Moonlight) avec écran virtuel dédié et Fiche de jeu complète.
+
+## [0.5.0] — Confort console
+- Clips vidéo et captures matériels Windows, suivi du temps de jeu, mises à jour en direct, mixeur audio par application, vibrations et souris à la manette.
+
+## [0.4.0] — Émulation & Musique
+- Scanner de jeux émulés par console, lecteur Spotify/GSMTC avec paroles synchronisées et protocole d'illustrations à la demande `vesper-art`.
+
+## [0.3.0] — Multi-boutiques & Bibliothèque
+- Détection Steam, Epic, Xbox, GOG, EA App, Ubisoft, Battle.net, Riot, Rockstar, jeux manuels, dossiers surveillés et vue Bibliothèque en grille.
+
+## [0.2.0] — Veille Télé & assistant
+- Veille dans la zone de notification (`--tray`), réveil par bouton PS / Guide, profils télé par jeu et assistant de premier démarrage.
+
+## [0.1.0] — Base initiale
+- Premières fondations de Vesper : bascule Bureau ↔ Téléviseur et lanceur 10-foot Windows en Tauri v2 + Rust.

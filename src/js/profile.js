@@ -3,12 +3,13 @@ import { invokeBackend } from './backend.js';
 import { PROFILE_COLORS } from './constants.js';
 import { showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, formatUnlockDate, plural, safeColor } from './format.js';
-import { renderGameHub } from './game-hub.js';
+import { openGameHub, renderGameHub } from './game-hub.js';
+import { getGameRating, renderStarsText } from './game-meta.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
-import { getPlayTimeRows, playedThisWeek } from './play-time.js';
+import { getPlayTimeRows, playedSeconds, playedThisWeek } from './play-time.js';
 import { getPlayerRows } from './players.js';
-import { refreshSettings, renderSettings } from './settings.js';
+import { closeSettings, refreshSettings, renderSettings } from './settings.js';
 import { hasTauri, saveProfile, state } from './state.js';
 import { openYear } from './year.js';
 
@@ -49,6 +50,63 @@ function achievementGameRow(progress) {
   };
 }
 
+function getCompletedWallCategory() {
+  const items = [];
+  for (const game of state.games || []) {
+    const meta = (state.gameMeta && state.gameMeta[game.id]) || {};
+    const ach = achievementsOfGame(game.id);
+    const achComplete = Boolean(ach && ach.total > 0 && ach.unlocked >= ach.total);
+    const isCompleted = meta.status === 'completed' || meta.status === 'platinum' || achComplete;
+    if (!isCompleted) continue;
+    const isPlatinum = meta.status === 'platinum' || achComplete;
+    const rating = getGameRating(game.id);
+    const completedAt = Number(meta.completed_at) || 0;
+    const played = playedSeconds(game.id);
+    items.push({ game, isPlatinum, rating, completedAt, played });
+  }
+  items.sort(
+    (a, b) =>
+      Number(b.isPlatinum) - Number(a.isPlatinum) ||
+      b.rating - a.rating ||
+      b.completedAt - a.completedAt ||
+      b.played - a.played ||
+      a.game.title.localeCompare(b.game.title, 'fr')
+  );
+
+  let note = 'Marquez vos jeux comme « Terminé » ou « 100 % » depuis leur Fiche pour construire votre mur.';
+  if (items.length) {
+    const totalCount = items.length;
+    const platCount = items.filter((e) => e.isPlatinum).length;
+    const rated = items.filter((e) => e.rating > 0);
+    const parts = [`${totalCount.toLocaleString('fr-FR')} jeu${totalCount > 1 ? 'x terminés' : ' terminé'}`];
+    if (platCount) parts.push(`${platCount.toLocaleString('fr-FR')} à 100 %`);
+    if (rated.length) {
+      const avg = rated.reduce((sum, e) => sum + e.rating, 0) / rated.length;
+      parts.push(`Note moyenne ${avg.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })} ★`);
+    }
+    note = parts.join(' · ');
+  }
+
+  return {
+    label: 'Mur des jeux finis',
+    note,
+    rows: items.map(({ game, isPlatinum, rating, played }) => {
+      const badge = isPlatinum ? '100 %' : 'Terminé';
+      const stars = renderStarsText(rating);
+      return {
+        label: game.title,
+        hint: [badge, stars, played >= 60 ? formatPlayed(played) : ''].filter(Boolean).join(' · '),
+        poster: game.cover_data_url || '',
+        text: rating > 0 ? '★'.repeat(rating) : badge,
+        run: () => {
+          closeSettings();
+          openGameHub(game.id);
+        }
+      };
+    })
+  };
+}
+
 export function getProfileSettings() {
   const data = state.achievements;
   const games = data ? data.games : [];
@@ -60,6 +118,7 @@ export function getProfileSettings() {
       note: 'Votre année en quelques pages : jeux les plus joués, habitudes et succès.',
       rows: [{ id: 'year', label: `Voir mon bilan ${year}`, hint: 'Tout est calculé sur ce PC, rien n’est envoyé', run: () => openYear(year) }]
     },
+    getCompletedWallCategory(),
     {
       label: 'Derniers succès',
       note: loading || (data.recent.length ? '' : 'Vos prochains succès apparaîtront ici.'),
@@ -82,10 +141,8 @@ export function getProfileSettings() {
     {
       label: 'Temps de jeu',
       note: getPlayTimeRows().length
-        ? state.playniteInstalled || (state.play.playnite && state.play.playnite.length)
-          ? 'Jeux lancés depuis Vesper ou Playnite. Pour Steam, le total est celui de Steam.'
-          : 'Jeux lancés depuis Vesper. Pour Steam, le total est celui de Steam.'
-        : 'Le temps passé dans les jeux lancés depuis Vesper apparaîtra ici.',
+        ? 'Jeux lancés depuis Vesper et totaux récupérés sur vos launchers (Steam, GOG Galaxy, Xbox, Playnite, émulateurs).'
+        : 'Le temps passé dans les jeux lancés depuis Vesper ou vos launchers apparaîtra ici.',
       rows: getPlayTimeRows()
     },
     { label: 'Joueurs', note: 'Chacun a ses favoris, ses collections, son temps de jeu, son bilan et son thème.', rows: getPlayerRows() },
@@ -298,6 +355,12 @@ export function profileHeadHtml() {
     if (complete) lines += `<p>${complete} jeu${complete > 1 ? 'x terminés' : ' terminé'} à 100 %</p>`;
     if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
     if (data.xbox_gamerscore) lines += `<p>${data.xbox_gamerscore.toLocaleString('fr-FR')} G (Xbox)</p>`;
+  }
+  const completedMeta = Object.values(state.gameMeta || {}).filter(
+    (m) => m && (m.status === 'completed' || m.status === 'platinum')
+  ).length;
+  if (completedMeta > 0) {
+    lines += `<p>${completedMeta.toLocaleString('fr-FR')} jeu${completedMeta > 1 ? 'x terminés' : ' terminé'}</p>`;
   }
   const week = playedThisWeek();
   if (week >= 60) lines += `<p>${formatPlayed(week)} de jeu ces 7 derniers jours</p>`;

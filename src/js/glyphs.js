@@ -70,6 +70,14 @@
       </svg>`;
     }
 
+    if (btn === 'dpad_down') {
+      return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.6" stroke="${baseFg}" stroke-opacity="0.48" stroke-width="1.8"/>
+        <path d="M10.1 6.2C10.1 5.6 10.6 5.1 11.2 5.1H12.8C13.4 5.1 13.9 5.6 13.9 6.2V10.1H17.8C18.4 10.1 18.9 10.6 18.9 11.2V12.8C18.9 13.4 18.4 13.9 17.8 13.9H13.9V17.8C13.9 18.4 13.4 18.9 12.8 18.9H11.2C10.6 18.9 10.1 18.4 10.1 17.8V13.9H6.2C5.6 13.9 5.1 13.4 5.1 12.8V11.2C5.1 10.6 5.6 10.1 6.2 10.1H10.1V6.2Z" stroke="${baseFg}" stroke-opacity="0.48" stroke-width="1.55" stroke-linejoin="round"/>
+        <path d="M10.1 13.9H13.9V17.8C13.9 18.4 13.4 18.9 12.8 18.9H11.2C10.6 18.9 10.1 18.4 10.1 17.8V13.9Z" fill="${baseFg}" stroke="${baseFg}" stroke-width="1.55" stroke-linejoin="round"/>
+      </svg>`;
+    }
+
     if (btn === 'menu') {
       return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="9.6" stroke="${baseFg}" stroke-width="1.85"/>
@@ -127,6 +135,15 @@
         <path d="M9.6 20.5C9.6 21.2 10.2 21.7 10.9 21.7H13.1C13.8 21.7 14.4 21.2 14.4 20.5V16.7L12 14.3L9.6 16.7V20.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
         <path d="M3.5 9.6C2.8 9.6 2.3 10.2 2.3 10.9V13.1C2.3 13.8 2.8 14.4 3.5 14.4H7.3L9.7 12L7.3 9.6H3.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
         <path d="M20.5 9.6C21.2 9.6 21.7 10.2 21.7 10.9V13.1C21.7 13.8 21.2 14.4 20.5 14.4H16.7L14.3 12L16.7 9.6H20.5Z" stroke="${baseFg}" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>`;
+    }
+
+    if (btn === 'dpad_down') {
+      return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M9.6 3.5C9.6 2.8 10.2 2.3 10.9 2.3H13.1C13.8 2.3 14.4 2.8 14.4 3.5V7.3L12 9.7L9.6 7.3V3.5Z" stroke="${baseFg}" stroke-opacity="0.48" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M9.6 20.5C9.6 21.2 10.2 21.7 10.9 21.7H13.1C13.8 21.7 14.4 21.2 14.4 20.5V16.7L12 14.3L9.6 16.7V20.5Z" fill="${baseFg}" stroke="${baseFg}" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M3.5 9.6C2.8 9.6 2.3 10.2 2.3 10.9V13.1C2.3 13.8 2.8 14.4 3.5 14.4H7.3L9.7 12L7.3 9.6H3.5Z" stroke="${baseFg}" stroke-opacity="0.48" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M20.5 9.6C21.2 9.6 21.7 10.2 21.7 10.9V13.1C21.7 13.8 21.2 14.4 20.5 14.4H16.7L14.3 12L16.7 9.6H20.5Z" stroke="${baseFg}" stroke-opacity="0.48" stroke-width="1.5" stroke-linejoin="round"/>
       </svg>`;
     }
 
@@ -212,6 +229,7 @@
         confirm: 'Entrée',
         cancel: 'Échap',
         dpad: 'Flèches',
+        dpad_down: '↓',
         lb: 'Q',
         rb: 'E',
         lt: 'Page préc.',

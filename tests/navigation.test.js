@@ -129,24 +129,44 @@ test('menu rapide sur le Bureau : ouvre en transparence et referme sans toucher 
   assert.equal(state.overGame, false);
 });
 
-test('fermer le jeu depuis le menu rapide (carte directe et bouton dock)', async () => {
+test('fermer le jeu depuis le Sélecteur du menu rapide + cartes d’activité + L1/R1 entre tiroirs', async () => {
   calls.length = 0;
   let closeAttempts = 0;
   replies.close_game = ({ force }) => {
     closeAttempts += 1;
     return force ? true : false;
   };
+  replies.active_session_info = () => ({
+    game_id: 'steam:1',
+    title: 'Hades',
+    start_unix: Math.floor(Date.now() / 1000) - 4200,
+    elapsed_seconds: 4200
+  });
   emit('vesper://guide-over-game', { title: 'Hades', over_game: true, desktop_overlay: true });
   await settle();
 
-  // Carte directe "Fermer le jeu" et bouton dock dédiés visibles dès l'ouverture
+  // Plus de doublon "Fermer le jeu" sur le dock ni en carte directe : remplacé par Session en cours
   const cardsText = document.getElementById('quickMenuItems').textContent;
-  assert.ok(cardsText.includes('Fermer le jeu'), 'carte Fermer le jeu visible');
-  const closeDock = document.querySelector('#quickMenuDock [aria-label="Fermer le jeu"]');
-  assert.ok(closeDock, 'bouton Fermer le jeu présent dans la barre');
+  assert.ok(cardsText.includes('SESSION EN COURS'), 'carte Session en cours visible');
+  assert.equal(document.querySelector('#quickMenuDock [aria-label="Fermer le jeu"]'), null, 'pas de doublon sur le dock');
 
-  // Cliquer ouvre la confirmation, puis appelle close_game(false) et propose de forcer si le jeu reste ouvert
-  closeDock.click();
+  // Ouvrir le tiroir Sélecteur, naviguer vers Son avec R1, revenir avec L1, puis fermer le jeu
+  const switcherDock = document.querySelector('#quickMenuDock [aria-label="Sélecteur"]');
+  assert.ok(switcherDock, 'bouton Sélecteur présent dans la barre');
+  switcherDock.click();
+  await settle();
+  assert.equal(state.quickMenu.page, 'game');
+
+  await press('rb');
+  assert.equal(state.quickMenu.page, 'sound', 'R1 passe directement au tiroir suivant');
+  await press('lb');
+  assert.equal(state.quickMenu.page, 'game', 'L1 revient directement au Sélecteur');
+
+  const closeRow = [...document.querySelectorAll('#quickMenuItems [data-quick]')].find((b) =>
+    b.textContent.includes('Fermer le jeu')
+  );
+  assert.ok(closeRow, 'Fermer le jeu disponible dans le Sélecteur');
+  closeRow.click();
   await settle();
   assert.equal(state.confirmModal.open, true);
   assert.ok(document.getElementById('confirmModalBody').textContent.includes('Fermer Hades'));
@@ -164,6 +184,7 @@ test('fermer le jeu depuis le menu rapide (carte directe et bouton dock)', async
   assert.equal(state.confirmModal.open, false);
   assert.equal(state.quickMenu.resumeTitle, null);
   delete replies.close_game;
+  delete replies.active_session_info;
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

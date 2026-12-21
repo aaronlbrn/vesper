@@ -24,6 +24,18 @@ pub struct GameDetails {
     pub description: Option<String>,
     pub in_game_purchases: bool,
     pub online_interactions: bool,
+    /// "full" or "partial" (Steam), nothing when the shop does not say.
+    pub controller_support: Option<String>,
+    /// Shared / split screen, local co-op or Remote Play Together.
+    pub local_coop: bool,
+    /// Metacritic score, 1 to 100.
+    pub metacritic: Option<u8>,
+    /// Share of positive Steam reviews, 0 to 100 (only with at least 10 reviews).
+    pub steam_review_score: Option<u8>,
+    /// Steam summary of the reviews, in French ("Très positif").
+    pub steam_review_desc: Option<String>,
+    /// Up to 6 HTTPS screenshots.
+    pub screenshots: Vec<String>,
 }
 
 impl GameDetails {
@@ -46,6 +58,14 @@ impl GameDetails {
         self.description = self.description.take().or(other.description);
         self.in_game_purchases |= other.in_game_purchases;
         self.online_interactions |= other.online_interactions;
+        self.controller_support = self.controller_support.take().or(other.controller_support);
+        self.local_coop |= other.local_coop;
+        self.metacritic = self.metacritic.or(other.metacritic);
+        self.steam_review_score = self.steam_review_score.or(other.steam_review_score);
+        self.steam_review_desc = self.steam_review_desc.take().or(other.steam_review_desc);
+        if self.screenshots.is_empty() {
+            self.screenshots = other.screenshots;
+        }
     }
 }
 
@@ -162,12 +182,58 @@ fn from_steam(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, (
         agent,
         &format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=french&cc=FR"),
     )?;
+    let mut details = steam_details(&page[&appid]["data"]);
+    // Best effort: the reviews are a bonus, a slow answer must not lose the rest
+    if let Some((score, desc)) = fetch_steam_reviews(agent, &appid) {
+        details.steam_review_score = Some(score);
+        details.steam_review_desc = desc;
+    }
     Ok(OfficialArt {
         poster,
         hero,
         logo,
-        details: Some(steam_details(&page[&appid]["data"])),
+        details: Some(details),
         incomplete: false,
+    })
+}
+
+/// Public Steam reviews summary, no key. `None` when unreachable or too few reviews.
+fn fetch_steam_reviews(agent: &ureq::Agent, appid: &str) -> Option<(u8, Option<String>)> {
+    let json = get_json(
+        agent,
+        &format!(
+            "https://store.steampowered.com/appreviews/{appid}?json=1&language=all&purchase_type=all&num_per_page=0"
+        ),
+    )
+    .ok()?;
+    parse_steam_reviews(&json)
+}
+
+/// Percentage of positive reviews and the French summary, from an `appreviews` answer.
+fn parse_steam_reviews(json: &Value) -> Option<(u8, Option<String>)> {
+    let summary = &json["query_summary"];
+    let total = summary["total_reviews"].as_u64().filter(|t| *t >= 10)?;
+    let positive = summary["total_positive"].as_u64()?.min(total);
+    let score = ((positive * 100 + total / 2) / total).min(100) as u8;
+    let desc = summary["review_score_desc"]
+        .as_str()
+        .and_then(french_review_desc)
+        .map(str::to_string);
+    Some((score, desc))
+}
+
+fn french_review_desc(english: &str) -> Option<&'static str> {
+    Some(match english.trim() {
+        "Overwhelmingly Positive" => "Extrêmement positif",
+        "Very Positive" => "Très positif",
+        "Mostly Positive" => "Plutôt positif",
+        "Positive" => "Positif",
+        "Mixed" => "Variables",
+        "Mostly Negative" => "Plutôt négatif",
+        "Negative" => "Négatif",
+        "Very Negative" => "Très négatif",
+        "Overwhelmingly Negative" => "Extrêmement négatif",
+        _ => return None,
     })
 }
 
@@ -224,7 +290,70 @@ fn steam_details(data: &Value) -> GameDetails {
             .and_then(shorten),
         in_game_purchases: false,
         online_interactions: false,
+        controller_support: parse_controller_support(data),
+        local_coop: parse_local_coop(data),
+        metacritic: data["metacritic"]["score"]
+            .as_u64()
+            .filter(|s| *s > 0)
+            .map(|s| s.clamp(1, 100) as u8),
+        steam_review_score: None,
+        steam_review_desc: None,
+        screenshots: parse_steam_screenshots(data),
     }
+}
+
+fn parse_controller_support(data: &Value) -> Option<String> {
+    match data["controller_support"].as_str()?.trim().to_lowercase().as_str() {
+        "full" => Some("full".to_string()),
+        "partial" => Some("partial".to_string()),
+        _ => None,
+    }
+}
+
+/// Steam categories: 24 Shared/Split Screen, 37 Shared/Split Screen PvP, 39 Shared/Split Screen Co-op,
+/// 44 Remote Play Together.
+fn parse_local_coop(data: &Value) -> bool {
+    const IDS: [u64; 4] = [24, 37, 39, 44];
+    const WORDS: [&str; 5] = [
+        "écran partagé",
+        "écran scindé",
+        "shared/split screen",
+        "coopération locale",
+        "local co-op",
+    ];
+    data["categories"].as_array().is_some_and(|list| {
+        list.iter().any(|c| {
+            c["id"].as_u64().is_some_and(|id| IDS.contains(&id))
+                || c["description"].as_str().is_some_and(|d| {
+                    let d = d.to_lowercase();
+                    WORDS.iter().any(|w| d.contains(w))
+                })
+        })
+    })
+}
+
+/// Up to 6 HTTPS screenshots, the full size first (crisp on a TV), the thumbnail otherwise.
+pub(crate) fn parse_steam_screenshots(data: &Value) -> Vec<String> {
+    let https = |raw: &str| -> Option<String> {
+        let raw = raw.trim();
+        if raw.starts_with("https://") {
+            Some(raw.to_string())
+        } else {
+            raw.strip_prefix("http://").map(|rest| format!("https://{rest}"))
+        }
+    };
+    data["screenshots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            s["path_full"]
+                .as_str()
+                .and_then(https)
+                .or_else(|| s["path_thumbnail"].as_str().and_then(https))
+        })
+        .take(6)
+        .collect()
 }
 
 fn unescape_html(s: &str) -> String {
@@ -300,6 +429,70 @@ pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
         guard.insert(game.id.clone(), url.clone());
     }
     url
+}
+
+/// Trailer and screenshots of a game, loaded when its page is opened.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct GameMedia {
+    pub trailer_url: Option<String>,
+    pub screenshots: Vec<String>,
+}
+
+static MEDIA_CACHE: OnceLock<Mutex<HashMap<String, GameMedia>>> = OnceLock::new();
+
+/// Lazily resolves and caches the Steam trailer and screenshots, even for games whose details were saved
+/// before screenshots existed. A failed request is not cached: it is tried again next time.
+pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
+    if crate::emulation::is_emulated(&game.store_id) {
+        return GameMedia::default();
+    }
+    let cache = MEDIA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.get(&game.id) {
+            return cached.clone();
+        }
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(6)))
+        .build()
+        .into();
+    let appid = match game.id.strip_prefix("steam:") {
+        Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(id.to_string())),
+        _ => crate::covers::lookup_steam_appid_by_title(&agent, &game.title)
+            .map(|found| found.map(|id| id.to_string())),
+    };
+    let mut media = match appid {
+        Err(()) => return GameMedia::default(),
+        Ok(None) => GameMedia::default(),
+        Ok(Some(id)) => {
+            let Ok(page) = get_json(
+                &agent,
+                &format!(
+                    "https://store.steampowered.com/api/appdetails?appids={id}&filters=movies,screenshots&l=french&cc=FR"
+                ),
+            ) else {
+                return GameMedia::default();
+            };
+            let data = &page[&id]["data"];
+            GameMedia {
+                trailer_url: parse_steam_trailer_url(data),
+                screenshots: parse_steam_screenshots(data),
+            }
+        }
+    };
+    // Games absent from Steam (Fortnite, Alan Wake 2, Roblox, Xbox/Epic exclusives…):
+    // fall back to Microsoft Store official screenshots.
+    if media.screenshots.is_empty() {
+        if let Ok(ms) = from_microsoft(&agent, game) {
+            if let Some(details) = ms.details {
+                media.screenshots = details.screenshots;
+            }
+        }
+    }
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(game.id.clone(), media.clone());
+    }
+    media
 }
 
 /* ---------- Microsoft Store ---------- */
@@ -383,6 +576,24 @@ fn parse_ms_product(product: &Value) -> OfficialArt {
         }
     }
 
+    let screenshots: Vec<String> = page["Images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|i| i["ImagePurpose"].as_str() == Some("Screenshot"))
+        .filter_map(|i| {
+            let uri = i["Uri"].as_str()?.trim();
+            let base = if uri.starts_with("//") {
+                format!("https:{uri}")
+            } else {
+                uri.to_string()
+            };
+            base.starts_with("https://")
+                .then(|| format!("{base}?w=1280&q=85&format=jpg"))
+        })
+        .take(6)
+        .collect();
+
     let details = GameDetails {
         pegi: rating
             .and_then(|r| r["RatingId"].as_str())
@@ -400,6 +611,8 @@ fn parse_ms_product(product: &Value) -> OfficialArt {
         // The second one: purchases that include random items
         in_game_purchases: has_notice("PEGI:InGamPur") || has_notice("PEGI:IncRanIte"),
         online_interactions: has_notice("PEGI:UseInt"),
+        screenshots,
+        ..Default::default()
     };
 
     OfficialArt {
@@ -527,5 +740,96 @@ mod tests {
             Some("https://video.akamai.steamstatic.com/b_max.mp4")
         );
         assert_eq!(parse_steam_trailer_url(&Value::Null), None);
+    }
+
+    #[test]
+    fn reads_steam_controller_coop_metacritic_and_screenshots() {
+        let d = steam_details(&json!({
+            "controller_support": "full",
+            "categories": [{"id": 2, "description": "Solo"}, {"id": 24, "description": "Écran partagé/scindé"}],
+            "metacritic": {"score": 94},
+            "screenshots": [
+                {"path_thumbnail": "http://cdn/t1.jpg", "path_full": "http://cdn/f1.jpg"},
+                {"path_thumbnail": "https://cdn/t2.jpg"},
+                {"path_full": ""}
+            ]
+        }));
+        assert_eq!(d.controller_support.as_deref(), Some("full"));
+        assert!(d.local_coop);
+        assert_eq!(d.metacritic, Some(94));
+        assert_eq!(d.screenshots, ["https://cdn/f1.jpg", "https://cdn/t2.jpg"]);
+
+        let partial = steam_details(&json!({"controller_support": "partial"}));
+        assert_eq!(partial.controller_support.as_deref(), Some("partial"));
+        assert_eq!(steam_details(&json!({"controller_support": "none"})).controller_support, None);
+        assert!(!partial.local_coop && partial.metacritic.is_none() && partial.screenshots.is_empty());
+        assert_eq!(steam_details(&json!({"metacritic": {"score": 250}})).metacritic, Some(100));
+        assert_eq!(steam_details(&json!({"metacritic": {"score": 0}})).metacritic, None);
+    }
+
+    #[test]
+    fn recognises_local_coop_by_category_or_wording() {
+        assert!(parse_local_coop(&json!({"categories": [{"id": 39}]})));
+        assert!(parse_local_coop(&json!({"categories": [{"id": 44, "description": "Remote Play Together"}]})));
+        assert!(parse_local_coop(&json!({"categories": [{"id": 1, "description": "Shared/Split Screen Co-op"}]})));
+        assert!(parse_local_coop(&json!({"categories": [{"id": 1, "description": "Coopération locale"}]})));
+        assert!(!parse_local_coop(&json!({"categories": [{"id": 1, "description": "Multijoueur"}, {"id": 2}]})));
+        assert!(!parse_local_coop(&Value::Null));
+    }
+
+    #[test]
+    fn keeps_at_most_six_screenshots() {
+        let shots: Vec<Value> = (0..9)
+            .map(|i| json!({"path_full": format!("https://cdn/{i}.jpg")}))
+            .collect();
+        let found = parse_steam_screenshots(&json!({ "screenshots": shots }));
+        assert_eq!(found.len(), 6);
+        assert_eq!(found[5], "https://cdn/5.jpg");
+        assert!(parse_steam_screenshots(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn parses_steam_reviews() {
+        let answer = json!({"success": 1, "query_summary": {
+            "review_score_desc": "Very Positive", "total_positive": 905, "total_negative": 95, "total_reviews": 1000}});
+        assert_eq!(
+            parse_steam_reviews(&answer),
+            Some((91, Some("Très positif".to_string())))
+        );
+        // Too few answers to tell
+        let few = json!({"query_summary": {"review_score_desc": "Mixed", "total_positive": 4, "total_reviews": 9}});
+        assert_eq!(parse_steam_reviews(&few), None);
+        let odd = json!({"query_summary": {"review_score_desc": "5 user reviews", "total_positive": 10, "total_reviews": 10}});
+        assert_eq!(parse_steam_reviews(&odd), Some((100, None)));
+        assert_eq!(parse_steam_reviews(&Value::Null), None);
+        assert_eq!(french_review_desc("Overwhelmingly Negative"), Some("Extrêmement négatif"));
+        assert_eq!(french_review_desc("Mixed"), Some("Variables"));
+    }
+
+    #[test]
+    fn merging_details_keeps_what_is_known() {
+        let mut a = GameDetails {
+            controller_support: Some("partial".into()),
+            metacritic: Some(80),
+            ..Default::default()
+        };
+        a.fill_from(GameDetails {
+            controller_support: Some("full".into()),
+            local_coop: true,
+            metacritic: Some(90),
+            steam_review_score: Some(88),
+            steam_review_desc: Some("Très positif".into()),
+            screenshots: vec!["https://cdn/1.jpg".into()],
+            ..Default::default()
+        });
+        assert_eq!(a.controller_support.as_deref(), Some("partial"));
+        assert_eq!(a.metacritic, Some(80));
+        assert!(a.local_coop);
+        assert_eq!(a.steam_review_score, Some(88));
+        assert_eq!(a.steam_review_desc.as_deref(), Some("Très positif"));
+        assert_eq!(a.screenshots.len(), 1);
+        // Details saved by an older version still load
+        let old: GameDetails = serde_json::from_str(r#"{"pegi":"12","genres":["Action"]}"#).unwrap();
+        assert!(old.screenshots.is_empty() && old.controller_support.is_none());
     }
 }

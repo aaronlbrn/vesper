@@ -210,6 +210,11 @@ export function getGlobalSettings() {
           hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
           toggle: true
         }),
+        setting('dualsense_effects', {
+          label: 'Barre lumineuse DualSense',
+          hint: 'Couleur adaptée au jeu et alerte batterie faible dans Vesper uniquement',
+          toggle: true
+        }),
         {
           label: 'Conflits manette (Steam / DS4Windows)',
           text:
@@ -275,11 +280,29 @@ export function getGlobalSettings() {
               }),
               setting('after_game_close', { label: 'Quand un jeu se ferme', options: AFTER_CLOSE_OPTIONS })
             ]),
-        setting('start_with_windows', {
+        {
           label: 'Démarrer avec Windows',
-          hint: 'Vesper reste en veille près de l’horloge',
-          toggle: true
-        }),
+          hint:
+            gp.start_with_windows && gp.start_in_foreground
+              ? 'Vesper s’ouvre directement en plein écran au démarrage du PC'
+              : 'Vesper reste en veille près de l’horloge au démarrage du PC',
+          value: Boolean(gp.start_with_windows),
+          toggle: true,
+          set: (value) => {
+            gp.start_with_windows = Boolean(value);
+            if (!value) gp.start_in_foreground = false;
+          }
+        },
+        {
+          label: 'Ouvrir au premier plan au démarrage du PC',
+          hint: 'Affiche Vesper directement en plein écran à l’ouverture de Windows (sinon en veille près de l’horloge)',
+          value: Boolean(gp.start_with_windows && gp.start_in_foreground),
+          toggle: true,
+          set: (value) => {
+            gp.start_in_foreground = Boolean(value);
+            if (value) gp.start_with_windows = true;
+          }
+        },
         { label: 'Activer ou quitter le plein écran', hint: 'Aussi avec la touche F11', run: toggleFullscreenWindow },
         appUpdateSettingsRow(),
         {
@@ -342,6 +365,7 @@ export function getGlobalSettings() {
       rows: getEmulationRows()
     },
     { label: 'Collections', note: 'Vos propres rangées sur l’accueil.', rows: getCollectionRows() },
+    { label: 'Stockage', storage: true, rows: [] },
     {
       label: 'Bibliothèque',
       rows: [

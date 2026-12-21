@@ -152,7 +152,7 @@ pub(crate) async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPaylo
             .lock()
             .map_err(|_| "State lock poisoned".to_string())?
             .clone();
-        persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
+        sync_autostart_fields(&mut persisted.global_profile);
 
         let hardware = probe_hardware();
         state.library_ready.wait();
@@ -194,7 +194,7 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
             .lock()
             .map_err(|_| "State lock poisoned".to_string())?
             .clone();
-        persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
+        sync_autostart_fields(&mut persisted.global_profile);
 
         let mut fresh_lib = scan_all_stores(
             &persisted.local_last_played,

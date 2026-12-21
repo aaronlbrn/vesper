@@ -3,7 +3,7 @@ use crate::{
 };
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     let item_tv = MenuItem::with_id(app, "switch_tv", "Passer sur la Télé", true, None::<&str>)
@@ -56,11 +56,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                 });
             }
             "open_window" => {
-                if let Some(win) = app.get_webview_window("tv") {
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
-                }
+                crate::show_vesper_fullscreen(app, false);
             }
             "restore_desktop" => {
                 let app_handle = app.clone();
@@ -86,11 +82,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
             } = event
             {
                 let app = tray.app_handle();
-                if let Some(win) = app.get_webview_window("tv") {
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
-                }
+                crate::show_vesper_fullscreen(app, false);
             }
         });
 

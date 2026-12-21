@@ -40,7 +40,7 @@ export function renderHeader() {
   if (filtersBtn) {
     filtersBtn.hidden = state.screen !== 'library';
     const f = state.libraryFilters || {};
-    const activeCount = [f.status, f.collection, f.genre, f.duration, f.unplayed].filter(Boolean).length;
+    const activeCount = [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed].filter(Boolean).length;
     filtersBtn.textContent = state.batchMode
       ? `Sélection (${state.batchSelectedIds.size})`
       : activeCount > 0

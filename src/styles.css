@@ -762,17 +762,18 @@ button:focus-visible {
   display: none;
 }
 
-/* Jaquettes 2:3. Accueil : une ligne, la jaquette choisie est plus grande.
-   --card et --card-gap servent aussi au défilement (app.js). */
+/* Jaquettes 2:3. Accueil : une ligne, agrandissement GPU sans reflow (transform: scale) + reflet console.
+   --card et --card-gap servent aussi au défilement (home.js). */
 .game-rail {
-  --card: 10.5rem;
-  --card-gap: 1.2rem;
+  --card: 11.2rem;
+  --card-gap: 1.8rem;
   display: flex;
   align-items: flex-start;
   gap: var(--card-gap);
-  margin: 1.4rem calc(-1 * var(--stage-x)) 0;
-  padding: 0.5rem 60vw 0.5rem var(--stage-x);
+  margin: 0.9rem calc(-1 * var(--stage-x)) -1.6rem;
+  padding: 1.3rem 60vw 3.8rem var(--stage-x);
   overflow-x: auto;
+  overflow-y: visible;
   scrollbar-width: none;
 }
 
@@ -785,22 +786,58 @@ button:focus-visible {
   flex: none;
   width: var(--card);
   aspect-ratio: 2 / 3;
-  border-radius: 0.75rem;
+  border-radius: 0.78rem;
   overflow: hidden;
   background: #1a202b;
   text-align: left;
   scroll-margin-block: 1rem;
-  transition: width 0.22s var(--ease);
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center top;
+  box-shadow: 0 0.45rem 1.2rem rgba(0, 0, 0, 0.45);
+  transition: transform 0.24s var(--ease), box-shadow 0.24s var(--ease), filter 0.22s ease;
+  will-change: transform;
+}
+
+.poster::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(120deg, transparent 32%, rgba(255, 255, 255, 0.24) 50%, transparent 68%);
+  transform: translateX(-115%) rotate(12deg);
+  pointer-events: none;
+  opacity: 0;
 }
 
 .poster.selected {
-  width: 15rem;
+  z-index: 3;
+  transform: translate3d(0, -0.2rem, 0) scale(1.13);
+  box-shadow:
+    0 1.45rem 3.1rem rgba(0, 0, 0, 0.72),
+    0 0 2.4rem rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.36);
+}
+
+.poster.selected::after {
+  opacity: 1;
+  animation: poster-sheen 0.65s var(--ease) forwards;
+}
+
+@keyframes poster-sheen {
+  from {
+    transform: translateX(-115%) rotate(12deg);
+  }
+  to {
+    transform: translateX(115%) rotate(12deg);
+  }
 }
 
 .poster.selected,
 .poster:focus-visible {
-  outline: 0.22rem solid var(--ink);
-  outline-offset: 0.22rem;
+  outline: 0.2rem solid var(--ink);
+  outline-offset: 0.2rem;
+}
+
+html.has-game-accent .poster.selected {
+  outline-color: color-mix(in srgb, var(--ink) 74%, var(--game-accent, var(--accent)) 26%);
 }
 
 /* Le focus est dans l'en-tête : la jaquette reste choisie, sans cadre fort */
@@ -883,7 +920,7 @@ button:focus-visible {
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
-  margin-top: 0.9rem;
+  margin-top: 0.25rem;
 }
 
 .library-mode .game-rail {
@@ -896,8 +933,8 @@ button:focus-visible {
   grid-template-columns: repeat(auto-fill, minmax(var(--lib-col-min), 1fr));
   grid-auto-rows: max-content;
   gap: 1.5rem;
-  margin: 0 -0.6rem;
-  padding: 0.6rem;
+  margin: 0 -0.25rem 0 -1.25rem;
+  padding: 1.55rem 1.25rem 2.4rem;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -912,8 +949,18 @@ html[data-density='tv'] .library-mode .game-rail {
   gap: 1.75rem;
 }
 
+.library-mode .poster {
+  transform-origin: center center;
+  scroll-margin-block: 1.75rem;
+}
+
 .library-mode .poster.selected {
   width: auto;
+  z-index: 3;
+  transform: translate3d(0, -0.22rem, 0) scale(1.06);
+  box-shadow:
+    0 1.15rem 2.5rem rgba(0, 0, 0, 0.65),
+    0 0 1.8rem rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.3);
 }
 
 /* Accueil : une rangée à la fois, L2 / R2 pour en changer */
@@ -1825,7 +1872,6 @@ html[data-density='tv'] .library-mode .game-rail {
   visibility: hidden;
 }
 
-.settings-side,
 .settings-rows,
 .settings-picker-body {
   min-height: 0;
@@ -1833,9 +1879,17 @@ html[data-density='tv'] .library-mode .game-rail {
   scrollbar-width: none;
 }
 
+.settings-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .settings-head {
+  flex: none;
   min-height: 4rem;
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
   padding: 0 1.2rem;
 }
 
@@ -1871,9 +1925,30 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 .settings-categories {
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  overflow-y: auto;
+  padding: 0.25rem 0.7rem 1.2rem 0.25rem;
+}
+
+.settings-categories::-webkit-scrollbar {
+  width: 0.38rem;
+}
+
+.settings-categories::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.settings-categories::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.38);
+  border-radius: 999px;
+}
+
+.settings-categories::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.58);
 }
 
 .set-category {
@@ -3516,7 +3591,7 @@ html.over-game .quick-menu {
   flex-direction: column;
   gap: 1.5rem;
   height: 100%;
-  padding: 2.4rem 3.4rem 1.8rem;
+  padding: 2.4rem 3.4rem 4rem;
   overflow-y: auto;
 }
 
@@ -4969,6 +5044,7 @@ body.handheld-mode .setup-panel {
   align-items: center;
   gap: 0.15rem;
   flex: 0 0 auto;
+  margin-top: 1.35rem;
   padding: 0.35rem 0.25rem;
   border-radius: 0.75rem;
   background: rgb(var(--surface-rgb) / 0.55);
@@ -5274,11 +5350,12 @@ html[data-density='tv'] .tv-stage {
 }
 
 html[data-density='tv'] .tv-stage:not(.library-mode) .game-rail {
-  --card: 9.2rem;
+  --card: 10.2rem;
+  --card-gap: 1.65rem;
 }
 
 html[data-density='tv'] .tv-stage:not(.library-mode) .poster.selected {
-  width: 13.2rem;
+  transform: translate3d(0, -0.2rem, 0) scale(1.12);
 }
 
 html[data-density='tv'] .hero-title {
@@ -5295,12 +5372,767 @@ html[data-density='tv'] .library-mode .hero-title {
     padding: 1.3rem var(--stage-x) 1.8rem;
   }
   .hub-shell {
-    padding: 1.5rem 1.8rem 1.4rem;
+    padding: 1.5rem 1.8rem 3rem;
   }
   .hub-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .library-search {
     width: 13.5rem;
+  }
+}
+
+/* ==========================================================================
+   Vague 1 + Immersion Console : Ambilight, Hero, Badges, Launch, Hub, Stockage
+   ========================================================================== */
+
+html.has-game-accent .backdrop-scrim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 62% 52% at 24% 78%,
+    rgb(var(--game-accent-rgb) / 0.16),
+    transparent 72%
+  );
+  pointer-events: none;
+  transition: opacity 0.45s var(--ease);
+}
+
+html.has-game-accent .btn-play {
+  box-shadow: 0 0.55rem 2rem rgb(var(--game-accent-rgb) / 0.28);
+}
+
+/* Chorégraphie d'entrée du Hero à chaque changement de jeu */
+.hero-main.hero-enter {
+  animation: hero-fade-slide 0.22s var(--ease) both;
+}
+
+@keyframes hero-fade-slide {
+  from {
+    opacity: 0.45;
+    transform: translateY(0.55rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Badges riches sur le Hero (manette, coop, Metacritic, avis Steam, étoiles) */
+.hero-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hero-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: rgb(var(--surface-rgb) / 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hero-meta-pill.is-pad {
+  border-color: rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.45);
+  color: color-mix(in srgb, var(--ink) 72%, var(--game-accent, var(--accent)) 28%);
+}
+
+.hero-meta-pill.is-coop {
+  background: rgba(56, 178, 135, 0.18);
+  border-color: rgba(56, 178, 135, 0.45);
+  color: #8ee6c5;
+}
+
+.hero-meta-pill.is-mc.is-good {
+  background: rgba(56, 178, 135, 0.22);
+  border-color: rgba(56, 178, 135, 0.55);
+  color: #9bf0cf;
+}
+
+.hero-meta-pill.is-mc.is-mid {
+  background: rgba(242, 193, 78, 0.18);
+  border-color: rgba(242, 193, 78, 0.48);
+  color: #f6d57c;
+}
+
+.hero-meta-pill.is-stars {
+  color: #f6ca5b;
+  letter-spacing: 0.06em;
+}
+
+/* Jauge compacte Temps joué vs Durée estimée */
+.hero-duration-gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.6rem;
+  background: rgb(var(--bg-rgb) / 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hero-duration-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
+.hero-duration-track {
+  display: block;
+  width: 100%;
+  height: 0.36rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.hero-duration-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--game-accent, var(--accent));
+  transition: width 0.35s var(--ease);
+}
+
+.hero-duration-gauge.is-done .hero-duration-track i {
+  background: var(--ok);
+}
+
+/* Badges discrets sur les jaquettes */
+.poster-badge {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.16rem 0.48rem;
+  border-radius: 0.36rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(11, 13, 17, 0.82);
+  color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.poster-badge.is-gold {
+  background: linear-gradient(135deg, rgba(242, 193, 78, 0.94), rgba(217, 146, 38, 0.94));
+  color: #161105;
+  border-color: rgba(255, 232, 160, 0.65);
+  box-shadow: 0 2px 10px rgba(242, 193, 78, 0.38);
+}
+
+.poster-badge.is-playing {
+  background: rgba(22, 34, 56, 0.88);
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  color: #b7d7ff;
+}
+
+.poster-badge.is-done {
+  background: rgba(16, 48, 37, 0.88);
+  border-color: rgba(56, 178, 135, 0.55);
+  color: #9bf0cf;
+}
+
+.poster-time-left {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 0.5rem;
+  padding: 0.14rem 0.45rem;
+  border-radius: 0.34rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: rgba(11, 13, 17, 0.82);
+  color: var(--ink-soft);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+/* Rappel discret des raccourcis en bas de l'accueil / Bibliothèque */
+.peek-down-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.stage-hints {
+  position: absolute;
+  right: var(--stage-x);
+  bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+.library-mode .stage-hints {
+  bottom: 0.45rem;
+}
+
+/* Écran de lancement : Ken Burns lent + rappel note personnelle */
+.launch-screen.open .launch-image {
+  animation: launch-ken-burns 18s ease-out forwards;
+}
+
+@keyframes launch-ken-burns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+.launch-recap {
+  margin-top: 1.35rem;
+  max-width: 44rem;
+  padding: 0.9rem 1.35rem;
+  border-radius: 0.85rem;
+  background: rgba(11, 14, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.launch-note {
+  font-size: 1.05rem;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.launch-note-label {
+  display: inline-block;
+  margin-right: 0.55rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.22);
+  color: var(--game-accent, var(--accent));
+}
+
+.launch-meta {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+/* Fiche jeu : étoiles 1-5, médias officiels, liens rapides */
+.hub-pill-coop {
+  background: rgba(56, 178, 135, 0.18);
+  border-color: rgba(56, 178, 135, 0.45);
+  color: #9bf0cf;
+}
+
+.hub-pill-mc.is-good {
+  background: rgba(56, 178, 135, 0.22);
+  border-color: rgba(56, 178, 135, 0.5);
+  color: #9bf0cf;
+}
+
+.hub-stars {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.hub-star-btn {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 0.6rem;
+  font-size: 1.55rem;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  transition: transform 0.15s var(--ease), color 0.15s ease, background 0.15s ease;
+}
+
+.hub-star-btn.is-on {
+  color: #f6ca5b;
+  background: rgba(246, 202, 91, 0.14);
+  border-color: rgba(246, 202, 91, 0.42);
+}
+
+.hub-star-btn:hover,
+.hub-star-btn.focused-row {
+  transform: scale(1.08);
+  border-color: var(--ink);
+  color: #ffdc7d;
+}
+
+.hub-shots-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.hub-shot-card {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.55rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  transition: transform 0.18s var(--ease), border-color 0.18s ease;
+}
+
+.hub-shot-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hub-shot-card:hover,
+.hub-shot-card.focused-row {
+  transform: scale(1.03);
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Bilan de l'année : bouton export PNG */
+.year-export-btn {
+  margin-top: 1.15rem;
+}
+
+/* ==========================================================================
+   Vue Stockage (camembert SVG interactif + classement des jeux par taille)
+   ========================================================================== */
+
+.settings-view.storage-view-open #settingsRows {
+  max-width: none;
+  padding-right: 1rem;
+}
+
+.storage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-height: 100%;
+}
+
+.storage-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.storage-drives,
+.storage-topbar-right,
+.storage-mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.storage-pill,
+.storage-mode-btn,
+.storage-refresh-btn {
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.storage-pill:hover,
+.storage-mode-btn:hover,
+.storage-refresh-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+}
+
+.storage-pill.active,
+.storage-mode-btn.active {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+  font-weight: 700;
+}
+
+.storage-body {
+  display: grid;
+  grid-template-columns: minmax(20rem, 24.5rem) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 1120px) {
+  .storage-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.storage-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 1.25rem;
+  border-radius: 0.95rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+
+.storage-donut-wrap {
+  position: relative;
+  width: 15.5rem;
+  height: 15.5rem;
+  display: grid;
+  place-items: center;
+}
+
+.storage-donut {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.storage-slice {
+  transition: stroke-width 0.2s var(--ease), opacity 0.2s ease, filter 0.2s ease;
+}
+
+.storage-slice.is-interactive {
+  cursor: pointer;
+}
+
+.storage-slice.active {
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
+}
+
+.storage-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2.3rem;
+  pointer-events: none;
+}
+
+.storage-center-val {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.storage-center-sub {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  margin-top: 0.15rem;
+}
+
+.storage-center-name {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  margin-top: 0.25rem;
+  max-width: 8.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-legend {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.storage-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 0.3rem 0.5rem;
+  border-radius: 0.45rem;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.storage-legend-item:not(:disabled):hover,
+.storage-legend-item.active {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+}
+
+.storage-dot {
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+}
+
+.storage-legend-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-legend-val {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+}
+
+.storage-drive-bar {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.storage-drive-bar-head,
+.storage-drive-bar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.storage-drive-track {
+  display: flex;
+  width: 100%;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.storage-drive-track .seg-games {
+  background: var(--accent);
+}
+
+.storage-drive-track .seg-sys {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.storage-list-col {
+  min-width: 0;
+}
+
+.storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 52dvh;
+  overflow-y: auto;
+  padding: 0.2rem;
+}
+
+.storage-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s var(--ease);
+}
+
+.storage-row:hover,
+.storage-row.focused-row {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--ink);
+}
+
+.storage-row.focused-row {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.storage-thumb {
+  flex: none;
+  width: 2.6rem;
+  height: 3.6rem;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  background: #1a202b;
+  display: grid;
+  place-items: center;
+}
+
+.storage-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.storage-thumb-fallback {
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.storage-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.storage-title {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.storage-badge {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 0.3rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-soft);
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.storage-badge.drive {
+  flex-shrink: 0;
+}
+
+.storage-bar-track {
+  display: block;
+  width: 100%;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  margin-top: 0.1rem;
+}
+
+.storage-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.storage-size {
+  flex: none;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.storage-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+html.input-pad .storage-row-actions {
+  display: none;
+}
+
+#gameHub [data-hub-focus] {
+  scroll-margin-block: 3.5rem;
+}
+
+.storage-open-btn,
+.storage-folder-btn {
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+}
+
+.storage-open-btn:hover,
+.storage-folder-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--ink);
+}
+
+.storage-foot {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding-top: 0.4rem;
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poster,
+  .poster.selected,
+  .poster.selected::after,
+  .hero-main.hero-enter,
+  .launch-screen.open .launch-image {
+    animation: none !important;
+    transition: none !important;
   }
 }

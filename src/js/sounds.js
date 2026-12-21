@@ -234,6 +234,26 @@
       tone(ctx, bus, 'sine', 95, 72, t, 0.002, 0.02, 0.09, 0.2, 260);
       tone(ctx, bus, 'sine', 85, 65, t + 0.11, 0.002, 0.025, 0.11, 0.18, 240);
       return { wet: 0.12, seconds: 0.45 };
+    },
+    // Favori ajouté : éclat cristallin ascendant à deux notes (La5 → Ré6), doux et joyeux
+    favoriteOn(ctx, noise, bus, t, p, k) {
+      const bodyAmp = k.wave === 'square' ? 0.065 : 0.14;
+      tone(ctx, bus, 'sine', 293.66 * p, 293.66 * p, t, 0.004, 0.045, 0.18, 0.065, 900 * k.lp);
+      tone(ctx, bus, k.wave, 880.0 * p, 880.0 * p, t, 0.004, 0.055, 0.22, bodyAmp, 2800 * k.lp);
+      tone(ctx, bus, 'sine', 1760.0 * p, 1760.0 * p, t + 0.002, 0.003, 0.038, 0.16, 0.04, 3800 * k.lp);
+      tone(ctx, bus, k.wave, 1174.66 * p, 1174.66 * p, t + 0.068, 0.005, 0.095, 0.34, bodyAmp * 0.92, 3200 * k.lp);
+      tone(ctx, bus, 'sine', 2349.32 * p, 2349.32 * p, t + 0.072, 0.004, 0.065, 0.26, 0.036, 4400 * k.lp);
+      air(ctx, noise, bus, t + 0.04, 0.018, 0.045, 0.18, 3000, 5600, 1.5, 0.03);
+      return { wet: 0.34, seconds: 0.45 };
+    },
+    // Favori retiré : carillon doux descendant à deux notes (Sol5 → Ré5)
+    favoriteOff(ctx, noise, bus, t, p, k) {
+      const bodyAmp = k.wave === 'square' ? 0.055 : 0.12;
+      tone(ctx, bus, k.wave, 783.99 * p, 783.99 * p, t, 0.003, 0.035, 0.14, bodyAmp, 2100 * k.lp);
+      tone(ctx, bus, 'sine', 1567.98 * p, 1567.98 * p, t, 0.002, 0.02, 0.08, 0.022, 2600 * k.lp);
+      tone(ctx, bus, k.wave, 587.33 * p, 587.33 * p, t + 0.055, 0.004, 0.058, 0.22, bodyAmp * 0.9, 1650 * k.lp);
+      air(ctx, noise, bus, t, 0.008, 0.025, 0.1, 1800, 850, 1.2, 0.04);
+      return { wet: 0.2, seconds: 0.32 };
     }
   };
 
@@ -258,6 +278,7 @@
   let stage = null;
   let idleTimer = null;
   let last = { name: '', at: 0 };
+  let moveStreak = 0;
 
   function start(name, how) {
     const used = schedule(stage, name, stage.ctx.currentTime + 0.004, how);
@@ -275,6 +296,12 @@
       if (!RECIPES[name] || (document.hidden && !how.always)) return;
       const now = Date.now();
       const held = name === last.name && now - last.at < HELD_MS;
+      // Montée subtile de hauteur lors d'un défilement rapide consécutif
+      if (name === 'move' && last.name === 'move' && now - last.at < 240) {
+        moveStreak = Math.min(moveStreak + 1, 8);
+      } else {
+        moveStreak = 0;
+      }
       // Au bout d'une liste, un seul choc, même si le bouton reste appuyé
       const bumping = name === 'limit' && last.name === 'limit' && now - last.at < 400;
       last = { name, at: now };
@@ -282,8 +309,14 @@
       try {
         if (!stage) stage = makeStage(new AudioContext({ latencyHint: 'interactive' }));
         const { ctx } = stage;
+        const streakPitch = name === 'move' ? 1 + Math.min(moveStreak, 8) * 0.014 : 1;
         // Jamais deux fois exactement le même son, comme un vrai objet
-        const alive = { pan: how.pan || 0, pitch: (how.pitch || 1) * (0.994 + Math.random() * 0.012), volume: held ? 0.55 : 1, pack: this.pack };
+        const alive = {
+          pan: how.pan || 0,
+          pitch: (how.pitch || 1) * streakPitch * (0.994 + Math.random() * 0.012),
+          volume: held ? 0.55 : 1,
+          pack: this.pack
+        };
         if (ctx.state === 'running') start(name, alive);
         else ctx.resume().then(() => start(name, alive), () => {});
         // Au repos, la sortie audio est rendue à Windows et au jeu

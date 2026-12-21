@@ -150,8 +150,16 @@ pub(crate) fn save_global_profile(
         .lock()
         .map_err(|_| "State lock poisoned".to_string())?;
 
-    if guard.global_profile.start_with_windows != profile.start_with_windows {
-        autostart::set_autostart(profile.start_with_windows)?;
+    let old_mode = autostart::AutostartMode::from_flags(
+        guard.global_profile.start_with_windows,
+        guard.global_profile.start_in_foreground,
+    );
+    let new_mode = autostart::AutostartMode::from_flags(
+        profile.start_with_windows,
+        profile.start_in_foreground,
+    );
+    if old_mode != new_mode {
+        autostart::set_autostart_mode(new_mode)?;
     }
 
     let change = if state.stream_mode_active.load(Ordering::SeqCst) {
@@ -171,6 +179,7 @@ pub(crate) fn save_global_profile(
     guard.global_profile.steamgriddb_api_key = existing_sgdb_key;
     save_state(&guard)?;
     haptics::set_enabled(guard.global_profile.menu_vibrations);
+    haptics::set_dualsense_effects_enabled(guard.global_profile.dualsense_effects);
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
     discord_rpc::configure(
         guard.global_profile.discord_rpc_enabled,

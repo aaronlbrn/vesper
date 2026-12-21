@@ -8,29 +8,86 @@ const RUN_ONCE_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run
 #[cfg(windows)]
 const DESK_VALUE_NAME: &str = "VesperBureau";
 
-pub fn is_autostart_enabled() -> bool {
+/// How Vesper starts when Windows logs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutostartMode {
+    Disabled,
+    /// Starts hidden in the Windows system tray (`--tray`).
+    Tray,
+    /// Starts directly in fullscreen in the foreground (`--foreground`).
+    Foreground,
+}
+
+impl AutostartMode {
+    pub fn from_flags(start_with_windows: bool, start_in_foreground: bool) -> Self {
+        if !start_with_windows {
+            Self::Disabled
+        } else if start_in_foreground {
+            Self::Foreground
+        } else {
+            Self::Tray
+        }
+    }
+
+    pub fn cli_arg(self) -> Option<&'static str> {
+        match self {
+            Self::Disabled => None,
+            Self::Tray => Some("--tray"),
+            Self::Foreground => Some("--foreground"),
+        }
+    }
+}
+
+pub fn parse_run_command(command: Option<&str>) -> AutostartMode {
+    let Some(cmd) = command.map(str::trim).filter(|s| !s.is_empty()) else {
+        return AutostartMode::Disabled;
+    };
+    if cmd
+        .split_whitespace()
+        .any(|tok| tok.eq_ignore_ascii_case("--tray"))
+    {
+        AutostartMode::Tray
+    } else {
+        AutostartMode::Foreground
+    }
+}
+
+pub fn current_mode() -> AutostartMode {
     #[cfg(windows)]
     {
         use crate::stores::win_reg::read_string;
         use windows::Win32::System::Registry::HKEY_CURRENT_USER;
-        read_string(HKEY_CURRENT_USER, RUN_SUBKEY, VALUE_NAME).is_some()
+        let cmd = read_string(HKEY_CURRENT_USER, RUN_SUBKEY, VALUE_NAME);
+        parse_run_command(cmd.as_deref())
     }
     #[cfg(not(windows))]
     {
-        false
+        AutostartMode::Disabled
+    }
+}
+
+pub fn is_autostart_enabled() -> bool {
+    current_mode() != AutostartMode::Disabled
+}
+
+pub fn set_autostart_mode(mode: AutostartMode) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        set_command(RUN_SUBKEY, VALUE_NAME, mode.cli_arg())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = mode;
+        Ok(())
     }
 }
 
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        set_command(RUN_SUBKEY, VALUE_NAME, enabled.then_some("--tray"))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = enabled;
-        Ok(())
-    }
+    set_autostart_mode(if enabled {
+        AutostartMode::Tray
+    } else {
+        AutostartMode::Disabled
+    })
 }
 
 /// After a power cut in TV mode, Vesper gives the desk back as soon as the session opens.
@@ -112,5 +169,42 @@ fn set_command(subkey: &str, value: &str, argument: Option<&str>) -> Result<(), 
             let _ = RegCloseKey(hkey);
             res
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_registry_run_commands() {
+        assert_eq!(parse_run_command(None), AutostartMode::Disabled);
+        assert_eq!(parse_run_command(Some("")), AutostartMode::Disabled);
+        assert_eq!(
+            parse_run_command(Some(r#""C:\Program Files\Vesper\vesper.exe" --tray"#)),
+            AutostartMode::Tray
+        );
+        assert_eq!(
+            parse_run_command(Some(r#""C:\Program Files\Vesper\vesper.exe" --foreground"#)),
+            AutostartMode::Foreground
+        );
+        assert_eq!(
+            parse_run_command(Some(r#""C:\Program Files\Vesper\vesper.exe""#)),
+            AutostartMode::Foreground
+        );
+    }
+
+    #[test]
+    fn maps_profile_flags_to_autostart_mode() {
+        assert_eq!(AutostartMode::from_flags(false, false), AutostartMode::Disabled);
+        assert_eq!(AutostartMode::from_flags(false, true), AutostartMode::Disabled);
+        assert_eq!(AutostartMode::from_flags(true, false), AutostartMode::Tray);
+        assert_eq!(
+            AutostartMode::from_flags(true, true),
+            AutostartMode::Foreground
+        );
+        assert_eq!(AutostartMode::Disabled.cli_arg(), None);
+        assert_eq!(AutostartMode::Tray.cli_arg(), Some("--tray"));
+        assert_eq!(AutostartMode::Foreground.cli_arg(), Some("--foreground"));
     }
 }

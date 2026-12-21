@@ -4,7 +4,7 @@ import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { applyEmulation } from './emulation.js';
-import { refreshGlyphs, showToast } from './feedback.js';
+import { refreshGlyphs, playSound, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb } from './format.js';
 import { getHiddenGames, getVisibleGames } from './games.js';
 import { getStoreFilters, renderAddGameBadge, renderStage } from './home.js';
@@ -79,6 +79,7 @@ export async function setGameFavorite(game, favorite) {
     showToast(String(err), true);
     return;
   }
+  playSound(favorite ? 'favoriteOn' : 'favoriteOff');
   renderStage();
   if (state.settings.mode === 'game') renderSettings();
   showToast(favorite ? `${game.title} épinglé en favori.` : `${game.title} retiré des favoris.`);

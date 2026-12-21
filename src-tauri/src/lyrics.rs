@@ -241,7 +241,10 @@ fn http_get_json(url: &str) -> Option<Value> {
         .new_agent();
     let mut resp = agent
         .get(url)
-        .header("User-Agent", "Vesper/0.1.0 (https://github.com/aaronlbrn/vesper)")
+        .header(
+            "User-Agent",
+            concat!("Vesper/", env!("CARGO_PKG_VERSION"), " (https://github.com/aaronlbrn/vesper)"),
+        )
         .call()
         .ok()?;
     if resp.status().as_u16() != 200 {

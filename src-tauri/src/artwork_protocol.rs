@@ -12,8 +12,10 @@ const ORIGIN: &str = "http://vesper-art.localhost";
 const CACHE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
 const CACHE_NO_CACHE: &str = "no-cache";
 const CACHE_NO_STORE: &str = "no-store";
+/// Largest theme music served for a game.
+pub(crate) const MAX_AUDIO_BYTES: u64 = 15 * 1024 * 1024;
 
-/// Maps opaque IDs to local image paths so requests can never pick arbitrary files.
+/// Maps opaque IDs to local image and audio paths so requests can never pick arbitrary files.
 #[derive(Default)]
 struct ArtworkRegistry {
     next_id: u64,
@@ -57,11 +59,38 @@ pub(crate) fn mime_for_path(path: &Path) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn audio_mime_for_path(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "mp3" => Some("audio/mpeg"),
+        "ogg" => Some("audio/ogg"),
+        "wav" => Some("audio/wav"),
+        _ => None,
+    }
+}
+
+/// Type and largest size of a file that may be served.
+fn served_type(path: &Path) -> Option<(&'static str, u64)> {
+    mime_for_path(path)
+        .map(|mime| (mime, MAX_COVER_BYTES))
+        .or_else(|| audio_mime_for_path(path).map(|mime| (mime, MAX_AUDIO_BYTES)))
+}
+
 fn validate_artwork_file(path: &Path) -> Option<(PathBuf, fs::Metadata)> {
     let canonical = fs::canonicalize(path).ok()?;
     mime_for_path(&canonical)?;
     let meta = fs::metadata(&canonical).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_COVER_BYTES {
+        return None;
+    }
+    Some((canonical, meta))
+}
+
+fn validate_audio_file(path: &Path) -> Option<(PathBuf, fs::Metadata)> {
+    let canonical = fs::canonicalize(path).ok()?;
+    audio_mime_for_path(&canonical)?;
+    let meta = fs::metadata(&canonical).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_AUDIO_BYTES {
         return None;
     }
     Some((canonical, meta))
@@ -101,6 +130,13 @@ pub fn artwork_url_for_file(path: &Path) -> Option<String> {
     Some(guard.register_validated(canonical, &meta))
 }
 
+/// Registers a theme music file (`.mp3`, `.ogg`, `.wav`) and returns its versioned `vesper-art` URL.
+pub fn audio_url_for_file(path: &Path) -> Option<String> {
+    let (canonical, meta) = validate_audio_file(path)?;
+    let mut guard = global_registry().write().ok()?;
+    Some(guard.register_validated(canonical, &meta))
+}
+
 fn handle_request_with(
     registry: &RwLock<ArtworkRegistry>,
     request: &Request<Vec<u8>>,
@@ -120,7 +156,7 @@ fn handle_request_with(
         return empty_response(StatusCode::NOT_FOUND);
     };
 
-    let Some(mime) = mime_for_path(&path) else {
+    let Some((mime, max_bytes)) = served_type(&path) else {
         return empty_response(StatusCode::NOT_FOUND);
     };
 
@@ -130,7 +166,7 @@ fn handle_request_with(
     let Ok(meta) = file.metadata() else {
         return empty_response(StatusCode::NOT_FOUND);
     };
-    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_COVER_BYTES {
+    if !meta.is_file() || meta.len() == 0 || meta.len() > max_bytes {
         return empty_response(StatusCode::NOT_FOUND);
     }
 
@@ -157,13 +193,13 @@ fn handle_request_with(
 
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     if file
-        .take(MAX_COVER_BYTES + 1)
+        .take(max_bytes + 1)
         .read_to_end(&mut bytes)
         .is_err()
     {
         return empty_response(StatusCode::NOT_FOUND);
     }
-    if bytes.is_empty() || bytes.len() as u64 > MAX_COVER_BYTES {
+    if bytes.is_empty() || bytes.len() as u64 > max_bytes {
         return empty_response(StatusCode::NOT_FOUND);
     }
 
@@ -411,5 +447,51 @@ mod tests {
             handle_request_with(&registry, &get_request(&url)).status(),
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn serves_theme_audio_and_rejects_other_files() {
+        let dir = TempDir::new("audio");
+        let cases = [
+            ("theme.mp3", "audio/mpeg"),
+            ("theme2.OGG", "audio/ogg"),
+            ("theme.wav", "audio/wav"),
+        ];
+        for (name, expected_mime) in cases {
+            let file = dir.write(name, b"audio-bytes");
+            let url = audio_url_for_file(&file).expect(name);
+            let resp = handle_request_with(global_registry(), &get_request(&url));
+            assert_eq!(resp.status(), StatusCode::OK, "{name}");
+            assert_eq!(
+                resp.headers().get(header::CONTENT_TYPE).unwrap(),
+                expected_mime,
+                "{name}"
+            );
+            assert_eq!(resp.body().as_slice(), b"audio-bytes", "{name}");
+            assert!(
+                artwork_url_for_file(&file).is_none(),
+                "Audio is not artwork: {name}"
+            );
+        }
+
+        for disallowed in ["notes.txt", "page.html", "cover.png", "noext"] {
+            let file = dir.write(disallowed, b"not-allowed");
+            assert!(
+                audio_url_for_file(&file).is_none(),
+                "Extension must be rejected: {disallowed}"
+            );
+        }
+
+        // Audio may be larger than an image, up to its own limit.
+        let long = dir.write("long.mp3", &vec![0u8; MAX_AUDIO_BYTES as usize]);
+        let url = audio_url_for_file(&long).expect("at the limit");
+        let resp = handle_request_with(global_registry(), &get_request(&url));
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.body().len() as u64, MAX_AUDIO_BYTES);
+
+        let too_long = dir.write("too_long.mp3", &vec![0u8; MAX_AUDIO_BYTES as usize + 1]);
+        assert!(audio_url_for_file(&too_long).is_none());
+        let empty = dir.write("empty.ogg", b"");
+        assert!(audio_url_for_file(&empty).is_none());
     }
 }

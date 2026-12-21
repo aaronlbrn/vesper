@@ -19,7 +19,8 @@ export function showNotification(notif) {
     live.classList.toggle('error', isError);
   }
   if (isError) feedback('error');
-  else playSound(notif.kind === 'trophy' ? 'trophy' : 'notify');
+  else if (notif.kind === 'trophy') feedback('trophy');
+  else playSound('notify');
   const stack = document.getElementById('notifStack');
   pushNotification(stack, {
     ...notif,
@@ -83,13 +84,13 @@ export function showToast(msg, isError, extra) {
   }
 }
 
-const HAPTIC_OF = { tab: 'move', open: 'confirm', close: 'back', launch: 'confirm' };
+const HAPTIC_OF = { tab: 'move', open: 'confirm', close: 'back', launch: 'launch', trophy: 'trophy', limit: 'limit' };
 
 // Son et petite vibration des menus
 function feedback(kind, how) {
   const { menu_vibrations: vibrations } = state.globalProfile;
   if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind, how);
-  if (hasTauri && state.usingPad && kind !== 'limit' && vibrations !== false && !state.night) {
+  if (hasTauri && state.usingPad && vibrations !== false && !state.night) {
     invokeBackend('pad_haptic', { kind: HAPTIC_OF[kind] || kind }).catch(() => {});
   }
 }

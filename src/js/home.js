@@ -1,4 +1,6 @@
 /* Écrans Jeux et Bibliothèque : jaquettes, fond et déplacements */
+import { playGameTheme, setAmbienceDucked, stopGameTheme } from './ambience.js';
+import { applyGameAmbilight, clearGameAmbilight } from './ambilight.js';
 import { startLibrary } from './app.js';
 import { invokeBackend } from './backend.js';
 import { GAME_STATUSES, LIBRARY_SORTS, PEGI_LOGOS } from './constants.js';
@@ -8,6 +10,7 @@ import { durationsOf } from './durations.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, normalizeText, plural } from './format.js';
 import { gameClipsFor, getGameStatus, openGameHub } from './game-hub.js';
+import { getGameRating, renderStarsText } from './game-meta.js';
 import {
   clearLibraryFilters,
   clearSearch,
@@ -28,6 +31,7 @@ import { prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { openQuickMenu } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
+import { areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
 
 export function prefersReducedMotion() {
@@ -46,18 +50,33 @@ function gridColumns(rail) {
 
 let backdropTimer = null;
 let videoPreviewTimer = null;
+let videoAudioFadeTimer = null;
 let videoPreviewGameId = null;
 let videoPreviewToken = 0;
+let lastHeroGameId = null;
 const trailerUrlCache = new Map();
+const themeAudioCache = new Map();
+
+function canPlayGameAudio() {
+  if (!prefs.game_audio || prefs.game_audio === 'off') return false;
+  if (areVesperSoundsMuted() || state.night) return false;
+  if (state.music && state.music.now && state.music.now.playing) return false;
+  return true;
+}
 
 export function stopBackdropVideo() {
   clearTimeout(videoPreviewTimer);
   videoPreviewTimer = null;
+  clearInterval(videoAudioFadeTimer);
+  videoAudioFadeTimer = null;
   videoPreviewGameId = null;
   videoPreviewToken += 1;
+  stopGameTheme();
+  setAmbienceDucked(false);
   const video = document.getElementById('bgVideo');
   if (!video) return;
   video.classList.remove('active');
+  video.muted = true;
   if (video.getAttribute('src')) {
     try {
       if (typeof video.pause === 'function') video.pause();
@@ -67,6 +86,53 @@ export function stopBackdropVideo() {
       if (typeof video.load === 'function') video.load();
     } catch (_) {}
   }
+}
+
+function fadeVideoAudioIn(video, token) {
+  clearInterval(videoAudioFadeTimer);
+  if (!video || !canPlayGameAudio()) return;
+  try {
+    video.volume = 0;
+    video.muted = false;
+  } catch (_) {
+    return;
+  }
+  setAmbienceDucked(true);
+  const target = 0.28;
+  let step = 0;
+  videoAudioFadeTimer = setInterval(() => {
+    if (token !== videoPreviewToken || !canPlayGameAudio()) {
+      clearInterval(videoAudioFadeTimer);
+      videoAudioFadeTimer = null;
+      return;
+    }
+    step += 1;
+    try {
+      video.volume = Math.min(target, (step / 12) * target);
+    } catch (_) {}
+    if (step >= 12) {
+      clearInterval(videoAudioFadeTimer);
+      videoAudioFadeTimer = null;
+    }
+  }, 60);
+  if (videoAudioFadeTimer && typeof videoAudioFadeTimer.unref === 'function') videoAudioFadeTimer.unref();
+}
+
+async function resolveGameThemeUrl(game) {
+  if (!game || !hasTauri) return null;
+  if (themeAudioCache.has(game.id)) return themeAudioCache.get(game.id);
+  try {
+    const url = await invokeBackend('game_theme_audio', { gameId: game.id });
+    themeAudioCache.set(game.id, url || null);
+    return url || null;
+  } catch (_) {
+    themeAudioCache.set(game.id, null);
+    return null;
+  }
+}
+
+export function invalidateGameThemeCache(gameId) {
+  if (gameId) themeAudioCache.delete(gameId);
 }
 
 function canPlayBackdropVideo() {
@@ -111,7 +177,26 @@ async function resolvePreviewVideoUrl(game) {
 
 function scheduleBackdropVideo(item) {
   const game = item && item.kind === 'game' ? item.game : null;
-  if (!game || !canPlayBackdropVideo()) {
+  const allowVideo = canPlayBackdropVideo();
+  const allowTheme =
+    state.screen === 'home' &&
+    prefs.game_audio === 'theme' &&
+    canPlayGameAudio() &&
+    !(
+      state.launching ||
+      state.settings.mode ||
+      state.quickMenu.open ||
+      state.gameHub.open ||
+      state.viewer ||
+      state.setupOpen ||
+      state.libraryModal.open ||
+      state.confirmModal.open ||
+      state.launchModeModal.open ||
+      (state.filterDrawer && state.filterDrawer.open) ||
+      state.who ||
+      state.year
+    );
+  if (!game || (!allowVideo && !allowTheme)) {
     stopBackdropVideo();
     return;
   }
@@ -121,7 +206,16 @@ function scheduleBackdropVideo(item) {
   const token = ++videoPreviewToken;
   videoPreviewTimer = setTimeout(async () => {
     videoPreviewTimer = null;
-    if (token !== videoPreviewToken || !canPlayBackdropVideo()) return;
+    if (token !== videoPreviewToken) return;
+    let playingLocalTheme = false;
+    if (allowTheme && canPlayGameAudio()) {
+      const themeUrl = await resolveGameThemeUrl(game);
+      if (themeUrl && token === videoPreviewToken && canPlayGameAudio()) {
+        playGameTheme(themeUrl);
+        playingLocalTheme = true;
+      }
+    }
+    if (!allowVideo || !canPlayBackdropVideo() || token !== videoPreviewToken) return;
     const url = await resolvePreviewVideoUrl(game);
     if (!url || token !== videoPreviewToken || !canPlayBackdropVideo()) return;
     const video = document.getElementById('bgVideo');
@@ -131,9 +225,15 @@ function scheduleBackdropVideo(item) {
     video.oncanplay = () => {
       if (token !== videoPreviewToken || !canPlayBackdropVideo()) return;
       video.classList.add('active');
+      if (!playingLocalTheme && (prefs.game_audio === 'preview' || prefs.game_audio === 'theme') && canPlayGameAudio()) {
+        fadeVideoAudioIn(video, token);
+      }
     };
     video.onerror = () => {
-      if (token === videoPreviewToken) stopBackdropVideo();
+      if (token === videoPreviewToken) {
+        video.classList.remove('active');
+        video.removeAttribute('src');
+      }
     };
     video.setAttribute('src', url);
     try {
@@ -345,16 +445,21 @@ export function renderStage() {
     clearTimeout(backdropTimer);
     stopBackdropVideo();
     swapBackdrop(null);
+    clearGameAmbilight();
     renderedCards = null;
     renderDetailsPeek();
+    renderStageHints();
     renderEmptyLibrary(rail);
     return;
   }
 
   const current = items[state.selectedIndex];
   showBackdrop(current.kind === 'game' ? current.hero || current.cover : null);
+  if (current.kind === 'game') applyGameAmbilight(current.game);
+  else clearGameAmbilight();
   scheduleBackdropVideo(current);
   renderHero(current);
+  renderStageHints();
   const sameView = renderedCards && renderedCards.view === shownChoice.view;
   renderCards(rail, items);
   const behavior = sameView && !isMovingFast() && !prefersReducedMotion() ? 'smooth' : 'instant';
@@ -505,9 +610,43 @@ function renderHero(current) {
     if (lbl) lbl.textContent = 'Favori';
   }
   document.getElementById('btnGameOptions').style.display = '';
+  const heroMain = document.querySelector('.hero-main');
+  if (heroMain && lastHeroGameId !== current.game.id) {
+    lastHeroGameId = current.game.id;
+    if (!isMovingFast() && !prefersReducedMotion()) {
+      heroMain.classList.remove('hero-enter');
+      void heroMain.offsetWidth;
+      heroMain.classList.add('hero-enter');
+    }
+  }
   renderHeroDetails();
   renderHeroUpdate();
   renderDetailsPeek();
+}
+
+function renderStageHints() {
+  const el = document.getElementById('stageHints');
+  if (!el) return;
+  const library = state.screen === 'library';
+  const hints = library
+    ? [
+        ['confirm', state.batchMode ? 'Sélectionner' : 'Jouer'],
+        ['lb', 'Boutiques'],
+        ...(state.librarySort === 'name' ? [['lt', 'Saut A–Z']] : []),
+        ['view', 'Fiche'],
+        ['menu', 'Réglages']
+      ]
+    : [
+        ...(getHomeRows().length > 1 ? [['lt', 'Rangées']] : []),
+        ['rb', 'Bibliothèque'],
+        ['view', 'Fiche'],
+        ['menu', 'Réglages']
+      ];
+  const html = padHintsHtml(hints);
+  if (el.dataset.shown !== html) {
+    el.dataset.shown = html;
+    el.innerHTML = html;
+  }
 }
 
 // Ligne discrète en bas de l'accueil : ouvre la Fiche du jeu choisi
@@ -526,7 +665,7 @@ export function renderDetailsPeek() {
     progress ? `${progress.unlocked} succès sur ${progress.total}` : 'Temps de jeu',
     clips ? plural(clips, 'clip') : 'Clips et captures'
   ];
-  const html = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>${parts
+  const html = `<span class="peek-down-hint"><span class="pad-glyph" data-pad-btn="dpad_down"></span></span>${parts
     .map((text) => `<span>${escapeHtml(text)}</span>`)
     .join('')}`;
   if (peek.dataset.shown !== html) {
@@ -541,22 +680,65 @@ export function renderHeroDetails() {
     current && current.kind === 'game' ? detailsHtml(current.game) : '';
 }
 
+function durationGaugeHtml(game, played) {
+  const times = durationsOf(game);
+  if (!times) return '';
+  const goal = times.main || times.extra || times.full;
+  if (!goal) return '';
+  const pct = Math.min(100, Math.round((played * 100) / goal));
+  const left = goal - played;
+  const done = played >= goal;
+  const label =
+    played >= 60
+      ? done
+        ? `${formatPlayed(played)} / ~${formatPlayed(goal)} · Histoire dépassée`
+        : `${formatPlayed(played)} / ~${formatPlayed(goal)} · ~${formatPlayed(left)} rest.`
+      : `Durée estimée : ~${formatPlayed(goal)}`;
+  return `<div class="hero-duration-gauge ${done ? 'is-done' : ''}">
+    <div class="hero-duration-head"><span>${escapeHtml(label)}</span>${played >= 60 ? `<span class="mono">${pct} %</span>` : ''}</div>
+    <span class="hero-duration-track"><i style="width:${pct}%"></i></span>
+  </div>`;
+}
+
 function detailsHtml(game) {
   const progress = achievementsOfGame(game.id);
   const played = playedSeconds(game.id);
   const status = getGameStatus(game.id);
-  const statusBadge = status.id
-    ? `<span class="hero-status-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`
-    : '';
+  const rating = getGameRating(game.id);
+  const d = game.details || {};
+
+  const pills = [];
+  if (status.id) {
+    pills.push(`<span class="hero-status-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`);
+  }
+  if (rating > 0) {
+    pills.push(`<span class="hero-meta-pill is-stars" aria-label="${rating} étoiles sur 5">${renderStarsText(rating)}</span>`);
+  }
+  if (d.controller_support === 'full') {
+    pills.push('<span class="hero-meta-pill is-pad">Manette complète</span>');
+  } else if (d.controller_support === 'partial') {
+    pills.push('<span class="hero-meta-pill">Manette partielle</span>');
+  }
+  if (d.local_coop) {
+    pills.push('<span class="hero-meta-pill is-coop">Coop locale</span>');
+  }
+  if (d.metacritic) {
+    const mcClass = d.metacritic >= 75 ? 'is-good' : d.metacritic >= 50 ? 'is-mid' : 'is-low';
+    pills.push(`<span class="hero-meta-pill is-mc ${mcClass} mono">MC ${d.metacritic}</span>`);
+  }
+  if (d.steam_review_score != null && d.steam_review_desc) {
+    pills.push(`<span class="hero-meta-pill">${escapeHtml(d.steam_review_desc)} · ${d.steam_review_score} %</span>`);
+  }
+  const pillsHtml = pills.length ? `<div class="hero-badges-row">${pills.join('')}</div>` : '';
+  const gaugeHtml = durationGaugeHtml(game, played);
   const achievements = [
-    played >= 60 && `${formatPlayed(played)} de jeu`,
+    played >= 60 && !gaugeHtml && `${formatPlayed(played)} de jeu`,
     progress && `${progress.unlocked} succès sur ${progress.total}`
   ]
     .filter(Boolean)
     .map((text) => `<p class="details-sub">${text}</p>`)
     .join('');
-  const d = game.details;
-  if (!d) return `${statusBadge}${achievements}`;
+  if (!game.details) return `${pillsHtml}${gaugeHtml}${achievements}`;
   const line = [...(d.genres || []), d.year].filter(Boolean).join(' · ');
   const notices = [
     d.online_interactions && 'Interactions en ligne',
@@ -568,7 +750,7 @@ function detailsHtml(game) {
       }" />`
     : '';
   return `
-    ${statusBadge}
+    ${pillsHtml}
     <div class="details-top">
       ${pegi}
       <div>
@@ -577,6 +759,7 @@ function detailsHtml(game) {
       </div>
     </div>
     ${d.description ? `<p class="details-text">${escapeHtml(d.description)}</p>` : ''}
+    ${gaugeHtml}
     ${notices.length ? `<p class="details-sub">${notices.join(' · ')}</p>` : ''}
     ${achievements}
   `;
@@ -681,6 +864,30 @@ function renderCards(rail, items) {
   decorateUpdates();
 }
 
+function posterBadgesHtml(game) {
+  if (prefs.poster_badges === false || state.batchMode) return '';
+  const status = getGameStatus(game.id);
+  const progress = achievementsOfGame(game.id);
+  const is100 = status.id === 'platinum' || Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
+  let topBadge = '';
+  if (is100) {
+    topBadge = '<span class="poster-badge is-gold mono" aria-label="Terminé à 100 %">100 %</span>';
+  } else if (status.id === 'playing') {
+    topBadge = '<span class="poster-badge is-playing">En cours</span>';
+  } else if (status.id === 'completed') {
+    topBadge = '<span class="poster-badge is-done">Terminé</span>';
+  }
+  const played = playedSeconds(game.id);
+  const times = durationsOf(game);
+  const goal = times ? times.main || times.extra || 0 : 0;
+  const left = goal - played;
+  const timeBadge =
+    played >= 300 && left >= 1800
+      ? `<span class="poster-time-left mono">~${escapeHtml(formatPlayed(left))}</span>`
+      : '';
+  return `${topBadge}${timeBadge}`;
+}
+
 function cardHtml(item, idx) {
   if (item.kind === 'see-all') {
     return `<button type="button" class="poster poster-see-all" data-idx="${idx}" data-see-all="${escapeHtml(item.rowId)}" role="option" aria-selected="false" tabindex="-1" aria-label="Voir tous les jeux (${item.count})"><span class="see-all-count mono">+${item.count}</span><span class="see-all-label">Tout voir</span></button>`;
@@ -692,17 +899,21 @@ function cardHtml(item, idx) {
   const star = isFavorite(item.game.id)
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Favori"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
     : '';
+  const badges = posterBadgesHtml(item.game);
   const checked = state.batchMode && state.batchSelectedIds.has(item.game.id);
   const batch = state.batchMode ? `<span class="poster-check ${checked ? 'checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>` : '';
-  return `<button type="button" class="poster ${checked ? 'batch-selected' : ''}" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${star}${batch}</button>`;
+  return `<button type="button" class="poster ${checked ? 'batch-selected' : ''}" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${badges}${star}${batch}</button>`;
 }
 
 export function openSeeAll(item) {
   if (!item || item.kind !== 'see-all') return;
   const rowId = item.rowId;
-  state.libraryFilters = { status: '', collection: '', genre: '', duration: '', unplayed: false };
+  state.libraryFilters = { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false };
   if (rowId === 'favorites') state.activeFilter = 'favorites';
-  else if (rowId === 'main') state.activeFilter = 'all';
+  else if (rowId === 'local_coop') {
+    state.activeFilter = 'all';
+    state.libraryFilters.controller = 'coop';
+  } else if (rowId === 'main') state.activeFilter = 'all';
   else if (state.stores.some((s) => s.id === rowId)) state.activeFilter = rowId;
   else if (state.collections.some((c) => c.id === rowId)) {
     state.activeFilter = 'all';
@@ -717,6 +928,12 @@ const DURATION_FILTER_LABELS = {
   short: 'Court (< 5 h)',
   medium: 'Moyen (5–20 h)',
   long: 'Long (20+ h)'
+};
+
+const CONTROLLER_FILTER_LABELS = {
+  full: 'Manette complète',
+  any: 'Compatible manette',
+  coop: 'Coop locale'
 };
 
 function renderLibraryTools() {
@@ -738,6 +955,7 @@ function renderLibraryTools() {
   }
   if (f.genre) chips.push({ key: 'genre', label: `Genre : ${f.genre}` });
   if (f.duration) chips.push({ key: 'duration', label: `Durée : ${DURATION_FILTER_LABELS[f.duration] || f.duration}` });
+  if (f.controller) chips.push({ key: 'controller', label: CONTROLLER_FILTER_LABELS[f.controller] || f.controller });
   if (f.unplayed) chips.push({ key: 'unplayed', label: 'Jamais joué' });
 
   if (!chips.length && !state.batchMode) {
@@ -895,6 +1113,10 @@ function getFilterDrawerRows() {
     filter('duration', 'Durée', [
       { value: '', label: 'Toutes' },
       ...Object.entries(DURATION_FILTER_LABELS).map(([value, label]) => ({ value, label }))
+    ]),
+    filter('controller', 'Manette et coop', [
+      { value: '', label: 'Tous' },
+      ...Object.entries(CONTROLLER_FILTER_LABELS).map(([value, label]) => ({ value, label }))
     ]),
     {
       id: 'unplayed',

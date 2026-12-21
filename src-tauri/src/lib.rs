@@ -26,6 +26,7 @@ pub mod official;
 pub mod over_game;
 pub mod overlay;
 pub mod play;
+pub mod playtime_sources;
 pub mod playstation;
 pub mod pointer;
 pub mod power;
@@ -33,6 +34,7 @@ pub mod running_game;
 pub mod secrets;
 pub mod settings;
 pub mod spotify;
+pub mod storage;
 pub mod stores;
 pub mod switcher;
 pub mod tray;
@@ -179,6 +181,7 @@ pub fn decide_launch_tv_action(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CliAction {
     Focus,
+    Foreground,
     Tray,
     Stream,
     Desktop,
@@ -192,6 +195,8 @@ pub fn parse_cli_action(args: &[String]) -> CliAction {
         CliAction::Desktop
     } else if args.iter().any(|a| a == "--tray") {
         CliAction::Tray
+    } else if args.iter().any(|a| a == "--foreground") {
+        CliAction::Foreground
     } else {
         CliAction::Focus
     }
@@ -199,7 +204,32 @@ pub fn parse_cli_action(args: &[String]) -> CliAction {
 
 /// Decides whether a second launch should surface/focus the existing window.
 pub fn should_focus_on_second_instance(args: &[String]) -> bool {
-    matches!(parse_cli_action(args), CliAction::Focus)
+    matches!(
+        parse_cli_action(args),
+        CliAction::Focus | CliAction::Foreground
+    )
+}
+
+pub(crate) fn sync_autostart_fields(profile: &mut GlobalTvProfile) {
+    let mode = autostart::current_mode();
+    profile.start_with_windows = mode != autostart::AutostartMode::Disabled;
+    if mode != autostart::AutostartMode::Disabled {
+        profile.start_in_foreground = mode == autostart::AutostartMode::Foreground;
+    }
+}
+
+/// Shows the main Vesper window in fullscreen and brings it into focus.
+pub(crate) fn show_vesper_fullscreen(app: &AppHandle, force_foreground: bool) {
+    let Some(win) = app.get_webview_window("tv") else {
+        return;
+    };
+    let _ = win.set_fullscreen(true);
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+    if force_foreground {
+        bring_vesper_to_front(app);
+    }
 }
 
 struct TransitionGuard<'a> {
@@ -447,6 +477,8 @@ pub(crate) fn quit_internal(app: &AppHandle) -> Result<(), String> {
     if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
         restore_desktop_internal(app, false)?;
     }
+    haptics::reset_dualsense_effects();
+    std::thread::sleep(Duration::from_millis(100));
     app.exit(0);
     Ok(())
 }
@@ -937,10 +969,11 @@ pub fn run() {
     if settings::migrate_profile(&mut persisted.global_profile, hardware::find_display_by_gdi_name) {
         let _ = save_state(&persisted);
     }
-    persisted.global_profile.start_with_windows = autostart::is_autostart_enabled();
+    sync_autostart_fields(&mut persisted.global_profile);
 
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
     haptics::set_enabled(persisted.global_profile.menu_vibrations);
+    haptics::set_dualsense_effects_enabled(persisted.global_profile.dualsense_effects);
     discord_rpc::start(
         persisted.global_profile.discord_rpc_enabled,
         persisted.global_profile.discord_client_id.as_deref(),
@@ -969,11 +1002,10 @@ pub fn run() {
                 }
                 CliAction::Tray => {}
                 CliAction::Focus => {
-                    if let Some(win) = app.get_webview_window("tv") {
-                        let _ = win.show();
-                        let _ = win.unminimize();
-                        let _ = win.set_focus();
-                    }
+                    show_vesper_fullscreen(app, false);
+                }
+                CliAction::Foreground => {
+                    show_vesper_fullscreen(app, true);
                 }
             }
         }))
@@ -1009,6 +1041,29 @@ pub fn run() {
             if start_in_tray {
                 if let Some(win) = app.get_webview_window("tv") {
                     let _ = win.hide();
+                }
+            } else {
+                let start_foreground = matches!(initial_cli, CliAction::Foreground);
+                show_vesper_fullscreen(app.handle(), start_foreground);
+                if start_foreground {
+                    // During Windows login, Explorer and other startup apps can briefly steal focus.
+                    let fg_app = app.handle().clone();
+                    std::thread::spawn(move || {
+                        for delay_ms in [350u64, 900u64] {
+                            std::thread::sleep(Duration::from_millis(delay_ms));
+                            if play::is_playing() {
+                                break;
+                            }
+                            let visible = fg_app
+                                .get_webview_window("tv")
+                                .and_then(|w| w.is_visible().ok())
+                                .unwrap_or(false);
+                            if !visible {
+                                break;
+                            }
+                            show_vesper_fullscreen(&fg_app, true);
+                        }
+                    });
                 }
             }
             if matches!(initial_cli, CliAction::Stream) {
@@ -1105,6 +1160,8 @@ pub fn run() {
             commands::artwork::apply_sgdb_artwork,
             commands::artwork::pick_local_artwork,
             commands::artwork::reset_game_artwork,
+            commands::artwork::game_theme_audio,
+            commands::artwork::pick_game_theme_audio,
             commands::game::resumable_game,
             commands::game::resume_game,
             commands::game::leave_launch,
@@ -1115,7 +1172,15 @@ pub fn run() {
             commands::game::pad_battery,
             commands::game::pad_conflicts,
             commands::game::game_trailer,
+            commands::game::game_media,
+            commands::game::active_session_info,
             commands::game::pad_haptic,
+            commands::game::pad_dualsense_lightbar,
+            commands::game::storage_overview,
+            commands::game::game_disk_size,
+            commands::game::open_game_folder,
+            commands::game::open_pcgamingwiki,
+            commands::game::save_year_review_png,
             commands::game::set_pointer,
             commands::clips::clips_status,
             commands::clips::clips_list,
@@ -1313,6 +1378,14 @@ mod tests {
             parse_cli_action(&["vesper.exe".to_string(), "--tray".to_string()]),
             CliAction::Tray
         );
+        assert_eq!(
+            parse_cli_action(&["vesper.exe".to_string(), "--foreground".to_string()]),
+            CliAction::Foreground
+        );
+        assert!(should_focus_on_second_instance(&[
+            "vesper.exe".to_string(),
+            "--foreground".to_string()
+        ]));
         assert_eq!(
             parse_cli_action(&["vesper.exe".to_string()]),
             CliAction::Focus

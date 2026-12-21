@@ -4,8 +4,13 @@ use crate::*;
 use std::collections::HashMap;
 
 #[tauri::command(async)]
-pub(crate) fn durations_known() -> HashMap<String, durations::GameDuration> {
-    durations::known()
+pub(crate) fn durations_known(state: State<'_, AppState>) -> HashMap<String, durations::GameDuration> {
+    let games = state
+        .library
+        .lock()
+        .map(|lib| lib.games.clone())
+        .unwrap_or_default();
+    durations::known_with_builtin(&games)
 }
 
 #[tauri::command]

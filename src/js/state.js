@@ -50,7 +50,11 @@ export const state = {
     guide_wake_enabled: true,
     global_hotkeys_enabled: true,
     start_with_windows: false,
+    start_in_foreground: false,
     desktop_launch_mode: 'ask',
+    menu_sounds: true,
+    menu_vibrations: true,
+    dualsense_effects: true,
     overlay_notifications: true,
     discord_rpc_enabled: true,
     discord_client_id: null,
@@ -119,12 +123,13 @@ export const state = {
   bluetooth: { loaded: false, available: true, loading: false, scanning: false, busyAddress: null, devices: [], nearby: [] },
   systemBattery: null, // { present, percent, charging, plugged_in, power_saver, remaining_minutes }
   brightness: { supported: false, percent: 100 },
-  libraryFilters: { status: '', collection: '', genre: '', duration: '', unplayed: false },
+  libraryFilters: { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false },
+  storage: { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 },
   filterDrawer: { open: false, focusIndex: 0, picker: null }, // picker : { rowId, index }, liste de choix ouverte
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.1.0', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.8.0', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
@@ -136,7 +141,7 @@ export const state = {
   zone: 'cards', // 'cards' | 'header'
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
-  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null },
+  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null },
   profile: loadProfile(),
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },

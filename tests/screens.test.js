@@ -538,8 +538,9 @@ test('vers le bas et #detailsPeek ouvrent la Fiche du jeu, édition de durée et
   const secondIdx = state.selectedIndex;
   await pad('down');
   assert.equal(state.gameHub.open, true);
-  await pad('cancel');
-  assert.equal(state.gameHub.open, false);
+  // Flèche du haut depuis le tout haut de la Fiche referme et ramène au même jeu sur l'accueil
+  await pad('up');
+  assert.equal(state.gameHub.open, false, 'haut depuis le haut de la Fiche ramène à l’accueil');
   assert.equal(state.selectedIndex, secondIdx, 'retour sur le même jeu de la rangée');
 
   await pad('rt');
@@ -1171,6 +1172,75 @@ test('Fiche : une saisie en cours survit aux succès et durées qui arrivent en 
   state.globalProfile.clips_enabled = before;
   state.clips = clips;
   closeGameHub();
+});
+
+test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée Canapé et bilan de sortie', async () => {
+  const { openSettings, closeSettings } = await import('../src/js/settings.js');
+  const { getGlobalSettings } = await import('../src/js/settings-global.js');
+  const { getProfileSettings } = await import('../src/js/profile.js');
+  const { openGameHub, closeGameHub } = await import('../src/js/game-hub.js');
+  const { getHomeRows } = await import('../src/js/games.js');
+  const { renderStage } = await import('../src/js/home.js');
+
+  // 1. Stockage : catégorie présente, camembert SVG interactif et liste triée
+  replies.storage_overview = () => ({
+    total_games_bytes: 120 * 1024 ** 3,
+    drives: [{ drive: 'C:\\', total_bytes: 1000 * 1024 ** 3, free_bytes: 400 * 1024 ** 3, games_bytes: 120 * 1024 ** 3 }],
+    games: [
+      { game_id: 'steam:1', title: 'Jeu 1', store_id: 'steam', store_name: 'Steam', install_dir: 'C:\\Games\\J1', drive: 'C:\\', bytes: 80 * 1024 ** 3 },
+      { game_id: 'steam:2', title: 'Jeu 2', store_id: 'steam', store_name: 'Steam', install_dir: 'C:\\Games\\J2', drive: 'C:\\', bytes: 40 * 1024 ** 3 }
+    ]
+  });
+  const storageCatIdx = getGlobalSettings().findIndex((c) => c.storage);
+  assert.ok(storageCatIdx >= 0, 'catégorie Stockage présente dans Réglages');
+  state.storage = { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 };
+  openSettings('global', null, storageCatIdx);
+  await settle();
+  assert.ok(document.querySelector('#settingsRows svg.storage-donut'), 'camembert SVG affiché');
+  assert.equal(document.querySelectorAll('#settingsRows .storage-row').length, 2);
+  closeSettings();
+  delete replies.storage_overview;
+
+  // 2. Notation 1–5★ dans la Fiche + Mur des jeux finis dans le Profil
+  openGameHub('steam:1');
+  document.querySelector('#gameHub [data-hub-action="rate"][data-rate="5"]').click();
+  await settle();
+  assert.equal(state.gameMeta['steam:1'].rating, 5);
+  state.gameMeta['steam:1'].status = 'completed';
+  closeGameHub();
+
+  const wallCat = getProfileSettings().find((c) => c.label.includes('Mur des jeux finis'));
+  assert.ok(wallCat, 'catégorie Mur des jeux finis présente');
+  assert.ok(wallCat.rows.some((r) => r.label === state.games[0].title && r.text.includes('★')), 'jeu fini + étoiles dans le Mur');
+
+  // 3. Badges riches (Manette, Coop locale -> rangée Soirée Canapé, Metacritic, Avis Steam) + jauge durée
+  const prevDetails = state.games[0].details;
+  state.games[0].details = {
+    ...(prevDetails || {}),
+    controller_support: 'full',
+    local_coop: true,
+    metacritic: 94,
+    steam_review_score: 96,
+    steam_review_desc: 'Extrêmement positif'
+  };
+  renderStage();
+  assert.ok(getHomeRows().some((r) => r.id === 'local_coop' && r.label === 'Soirée Canapé'), 'rangée Soirée Canapé générée');
+  const heroText = $('heroDetails').textContent;
+  assert.ok(heroText.includes('Manette complète'));
+  assert.ok(heroText.includes('Coop locale'));
+  assert.ok(heroText.includes('MC 94'));
+  assert.ok(heroText.includes('Extrêmement positif'));
+  state.games[0].details = prevDetails;
+
+  // 4. Bilan de sortie de partie (> 5 min)
+  emit('vesper://session-ended', { game_id: 'steam:1', title: 'Jeu 1', start_unix: 1_700_000_000, seconds: 3720 });
+  await settle();
+  assert.match($('notifStack').textContent, /Session terminée/);
+  assert.match($('notifStack').textContent, /Jeu 1/);
+
+  // 5. Sons favoris disponibles
+  assert.ok(window.VesperSounds.names.includes('favoriteOn'));
+  assert.ok(window.VesperSounds.names.includes('favoriteOff'));
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

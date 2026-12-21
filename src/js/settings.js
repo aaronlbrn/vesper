@@ -31,6 +31,7 @@ import {
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
 import { getGlobalSettings } from './settings-global.js';
 import { saveProfile, state } from './state.js';
+import { handleStorageNav, isStorageCategory, loadStorageOverview, storagePanelHtml } from './storage.js';
 import { getUpdatesSettings } from './updates.js';
 
 function settingsGame() {
@@ -101,7 +102,7 @@ export function closeSettings() {
   document.body.classList.remove('settings-open');
   const view = document.getElementById('settingsView');
   if (view) {
-    view.classList.remove('music-view', 'music-player-open');
+    view.classList.remove('music-view', 'music-player-open', 'storage-view-open');
     view.style.setProperty('--music-art', 'none');
   }
   syncMusicProgressTicker();
@@ -177,6 +178,7 @@ export function renderSettings() {
     const art = isMusic && state.music.now && state.music.now.art ? safeCssUrl(state.music.now.art) : 'none';
     view.classList.toggle('music-view', isMusic);
     view.classList.toggle('music-player-open', Boolean(category.player));
+    view.classList.toggle('storage-view-open', Boolean(category.storage));
     view.style.setProperty('--music-art', art);
   }
 
@@ -189,12 +191,17 @@ export function renderSettings() {
       : '';
   document.getElementById('settingsRows').innerHTML = category.player
     ? applePlayerHtml()
-    : (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
-      category.rows.map(settingsRowHtml).join('');
+    : category.storage
+      ? storagePanelHtml()
+      : (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
+        category.rows.map(settingsRowHtml).join('');
   document.getElementById('settingsBumpers').hidden = categories.length < 2;
   focusSettings();
   refreshGlyphs();
   syncMusicProgressTicker();
+  if (category.storage && !(state.storage && (state.storage.loaded || state.storage.loading))) {
+    loadStorageOverview();
+  }
   if (category.player && state.music.showLyrics) {
     loadMusicLyrics(false);
     scrollToActiveLyric('auto');
@@ -214,14 +221,20 @@ export function refreshSettings() {
 function focusSettings() {
   const st = state.settings;
   document.querySelectorAll('.set-category').forEach((el, idx) => {
-    el.classList.toggle('active', idx === st.category);
-    el.classList.toggle('focused-row', st.zone === 'categories' && idx === st.category);
+    const active = idx === st.category;
+    el.classList.toggle('active', active);
+    el.classList.toggle('focused-row', st.zone === 'categories' && active);
+    if (active && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   });
   document.querySelectorAll('.set-row').forEach((el, idx) => {
     const focused = st.zone === 'rows' && idx === st.row;
     el.classList.toggle('focused-row', focused);
-    if (focused) el.scrollIntoView({ block: 'nearest' });
+    if (focused && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   });
+  const focusedStorage = document.querySelector('#settingsRows .storage-row.focused-row');
+  if (focusedStorage && typeof focusedStorage.scrollIntoView === 'function') {
+    focusedStorage.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 export function showSettingsCategory(index, zone) {
@@ -494,6 +507,10 @@ export function settingsAction(action) {
   }
   const isArrow = ['left', 'right', 'up', 'down'].includes(action);
   if (action === 'lt' || action === 'rt') {
+    if (st.zone === 'rows' && isStorageCategory(getSettingsCategories()[st.category])) {
+      handleStorageNav(action);
+      return;
+    }
     jumpSettingsRows(action === 'rt' ? 8 : -8);
     return;
   }
@@ -503,7 +520,13 @@ export function settingsAction(action) {
     else if (isArrow) moveSettingsPicker(action);
     return;
   }
-  const hasCategories = getSettingsCategories().length > 1;
+  const categories = getSettingsCategories();
+  const curCat = categories[st.category];
+  const hasCategories = categories.length > 1;
+  if (st.zone === 'rows' && isStorageCategory(curCat) && (action === 'west' || action === 'north')) {
+    handleStorageNav(action);
+    return;
+  }
   if (action === 'lb' || action === 'rb') {
     if (hasCategories) showSettingsCategory(st.category + (action === 'rb' ? 1 : -1), st.zone);
   } else if (st.zone === 'categories') {
@@ -515,6 +538,9 @@ export function settingsAction(action) {
         st.zone = 'rows';
         st.playerFocus = state.music.now ? 'toggle' : 'open';
         renderSettings();
+      } else if (isStorageCategory(curCat)) {
+        st.zone = 'rows';
+        renderSettings();
       } else if (getSettingsRows().length) {
         st.zone = 'rows';
         focusSettings();
@@ -522,6 +548,8 @@ export function settingsAction(action) {
     }
   } else if (isMusicPlayerCategory()) {
     handleApplePlayerNav(action);
+  } else if (isStorageCategory(curCat)) {
+    handleStorageNav(action);
   } else if (action === 'up' || action === 'down') {
     const count = getSettingsRows().length;
     if (!count) return;

@@ -4,9 +4,11 @@ import { openConfirmModal } from './confirm.js';
 import { padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml } from './format.js';
+import { escapeHtml, formatMoment, formatPlayed } from './format.js';
 import { getVisibleItems } from './games.js';
 import { renderStage } from './home.js';
+import { lastPlayed, playedSeconds } from './play-time.js';
+import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
 
@@ -86,6 +88,22 @@ function renderLaunchScreen() {
   screen.setAttribute('aria-hidden', String(!game));
   if (!game) return;
   const image = game.hero_data_url || game.cover_data_url;
+  const note = (state.gameMeta[game.id] && state.gameMeta[game.id].note) || '';
+  const played = playedSeconds(game.id);
+  const last = lastPlayed(game);
+  const progress = achievementsOfGame(game.id);
+  const recapParts = [
+    played >= 60 ? `${formatPlayed(played)} de jeu` : null,
+    progress && progress.total > 0 ? `${progress.unlocked} / ${progress.total} succès` : null,
+    last > 0 ? `Dernière partie : ${formatMoment(last)}` : null
+  ].filter(Boolean);
+  const recapHtml =
+    note || recapParts.length
+      ? `<div class="launch-recap">
+          ${note ? `<p class="launch-note"><span class="launch-note-label">Rappel</span>${escapeHtml(note)}</p>` : ''}
+          ${recapParts.length ? `<p class="launch-meta">${escapeHtml(recapParts.join(' · '))}</p>` : ''}
+        </div>`
+      : '';
   const choices = launching.message
     ? `<div class="launch-choices">${LAUNCH_CHOICES.map(
         ({ label }, idx) =>
@@ -101,6 +119,7 @@ function renderLaunchScreen() {
           : `<h2>${escapeHtml(game.title)}</h2>`
       }
       <p class="launch-state"><span class="busy-spinner" aria-hidden="true"></span>Démarrage…</p>
+      ${recapHtml}
       ${launching.message ? `<p class="launch-message">${escapeHtml(launching.message)}</p>` : ''}
       ${choices}
     </div>

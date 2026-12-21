@@ -66,6 +66,8 @@ struct ActivePlay {
     game_id: String,
     title: String,
     target: WatchTarget,
+    /// Seconds since 1970, the same as in the journal
+    start_unix: u64,
 }
 
 static ACTIVE_GAMES: LazyLock<Mutex<Vec<ActivePlay>>> = LazyLock::new(Default::default);
@@ -75,7 +77,7 @@ struct Playing {
 }
 
 impl Playing {
-    fn begin(game_id: &str, title: &str, target: &WatchTarget) -> Self {
+    fn begin(game_id: &str, title: &str, target: &WatchTarget, start_unix: u64) -> Self {
         PLAYING.fetch_add(1, Ordering::SeqCst);
         let mut active = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner());
         active.retain(|g| g.game_id != game_id);
@@ -83,6 +85,7 @@ impl Playing {
             game_id: game_id.to_string(),
             title: title.to_string(),
             target: target.clone(),
+            start_unix,
         });
         Self {
             game_id: game_id.to_string(),
@@ -105,14 +108,56 @@ pub fn is_playing() -> bool {
     PLAYING.load(Ordering::SeqCst) > 0
 }
 
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Most recently started Vesper-launched game that is still running (on TV or Desktop).
-pub fn current_game() -> Option<(String, WatchTarget)> {
+fn latest_running() -> Option<ActivePlay> {
     let snapshot = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
     snapshot
         .into_iter()
         .rev()
         .find(|g| !find_game_pids(&g.target).is_empty())
-        .map(|g| (g.title, g.target))
+}
+
+/// Title and target of the most recently started game that is still running.
+pub fn current_game() -> Option<(String, WatchTarget)> {
+    latest_running().map(|g| (g.title, g.target))
+}
+
+/// The game being played, for the interface.
+#[derive(Debug, Clone, Serialize)]
+pub struct ActiveSessionInfo {
+    pub game_id: String,
+    pub title: String,
+    /// Seconds since 1970
+    pub start_unix: u64,
+    /// Time since the start, sleep of the computer included
+    pub elapsed_seconds: u64,
+}
+
+/// Session of the most recently started game that is still running.
+pub fn active_session() -> Option<ActiveSessionInfo> {
+    latest_running().map(|g| ActiveSessionInfo {
+        game_id: g.game_id,
+        title: g.title,
+        start_unix: g.start_unix,
+        elapsed_seconds: now_unix().saturating_sub(g.start_unix),
+    })
+}
+
+/// Sent as `vesper://session-ended` when a game played long enough to count closes.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionEndedEvent {
+    pub game_id: String,
+    pub title: String,
+    /// Seconds since 1970
+    pub start_unix: u64,
+    /// Time really played
+    pub seconds: u64,
 }
 
 fn journal_path() -> PathBuf {
@@ -149,14 +194,14 @@ pub struct PlayTime {
     pub playnite: Vec<Session>,
 }
 
-pub fn play_time() -> PlayTime {
+pub fn play_time(games: &[crate::stores::DetectedGame]) -> PlayTime {
     PlayTime {
         sessions: JOURNAL
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .sessions
             .clone(),
-        shops: crate::stores::steam::play_time(),
+        shops: crate::playtime_sources::collect_launcher_playtimes(games),
         playnite: playnite_sessions(),
     }
 }
@@ -260,13 +305,12 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
     }
 
     crate::logs::info(format!("Jeu en cours : {title}"));
-    let _playing = Playing::begin(game_id, title, target);
+    let start = now_unix();
+    let _playing = Playing::begin(game_id, title, target, start);
     let mut session = Session {
         game_id: game_id.to_string(),
         title: title.to_string(),
-        start: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+        start,
         seconds: 0,
         player: current_player(app),
     };
@@ -305,6 +349,17 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
         save(&session);
     }
     let _ = app.emit("vesper://played", ());
+    if session.seconds >= MIN_SECONDS {
+        let _ = app.emit(
+            "vesper://session-ended",
+            SessionEndedEvent {
+                game_id: session.game_id.clone(),
+                title: session.title.clone(),
+                start_unix: session.start,
+                seconds: session.seconds,
+            },
+        );
+    }
 }
 
 #[cfg(test)]

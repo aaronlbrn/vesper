@@ -48,8 +48,8 @@ export async function installAppUpdate() {
 }
 
 export function appUpdateSettingsRow() {
-  const up = state.appUpdate || { current_version: '0.1.0', state: 'idle' };
-  const ver = up.current_version || '0.1.0';
+  const up = state.appUpdate || { current_version: '0.8.0', state: 'idle' };
+  const ver = up.current_version || '0.8.0';
   if (up.state === 'ready') {
     return {
       id: 'app_update',

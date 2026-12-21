@@ -1868,6 +1868,9 @@ pub(crate) fn title_words(title: &str) -> Vec<String> {
             ("argent soul silver", "soulsilver"),
             ("rouge feu", "firered"),
             ("vert feuille", "leafgreen"),
+            ("diamant etincelant", "brilliant diamond"),
+            ("perle scintillante", "shining pearl"),
+            ("legendes pokemon", "pokemon legends"),
         ] {
             plain = plain.replace(french, english);
         }
@@ -1883,6 +1886,7 @@ fn pokemon_word(french: &str) -> &str {
     match french {
         "noire" => "black",
         "blanche" => "white",
+        "or" => "gold",
         "diamant" => "diamond",
         "perle" => "pearl",
         "platine" => "platinum",
