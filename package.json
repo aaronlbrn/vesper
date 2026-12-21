@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Lightweight Desktop-to-TV switcher and 10-foot game launcher for Windows",
   "scripts": {
+    "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
     "test": "npm run test:ui && npm run test:rust",
