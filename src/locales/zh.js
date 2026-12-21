@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "你最常玩的游戏",
   "year.trophies_one": "项成就于今年解锁。",
   "year.trophies_other": "项成就于今年解锁。",
-  "year.trophies_title": "你的成就"
+  "year.trophies_title": "你的成就",
+  "header.update_app": "更新"
 };

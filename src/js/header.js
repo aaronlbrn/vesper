@@ -53,6 +53,18 @@ export function renderHeader() {
   renderStoreTabs();
   renderAddGameBadge();
 
+  const appUpdateBtn = document.getElementById('btnAppUpdate');
+  if (appUpdateBtn) {
+    const ready = Boolean(state.appUpdate && state.appUpdate.state === 'ready');
+    appUpdateBtn.hidden = !ready;
+    appUpdateBtn.textContent = t('header.update_app');
+    appUpdateBtn.title =
+      ready && state.appUpdate.version
+        ? t('appupdate.restart_to_install', { version: state.appUpdate.version }).trim()
+        : t('header.update_app');
+    appUpdateBtn.disabled = Boolean(state.busyMessage);
+  }
+
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   const isStream = Boolean(state.tvStatus && state.tvStatus.stream_mode_active);
   const noTvMode = isNoTvMode();

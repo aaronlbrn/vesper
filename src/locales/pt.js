@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "Seus jogos mais jogados",
   "year.trophies_one": "conquista desbloqueada este ano.",
   "year.trophies_other": "conquistas desbloqueadas este ano.",
-  "year.trophies_title": "Suas conquistas"
+  "year.trophies_title": "Suas conquistas",
+  "header.update_app": "Atualizar"
 };

@@ -506,9 +506,13 @@ fn sync_effects() {
         crate::playstation::active_pad().filter(|p| p.model == Model::DualSense)
     };
     reconcile_effects(&mut ds_applied(), pad, wanted, |pad, effect| {
-        native::write_ps_report(pad, |seq| {
+        let res = native::write_ps_report(pad, |seq| {
             build_ds_effect_report(effect, pad.transport, seq, pad.output_report_len)
-        })
+        });
+        if res.is_ok() && matches!(effect, DsEffect::LightbarSetup) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        res
     });
 }
 

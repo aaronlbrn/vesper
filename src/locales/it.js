@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "I tuoi giochi più giocati",
   "year.trophies_one": "obiettivo sbloccato quest’anno.",
   "year.trophies_other": "obiettivi sbloccati quest’anno.",
-  "year.trophies_title": "I tuoi obiettivi"
+  "year.trophies_title": "I tuoi obiettivi",
+  "header.update_app": "Aggiorna"
 };

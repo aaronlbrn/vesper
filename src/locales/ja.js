@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "最も遊んだゲーム",
   "year.trophies_one": "件の実績を今年解除しました。",
   "year.trophies_other": "件の実績を今年解除しました。",
-  "year.trophies_title": "獲得した実績"
+  "year.trophies_title": "獲得した実績",
+  "header.update_app": "アップデート"
 };

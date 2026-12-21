@@ -1,6 +1,7 @@
 /* Mises à jour automatiques de Vesper (téléchargement silencieux via GitHub Releases) */
 import { invokeBackend } from './backend.js';
 import { setBusy, showToast } from './feedback.js';
+import { renderHeader } from './header.js';
 import { t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { refreshSettings } from './settings.js';
@@ -9,6 +10,7 @@ import { hasTauri, state } from './state.js';
 export function applyAppUpdateStatus(status) {
   if (!status) return;
   state.appUpdate = status;
+  renderHeader();
   if (state.quickMenu.open) renderQuickMenu();
   if (state.settings.mode === 'global') refreshSettings();
 }
@@ -49,8 +51,8 @@ export async function installAppUpdate() {
 }
 
 export function appUpdateSettingsRow() {
-  const up = state.appUpdate || { current_version: '0.9.0', state: 'idle' };
-  const ver = up.current_version || '0.9.0';
+  const up = state.appUpdate || { current_version: '0.9.1', state: 'idle' };
+  const ver = up.current_version || '0.9.1';
   if (up.state === 'ready') {
     return {
       id: 'app_update',

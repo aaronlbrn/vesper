@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "Deine meistgespielten Spiele",
   "year.trophies_one": "Erfolg dieses Jahr freigeschaltet.",
   "year.trophies_other": "Erfolge dieses Jahr freigeschaltet.",
-  "year.trophies_title": "Deine Erfolge"
+  "year.trophies_title": "Deine Erfolge",
+  "header.update_app": "Aktualisieren"
 };

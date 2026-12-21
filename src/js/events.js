@@ -1,5 +1,5 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
-import { applyAppUpdateStatus } from './app-update.js';
+import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { clipSaved, openViewer, viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
@@ -249,6 +249,8 @@ export function bindEvents() {
   document.getElementById('btnPlay').onclick = activatePrimaryAction;
 
   document.getElementById('btnAddGame').onclick = openAddGame;
+  const appUpdateBtn = document.getElementById('btnAppUpdate');
+  if (appUpdateBtn) appUpdateBtn.onclick = installAppUpdate;
   document.getElementById('btnToggleTvMode').onclick = toggleTvModeHardware;
   document.getElementById('btnRecoverDesktop').onclick = recoverDesktop;
 

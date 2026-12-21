@@ -55,14 +55,24 @@ function hslToRgb(h, s, l) {
   ];
 }
 
+function toLedRgb(r, g, b) {
+  const [h, s] = rgbToHsl(r, g, b);
+  // Une couleur quasi neutre (ex. thème Noir OLED) reste un blanc bleuté doux
+  if (s < 0.12) return [160, 185, 225];
+  // Sur LED physique DualSense, une forte saturation + luminosité ~0.48 donne une vraie couleur franche (jamais délavée en blanc)
+  const ledS = Math.max(0.88, Math.min(1, s * 1.35));
+  return hslToRgb(h, ledS, 0.48);
+}
+
 function toAccentResult(r, g, b) {
   const [h, s, l] = rgbToHsl(r, g, b);
   // Pousse doucement la saturation et la luminosité pour rester lisible et élégant sur fond TV sombre
   const tunedS = Math.max(0.48, Math.min(0.88, s * 1.12));
   const tunedL = Math.max(0.58, Math.min(0.76, l < 0.58 ? 0.58 + l * 0.16 : l));
   const [rr, gg, bb] = hslToRgb(h, tunedS, tunedL);
+  const [ledR, ledG, ledB] = toLedRgb(r, g, b);
   const hex = `#${[rr, gg, bb].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-  return { hex, rgb: `${rr} ${gg} ${bb}`, r: rr, g: gg, b: bb };
+  return { hex, rgb: `${rr} ${gg} ${bb}`, r: rr, g: gg, b: bb, ledR, ledG, ledB };
 }
 
 function extractColorFromImage(img) {
@@ -145,7 +155,8 @@ function parseRootAccentRgb() {
 
 export function syncThemeLightbar() {
   const [r, g, b] = parseRootAccentRgb();
-  syncDualSenseLightbar(r, g, b);
+  const [ledR, ledG, ledB] = toLedRgb(r, g, b);
+  syncDualSenseLightbar(ledR, ledG, ledB);
 }
 
 function applyAccentColor(color) {
@@ -161,7 +172,7 @@ function applyAccentColor(color) {
   root.style.setProperty('--game-accent', color.hex);
   root.style.setProperty('--game-accent-rgb', color.rgb);
   root.classList.add('has-game-accent');
-  syncDualSenseLightbar(color.r, color.g, color.b);
+  syncDualSenseLightbar(color.ledR ?? color.r, color.ledG ?? color.g, color.ledB ?? color.b);
 }
 
 export function clearGameAmbilight() {

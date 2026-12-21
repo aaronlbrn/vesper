@@ -2,6 +2,12 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.9.1] — Barre lumineuse DualSense & bouton « Mettre à jour »
+
+### Nouveautés & correctifs
+- **Barre lumineuse DualSense** : ajout de `Access-Control-Allow-Origin: *` sur `vesper-art` pour débloquer l'extraction de couleur par jaquette, couleurs LED vives et saturées dédiées (`toLedRgb`), et pause de 20 ms après `LightbarSetup` en Bluetooth.
+- **Bouton « Mettre à jour » dans l'en-tête** : affiché juste à gauche de *Passer sur la Télé* / *Rendre au Bureau* dès qu'une nouvelle version est prête (traduit dans les 9 langues).
+
 ## [0.9.0] — Internationalisation (9 langues), nouvelles boutiques PC & allègement
 
 ### Nouveautés

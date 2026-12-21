@@ -218,6 +218,17 @@ button:focus-visible {
   border-color: rgba(56, 178, 135, 0.45);
 }
 
+.header-btn.app-update-btn {
+  background: rgb(var(--accent-rgb) / 0.22);
+  border: 1px solid rgb(var(--accent-rgb) / 0.55);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.header-btn.app-update-btn:hover {
+  background: rgb(var(--accent-rgb) / 0.34);
+}
+
 /* Focus manette / clavier dans l'en-tête */
 .nav-focus {
   outline: 0.16rem solid var(--ink);

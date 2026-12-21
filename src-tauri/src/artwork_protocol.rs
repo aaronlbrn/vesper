@@ -186,6 +186,7 @@ fn handle_request_with(
             .header(header::CONTENT_TYPE, mime)
             .header(header::CONTENT_LENGTH, meta.len())
             .header(header::CACHE_CONTROL, cache_control)
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
             .body(Vec::new())
             .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR));
@@ -208,6 +209,7 @@ fn handle_request_with(
         .header(header::CONTENT_TYPE, mime)
         .header(header::CONTENT_LENGTH, bytes.len())
         .header(header::CACHE_CONTROL, cache_control)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .body(bytes)
         .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR))

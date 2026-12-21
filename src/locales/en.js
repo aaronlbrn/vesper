@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "Your Most Played Games",
   "year.trophies_one": "achievement unlocked this year.",
   "year.trophies_other": "achievements unlocked this year.",
-  "year.trophies_title": "Your Achievements"
+  "year.trophies_title": "Your Achievements",
+  "header.update_app": "Update"
 };

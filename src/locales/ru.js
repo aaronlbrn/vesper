@@ -1266,5 +1266,6 @@ export default {
   "year.top_title": "Ваши самые популярные игры",
   "year.trophies_one": "достижение получено в этом году.",
   "year.trophies_other": "достижений получено в этом году.",
-  "year.trophies_title": "Ваши достижения"
+  "year.trophies_title": "Ваши достижения",
+  "header.update_app": "Обновить"
 };
