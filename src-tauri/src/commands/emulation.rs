@@ -31,7 +31,10 @@ pub(crate) fn apply_emulation(
         settings.global_profile.steamgriddb_api_key.clone(),
         false,
     );
-    Ok(LibrarySettingsUpdate { library, settings })
+    Ok(LibrarySettingsUpdate {
+        library,
+        settings: settings.redacted_for_frontend(),
+    })
 }
 
 #[tauri::command]
@@ -47,11 +50,25 @@ pub(crate) async fn emulation_search(app: AppHandle) -> Result<LibrarySettingsUp
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
+fn validate_emulator_exe_path(path: &str) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| c.is_control())
+        || !trimmed.to_ascii_lowercase().ends_with(".exe")
+    {
+        return Err("Chemin d’émulateur non valide (un fichier .exe est attendu).".to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn save_emulation(
     settings: emulation::EmulationSettings,
     app: AppHandle,
 ) -> Result<LibrarySettingsUpdate, String> {
+    for path in settings.emulators.values().chain(settings.per_game.values()) {
+        validate_emulator_exe_path(path)?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         apply_emulation(&app, |persisted| persisted.emulation = settings)
     })

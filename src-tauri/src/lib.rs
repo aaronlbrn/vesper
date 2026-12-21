@@ -1,14 +1,18 @@
 pub mod achievements;
+pub mod app_update;
 pub mod artwork_protocol;
 pub mod audio;
 pub mod autostart;
+pub mod bluetooth;
 pub mod clips;
 pub mod commands;
 pub mod covers;
+pub mod discord_rpc;
 pub mod displays;
 pub mod durations;
 pub mod emulation;
 pub mod gamepad;
+pub mod handheld;
 pub mod haptics;
 pub mod hardware;
 pub mod hotkeys;
@@ -16,6 +20,7 @@ pub mod launch;
 pub mod logs;
 pub mod lyrics;
 pub mod media;
+pub mod media_apps;
 pub mod mixer;
 pub mod official;
 pub mod over_game;
@@ -67,6 +72,13 @@ use switcher::{
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+#[derive(Debug, Clone)]
+pub struct ExternalGame {
+    pub title: String,
+    pub target: WatchTarget,
+    pub hwnd: isize,
+}
+
 pub struct AppState {
     pub persisted: Mutex<PersistedState>,
     pub library: Arc<Mutex<LibraryPayload>>,
@@ -76,6 +88,8 @@ pub struct AppState {
     pub stream_mode_active: AtomicBool,
     pub transition_in_progress: AtomicBool,
     pub active_game_title: Mutex<Option<String>>,
+    /// Fullscreen game in front when the PS/Guide button was pressed (even if launched outside Vesper)
+    pub external_game: Mutex<Option<ExternalGame>>,
     /// Window of the game left with the Guide / PS button, to go back to it
     pub game_window: AtomicIsize,
     /// Held while a game is being started
@@ -263,6 +277,13 @@ pub(crate) fn clear_active_game_title(app: &AppHandle) {
     if let Ok(mut guard) = state.active_game_title.lock() {
         *guard = None;
     };
+    let tv_mode = state.tv_mode_active.load(Ordering::SeqCst);
+    let handheld = state
+        .persisted
+        .lock()
+        .map(|p| p.global_profile.handheld_mode)
+        .unwrap_or(false);
+    discord_rpc::set_screen("home", tv_mode, handheld);
 }
 
 /// The game is no longer followed; the interface is told.
@@ -313,7 +334,7 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     let state = app.state::<AppState>();
     let _guard =
         TransitionGuard::try_acquire(&state.transition_in_progress, app, "Passage sur la Télé…")?;
-    over_game::clear_desktop_overlay();
+    over_game::clear_desktop_overlay(app);
     mixer::clear_manual_choice();
 
     let profile = {
@@ -352,7 +373,7 @@ pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, St
         app,
         "Passage en mode Streaming (Moonlight)…",
     )?;
-    over_game::clear_desktop_overlay();
+    over_game::clear_desktop_overlay(app);
     mixer::clear_manual_choice();
 
     let base_profile = {
@@ -403,7 +424,7 @@ pub(crate) fn wake_tv(app: &AppHandle) {
     if state
         .persisted
         .lock()
-        .map(|p| p.global_profile.desktop_only)
+        .map(|p| p.global_profile.desktop_only || p.global_profile.handheld_mode)
         .unwrap_or(false)
     {
         bring_vesper_to_front(app);
@@ -435,7 +456,7 @@ pub fn restore_desktop_internal(
     let state = app.state::<AppState>();
     let _guard =
         TransitionGuard::try_acquire(&state.transition_in_progress, app, "Retour au Bureau…")?;
-    over_game::clear_desktop_overlay();
+    over_game::clear_desktop_overlay(app);
 
     state.watchdog.cancel();
     launch::cancel();
@@ -571,6 +592,7 @@ pub(crate) fn welcome_back(app: &AppHandle) -> bool {
         return false;
     }
     over_game::stop();
+    over_game::unpin_on_top(app);
     let _ = app.emit_to("tv", "vesper://over-game", false);
     if !gamepad::is_vesper_foreground() {
         bring_vesper_to_front(app);
@@ -599,21 +621,41 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
     let prev_fg = if !gamepad::is_vesper_foreground() {
         let fg = foreground::current();
         state.game_window.store(fg, Ordering::SeqCst);
+        let detected_ext = running_game::foreground_game().map(|(hwnd, exe_path, fallback_title)| {
+            let norm_exe = normalize_windows_path(&exe_path);
+            let matched_title = state.library.lock().ok().and_then(|lib| {
+                lib.games.iter().find_map(|g| {
+                    let dir = normalize_windows_path(&g.install_dir);
+                    if !dir.is_empty() && norm_exe.starts_with(&dir) {
+                        Some(g.title.clone())
+                    } else {
+                        None
+                    }
+                })
+            });
+            ExternalGame {
+                title: matched_title.unwrap_or(fallback_title),
+                target: WatchTarget::ExactExe(exe_path),
+                hwnd,
+            }
+        });
+        if let Ok(mut ext) = state.external_game.lock() {
+            *ext = detected_ext;
+        }
         fg
     } else {
         0
     };
     let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
     let desktop_overlay = !tv_active;
-    let game = commands::game::running_game_window(&state);
+    let active_game = commands::game::active_game_info(&state);
+    let game = active_game.as_ref().map_or(0, |(_, _, hwnd)| *hwnd);
     let over_game = if desktop_overlay {
         true
     } else {
         over_game::can_show_behind(app, game)
     };
-    let title = (game != 0)
-        .then(|| state.active_game_title.lock().ok().and_then(|t| t.clone()))
-        .flatten();
+    let title = active_game.map(|(title, _, _)| title);
     over_game::prepare();
     let _ = app.emit(
         "vesper://guide-over-game",
@@ -629,44 +671,84 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
     if desktop_overlay {
         over_game::stop();
         over_game::enter_desktop_overlay(app, prev_fg);
+    } else if over_game {
+        over_game::pin_on_top(app);
+        over_game::watch(app, game);
+        bring_vesper_to_front_pinned(app);
     } else {
-        if over_game {
-            over_game::watch(app, game);
-        } else {
-            over_game::stop();
-        }
+        over_game::stop();
+        over_game::unpin_on_top(app);
         bring_vesper_to_front(app);
     }
 }
 
-/// Windows may refuse the focus to an application in the background: being on top for a moment gives it.
-pub(crate) fn bring_vesper_to_front(app: &AppHandle) {
+/// Brings Vesper to the front and gives it keyboard/gamepad focus, working around Windows's
+/// background foreground lock. When `keep_topmost` is true, Vesper stays `HWND_TOPMOST`
+/// while the quick menu is pinned over a running game or the desktop.
+fn bring_vesper_to_front_mode(app: &AppHandle, keep_topmost: bool) {
     let Some(win) = app.get_webview_window("tv") else {
         return;
     };
     let _ = win.show();
     let _ = win.unminimize();
-    let _ = win.set_focus();
+    if keep_topmost {
+        let _ = win.set_always_on_top(true);
+    }
+    if let Ok(hwnd) = win.hwnd() {
+        let ok = foreground::force_to_front(hwnd.0 as isize, keep_topmost);
+        logs::info(format!(
+            "Premier plan (topmost={keep_topmost}) : ok={ok}"
+        ));
+    } else {
+        let _ = win.set_focus();
+    }
+
+    let pin_gen = over_game::pin_gen();
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        if gamepad::is_vesper_foreground() {
-            return;
-        }
-        if let Some(win) = app.get_webview_window("tv") {
-            let _ = win.set_always_on_top(true);
-            let _ = win.set_focus();
-            std::thread::sleep(Duration::from_millis(100));
-            let _ = win.set_always_on_top(false);
+        for delay_ms in [120u64, 300u64] {
+            std::thread::sleep(Duration::from_millis(delay_ms));
+            if keep_topmost && (!over_game::is_pinned() || over_game::pin_gen() != pin_gen) {
+                return;
+            }
+            if gamepad::is_vesper_foreground() {
+                return;
+            }
+            if let Some(win) = app.get_webview_window("tv") {
+                if let Ok(hwnd) = win.hwnd() {
+                    let _ = foreground::force_to_front(hwnd.0 as isize, keep_topmost);
+                } else {
+                    if keep_topmost {
+                        let _ = win.set_always_on_top(true);
+                    }
+                    let _ = win.set_focus();
+                }
+            }
         }
     });
 }
 
+pub(crate) fn bring_vesper_to_front(app: &AppHandle) {
+    bring_vesper_to_front_mode(app, false);
+}
+
+pub(crate) fn bring_vesper_to_front_pinned(app: &AppHandle) {
+    bring_vesper_to_front_mode(app, true);
+}
+
 #[cfg(windows)]
 pub(crate) mod foreground {
+    use std::mem::size_of;
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+        KEYEVENTF_KEYUP, VK_MENU,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, IsIconic, IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
+        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
     };
 
     fn hwnd(handle: isize) -> HWND {
@@ -686,11 +768,134 @@ pub(crate) mod foreground {
             return false;
         }
         unsafe {
-            if IsIconic(hwnd(handle)).as_bool() {
-                let _ = ShowWindow(hwnd(handle), SW_RESTORE);
+            let target = hwnd(handle);
+            if IsIconic(target).as_bool() {
+                let _ = ShowWindow(target, SW_RESTORE);
             }
-            SetForegroundWindow(hwnd(handle)).as_bool()
+            let _ = BringWindowToTop(target);
+            SetForegroundWindow(target).as_bool()
         }
+    }
+
+    /// Reliably brings `handle` to the foreground over fullscreen/borderless games.
+    /// When `keep_topmost` is true, keeps the window in the `HWND_TOPMOST` Z-order band
+    /// so borderless/topmost games cannot cover it while the quick menu is open.
+    pub fn force_to_front(handle: isize, keep_topmost: bool) -> bool {
+        if !exists(handle) {
+            return false;
+        }
+        let target = hwnd(handle);
+        unsafe {
+            if IsIconic(target).as_bool() {
+                let _ = ShowWindow(target, SW_RESTORE);
+            } else {
+                let _ = ShowWindow(target, SW_SHOW);
+            }
+
+            let _ = SetWindowPos(
+                target,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+
+            let _ = BringWindowToTop(target);
+            let _ = SetForegroundWindow(target);
+
+            if GetForegroundWindow() != target {
+                try_attach_foreground(target);
+            }
+
+            if GetForegroundWindow() != target {
+                try_alt_unlock_foreground(target);
+            }
+
+            if keep_topmost {
+                let _ = SetWindowPos(
+                    target,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+            } else {
+                let _ = SetWindowPos(
+                    target,
+                    Some(HWND_NOTOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
+
+            GetForegroundWindow() == target
+        }
+    }
+
+    unsafe fn try_attach_foreground(target: HWND) {
+        let fg = GetForegroundWindow();
+        let cur_tid = GetCurrentThreadId();
+        let fg_tid = if fg.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(fg, None)
+        };
+        let win_tid = GetWindowThreadProcessId(target, None);
+
+        let attached_cur = fg_tid != 0
+            && fg_tid != cur_tid
+            && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+        let attached_win = fg_tid != 0
+            && win_tid != 0
+            && win_tid != cur_tid
+            && win_tid != fg_tid
+            && AttachThreadInput(win_tid, fg_tid, true).as_bool();
+
+        let _ = BringWindowToTop(target);
+        let _ = SetForegroundWindow(target);
+
+        if attached_win {
+            let _ = AttachThreadInput(win_tid, fg_tid, false);
+        }
+        if attached_cur {
+            let _ = AttachThreadInput(cur_tid, fg_tid, false);
+        }
+    }
+
+    /// Windows unlocks `SetForegroundWindow` from a background process (such as a gamepad thread)
+    /// while `VK_MENU` (Alt) is pressed; we immediately release it so no key stays stuck.
+    unsafe fn try_alt_unlock_foreground(target: HWND) {
+        let down = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_MENU,
+                    dwFlags: KEYEVENTF_EXTENDEDKEY,
+                    ..Default::default()
+                },
+            },
+        };
+        let up = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_MENU,
+                    dwFlags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+                    ..Default::default()
+                },
+            },
+        };
+        let _ = SendInput(&[down], size_of::<INPUT>() as i32);
+        let _ = BringWindowToTop(target);
+        let _ = SetForegroundWindow(target);
+        let _ = SendInput(&[up], size_of::<INPUT>() as i32);
     }
 }
 
@@ -703,6 +908,9 @@ pub(crate) mod foreground {
         false
     }
     pub fn bring_back(_handle: isize) -> bool {
+        false
+    }
+    pub fn force_to_front(_handle: isize, _keep_topmost: bool) -> bool {
         false
     }
 }
@@ -728,6 +936,10 @@ pub fn run() {
 
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
     haptics::set_enabled(persisted.global_profile.menu_vibrations);
+    discord_rpc::start(
+        persisted.global_profile.discord_rpc_enabled,
+        persisted.global_profile.discord_client_id.as_deref(),
+    );
     let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
 
     let app = tauri::Builder::default()
@@ -760,7 +972,13 @@ pub fn run() {
                 }
             }
         }))
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    let app = if app_update::is_configured() {
+        app.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        app
+    };
+    let app = app
         .manage(AppState {
             persisted: Mutex::new(persisted),
             library: Arc::new(Mutex::new(LibraryPayload {
@@ -774,6 +992,7 @@ pub fn run() {
             stream_mode_active: AtomicBool::new(false),
             transition_in_progress: AtomicBool::new(false),
             active_game_title: Mutex::new(None),
+            external_game: Mutex::new(None),
             game_window: AtomicIsize::new(0),
             launching: AtomicBool::new(false),
             last_launch: Mutex::new(None),
@@ -826,6 +1045,7 @@ pub fn run() {
             commands::clips::configure_clips(app.handle());
             commands::system::spawn_first_scan(app.handle().clone(), sgdb_key.clone());
             covers::start_auto_refresh(app.handle().clone());
+            app_update::start_background_check(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -842,7 +1062,7 @@ pub fn run() {
                             let _ = restore_desktop_internal(&app_handle, true);
                         });
                     } else if !state.transition_in_progress.load(Ordering::SeqCst) {
-                        over_game::clear_desktop_overlay();
+                        over_game::clear_desktop_overlay(&app_handle);
                         let _ = window.set_fullscreen(false);
                         let _ = window.hide();
                     }
@@ -863,14 +1083,21 @@ pub fn run() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_overlay_ipc(tauri::generate_handler![
             commands::system::get_bootstrap_state,
             commands::system::rescan_library,
             commands::system::refresh_hardware,
+            commands::system::system_battery,
+            commands::system::get_brightness,
+            commands::system::set_brightness,
+            commands::system::app_update_status,
+            commands::system::check_app_update,
+            commands::system::install_app_update,
             commands::tv::save_global_profile,
             commands::artwork::save_steamgriddb_key,
             commands::artwork::list_sgdb_artworks,
             commands::artwork::apply_sgdb_artwork,
+            commands::artwork::pick_local_artwork,
             commands::artwork::reset_game_artwork,
             commands::game::resumable_game,
             commands::game::resume_game,
@@ -926,6 +1153,16 @@ pub fn run() {
             commands::system::quit_vesper,
             commands::system::open_logs,
             commands::system::log_frontend_error,
+            commands::system::discord_set_screen,
+            commands::bluetooth::bluetooth_list,
+            commands::bluetooth::bluetooth_scan,
+            commands::bluetooth::bluetooth_connect,
+            commands::bluetooth::bluetooth_disconnect,
+            commands::bluetooth::bluetooth_pair,
+            commands::bluetooth::bluetooth_remove,
+            commands::media_apps::media_apps_list,
+            commands::media_apps::launch_media_app,
+            commands::media_apps::save_media_app_url,
             commands::system::overlay_ready,
             commands::system::test_overlay_notification,
             commands::tv::save_game_tv_override,
@@ -949,25 +1186,50 @@ pub fn run() {
             commands::achievements::achievements_overview,
             commands::achievements::game_achievements,
             commands::achievements::save_retro_account,
+            commands::achievements::save_xbox_account,
+            commands::achievements::save_epic_account,
             commands::library::unhide_all_games,
             commands::library::add_watched_folder,
             commands::library::remove_watched_folder,
             commands::library::scan_watched_folder,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building Vesper");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            discord_rpc::shutdown();
             let state = app_handle.state::<AppState>();
             if state.tv_mode_active.load(Ordering::SeqCst) {
                 if let Err(e) = restore_desktop_snapshot() {
                     logs::error(format!("Bureau non rendu en quittant : {e}"));
                 }
             }
+            app_update::apply_pending_on_exit();
             logs::info("Vesper se ferme");
         }
     });
+}
+
+/// Security boundary: restricts the click-through `overlay` window so it can only call
+/// its minimal IPC commands (`overlay_ready` and `log_frontend_error`).
+fn guard_overlay_ipc<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview().label() == overlay::OVERLAY_LABEL
+            && !matches!(
+                invoke.message.command(),
+                "overlay_ready" | "log_frontend_error"
+            )
+        {
+            invoke
+                .resolver
+                .reject("Commande non autorisée depuis la fenêtre overlay.");
+            return true;
+        }
+        handler(invoke)
+    }
 }
 
 #[cfg(test)]

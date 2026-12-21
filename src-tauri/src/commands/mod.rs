@@ -2,12 +2,14 @@
 
 pub mod achievements;
 pub mod artwork;
+pub mod bluetooth;
 pub mod clips;
 pub mod durations;
 pub mod players;
 pub mod emulation;
 pub mod game;
 pub mod library;
+pub mod media_apps;
 pub mod music;
 pub mod sound;
 pub mod system;

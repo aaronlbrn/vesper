@@ -4,7 +4,7 @@ import { closeViewer, getClipSettings, refreshClipStatus } from './clips.js';
 import { openKeyboardFor } from './controller-help.js';
 import { refreshHardware } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml } from './format.js';
+import { escapeHtml, safeColor, safeCssUrl } from './format.js';
 import { renderGameHub } from './game-hub.js';
 import { getVisibleItems } from './games.js';
 import { renderHeader } from './header.js';
@@ -174,7 +174,7 @@ export function renderSettings() {
   const view = document.getElementById('settingsView');
   if (view) {
     const isMusic = st.mode === 'music';
-    const art = isMusic && state.music.now && state.music.now.art ? `url("${state.music.now.art}")` : 'none';
+    const art = isMusic && state.music.now && state.music.now.art ? safeCssUrl(state.music.now.art) : 'none';
     view.classList.toggle('music-view', isMusic);
     view.classList.toggle('music-player-open', Boolean(category.player));
     view.style.setProperty('--music-art', art);
@@ -308,17 +308,26 @@ async function loadArtworkChoices(picker) {
     }
     return;
   }
-  const { list, max } = ARTWORK_KINDS[picker.artwork];
+  const { list, currentKey, max } = ARTWORK_KINDS[picker.artwork];
   picker.images = (st.artworks[list] || []).slice(0, max);
+  picker.currentUrl = currentKey ? st.artworks[currentKey] || null : null;
+  if (picker.currentUrl) {
+    const matchIdx = picker.images.findIndex((img) => img.url === picker.currentUrl);
+    if (matchIdx >= 0) picker.index = matchIdx;
+  }
   if (isOpen()) renderSettingsPicker();
 }
 
 function pickerBodyHtml(row, picker) {
   if (picker.kind === 'input') {
-    const { secret, current, maxLength, note } = row.input;
+    const { secret, hasSaved, current, maxLength, note } = row.input;
+    const placeholder =
+      secret && hasSaved ? 'Enregistrée — saisissez une nouvelle clé pour remplacer, ou vide pour effacer' : '';
     return `
       <input id="settingsInput" class="set-input" type="${secret ? 'password' : 'text'}" aria-label="${escapeHtml(row.label)}"
-        autocomplete="off" spellcheck="false" ${maxLength ? `maxlength="${maxLength}"` : ''} value="${escapeHtml(current)}" />
+        autocomplete="off" spellcheck="false" ${maxLength ? `maxlength="${maxLength}"` : ''} ${
+          placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''
+        } value="${escapeHtml(current)}" />
       <p class="set-note">${escapeHtml(note)}</p>
       <button type="button" class="btn-play" data-pick="0">Enregistrer</button>
     `;
@@ -326,15 +335,22 @@ function pickerBodyHtml(row, picker) {
   if (picker.kind === 'artwork') {
     if (!picker.images) return '<p class="set-note">Recherche des images…</p>';
     if (!picker.images.length) return '<p class="set-note">Aucune image trouvée sur SteamGridDB pour ce jeu.</p>';
+    const checkBadge =
+      '<i class="pick-current-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5 10 17l8.5-9.5"/></svg></i>';
     return `<div class="pick-images" data-kind="${picker.artwork}">${picker.images
-      .map(
-        (img, idx) =>
-          `<button type="button" class="pick-image" data-pick="${idx}" aria-label="${escapeHtml(img.label || `Image ${idx + 1}`)}">${
-            img.thumb
-              ? `<img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />`
-              : `<span style="background:${state.profile.color}">${escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase())}</span>`
-          }</button>`
-      )
+      .map((img, idx) => {
+        const isCurrent =
+          picker.artwork === 'avatar'
+            ? img.value === state.profile.avatar
+            : Boolean(picker.currentUrl && img.url === picker.currentUrl);
+        return `<button type="button" class="pick-image ${isCurrent ? 'is-current' : ''}" data-pick="${idx}" aria-pressed="${isCurrent}" aria-label="${escapeHtml(
+          img.label || `Image ${idx + 1}`
+        )}">${
+          img.thumb
+            ? `<img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />`
+            : `<span class="pick-initial" style="background:${safeColor(state.profile.color)}">${escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase())}</span>`
+        }${isCurrent ? checkBadge : ''}</button>`;
+      })
       .join('')}</div>`;
   }
   return row.options
@@ -342,7 +358,7 @@ function pickerBodyHtml(row, picker) {
       const current = o.value === row.value;
       return `
         <button type="button" class="pick-option" data-pick="${idx}" aria-pressed="${current}">
-          ${o.color ? `<span class="swatch" style="background:${o.color}"></span>` : ''}
+          ${o.color ? `<span class="swatch" style="background:${safeColor(o.color)}"></span>` : ''}
           <span class="set-label">${escapeHtml(o.label)}${o.sub ? `<small>${escapeHtml(o.sub)}</small>` : ''}</span>
           ${
             current
@@ -427,6 +443,10 @@ export async function confirmSettingsPicker(index) {
   showToast('Téléchargement de l’image…');
   try {
     await invokeBackend('apply_sgdb_artwork', { gameId, kind: picker.artwork, url: image.url });
+    const spec = ARTWORK_KINDS[picker.artwork];
+    if (state.settings.artworks && spec && spec.currentKey) {
+      state.settings.artworks[spec.currentKey] = image.url;
+    }
     showToast('Image enregistrée. Elle ne changera plus toute seule.');
   } catch (err) {
     showToast(String(err), true);

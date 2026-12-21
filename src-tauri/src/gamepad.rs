@@ -494,14 +494,19 @@ fn listen(app: AppHandle) {
             keep_screen_awake();
         }
 
-        let (guide_wake_enabled, desktop_only) = state
+        let (guide_wake_enabled, no_tv_mode) = state
             .persisted
             .lock()
-            .map(|p| (p.global_profile.guide_wake_enabled, p.global_profile.desktop_only))
+            .map(|p| {
+                (
+                    p.global_profile.guide_wake_enabled,
+                    p.global_profile.desktop_only || p.global_profile.handheld_mode,
+                )
+            })
             .unwrap_or((true, false));
 
-        // Only from the desk: in TV mode (or desktop-only mode) these buttons do not switch to TV
-        let tv_combo = !tv_active && !desktop_only && cur.tv_combo() && !prev.tv_combo();
+        // Only from the desk: in TV, desktop-only or handheld mode these buttons do not switch to TV
+        let tv_combo = !tv_active && !no_tv_mode && cur.tv_combo() && !prev.tv_combo();
 
         if !fg {
             if create_held {

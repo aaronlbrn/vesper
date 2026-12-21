@@ -52,7 +52,8 @@ export function bootReady() {
 }
 
 export function startBoot() {
-  if (!prefs.boot) {
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!prefs.boot || reduced) {
     endBoot(true);
     return;
   }

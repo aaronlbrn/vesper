@@ -51,6 +51,7 @@ export function applyTheme() {
     root.style.setProperty(`--${part}-rgb`, channels(theme[part]));
   }
   root.dataset.backdrop = prefs.backdrop;
+  root.dataset.density = prefs.density || 'standard';
   if (prefs.sounds !== 'none') {
     window.VesperSounds.pack = prefs.sounds === 'auto' ? theme.sounds : prefs.sounds;
   }
@@ -81,6 +82,15 @@ export function getThemeRows() {
       }
     },
     choice('backdrop', { label: 'Fond de l’accueil', options: BACKDROPS }),
+    choice('density', {
+      label: 'Taille d’interface',
+      hint: 'Adapte la densité entre un moniteur de bureau et un salon 10-foot',
+      options: [
+        { value: 'compact', label: 'Compact Bureau', sub: 'Plus de jaquettes visibles à l’écran' },
+        { value: 'standard', label: 'Standard', sub: 'Équilibré Bureau et Télé' },
+        { value: 'tv', label: 'Salon (10-foot)', sub: 'Textes et cartes plus grands à distance' }
+      ]
+    }),
     choice('sounds', { label: 'Famille de sons', options: SOUND_PACKS }),
     choice('ambience', {
       label: 'Musique d’ambiance',

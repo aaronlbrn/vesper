@@ -43,7 +43,7 @@ impl StoreConnector for SteamConnector {
                 let Some(parsed) = parse_acf_manifest(&content) else {
                     continue;
                 };
-                if is_excluded_steam_tool(&parsed.appid, &parsed.name) {
+                if !parsed.is_fully_installed() || is_excluded_steam_tool(&parsed.appid, &parsed.name) {
                     continue;
                 }
                 if !seen_appids.insert(parsed.appid.clone()) {
@@ -95,6 +95,15 @@ pub struct SteamManifest {
     pub name: String,
     pub installdir: String,
     pub last_played: u64,
+    pub state_flags: Option<u32>,
+}
+
+impl SteamManifest {
+    /// Bit 2 (`4` = StateFullyInstalled) indicates a completed install.
+    /// If `StateFlags` is absent (legacy/minimal manifests), treat as installed.
+    pub fn is_fully_installed(&self) -> bool {
+        self.state_flags.is_none_or(|f| (f & 4) != 0)
+    }
 }
 
 pub fn parse_acf_manifest(content: &str) -> Option<SteamManifest> {
@@ -102,18 +111,40 @@ pub fn parse_acf_manifest(content: &str) -> Option<SteamManifest> {
     let mut name = None;
     let mut installdir = None;
     let mut last_played: u64 = 0;
+    let mut state_flags: Option<u32> = None;
+    let mut depth: usize = 0;
 
     for line in content.lines() {
-        let tokens = extract_quoted_tokens(line);
-        if tokens.len() >= 2 {
-            match tokens[0].as_str() {
-                "appid" => appid = Some(tokens[1].clone()),
-                "name" => name = Some(tokens[1].clone()),
-                "installdir" => installdir = Some(tokens[1].clone()),
-                "LastPlayed" | "lastplayed" => {
-                    last_played = tokens[1].parse::<u64>().unwrap_or(0);
+        let trimmed = line.trim();
+        if trimmed == "{" {
+            depth = depth.saturating_add(1);
+            continue;
+        }
+        if trimmed == "}" {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        // Only read top-level AppState keys (depth == 1) so nested blocks cannot overwrite title/appid
+        if depth == 1 {
+            let tokens = extract_quoted_tokens(line);
+            if tokens.len() >= 2 {
+                match tokens[0].as_str() {
+                    "appid" => {
+                        let id = tokens[1].trim();
+                        if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+                            appid = Some(id.to_string());
+                        }
+                    }
+                    "name" => name = Some(tokens[1].clone()),
+                    "installdir" => installdir = Some(tokens[1].clone()),
+                    "StateFlags" | "stateflags" => {
+                        state_flags = tokens[1].trim().parse::<u32>().ok();
+                    }
+                    "LastPlayed" | "lastplayed" => {
+                        last_played = tokens[1].parse::<u64>().unwrap_or(0);
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
     }
@@ -123,6 +154,7 @@ pub fn parse_acf_manifest(content: &str) -> Option<SteamManifest> {
         name: name?,
         installdir: installdir?,
         last_played,
+        state_flags,
     })
 }
 
@@ -130,7 +162,13 @@ pub fn parse_library_folders_vdf(content: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for line in content.lines() {
         let tokens = extract_quoted_tokens(line);
-        if tokens.len() >= 2 && tokens[0].eq_ignore_ascii_case("path") {
+        if tokens.len() < 2 {
+            continue;
+        }
+        let is_modern_path = tokens[0].eq_ignore_ascii_case("path");
+        let is_legacy_numeric_path = tokens[0].bytes().all(|b| b.is_ascii_digit())
+            && (tokens[1].contains(":\\") || tokens[1].contains(":/"));
+        if is_modern_path || is_legacy_numeric_path {
             let unescaped = tokens[1].replace("\\\\", "\\");
             if !unescaped.is_empty() {
                 paths.push(PathBuf::from(unescaped));
@@ -350,6 +388,29 @@ mod tests {
         assert_eq!(parsed.name, "ELDEN RING");
         assert_eq!(parsed.installdir, "ELDEN RING");
         assert_eq!(parsed.last_played, 1734301200);
+        assert!(parsed.is_fully_installed());
+
+        // Nested "name" must not overwrite top-level title, and StateFlags=2 (uninstalled) must be rejected
+        let nested = r#"
+"AppState"
+{
+    "appid"      "42"
+    "name"       "Real Title"
+    "StateFlags" "2"
+    "installdir" "RealTitle"
+    "UserConfig"
+    {
+        "name"   "Nested Config Name"
+    }
+}
+"#;
+        let parsed_nested = parse_acf_manifest(nested).expect("parses nested");
+        assert_eq!(parsed_nested.name, "Real Title");
+        assert!(!parsed_nested.is_fully_installed());
+
+        // Non-numeric appid is rejected to prevent URI injection
+        let bad_id = "\"AppState\"\n{\n\"appid\" \"123/evil\"\n\"name\" \"X\"\n\"installdir\" \"X\"\n}\n";
+        assert!(parse_acf_manifest(bad_id).is_none());
     }
 
     #[test]

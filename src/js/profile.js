@@ -2,7 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { PROFILE_COLORS } from './constants.js';
 import { showToast } from './feedback.js';
-import { escapeHtml, formatPlayed, formatUnlockDate, plural } from './format.js';
+import { escapeHtml, formatPlayed, formatUnlockDate, plural, safeColor } from './format.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { renderHomeDetails } from './home-details.js';
 import { renderHeroDetails } from './home.js';
@@ -81,7 +81,9 @@ export function getProfileSettings() {
     {
       label: 'Temps de jeu',
       note: getPlayTimeRows().length
-        ? 'Jeux lancés depuis Vesper ou Playnite. Pour Steam, le total est celui de Steam.'
+        ? state.playniteInstalled || (state.play.playnite && state.play.playnite.length)
+          ? 'Jeux lancés depuis Vesper ou Playnite. Pour Steam, le total est celui de Steam.'
+          : 'Jeux lancés depuis Vesper. Pour Steam, le total est celui de Steam.'
         : 'Le temps passé dans les jeux lancés depuis Vesper apparaîtra ici.',
       rows: getPlayTimeRows()
     },
@@ -151,8 +153,9 @@ function getAccountRows() {
       text: key ? 'Enregistrée' : 'Aucune',
       input: {
         secret: true,
-        current: key,
-        note: 'Clé « Web API ». Elle permet seulement de lire vos succès et reste sur ce PC.',
+        hasSaved: Boolean(key),
+        current: '',
+        note: 'Clé « Web API ». Elle permet seulement de lire vos succès et reste chiffrée sur ce PC. Laissez vide pour l’effacer.',
         save: (value) => saveRetroAccount(user, value)
       }
     }
@@ -160,18 +163,48 @@ function getAccountRows() {
   if (user || key) {
     rows.push({ label: 'Déconnecter RetroAchievements', danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) });
   }
-  rows.push(
-    {
-      label: 'Steam',
-      hint: 'Lu directement dans les fichiers de Steam',
-      text: data.steam_found ? 'Connecté' : 'Non trouvé'
-    },
-    {
-      label: 'Epic, EA, Xbox et GOG',
+  rows.push({
+    label: 'Steam',
+    hint: 'Lu directement dans les fichiers de Steam',
+    text: data.steam_found ? 'Connecté' : 'Non trouvé'
+  });
+  rows.push({
+    label: 'GOG Galaxy',
+    hint: 'Lit directement la base locale de GOG Galaxy (GOG, Xbox, Epic, EA…)',
+    text: data.galaxy_found ? 'Connecté' : 'Non trouvé'
+  });
+  const xboxKey = (state.xboxAccount && state.xboxAccount.api_key) || '';
+  rows.push({
+    label: 'Xbox (OpenXBL)',
+    hint: data.xbox_error || 'Clé API gratuite sur xbl.io pour lire vos succès Xbox Live en direct',
+    text: data.xbox_gamertag || (xboxKey ? 'Enregistrée' : 'Non connecté'),
+    input: {
+      secret: true,
+      hasSaved: Boolean(xboxKey),
+      current: '',
+      note: 'Clé API générée sur xbl.io (Profil → API Key). Chiffrée sur ce PC. Laissez vide pour déconnecter.',
+      save: (value) => saveXboxAccount(value)
+    }
+  });
+  const epicId = (state.epicAccount && state.epicAccount.account_id) || '';
+  rows.push({
+    label: 'Epic Games',
+    hint: data.epic_error || 'ID de compte Epic (profil public requis) pour vos jeux Epic installés',
+    text: epicId ? `${epicId.slice(0, 8)}…` : 'Non connecté',
+    input: {
+      current: epicId,
+      maxLength: 32,
+      note: 'ID de compte à 32 caractères (epicgames.com/account/personal). Laissez vide pour déconnecter.',
+      save: (value) => saveEpicAccount(value)
+    }
+  });
+  if (state.playniteInstalled || data.playnite_found) {
+    rows.push({
+      label: 'Playnite Achievements',
       hint: 'Repris de l’extension Playnite Achievements, après son actualisation dans Playnite',
       text: data.playnite_found ? 'Connecté' : 'Extension non trouvée'
-    }
-  );
+    });
+  }
   return rows;
 }
 
@@ -181,6 +214,21 @@ async function saveRetroAccount(user, apiKey) {
   state.retroAccount = account || { user, api_key: apiKey };
   if (user && apiKey) showToast('RetroAchievements est connecté.');
   else if (user || apiKey) showToast(user ? 'Nom enregistré. Ajoutez maintenant la clé.' : 'Clé enregistrée. Ajoutez maintenant le nom.');
+  loadAchievements();
+}
+
+async function saveXboxAccount(apiKey) {
+  if (apiKey) showToast('Vérification de la clé Xbox (OpenXBL)…');
+  const account = await invokeBackend('save_xbox_account', { apiKey });
+  state.xboxAccount = account || { api_key: apiKey };
+  showToast(apiKey ? 'Compte Xbox connecté.' : 'Compte Xbox déconnecté.');
+  loadAchievements();
+}
+
+async function saveEpicAccount(accountId) {
+  const account = await invokeBackend('save_epic_account', { accountId });
+  state.epicAccount = account || { account_id: accountId };
+  showToast(accountId ? 'Compte Epic Games enregistré.' : 'Compte Epic Games déconnecté.');
   loadAchievements();
 }
 
@@ -248,11 +296,12 @@ export function profileHeadHtml() {
     lines = `<p>${unlocked.toLocaleString('fr-FR')} succès dans ${played} jeu${played > 1 ? 'x' : ''}</p>`;
     if (complete) lines += `<p>${complete} jeu${complete > 1 ? 'x terminés' : ' terminé'} à 100 %</p>`;
     if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
+    if (data.xbox_gamerscore) lines += `<p>${data.xbox_gamerscore.toLocaleString('fr-FR')} G (Xbox)</p>`;
   }
   const week = playedThisWeek();
   if (week >= 60) lines += `<p>${formatPlayed(week)} de jeu ces 7 derniers jours</p>`;
   return `
-    <span class="settings-avatar" style="background:${color}">${avatarHtml()}</span>
+    <span class="settings-avatar" style="background:${safeColor(color)}">${avatarHtml()}</span>
     <h2>${escapeHtml(name)}</h2>
     ${lines}
   `;
@@ -260,5 +309,5 @@ export function profileHeadHtml() {
 
 export function progressHtml({ unlocked, total, text }) {
   const share = total ? Math.min(100, (unlocked * 100) / total) : 0;
-  return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${text || `${unlocked} / ${total}`}</span></span>`;
+  return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${escapeHtml(text || `${unlocked} / ${total}`)}</span></span>`;
 }

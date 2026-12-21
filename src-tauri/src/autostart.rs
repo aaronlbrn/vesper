@@ -53,8 +53,8 @@ fn set_command(subkey: &str, value: &str, argument: Option<&str>) -> Result<(), 
         use windows::core::PCWSTR;
         use windows::Win32::Foundation::ERROR_SUCCESS;
         use windows::Win32::System::Registry::{
-            RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-            KEY_SET_VALUE, REG_SZ,
+            RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW, HKEY,
+            HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
         };
 
         let sub_w: Vec<u16> = subkey
@@ -68,12 +68,16 @@ fn set_command(subkey: &str, value: &str, argument: Option<&str>) -> Result<(), 
 
         unsafe {
             let mut hkey = HKEY::default();
-            if RegOpenKeyExW(
+            if RegCreateKeyExW(
                 HKEY_CURRENT_USER,
                 PCWSTR(sub_w.as_ptr()),
                 Some(0),
+                None,
+                REG_OPTION_NON_VOLATILE,
                 KEY_SET_VALUE,
+                None,
                 &mut hkey,
+                None,
             ) != ERROR_SUCCESS
             {
                 return Err("Impossible d'ouvrir la clé Run du registre Windows.".to_string());

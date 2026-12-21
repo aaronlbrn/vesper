@@ -40,6 +40,15 @@ export function showToast(msg, isError, extra) {
   state.toastTimer = setTimeout(() => el && el.classList.remove('visible'), shown);
   if (state.toastTimer && typeof state.toastTimer.unref === 'function') state.toastTimer.unref();
 
+  if (extra && typeof extra.onAction === 'function') {
+    state.pendingUndo = {
+      run: () => {
+        state.pendingUndo = null;
+        return extra.onAction();
+      },
+      expires: Date.now() + shown
+    };
+  }
   const stack = document.getElementById('notifStack');
   if (stack) {
     const kind = (extra && extra.kind) || inferKindFromMessage(text, isError);
@@ -57,7 +66,9 @@ export function showToast(msg, isError, extra) {
       title,
       body: body || null,
       thumb: (extra && extra.thumb) || null,
-      duration_ms: shown
+      actionLabel: extra && extra.actionLabel,
+      onAction: extra && extra.onAction,
+      duration_ms: extra && extra.onAction ? Math.max(shown, 6500) : shown
     });
   }
 }

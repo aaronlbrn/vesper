@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vesper — Mode Télé</title>
+  <title>Vesper</title>
   <link rel="stylesheet" href="fonts.css" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="notifications.css" />
@@ -46,7 +46,13 @@
         <button type="button" class="header-btn" data-nav id="btnUpdates" hidden></button>
         <button type="button" class="header-btn" data-nav id="btnMusic" hidden>Musique</button>
         <button type="button" class="header-btn" data-nav id="btnOpenSettings" title="Télé, son, manette et images">Réglages</button>
+        <button type="button" class="header-btn header-icon-btn" data-nav id="btnQuickMenu" title="Ouvrir le Centre de contrôle (Guide / PS)" aria-label="Centre de contrôle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 14.5h10M7.5 10h2.5M12 10h2.5"/></svg>
+        </button>
         <button type="button" class="avatar-btn" data-nav id="btnProfile"></button>
+        <span id="pcBattery" class="pad-battery pc-battery" title="Batterie du PC" hidden>
+          <b aria-hidden="true"><i></i></b><span></span>
+        </span>
         <span id="padBattery" class="pad-battery" title="Batterie de la manette" hidden>
           <b aria-hidden="true"><i></i></b><span></span>
         </span>
@@ -62,13 +68,17 @@
 
     <!-- Bibliothèque seulement -->
     <div class="library-bar">
-      <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
-        <span class="bumper-hint" data-pad-btn="lb"></span>
-        <!-- Onglets créés par app.js : seules les boutiques qui ont des jeux apparaissent -->
-        <div id="storeTabList" class="store-tab-list"></div>
-        <span class="bumper-hint" data-pad-btn="rb"></span>
+      <div class="library-bar-top">
+        <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
+          <span class="bumper-hint" data-pad-btn="lb"></span>
+          <!-- Onglets créés par app.js : seules les boutiques qui ont des jeux apparaissent -->
+          <div id="storeTabList" class="store-tab-list"></div>
+          <span class="bumper-hint" data-pad-btn="rb"></span>
+        </div>
+        <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
       </div>
-      <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
+      <div id="libraryTools" class="library-tools" hidden></div>
+      <div id="libraryAzBar" class="library-az" role="navigation" aria-label="Saut alphabétique" hidden></div>
     </div>
 
     <!-- Accueil : rangée affichée -->
@@ -120,7 +130,7 @@
   </div>
 
   <!-- Centre de contrôle (bouton PS / Guide) -->
-  <div id="quickMenu" class="quick-menu" role="dialog" aria-modal="true" aria-label="Centre de contrôle">
+  <div id="quickMenu" class="quick-menu" role="dialog" aria-modal="true" aria-label="Centre de contrôle" aria-hidden="true" inert>
     <div id="quickMenuStatus" class="quick-status"></div>
     <div class="quick-stage">
       <div id="quickMenuSurface" class="quick-surface">
@@ -136,10 +146,10 @@
   </div>
 
   <!-- Hub complet d’un jeu -->
-  <section id="gameHub" class="game-hub" role="dialog" aria-modal="true" aria-label="Fiche du jeu" aria-hidden="true"></section>
+  <section id="gameHub" class="game-hub" role="dialog" aria-modal="true" aria-label="Fiche du jeu" aria-hidden="true" inert></section>
 
   <!-- Réglages, options d'un jeu et profil : catégories à gauche, réglages à droite -->
-  <section id="settingsView" class="settings-view" role="dialog" aria-modal="true" aria-label="Réglages">
+  <section id="settingsView" class="settings-view" role="dialog" aria-modal="true" aria-label="Réglages" aria-hidden="true" inert>
     <div class="settings-side">
       <header id="settingsHead" class="settings-head"></header>
       <nav id="settingsCategories" class="settings-categories" aria-label="Catégories"></nav>
@@ -163,44 +173,44 @@
   </section>
 
   <!-- Assistant première utilisation (affiché une seule fois, pilotable à la manette) -->
-  <div id="setupModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé">
+  <div id="setupModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé" aria-hidden="true" inert>
     <div class="setup-panel">
       <div id="setupBody"></div>
     </div>
   </div>
 
   <!-- Fenêtre de gestion des jeux ajoutés, dossiers surveillés et jeux masqués -->
-  <div id="libraryModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Ajouter et gérer des jeux">
+  <div id="libraryModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Ajouter et gérer des jeux" aria-hidden="true" inert>
     <div class="setup-panel library-panel">
       <div id="libraryModalBody"></div>
     </div>
   </div>
 
   <!-- Fenêtre de confirmation sobre (retrait d'un jeu manuel sans supprimer du disque) -->
-  <div id="confirmModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Confirmation">
+  <div id="confirmModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Confirmation" aria-hidden="true" inert>
     <div class="setup-panel confirm-panel">
       <div id="confirmModalBody"></div>
     </div>
   </div>
 
   <!-- Choix Bureau / Télé au lancement d'un jeu depuis le Bureau -->
-  <div id="launchModeModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Choisir le mode de lancement">
+  <div id="launchModeModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Choisir le mode de lancement" aria-hidden="true" inert>
     <div class="setup-panel confirm-panel">
       <div id="launchModeModalBody"></div>
     </div>
   </div>
 
   <!-- Clip ou capture en grand -->
-  <div id="clipViewer" class="clip-viewer" role="dialog" aria-label="Clip"></div>
+  <div id="clipViewer" class="clip-viewer" role="dialog" aria-modal="true" aria-label="Clip" aria-hidden="true" inert></div>
 
   <!-- De « Jouer » jusqu'au jeu affiché -->
   <div id="launchScreen" class="launch-screen" role="status" aria-live="polite" aria-hidden="true"></div>
 
   <!-- Bilan de l'année -->
-  <section id="yearReview" class="year-review" role="dialog" aria-modal="true" aria-label="Bilan de l’année"></section>
+  <section id="yearReview" class="year-review" role="dialog" aria-modal="true" aria-label="Bilan de l’année" aria-hidden="true" inert></section>
 
   <!-- Plusieurs joueurs sur ce PC -->
-  <section id="whoScreen" class="who-screen" role="dialog" aria-modal="true" aria-label="Qui joue ?"></section>
+  <section id="whoScreen" class="who-screen" role="dialog" aria-modal="true" aria-label="Qui joue ?" aria-hidden="true" inert></section>
 
   <!-- Accueil laissé affiché : vos images défilent, puis presque noir -->
   <div id="restScreen" class="rest-screen" aria-hidden="true">
@@ -208,6 +218,9 @@
     <p id="restTitle" class="rest-title"></p>
     <span id="restClock" class="mono"></span>
   </div>
+
+  <!-- Visite guidée interactive (4 étapes sur l’accueil) -->
+  <div id="tourOverlay" class="tour-overlay" aria-hidden="true"></div>
 
   <!-- État occupé pendant un changement d'écran / audio -->
   <div id="busyOverlay" class="busy-overlay" role="status" aria-live="assertive" aria-hidden="true">

@@ -20,7 +20,7 @@ pub(crate) fn save_steamgriddb_key(
             Some(trimmed.clone())
         };
         save_state(&guard)?;
-        guard.clone()
+        guard.redacted_for_frontend()
     };
 
     if !trimmed.is_empty() {
@@ -99,6 +99,46 @@ pub(crate) async fn apply_sgdb_artwork(
         }
         let _ = app.emit("vesper://cover-ready", ev.clone());
         Ok(ev)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Picks a local image file and applies it as poster, hero or logo for any game.
+#[tauri::command]
+pub(crate) async fn pick_local_artwork(
+    game_id: String,
+    kind: String,
+    app: AppHandle,
+) -> Result<Option<CoverReadyEvent>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let parsed = ArtKind::parse(&kind).ok_or_else(|| "Type d’image inconnu.".to_string())?;
+        let dialog_title = match parsed {
+            ArtKind::Poster => "Choisir une jaquette locale",
+            ArtKind::Hero => "Choisir un fond d’écran local",
+            ArtKind::Logo => "Choisir un logo local",
+        };
+        let picked = app
+            .dialog()
+            .file()
+            .set_title(dialog_title)
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
+            .blocking_pick_file();
+        let Some(file_path) = picked else {
+            return Ok(None);
+        };
+        let path_buf = file_path
+            .into_path()
+            .map_err(|_| "Chemin d’image non valide.".to_string())?;
+        let ev = covers::apply_local_artwork(&game_id, parsed, &path_buf)?;
+        let state = app.state::<AppState>();
+        if let Ok(mut lib) = state.library.lock() {
+            if let Some(target) = lib.games.iter_mut().find(|g| g.id == game_id) {
+                ev.apply_to(target);
+            }
+        }
+        let _ = app.emit("vesper://cover-ready", ev.clone());
+        Ok(Some(ev))
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?

@@ -1,7 +1,8 @@
 /* En-tête et image du profil */
 import { AVATARS, LIBRARY_SORTS } from './constants.js';
-import { escapeHtml } from './format.js';
+import { escapeHtml, safeColor } from './format.js';
 import { getVisibleGames } from './games.js';
+import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { state } from './state.js';
 
@@ -24,8 +25,8 @@ export function renderHeader() {
     avatar.dataset.face = face;
     avatar.innerHTML = face;
   }
-  avatar.style.background = state.profile.color;
-  document.getElementById('btnMusic').hidden = !state.music.installed;
+  avatar.style.background = safeColor(state.profile.color);
+  document.getElementById('btnMusic').hidden = !(state.music.installed || state.music.now);
   const updatesBtn = document.getElementById('btnUpdates');
   updatesBtn.hidden = !state.updates.length;
   updatesBtn.textContent = `Mises à jour (${state.updates.length})`;
@@ -41,13 +42,14 @@ export function renderHeader() {
 
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   const isStream = Boolean(state.tvStatus && state.tvStatus.stream_mode_active);
-  const desktopOnly = Boolean(state.globalProfile && state.globalProfile.desktop_only);
+  const noTvMode = isNoTvMode();
   const switchBtn = document.getElementById('btnToggleTvMode');
-  switchBtn.hidden = desktopOnly && !isTv;
+  switchBtn.hidden = noTvMode && !isTv;
   switchBtn.textContent =
     state.busyMessage || (isStream ? 'Quitter Streaming' : isTv ? 'Rendre au Bureau' : 'Passer sur la Télé');
   switchBtn.classList.toggle('active-tv', isTv);
   switchBtn.disabled = Boolean(state.busyMessage);
+  renderSystemBatteryHeader();
 
   document
     .getElementById('recoveryBanner')

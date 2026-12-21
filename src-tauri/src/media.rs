@@ -1,5 +1,6 @@
-//! Local Spotify control without an account: Windows GSMTC session, Spotify.exe audio volume,
-//! and detection/launch for both Microsoft Store and classic desktop installs.
+//! Universal local media player control via Windows GSMTC (all desktop/Store players
+//! such as Spotify, Apple Music, TIDAL, Deezer, Qobuz, VLC, MusicBee, foobar2000…),
+//! deliberately ignoring web browsers. Also manages per-app audio volume and Spotify launch.
 
 use base64::Engine;
 use serde::Serialize;
@@ -25,6 +26,10 @@ pub struct NowPlaying {
     pub duration_ms: u64,
     pub can_next: bool,
     pub can_previous: bool,
+    /// Friendly name of the active media player ("Spotify", "Apple Music", "TIDAL", "Deezer"…)
+    pub app_name: String,
+    /// True when the active media player is Spotify (enables Spotify playlists context)
+    pub is_spotify: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +68,8 @@ struct ArtCacheEntry {
 }
 
 static ART_CACHE: Mutex<Option<ArtCacheEntry>> = Mutex::new(None);
+/// Last non-browser GSMTC AUMID seen, used to target per-app volume control accurately.
+static ACTIVE_AUMID: Mutex<Option<String>> = Mutex::new(None);
 
 fn cached_art_for(cache: &mut Option<ArtCacheEntry>, key: &TrackKey) -> Option<String> {
     if key.is_empty() {
@@ -89,6 +96,181 @@ fn clear_art_cache() {
     if let Ok(mut guard) = ART_CACHE.lock() {
         *guard = None;
     }
+}
+
+/// Matches web browsers (both classic `.exe` and Microsoft Store / UWP AUMIDs) so browser tabs
+/// (YouTube, Twitch, streams…) are never picked up by Vesper's music player.
+pub fn is_browser_aumid(aumid: &str) -> bool {
+    let lower = aumid.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    let exe = lower
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(lower.as_str())
+        .split('!')
+        .next()
+        .unwrap_or(lower.as_str());
+    const BROWSER_MARKERS: &[&str] = &[
+        "msedge",
+        "microsoftedge",
+        "chrome",
+        "chromium",
+        "firefox",
+        "mozilla.firefox",
+        "brave",
+        "opera",
+        "vivaldi",
+        "arc.exe",
+        "thebrowsercompany.arc",
+        "zen.exe",
+        "zenbrowser",
+        "waterfox",
+        "librewolf",
+        "floorp",
+        "palemoon",
+        "tor.exe",
+        "torbrowser",
+        "yandex",
+        "maxthon",
+        "seamonkey",
+        "iexplore",
+        "duckduckgo",
+        "thorium",
+        "supermium",
+        "whale",
+        "ucbrowser",
+        "comet.exe",
+        "dia.exe",
+        "vesper.exe",
+        "com.vesper.tv",
+    ];
+    BROWSER_MARKERS.iter().any(|m| {
+        exe == *m
+            || exe == format!("{m}.exe")
+            || exe.starts_with(&format!("{m}."))
+            || exe.starts_with(&format!("{m}_"))
+            || exe.starts_with(&format!("{m}-"))
+            || exe.contains(&format!(".{m}."))
+            || exe.contains(&format!(".{m}_"))
+            || exe.ends_with(&format!(".{m}"))
+            || lower.contains(&format!("\\{m}.exe"))
+            || lower.contains(&format!("\\{m}\\"))
+    })
+}
+
+/// Human-friendly display name for a non-browser GSMTC source AUMID.
+pub fn friendly_app_name(aumid: &str) -> String {
+    let lower = aumid.trim().to_ascii_lowercase();
+    if is_spotify_aumid(&lower) {
+        return "Spotify".to_string();
+    }
+    const KNOWN: &[(&str, &str)] = &[
+        ("applemusic", "Apple Music"),
+        ("appleinc.applemusic", "Apple Music"),
+        ("itunes", "iTunes"),
+        ("tidal", "TIDAL"),
+        ("deezer", "Deezer"),
+        ("qobuz", "Qobuz"),
+        ("amazonmusic", "Amazon Music"),
+        ("amazon.music", "Amazon Music"),
+        ("youtube-music", "YouTube Music"),
+        ("youtubemusic", "YouTube Music"),
+        ("ytmdesktop", "YouTube Music"),
+        ("zunemusic", "Lecteur multimédia"),
+        ("wmplayer", "Lecteur multimédia"),
+        ("vlc", "VLC"),
+        ("foobar2000", "foobar2000"),
+        ("musicbee", "MusicBee"),
+        ("cider", "Cider"),
+        ("plexamp", "Plexamp"),
+        ("soundcloud", "SoundCloud"),
+        ("aimp", "AIMP"),
+        ("winamp", "Winamp"),
+        ("potplayer", "PotPlayer"),
+        ("mpv", "mpv"),
+        ("dopamine", "Dopamine"),
+        ("audacious", "Audacious"),
+        ("harmonoid", "Harmonoid"),
+    ];
+    for (needle, label) in KNOWN {
+        if lower.contains(needle) {
+            return (*label).to_string();
+        }
+    }
+    let stem = aumid
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(aumid.trim())
+        .split('!')
+        .next()
+        .unwrap_or("");
+    let stem = stem
+        .strip_suffix(".exe")
+        .or_else(|| stem.strip_suffix(".EXE"))
+        .unwrap_or(stem);
+    let clean = stem.split('_').next().unwrap_or(stem);
+    let clean = clean.rsplit('.').next().unwrap_or(clean).trim();
+    if clean.is_empty() {
+        "Musique".to_string()
+    } else {
+        clean.to_string()
+    }
+}
+
+/// Extracts the base executable/package token of an AUMID to match its WASAPI audio session.
+fn aumid_match_tokens(aumid: &str) -> Vec<String> {
+    let lower = aumid.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return Vec::new();
+    }
+    let mut tokens = Vec::new();
+    let leaf = lower.rsplit(['\\', '/']).next().unwrap_or(&lower);
+    let before_bang = leaf.split('!').next().unwrap_or(leaf);
+    if !before_bang.is_empty() {
+        tokens.push(before_bang.to_string());
+    }
+    if let Some(no_exe) = before_bang.strip_suffix(".exe") {
+        if !no_exe.is_empty() {
+            tokens.push(no_exe.to_string());
+        }
+    }
+    if let Some(pkg_name) = before_bang.split('_').next() {
+        if pkg_name.len() >= 4 && !tokens.iter().any(|t| t == pkg_name) {
+            tokens.push(pkg_name.to_string());
+        }
+        if let Some(short) = pkg_name.rsplit('.').next() {
+            let short = short.strip_suffix("win").unwrap_or(short);
+            if short.len() >= 4 && !tokens.iter().any(|t| t == short) {
+                tokens.push(short.to_string());
+            }
+        }
+    }
+    tokens
+}
+
+/// Matches a process executable path or WASAPI session identifier against the active media AUMID.
+fn process_matches_aumid(path_or_id: &str, aumid: &str) -> bool {
+    if is_spotify_aumid(aumid) {
+        return is_spotify_exe_path(path_or_id) || is_spotify_session_id(path_or_id);
+    }
+    let lower = path_or_id.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    let exe_name = lower.rsplit(['\\', '/']).next().unwrap_or(&lower);
+    let exe_stem = exe_name.strip_suffix(".exe").unwrap_or(exe_name);
+    for tok in aumid_match_tokens(aumid) {
+        if exe_name == tok
+            || exe_stem == tok
+            || (tok.len() >= 4 && (lower.contains(&tok) || exe_stem.contains(&tok)))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Matches both Microsoft Store (`SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify`) and classic
@@ -384,35 +566,57 @@ mod native {
             .map_err(|_| "Échec de l’opération média Windows.".to_string())
     }
 
-    fn find_spotify_session() -> Result<Option<GlobalSystemMediaTransportControlsSession>, String> {
+    fn find_media_session(
+    ) -> Result<Option<(GlobalSystemMediaTransportControlsSession, String)>, String> {
         let req = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
             .map_err(|_| "Service média Windows inaccessible.".to_string())?;
         let manager = await_op(&req, ASYNC_TIMEOUT)?;
+
+        // Check Windows' current preferred session first if it's a non-browser actively playing
+        if let Ok(current) = manager.GetCurrentSession() {
+            if let Ok(aumid_h) = current.SourceAppUserModelId() {
+                let aumid = aumid_h.to_string_lossy();
+                if !is_browser_aumid(&aumid) {
+                    let is_playing = current
+                        .GetPlaybackInfo()
+                        .and_then(|info| info.PlaybackStatus())
+                        .is_ok_and(|s| {
+                            s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+                        });
+                    if is_playing {
+                        return Ok(Some((current, aumid)));
+                    }
+                }
+            }
+        }
+
         let sessions = manager
             .GetSessions()
             .map_err(|_| "Impossible de lister les sessions média Windows.".to_string())?;
         let count = sessions.Size().unwrap_or(0);
-        let mut fallback: Option<GlobalSystemMediaTransportControlsSession> = None;
+        let mut fallback: Option<(GlobalSystemMediaTransportControlsSession, String)> = None;
 
         for i in 0..count {
             let Ok(session) = sessions.GetAt(i) else {
                 continue;
             };
-            let Ok(aumid) = session.SourceAppUserModelId() else {
+            let Ok(aumid_h) = session.SourceAppUserModelId() else {
                 continue;
             };
-            if !is_spotify_aumid(&aumid.to_string_lossy()) {
+            let aumid = aumid_h.to_string_lossy();
+            if is_browser_aumid(&aumid) {
                 continue;
             }
-            let is_playing = session
+            let status = session
                 .GetPlaybackInfo()
                 .and_then(|info| info.PlaybackStatus())
-                .is_ok_and(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-            if is_playing {
-                return Ok(Some(session));
+                .ok();
+            if status == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) {
+                return Ok(Some((session, aumid)));
             }
-            if fallback.is_none() {
-                fallback = Some(session);
+            // Prefer paused Spotify or first paused non-browser app as fallback
+            if fallback.is_none() || is_spotify_aumid(&aumid) {
+                fallback = Some((session, aumid));
             }
         }
         Ok(fallback)
@@ -449,13 +653,19 @@ mod native {
 
     pub fn now_playing() -> Option<NowPlaying> {
         let res = run_in_mta(|| {
-            let Some(session) = find_spotify_session()? else {
+            let Some((session, aumid)) = find_media_session()? else {
                 clear_art_cache();
+                if let Ok(mut active) = ACTIVE_AUMID.lock() {
+                    *active = None;
+                }
                 return Ok(None);
             };
+            if let Ok(mut active) = ACTIVE_AUMID.lock() {
+                *active = Some(aumid.clone());
+            }
             let props_op = session
                 .TryGetMediaPropertiesAsync()
-                .map_err(|_| "Lecture des métadonnées Spotify impossible.".to_string())?;
+                .map_err(|_| "Lecture des métadonnées audio impossible.".to_string())?;
             let props = await_op(&props_op, ASYNC_TIMEOUT)?;
 
             let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
@@ -528,6 +738,8 @@ mod native {
                 duration_ms,
                 can_next,
                 can_previous,
+                app_name: friendly_app_name(&aumid),
+                is_spotify: is_spotify_aumid(&aumid),
             }))
         });
         res.ok().flatten()
@@ -535,20 +747,21 @@ mod native {
 
     pub fn control(action: MediaAction) -> Result<(), String> {
         run_in_mta(move || {
-            let Some(session) = find_spotify_session()? else {
-                return Err("Spotify n’est pas ouvert.".to_string());
+            let Some((session, aumid)) = find_media_session()? else {
+                return Err("Aucun lecteur audio ouvert.".to_string());
             };
+            let name = friendly_app_name(&aumid);
             let op = match action {
                 MediaAction::Toggle => session.TryTogglePlayPauseAsync(),
                 MediaAction::Next => session.TrySkipNextAsync(),
                 MediaAction::Previous => session.TrySkipPreviousAsync(),
             }
-            .map_err(|_| "Commande Spotify impossible.".to_string())?;
+            .map_err(|_| format!("Commande impossible vers {name}."))?;
             let ok = await_op(&op, ASYNC_TIMEOUT)?;
             if ok {
                 Ok(())
             } else {
-                Err("Spotify n’a pas accepté cette commande.".to_string())
+                Err(format!("{name} n’a pas accepté cette commande."))
             }
         })
     }
@@ -585,24 +798,32 @@ mod native {
         process_image_path(pid).is_some_and(|path| is_spotify_exe_path(&path))
     }
 
-    fn session_is_spotify(ctrl2: &IAudioSessionControl2) -> bool {
+    fn target_audio_aumid() -> String {
+        ACTIVE_AUMID
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_else(|| "Spotify.exe".to_string())
+    }
+
+    fn session_matches_target(ctrl2: &IAudioSessionControl2, target_aumid: &str) -> bool {
         if unsafe { ctrl2.IsSystemSoundsSession() } == S_OK {
             return false;
         }
         if let Ok(pid) = unsafe { ctrl2.GetProcessId() } {
             if let Some(path) = process_image_path(pid) {
-                return is_spotify_exe_path(&path);
+                return process_matches_aumid(&path, target_aumid);
             }
         }
         if let Ok(raw) = unsafe { ctrl2.GetSessionIdentifier() } {
             let id = unsafe { raw.to_string() }.unwrap_or_default();
             unsafe { CoTaskMemFree(Some(raw.0 as *const _)) };
-            return is_spotify_session_id(&id);
+            return process_matches_aumid(&id, target_aumid);
         }
         false
     }
 
-    fn collect_spotify_volumes(device: &IMMDevice) -> Vec<(bool, ISimpleAudioVolume)> {
+    fn collect_media_volumes(device: &IMMDevice, target_aumid: &str) -> Vec<(bool, ISimpleAudioVolume)> {
         let mut found = Vec::new();
         let Ok(mgr) = (unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }) else {
             return found;
@@ -621,7 +842,7 @@ mod native {
             let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                 continue;
             };
-            if !session_is_spotify(&ctrl2) {
+            if !session_matches_target(&ctrl2, target_aumid) {
                 continue;
             }
             let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() else {
@@ -633,17 +854,18 @@ mod native {
         found
     }
 
-    fn with_spotify_audio_sessions<T>(
+    fn with_media_audio_sessions<T>(
         f: impl FnOnce(&[(bool, ISimpleAudioVolume)]) -> Result<T, String>,
     ) -> Result<T, String> {
         let _com = ComGuard::init_mta_or_reuse()?;
+        let target_aumid = target_audio_aumid();
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
                 .map_err(|_| "Service audio Windows inaccessible.".to_string())?;
 
         // Check default render output first; fall back to any other active render output.
         if let Ok(default_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
-            let sessions = collect_spotify_volumes(&default_dev);
+            let sessions = collect_media_volumes(&default_dev, &target_aumid);
             if !sessions.is_empty() {
                 return f(&sessions);
             }
@@ -654,14 +876,14 @@ mod native {
             let count = unsafe { collection.GetCount() }.unwrap_or(0);
             for i in 0..count {
                 if let Ok(dev) = unsafe { collection.Item(i) } {
-                    let sessions = collect_spotify_volumes(&dev);
+                    let sessions = collect_media_volumes(&dev, &target_aumid);
                     if !sessions.is_empty() {
                         return f(&sessions);
                     }
                 }
             }
         }
-        Err("Spotify n’a pas de session audio active.".to_string())
+        Err("Le lecteur audio n’a pas de session sonore active.".to_string())
     }
 
     fn read_session_percent(sessions: &[(bool, ISimpleAudioVolume)]) -> Result<u32, String> {
@@ -669,30 +891,30 @@ mod native {
             .iter()
             .find(|(active, _)| *active)
             .or_else(|| sessions.first())
-            .ok_or_else(|| "Spotify n’a pas de session audio active.".to_string())?;
+            .ok_or_else(|| "Le lecteur audio n’a pas de session sonore active.".to_string())?;
         let muted = unsafe { vol.GetMute() }
-            .map_err(|_| "Impossible de lire le volume de Spotify.".to_string())?
+            .map_err(|_| "Impossible de lire le volume du lecteur audio.".to_string())?
             .as_bool();
         if muted {
             return Ok(0);
         }
         let scalar = unsafe { vol.GetMasterVolume() }
-            .map_err(|_| "Impossible de lire le volume de Spotify.".to_string())?;
+            .map_err(|_| "Impossible de lire le volume du lecteur audio.".to_string())?;
         Ok(scalar_to_percent(scalar))
     }
 
     pub fn app_volume() -> Option<u32> {
-        with_spotify_audio_sessions(read_session_percent).ok()
+        with_media_audio_sessions(read_session_percent).ok()
     }
 
     pub fn change_app_volume(delta: i32) -> Result<u32, String> {
-        with_spotify_audio_sessions(|sessions| {
+        with_media_audio_sessions(|sessions| {
             let current = read_session_percent(sessions)?;
             let target = apply_volume_delta(current, delta);
             let scalar = percent_to_scalar(target);
             for (_, vol) in sessions {
                 unsafe { vol.SetMasterVolume(scalar, std::ptr::null()) }
-                    .map_err(|_| "Impossible de modifier le volume de Spotify.".to_string())?;
+                    .map_err(|_| "Impossible de modifier le volume du lecteur audio.".to_string())?;
                 if delta > 0 || target > 0 {
                     let _ = unsafe { vol.SetMute(false, std::ptr::null()) };
                 }
@@ -850,6 +1072,44 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excludes_browsers_and_identifies_universal_media_players() {
+        assert!(is_browser_aumid("msedge.exe"));
+        assert!(is_browser_aumid("MSEdge"));
+        assert!(is_browser_aumid("Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!App"));
+        assert!(is_browser_aumid("chrome.exe"));
+        assert!(is_browser_aumid("firefox.exe"));
+        assert!(is_browser_aumid("Brave.exe"));
+        assert!(is_browser_aumid("opera.exe"));
+        assert!(is_browser_aumid("vivaldi.exe"));
+        assert!(is_browser_aumid("zen.exe"));
+        assert!(is_browser_aumid("vesper.exe"));
+
+        assert!(!is_browser_aumid("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"));
+        assert!(!is_browser_aumid("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
+        assert!(!is_browser_aumid("TIDAL.exe"));
+        assert!(!is_browser_aumid("Deezer.exe"));
+        assert!(!is_browser_aumid("vlc.exe"));
+        assert!(!is_browser_aumid("MusicBee.exe"));
+
+        assert_eq!(friendly_app_name("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"), "Apple Music");
+        assert_eq!(friendly_app_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "Spotify");
+        assert_eq!(friendly_app_name("TIDAL.exe"), "TIDAL");
+        assert_eq!(friendly_app_name("Deezer.exe"), "Deezer");
+        assert_eq!(friendly_app_name("Qobuz.exe"), "Qobuz");
+        assert_eq!(friendly_app_name("vlc.exe"), "VLC");
+        assert_eq!(friendly_app_name("foobar2000.exe"), "foobar2000");
+
+        assert!(process_matches_aumid(
+            r"C:\Program Files\WindowsApps\AppleInc.AppleMusicWin_1.0\AppleMusic.exe",
+            "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"
+        ));
+        assert!(process_matches_aumid(
+            r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+            "vlc.exe"
+        ));
+    }
 
     #[test]
     fn matches_store_and_classic_spotify_aumids_only() {

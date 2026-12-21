@@ -49,6 +49,7 @@ export function closeHomeDetails() {
 }
 
 function slide(rem) {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   document
     .getElementById(isDown() ? 'homeDetails' : 'gameRail')
     .animate([{ transform: `translateY(${rem}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }], {

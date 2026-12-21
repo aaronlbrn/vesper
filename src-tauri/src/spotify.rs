@@ -2462,7 +2462,7 @@ mod tests {
                 },
                 {
                     "played_at": "2026-12-19T17:30:00.000Z",
-                    "context": { "uri": "spotify:user:ziipa:collection" }
+                    "context": { "uri": "spotify:user:demo_user:collection" }
                 }
             ]
         })

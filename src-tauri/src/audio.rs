@@ -136,7 +136,7 @@ fn active_endpoints() -> Vec<Endpoint> {
     try_active_endpoints().unwrap_or_default()
 }
 
-/// Monitor name inside an endpoint name: "4 - HISENSE (AMD High Definition Audio Device)" → "hisense".
+/// Monitor name inside an endpoint name: "4 - LIVINGROOM TV (AMD High Definition Audio Device)" → "livingroom tv".
 fn endpoint_label(name: &str) -> String {
     let full = name.to_lowercase();
     let label = full.rsplit_once(" (").map_or(full.as_str(), |(l, _)| l);
@@ -337,13 +337,13 @@ mod tests {
         };
         let list = [
             ep("r", "Haut-parleurs (Realtek(R) Audio)"),
-            ep("lg", "1 - LG ULTRAGEAR+ (AMD High Definition Audio Device)"),
-            ep("tv", "4 - HISENSE (AMD High Definition Audio Device)"),
+            ep("mon", "1 - DESK MONITOR (AMD High Definition Audio Device)"),
+            ep("tv", "4 - LIVINGROOM TV (AMD High Definition Audio Device)"),
         ];
         let by_name = |n: &str| find_endpoint(&list, &Wanted::MonitorNamed(n.to_string()));
-        assert_eq!(by_name("HISENSE").unwrap().id, "tv");
-        assert_eq!(by_name("LG ULTRAGEAR+").unwrap().id, "lg");
-        assert!(by_name("LG").is_none());
+        assert_eq!(by_name("LIVINGROOM TV").unwrap().id, "tv");
+        assert_eq!(by_name("DESK MONITOR").unwrap().id, "mon");
+        assert!(by_name("DESK").is_none());
         assert!(by_name("").is_none());
         assert_eq!(find_endpoint(&list, &Wanted::Id("R".into())).unwrap().id, "r");
     }
@@ -356,12 +356,12 @@ mod tests {
             Some(if tries < 3 {
                 Err("sortie audio absente".to_string())
             } else {
-                Ok("HISENSE".to_string())
+                Ok("LIVINGROOM TV".to_string())
             })
         });
         assert_eq!(tries, 3);
         let late = late_switch(end).unwrap();
-        assert!(late.ok && late.message.contains("HISENSE"));
+        assert!(late.ok && late.message.contains("LIVINGROOM TV"));
 
         let end = search(Duration::ZERO, || Some(Err("sortie audio absente".to_string())));
         let late = late_switch(end).unwrap();

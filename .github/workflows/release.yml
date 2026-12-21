@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Configure updater overlay for signed release
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PUBLIC_KEY) {
+            throw "Secret TAURI_SIGNING_PUBLIC_KEY manquant (genere-le avec: npx tauri signer generate -w ~/.tauri/vesper.key)"
+          }
+          @{
+            bundle = @{ createUpdaterArtifacts = $true }
+            plugins = @{
+              updater = @{
+                endpoints = @("https://github.com/aaronlbrn/vesper/releases/latest/download/latest.json")
+                pubkey = $env:TAURI_SIGNING_PUBLIC_KEY.Trim()
+              }
+            }
+          } | ConvertTo-Json -Depth 5 | Set-Content -Path src-tauri/tauri.updater.conf.json -Encoding UTF8
+
+      - name: Build & publish signed release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VESPER_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        with:
+          args: --config src-tauri/tauri.updater.conf.json
+          tagName: v__VERSION__
+          releaseName: 'Vesper v__VERSION__'
+          releaseBody: 'Voir le journal des modifications dans la release.'
+          releaseDraft: true
+          prerelease: false

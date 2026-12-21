@@ -61,24 +61,58 @@ static FOLLOWED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::defau
 /// Games seen running at this moment, on the TV or at the desk
 static PLAYING: AtomicUsize = AtomicUsize::new(0);
 
-struct Playing;
+#[derive(Debug, Clone)]
+struct ActivePlay {
+    game_id: String,
+    title: String,
+    target: WatchTarget,
+}
+
+static ACTIVE_GAMES: LazyLock<Mutex<Vec<ActivePlay>>> = LazyLock::new(Default::default);
+
+struct Playing {
+    game_id: String,
+}
 
 impl Playing {
-    fn begin() -> Self {
+    fn begin(game_id: &str, title: &str, target: &WatchTarget) -> Self {
         PLAYING.fetch_add(1, Ordering::SeqCst);
-        Self
+        let mut active = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner());
+        active.retain(|g| g.game_id != game_id);
+        active.push(ActivePlay {
+            game_id: game_id.to_string(),
+            title: title.to_string(),
+            target: target.clone(),
+        });
+        Self {
+            game_id: game_id.to_string(),
+        }
     }
 }
 
 impl Drop for Playing {
     fn drop(&mut self) {
         PLAYING.fetch_sub(1, Ordering::SeqCst);
+        ACTIVE_GAMES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|g| g.game_id != self.game_id);
     }
 }
 
 /// Is a game started from Vesper running?
 pub fn is_playing() -> bool {
     PLAYING.load(Ordering::SeqCst) > 0
+}
+
+/// Most recently started Vesper-launched game that is still running (on TV or Desktop).
+pub fn current_game() -> Option<(String, WatchTarget)> {
+    let snapshot = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    snapshot
+        .into_iter()
+        .rev()
+        .find(|g| !find_game_pids(&g.target).is_empty())
+        .map(|g| (g.title, g.target))
 }
 
 fn journal_path() -> PathBuf {
@@ -226,7 +260,7 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
     }
 
     crate::logs::info(format!("Jeu en cours : {title}"));
-    let _playing = Playing::begin();
+    let _playing = Playing::begin(game_id, title, target);
     let mut session = Session {
         game_id: game_id.to_string(),
         title: title.to_string(),

@@ -33,6 +33,17 @@ pub(crate) fn log_frontend_error(message: String) {
     logs::error(format!("Interface : {message}"));
 }
 
+#[tauri::command(async)]
+pub(crate) fn discord_set_screen(screen: String, state: State<'_, AppState>) {
+    let tv_mode = state.tv_mode_active.load(Ordering::SeqCst);
+    let handheld = state
+        .persisted
+        .lock()
+        .map(|p| p.global_profile.handheld_mode)
+        .unwrap_or(false);
+    discord_rpc::set_screen(&screen, tv_mode, handheld);
+}
+
 #[tauri::command]
 pub(crate) fn overlay_ready() -> Vec<overlay::OverlayNotification> {
     overlay::mark_ready_and_drain()
@@ -53,6 +64,47 @@ pub(crate) async fn quit_vesper(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || quit_internal(&app))
         .await
         .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command(async)]
+pub(crate) fn system_battery() -> handheld::SystemBattery {
+    handheld::battery()
+}
+
+#[tauri::command]
+pub(crate) async fn get_brightness() -> Result<handheld::BrightnessState, String> {
+    tauri::async_runtime::spawn_blocking(handheld::get_brightness)
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))
+}
+
+#[tauri::command]
+pub(crate) async fn set_brightness(percent: u8) -> Result<handheld::BrightnessState, String> {
+    tauri::async_runtime::spawn_blocking(move || handheld::set_brightness(percent))
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+#[tauri::command(async)]
+pub(crate) fn app_update_status() -> app_update::AppUpdateStatus {
+    app_update::current_status()
+}
+
+#[tauri::command]
+pub(crate) async fn check_app_update(app: AppHandle) -> Result<app_update::AppUpdateStatus, String> {
+    app_update::check_and_download(&app, false).await
+}
+
+#[tauri::command]
+pub(crate) async fn install_app_update(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+            restore_desktop_internal(&app, false)?;
+        }
+        app_update::install_downloaded_and_restart(&app)
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
 }
 
 /// Looks for new games in the watched folders, without delaying the caller, and tells the interface.
@@ -126,7 +178,7 @@ pub(crate) async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPaylo
             pad_brand: gamepad::current_brand(),
             emulation_systems: emulation_systems(),
             settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
-            settings: persisted,
+            settings: persisted.redacted_for_frontend(),
         })
     })
     .await
@@ -179,7 +231,7 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
             pad_brand: gamepad::current_brand(),
             emulation_systems: emulation_systems(),
             settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
-            settings: persisted,
+            settings: persisted.redacted_for_frontend(),
         })
     })
     .await

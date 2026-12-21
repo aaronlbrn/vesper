@@ -28,8 +28,18 @@ async function renameCollection(id, name) {
   const target = list.find((c) => c.id === id);
   if (!target) return;
   if (!name) {
+    const removed = { ...target, game_ids: [...target.game_ids] };
     await save(list.filter((c) => c.id !== id));
-    showToast(`Collection « ${target.name} » supprimée. Vos jeux sont toujours là.`);
+    showToast(`Collection « ${removed.name} » supprimée. Vos jeux sont toujours là.`, false, {
+      actionLabel: 'Annuler',
+      onAction: async () => {
+        const current = copy();
+        if (!current.some((c) => c.id === removed.id)) {
+          await save([...current, removed]);
+          showToast(`Collection « ${removed.name} » restaurée.`);
+        }
+      }
+    });
     return;
   }
   target.name = name;

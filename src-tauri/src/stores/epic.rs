@@ -127,13 +127,28 @@ pub fn parse_epic_item_json(
     })
 }
 
+fn encode_epic_uri_segment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 pub fn build_epic_launch_uri(namespace: &str, item_id: &str, app_name: &str) -> String {
-    if !namespace.is_empty() && !item_id.is_empty() {
+    let app = encode_epic_uri_segment(app_name.trim());
+    if !namespace.trim().is_empty() && !item_id.trim().is_empty() {
+        let ns = encode_epic_uri_segment(namespace.trim());
+        let id = encode_epic_uri_segment(item_id.trim());
         format!(
-            "com.epicgames.launcher://apps/{namespace}%3A{item_id}%3A{app_name}?action=launch&silent=true"
+            "com.epicgames.launcher://apps/{ns}%3A{id}%3A{app}?action=launch&silent=true"
         )
     } else {
-        format!("com.epicgames.launcher://apps/{app_name}?action=launch&silent=true")
+        format!("com.epicgames.launcher://apps/{app}?action=launch&silent=true")
     }
 }
 
@@ -163,7 +178,12 @@ pub(crate) fn locate_epic_manifest_dirs() -> Vec<PathBuf> {
         }
     }
 
-    let default_dir = PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
+    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string());
+    let default_dir = PathBuf::from(program_data)
+        .join("Epic")
+        .join("EpicGamesLauncher")
+        .join("Data")
+        .join("Manifests");
     if default_dir.is_dir() && !dirs.contains(&default_dir) {
         dirs.push(default_dir);
     }

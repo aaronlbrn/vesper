@@ -1,0 +1,95 @@
+//! Tauri commands for the PS5-style Multimedia tab.
+
+use crate::media_apps::{launch_media_app_process, list_media_apps, sanitize_media_url, MediaAppItem};
+use crate::switcher::WatchTarget;
+use crate::{discord_rpc, logs, settings, AppState, ExternalGame};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use tauri::{AppHandle, State};
+
+#[tauri::command]
+pub fn media_apps_list(state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, String> {
+    let urls = state
+        .persisted
+        .lock()
+        .map_err(|_| "Verrou des réglages indisponible.".to_string())?
+        .media_app_urls
+        .clone();
+    Ok(list_media_apps(&urls))
+}
+
+#[tauri::command]
+pub fn save_media_app_url(
+    app_id: String,
+    url: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<MediaAppItem>, String> {
+    let clean = sanitize_media_url(&url)?;
+    let mut persisted = state
+        .persisted
+        .lock()
+        .map_err(|_| "Verrou des réglages indisponible.".to_string())?;
+    if clean.is_empty() {
+        persisted.media_app_urls.remove(&app_id);
+    } else {
+        persisted.media_app_urls.insert(app_id, clean);
+    }
+    settings::save_state(&persisted)?;
+    Ok(list_media_apps(&persisted.media_app_urls))
+}
+
+#[tauri::command]
+pub async fn launch_media_app(
+    app_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let (urls, global_profile) = {
+        let p = state
+            .persisted
+            .lock()
+            .map_err(|_| "Verrou des réglages indisponible.".to_string())?;
+        (p.media_app_urls.clone(), p.global_profile.clone())
+    };
+
+    let launched = tauri::async_runtime::spawn_blocking(move || {
+        launch_media_app_process(&app_id, &urls)
+    })
+    .await
+    .map_err(|e| format!("Lancement multimédia interrompu : {e}"))??;
+
+    let target = WatchTarget::ExactExe(launched.exe_path.clone());
+
+    if let Ok(mut guard) = state.active_game_title.lock() {
+        *guard = Some(launched.name.clone());
+    }
+    if let Ok(mut guard) = state.launch_target.lock() {
+        *guard = Some(target.clone());
+    }
+    if let Ok(mut guard) = state.external_game.lock() {
+        *guard = Some(ExternalGame {
+            title: launched.name.clone(),
+            target: target.clone(),
+            hwnd: 0,
+        });
+    }
+
+    // Track in TV watchdog when TV mode is active so closing the media app brings Vesper back.
+    if state.tv_mode_active.load(Ordering::SeqCst) {
+        crate::switcher::spawn_game_watchdog(
+            app.clone(),
+            target,
+            launched.name.clone(),
+            global_profile,
+            false,
+            Arc::clone(&state.watchdog),
+        );
+    }
+
+    discord_rpc::set_media(&launched.name);
+    logs::info(format!(
+        "Multimédia : {} lancé (PID {})",
+        launched.name, launched.pid
+    ));
+    Ok(launched.name)
+}

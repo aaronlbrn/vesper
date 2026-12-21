@@ -153,7 +153,8 @@ export function applyGameHubFocus() {
   els.forEach((el, idx) => el.classList.toggle('focused-row', idx === state.gameHub.focusIndex));
   const target = els[state.gameHub.focusIndex];
   if (target && typeof target.scrollIntoView === 'function') {
-    target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
   }
 }
 

@@ -58,16 +58,23 @@ fn locate_launcher() -> Option<PathBuf> {
 }
 
 /// Title id ("gta5") of a game, `None` for the launcher itself and for other publishers.
-pub fn rockstar_title_id(uninstall_string: &str) -> Option<String> {
+/// Works even when Rockstar Games Launcher is installed in a custom directory.
+pub fn rockstar_title_id(uninstall_string: &str, launcher_dir: Option<&Path>) -> Option<String> {
     let lower = uninstall_string.to_ascii_lowercase();
-    if !lower.contains(r"rockstar games\launcher\") {
+    let matches_custom = launcher_dir
+        .and_then(|d| d.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .is_some_and(|dir| !dir.is_empty() && lower.contains(&dir));
+    let matches_default = lower.contains(r"rockstar games\launcher\")
+        || (lower.contains("launcher.exe") && lower.contains("-enablefullmode"));
+    if !matches_default && !matches_custom {
         return None;
     }
     command_arg_value(&lower, "-uninstall=").filter(|id| id != "launcher")
 }
 
 fn rockstar_game(entry: &UninstallEntry, launcher: &Path) -> Option<DetectedGame> {
-    let title_id = rockstar_title_id(&entry.uninstall_string)?;
+    let title_id = rockstar_title_id(&entry.uninstall_string, launcher.parent())?;
     let install_dir = native_dir(&entry.install_location);
     if install_dir.is_empty() || !Path::new(&install_dir).is_dir() {
         return None;
@@ -99,10 +106,15 @@ mod tests {
     #[test]
     fn reads_the_title_id_and_ignores_other_programs() {
         let cmd = format!(r#""{LAUNCHER}" -enableFullMode -uninstall=gta5"#);
-        assert_eq!(rockstar_title_id(&cmd).as_deref(), Some("gta5"));
+        assert_eq!(rockstar_title_id(&cmd, None).as_deref(), Some("gta5"));
+        let custom = r#""D:\Launchers\RGL\Launcher.exe" -uninstall=rdr2"#;
+        assert_eq!(
+            rockstar_title_id(custom, Some(Path::new(r"D:\Launchers\RGL"))).as_deref(),
+            Some("rdr2")
+        );
         let own = r#""C:\Program Files\Rockstar Games\Launcher\uninstall.exe" -enableFullMode -uninstall=launcher"#;
-        assert_eq!(rockstar_title_id(own), None);
-        assert_eq!(rockstar_title_id(r"C:\Other\setup.exe -uninstall=foo"), None);
+        assert_eq!(rockstar_title_id(own, None), None);
+        assert_eq!(rockstar_title_id(r"C:\Other\setup.exe -uninstall=foo", None), None);
     }
 
     #[test]

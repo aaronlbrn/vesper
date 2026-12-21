@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const scripts = readdirSync(new URL('../src/js', import.meta.url)).map((name) => [name, read(`src/js/${name}`)]);
 
 test('chaque commande appelée par l’interface existe dans Vesper', () => {
-  const handlers = read('src-tauri/src/lib.rs').split('generate_handler![')[1].split('])')[0];
+  const handlers = read('src-tauri/src/lib.rs').split('generate_handler![')[1].split(']')[0];
   const known = new Set([...handlers.matchAll(/::(\w+),/g)].map((m) => m[1]));
   const called = scripts.flatMap(([, code]) =>
     [...code.matchAll(/(?:invokeBackend|musicCommand|invoke)\(\s*'(\w+)'/g)].map((m) => m[1])

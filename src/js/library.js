@@ -77,18 +77,36 @@ export async function setGameFavorite(game, favorite) {
 
 export async function hideGameFromVesper(game) {
   if (!game) return;
+  const undoHide = async () => {
+    if (!hasTauri) {
+      game.hidden = false;
+      renderStage();
+      showToast(`${game.title} réaffiché (aperçu).`);
+      return;
+    }
+    try {
+      const update = await invokeBackend('set_game_hidden', { gameId: game.id, hidden: false });
+      applyLibrarySettingsUpdate(update);
+      showToast(`${game.title} réaffiché.`);
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  };
   if (!hasTauri) {
     game.hidden = true;
     closeSettings();
     renderStage();
-    showToast(`${game.title} masqué (aperçu).`);
+    showToast(`${game.title} masqué (aperçu).`, false, { actionLabel: 'Annuler', onAction: undoHide });
     return;
   }
   try {
     const update = await invokeBackend('set_game_hidden', { gameId: game.id, hidden: true });
     applyLibrarySettingsUpdate(update);
     closeSettings();
-    showToast(`${game.title} masqué. Retrouvez-le dans « Ajouter → Jeux masqués ».`);
+    showToast(`${game.title} masqué. Retrouvez-le dans « Ajouter → Jeux masqués ».`, false, {
+      actionLabel: 'Annuler',
+      onAction: undoHide
+    });
   } catch (err) {
     showToast(String(err), true);
   }
@@ -248,8 +266,9 @@ export function applyLibraryModalFocus() {
     el.classList.toggle('focused-row', idx === state.libraryModal.focusIndex);
   });
   const target = els[state.libraryModal.focusIndex];
-  if (target) {
-    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (target && typeof target.scrollIntoView === 'function') {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
   }
 }
 

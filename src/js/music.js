@@ -123,7 +123,10 @@ function updateActiveLyricLine(posMs) {
     el.classList.toggle('past', idx < active);
   });
   if (active >= 0) scrollToActiveLyric('smooth');
-  else container.scrollTo({ top: 0, behavior: 'smooth' });
+  else {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    container.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }
 }
 
 export async function loadMusicLyrics(force) {
@@ -288,22 +291,27 @@ export function nowPlayingHtml() {
 }
 
 export function applePlayerHtml() {
-  const { now, volume } = state.music;
+  const { now, volume, spotify_installed: hasSpotify } = state.music;
   const focus = state.settings.zone === 'rows' ? state.settings.playerFocus || 'toggle' : null;
   if (!now) {
     return `
       <div class="apple-player empty">
         <div class="apple-art">${MUSIC_ICONS.note}</div>
         <div class="apple-info">
-          <span class="apple-source">Spotify</span>
+          <span class="apple-source">Lecteur audio</span>
           <h3 class="apple-title">Rien en lecture</h3>
-          <p class="apple-artist">Lancez Spotify ou choisissez une playlist à gauche.</p>
-          <div class="apple-empty-actions">
-            <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">Ouvrir Spotify</button>
-          </div>
+          <p class="apple-artist">Lancez votre lecteur audio (Spotify, Apple Music, TIDAL, Deezer, VLC…) ou choisissez une playlist.</p>
+          ${
+            hasSpotify || state.music.installed
+              ? `<div class="apple-empty-actions">
+                  <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">Ouvrir Spotify</button>
+                </div>`
+              : ''
+          }
         </div>
       </div>`;
   }
+  const sourceName = now.app_name || 'Musique';
   const pos = currentMusicPositionMs();
   const dur = now.duration_ms || 0;
   const share = dur > 0 ? Math.min(100, (pos * 100) / dur) : 0;
@@ -311,7 +319,7 @@ export function applePlayerHtml() {
     volume == null
       ? ''
       : `
-      <div class="apple-volume ${focus === 'volume' ? 'focused-row' : ''}" data-player-action="volume" role="slider" aria-label="Volume Spotify" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${volume}">
+      <div class="apple-volume ${focus === 'volume' ? 'focused-row' : ''}" data-player-action="volume" role="slider" aria-label="Volume ${escapeHtml(sourceName)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${volume}">
         <span class="apple-vol-icon">${MUSIC_ICONS.volLow}</span>
         <div class="apple-bar"><i style="width:${volume}%"></i></div>
         <span class="apple-vol-icon">${MUSIC_ICONS.volHigh}</span>
@@ -323,7 +331,7 @@ export function applePlayerHtml() {
       <div class="apple-deck">
         <div class="apple-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : MUSIC_ICONS.note}</div>
         <div class="apple-info">
-          <span class="apple-source">Spotify</span>
+          <span class="apple-source">${escapeHtml(sourceName)}</span>
           <h3 class="apple-title">${escapeHtml(now.title || 'Sans titre')}</h3>
           <p class="apple-artist">${escapeHtml(now.artist || '')}</p>
           ${now.album ? `<p class="apple-album">${escapeHtml(now.album)}</p>` : ''}
@@ -410,28 +418,39 @@ export function handleApplePlayerNav(action) {
 }
 
 export function getMusicItems() {
-  const { now, volume } = state.music;
+  const { now, volume, spotify_installed: hasSpotify } = state.music;
+  const openFullPlayer = {
+    label: 'Lecteur et paroles',
+    sub: now ? `${now.app_name || 'Musique'} · Paroles synchronisées` : 'Lecteur & playlists',
+    icon: MUSIC_ICONS.lyrics,
+    run: () => openSettings('music', null, 0)
+  };
   const playlists = {
-    label: 'Playlists',
-    sub: 'Lecteur & playlists',
+    label: 'Playlists Spotify',
+    sub: 'Bibliothèque Spotify',
     icon: MUSIC_ICONS.playlists,
     run: () => openSettings('music', null, 1)
   };
   if (!now) {
     return [
-      {
-        label: 'Ouvrir Spotify',
-        sub: 'En arrière-plan',
-        icon: MUSIC_ICONS.play,
-        keepOpen: true,
-        run: () => {
-          showToast('Ouverture de Spotify…');
-          musicCommand('music_open');
-        }
-      },
+      ...(hasSpotify || state.music.installed
+        ? [
+            {
+              label: 'Ouvrir Spotify',
+              sub: 'En arrière-plan',
+              icon: MUSIC_ICONS.play,
+              keepOpen: true,
+              run: () => {
+                showToast('Ouverture de Spotify…');
+                musicCommand('music_open');
+              }
+            }
+          ]
+        : []),
       playlists
     ];
   }
+  const sourceName = now.app_name || 'Musique';
   const control = (action) => () => musicCommand('music_control', { action });
   return [
     {
@@ -444,7 +463,7 @@ export function getMusicItems() {
     },
     {
       label: now.playing ? 'Pause' : 'Lecture',
-      sub: now.playing ? 'En cours' : 'En pause',
+      sub: now.playing ? `En cours · ${sourceName}` : `En pause · ${sourceName}`,
       icon: now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play,
       transport: true,
       primary: true,
@@ -463,7 +482,7 @@ export function getMusicItems() {
       ? []
       : [
           {
-            label: 'Volume',
+            label: `Volume (${sourceName})`,
             sub: `${volume} %`,
             icon: MUSIC_ICONS.volHigh,
             level: volume,
@@ -472,7 +491,8 @@ export function getMusicItems() {
             run: () => {}
           }
         ]),
-    playlists
+    openFullPlayer,
+    ...(now.is_spotify || hasSpotify ? [playlists] : [])
   ];
 }
 
@@ -537,7 +557,7 @@ export function getMusicSettings() {
   const { account, playlists, loading, connecting } = state.music;
   const connected = Boolean(account && account.connected);
   const note = !connected
-    ? 'Connectez Spotify dans Compte pour voir vos playlists ici. Sans compte, vous pouvez déjà piloter Spotify dans Lecteur ou depuis le menu PS.'
+    ? 'Connectez Spotify dans Compte pour vos playlists. Sans compte, Vesper pilote déjà Spotify, Apple Music, TIDAL, Deezer, VLC… (hors navigateurs) avec paroles synchronisées.'
     : account.error || (loading && !playlists ? 'Recherche de vos playlists…' : playlists && !playlists.length ? 'Aucune playlist.' : '');
   const accountRows = [
     {

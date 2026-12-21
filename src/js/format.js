@@ -82,6 +82,20 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+/** Safe CSS `url("...")` value blocking quote/paren breakout and control characters. */
+export function safeCssUrl(url) {
+  const s = String(url || '').trim();
+  if (!s || /[\r\n\0]/.test(s)) return 'none';
+  const escaped = s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/'/g, "\\'").replace(/\)/g, '\\)');
+  return `url("${escaped}")`;
+}
+
+/** Validated #RRGGBB hex color for inline styles. */
+export function safeColor(color, fallback = '#7db4ff') {
+  const s = String(color || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+}
+
 /* Profil et succès */
 
 export const plural = (n, word) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;

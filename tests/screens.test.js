@@ -216,24 +216,36 @@ test('la console affichée disparaît avec son dernier jeu : retour à « Tous �
 
 // --- Premier démarrage
 
-test('l’assistant se fait entièrement à la manette', async () => {
+test('l’assistant se fait entièrement à la manette et lance la visite guidée', async () => {
   const { openSetupWizard } = await import('../src/js/setup.js');
   const tv = { id: 'tv', name: 'TV', label: 'TV du salon', is_active: true, current_width: 3840, current_height: 2160, current_hz: 60, resolutions: ['3840x2160'], refresh_rates: [120, 60] };
   replies.refresh_hardware = { displays: [tv], audio_outputs: [], xinput_controllers: 1 };
   state.globalProfile.setup_completed = false;
+  state.globalProfile.tour_completed = false;
   openSetupWizard();
   await settle();
+  // Étape 0 : choix Télé de salon
+  await pad('confirm');
+  assert.equal(state.setupStep, 1);
+  // Étape 1 : choix de l'écran TV
   await pad('confirm');
   assert.equal(state.globalProfile.target_display, 'tv');
-  assert.equal(state.setupStep, 1);
+  assert.equal(state.setupStep, 2);
   await pad('cancel');
-  assert.equal(state.setupStep, 0, 'retour en arrière');
+  assert.equal(state.setupStep, 1, 'retour en arrière');
   for (let i = 0; i < 5; i++) await pad('confirm');
-  assert.equal(state.setupStep, 5);
-  await pad('down', 'confirm');
+  assert.equal(state.setupStep, 6);
+  // Premier choix par défaut : Enregistrer et découvrir Vesper (sûr, sans bascule forcée)
+  await pad('confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(last('save_global_profile').profile.setup_completed, true);
   assert.equal(last('activate_tv_mode'), undefined, 'resté sur cet écran');
+  // La visite guidée en 4 étapes démarre automatiquement
+  assert.equal(state.tour.open, true);
+  assert.equal(state.tour.step, 0);
+  await pad('confirm', 'confirm', 'confirm', 'confirm');
+  assert.equal(state.tour.open, false);
+  assert.equal(state.globalProfile.tour_completed, true);
 });
 
 // --- Centre de contrôle PS5 et notifications
@@ -698,19 +710,23 @@ test('musique d’ambiance : seulement sur l’accueil, quand rien d’autre ne 
 test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et menu rapide', async () => {
   const { openSetupWizard } = await import('../src/js/setup.js');
   const prevDesktopOnly = state.globalProfile.desktop_only;
+  const prevHandheld = state.globalProfile.handheld_mode;
   const prevLaunchMode = state.globalProfile.desktop_launch_mode;
-  const monitor = { id: 'desk', name: 'M27Q', label: 'M27Q', is_active: true, current_width: 2560, current_height: 1440, current_hz: 170, resolutions: ['2560x1440'], refresh_rates: [170] };
+  const monitor = { id: 'desk', name: 'Ecran PC', label: 'Écran PC', is_active: true, current_width: 2560, current_height: 1440, current_hz: 144, resolutions: ['2560x1440'], refresh_rates: [144] };
   replies.refresh_hardware = { displays: [monitor], audio_outputs: [], xinput_controllers: 1 };
   state.globalProfile.setup_completed = false;
+  state.globalProfile.tour_completed = true;
   state.globalProfile.desktop_only = false;
+  state.globalProfile.handheld_mode = false;
   state.globalProfile.desktop_launch_mode = 'ask';
 
   openSetupWizard();
   await settle();
-  // Deuxième choix de l'étape 1 : « Pas de télé — utiliser uniquement sur le Bureau »
-  await pad('down', 'confirm');
+  // Troisième choix de l'étape 0 : « PC Bureau uniquement (sans télé) »
+  await pad('down', 'down', 'confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(state.globalProfile.desktop_only, true);
+  assert.equal(state.globalProfile.handheld_mode, false);
   assert.equal(state.globalProfile.setup_completed, true);
   assert.equal($('btnToggleTvMode').hidden, true, 'bouton télé masqué');
 
@@ -723,16 +739,150 @@ test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et 
   assert.equal(state.launchModeModal.open, false);
   assert.equal(last('launch_installed_game').targetMode, 'desktop');
 
-  // Menu rapide sans bouton Télé ni Image
+  // Menu rapide sans bouton Télé ni Image ni carte « Passer sur la Télé »
   await pad('guide');
   assert.equal(state.quickMenu.open, true);
   const dockLabels = [...document.querySelectorAll('#quickMenuDock button')].map((b) => b.getAttribute('aria-label'));
   assert.ok(!dockLabels.includes('Télé'));
   assert.ok(!dockLabels.includes('Image'));
+  const cardTexts = [...document.querySelectorAll('#quickMenuItems .quick-card-title')].map((el) => el.textContent);
+  assert.ok(!cardTexts.includes('Passer sur la Télé'), 'aucune carte Télé en mode Bureau seul');
   await pad('cancel');
 
   state.globalProfile.desktop_only = prevDesktopOnly;
+  state.globalProfile.handheld_mode = prevHandheld;
   state.globalProfile.desktop_launch_mode = prevLaunchMode;
+});
+
+test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et auto-updater', async () => {
+  const { openSetupWizard } = await import('../src/js/setup.js');
+  const { applyAppUpdateStatus } = await import('../src/js/app-update.js');
+  const { applePlayerHtml } = await import('../src/js/music.js');
+
+  // Glyphes Xbox LT / RT ne sont plus des cercles vides
+  assert.match(window.VesperGlyphs.render('xbox', 'lt'), />LT</);
+  assert.match(window.VesperGlyphs.render('xbox', 'rt'), />RT</);
+
+  const prevHandheld = state.globalProfile.handheld_mode;
+  const prevDesktopOnly = state.globalProfile.desktop_only;
+  replies.system_battery = { present: true, percent: 68, charging: true, plugged_in: true, power_saver: false, remaining_minutes: null };
+  replies.get_brightness = { supported: true, percent: 65 };
+  replies.set_brightness = ({ percent }) => ({ supported: true, percent });
+
+  state.globalProfile.setup_completed = false;
+  state.globalProfile.tour_completed = true;
+  openSetupWizard();
+  await settle();
+  // Deuxième choix de l'étape 0 : « Console portable (Handheld) »
+  await pad('down', 'confirm');
+  assert.equal(state.globalProfile.handheld_mode, true);
+  assert.ok(document.body.classList.contains('handheld-mode'));
+  assert.equal($('btnToggleTvMode').hidden, true);
+  assert.equal($('pcBattery').hidden, false);
+
+  // Carte de mise à jour Vesper + Luminosité dans le Menu rapide
+  applyAppUpdateStatus({ current_version: '0.1.0', state: 'ready', version: '0.2.0', progress: 100 });
+  await pad('guide');
+  assert.equal(state.quickMenu.open, true);
+  const dockLabels = [...document.querySelectorAll('#quickMenuDock button')].map((b) => b.getAttribute('aria-label'));
+  assert.ok(dockLabels.includes('Luminosité'), 'bouton Luminosité présent');
+  assert.ok(!dockLabels.includes('Télé'), 'bouton Télé masqué en Handheld');
+  const cardTexts = [...document.querySelectorAll('#quickMenuItems .quick-card-title')].map((el) => el.textContent);
+  assert.ok(cardTexts.some((t) => t.includes('0.2.0')), 'carte mise à jour Vesper prête affichée');
+  await pad('cancel');
+
+  // Lecteur média universel : Apple Music (hors navigateur) affiche son nom
+  state.music.now = {
+    title: 'Midnight City',
+    artist: 'M83',
+    album: 'Hurry Up',
+    playing: true,
+    art: null,
+    position_ms: 12000,
+    duration_ms: 240000,
+    can_next: true,
+    can_previous: true,
+    app_name: 'Apple Music',
+    is_spotify: false
+  };
+  assert.match(applePlayerHtml(), /Apple Music/);
+
+  state.music.now = null;
+  state.globalProfile.handheld_mode = prevHandheld;
+  state.globalProfile.desktop_only = prevDesktopOnly;
+  document.body.classList.toggle('handheld-mode', Boolean(prevHandheld));
+  applyAppUpdateStatus({ current_version: '0.1.0', state: 'idle' });
+});
+
+test('images du jeu : aperçu actuel dans l’onglet et badge « Actuel » dans le sélecteur', async () => {
+  const { openSettings } = await import('../src/js/settings.js');
+  const prevKey = state.globalProfile.steamgriddb_api_key;
+  const game = state.games[0];
+  const prevCover = game.cover_data_url;
+  game.cover_data_url = 'http://vesper-art.localhost/current-cover';
+  state.globalProfile.steamgriddb_api_key = '__VESPER_SECRET_SET__';
+  replies.list_sgdb_artworks = {
+    grids: [
+      { id: 1, url: 'https://cdn2.steamgriddb.com/grid/other.png', thumb: 'https://cdn2.steamgriddb.com/thumb/other.png' },
+      { id: 2, url: 'https://cdn2.steamgriddb.com/grid/selected.png', thumb: 'https://cdn2.steamgriddb.com/thumb/selected.png' }
+    ],
+    heroes: [],
+    logos: [],
+    current_poster: 'https://cdn2.steamgriddb.com/grid/selected.png',
+    current_hero: null,
+    current_logo: null
+  };
+
+  openSettings('game');
+  // Aller sur la catégorie « Images du jeu » (index 1 quand Mode Télé actif)
+  const cats = [...document.querySelectorAll('#settingsCategories .set-category')];
+  const imgIdx = cats.findIndex((c) => c.textContent === 'Images du jeu');
+  assert.ok(imgIdx >= 0);
+  cats[imgIdx].click();
+  await settle();
+  // La ligne « Changer la jaquette » affiche l'aperçu actuel du jeu
+  assert.ok(document.querySelector('#settingsRows .set-thumb.poster img')?.getAttribute('src') === game.cover_data_url);
+
+  // Ouvrir le sélecteur de jaquettes : 2e image marquée par la coche verte et présélectionnée
+  document.querySelector('#settingsRows [data-row="0"]').click();
+  await settle();
+  assert.equal(state.settings.picker.index, 1, 'focus placé sur l’image déjà sélectionnée');
+  const currentTile = document.querySelector('#settingsPickerBody .pick-image.is-current');
+  assert.ok(currentTile && currentTile.querySelector('.pick-current-badge svg'));
+
+  await pad('cancel', 'cancel');
+  game.cover_data_url = prevCover;
+  state.globalProfile.steamgriddb_api_key = prevKey;
+});
+
+test('Bluetooth dans le Centre de contrôle et réglage Discord Rich Presence', async () => {
+  replies.bluetooth_list = {
+    available: true,
+    devices: [
+      { address: 'AA:BB:CC:11:22:33', name: 'Sony WH-1000XM5', kind: 'audio', connected: false, paired: true }
+    ]
+  };
+  replies.bluetooth_connect = 'Connexion demandée.';
+
+  await pad('guide');
+  const btBtn = [...document.querySelectorAll('#quickMenuDock [data-quick-dock]')].find((b) =>
+    b.getAttribute('aria-label')?.includes('Bluetooth')
+  );
+  assert.ok(btBtn, 'icône Bluetooth présente dans le dock');
+  btBtn.click();
+  await settle();
+  assert.equal(state.quickMenu.page, 'bluetooth');
+  assert.match($('quickMenuItems').textContent, /Sony WH-1000XM5/);
+
+  await pad('confirm');
+  assert.deepEqual(last('bluetooth_connect'), { address: 'AA:BB:CC:11:22:33', kind: 'audio' });
+  await pad('cancel', 'cancel');
+
+  const { getGlobalSettings } = await import('../src/js/settings-global.js');
+  const rpcRow = getGlobalSettings()
+    .flatMap((c) => c.rows)
+    .find((r) => r.label === 'Discord Rich Presence');
+  assert.ok(rpcRow && rpcRow.toggle === true);
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

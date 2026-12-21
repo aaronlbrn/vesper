@@ -244,7 +244,7 @@ export async function activatePrimaryAction() {
     return;
   }
 
-  if (state.globalProfile.desktop_only) {
+  if (state.globalProfile.desktop_only || state.globalProfile.handheld_mode) {
     await executeLaunchGame(g, 'desktop');
     return;
   }

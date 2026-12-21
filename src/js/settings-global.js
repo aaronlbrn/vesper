@@ -1,4 +1,5 @@
 /* Réglages de Vesper */
+import { appUpdateSettingsRow } from './app-update.js';
 import { getCollectionRows } from './collections.js';
 import { getIgdbRows } from './durations.js';
 import { invokeBackend } from './backend.js';
@@ -16,6 +17,7 @@ import {
 import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
 import { getHiddenGames } from './games.js';
+import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { prefs, setPref } from './prefs.js';
@@ -24,6 +26,7 @@ import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
 import { applyTheme, areVesperSoundsMuted, getThemeRows, syncSoundsMuted } from './theme.js';
+import { startTour } from './tour.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
 const AFTER_CLOSE_OPTIONS = [
@@ -76,26 +79,41 @@ export function getGlobalSettings() {
   const found = state.watchedCandidates.count;
   const hidden = getHiddenGames().length;
   const desktopOnly = Boolean(gp.desktop_only);
+  const handheldMode = Boolean(gp.handheld_mode);
+  const noTvMode = desktopOnly || handheldMode;
+  const usageMode = handheldMode ? 'handheld' : desktopOnly ? 'desktop' : 'tv';
   return [
     {
-      label: desktopOnly ? 'Mode Bureau seul' : 'Télé',
-      note: desktopOnly
-        ? 'Vesper fonctionne uniquement comme launcher PC, sans bascule vers une télé.'
-        : 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
+      label: handheldMode ? 'Console portable' : desktopOnly ? 'Mode Bureau seul' : 'Télé',
+      note: handheldMode
+        ? 'Interface 7–8" adaptée au tactile, batterie PC et luminosité intégrées dans le Centre de contrôle.'
+        : desktopOnly
+          ? 'Vesper fonctionne uniquement comme launcher PC, sans bascule vers une télé.'
+          : 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
       rows: [
         {
-          id: 'desktop_only',
-          label: 'Mode Bureau seul (sans télé)',
-          hint: 'Masque la bascule télé et lance toujours les jeux sur votre écran PC',
-          toggle: true,
-          value: desktopOnly,
-          set: (on) => {
-            gp.desktop_only = Boolean(on);
-            if (gp.desktop_only) gp.desktop_launch_mode = 'desktop';
+          id: 'usage_mode',
+          label: 'Mode d’utilisation',
+          hint: 'Télé de salon (Steam Machine), Console portable (ROG Ally…) ou PC Bureau seul',
+          value: usageMode,
+          options: [
+            { value: 'tv', label: 'Télé de salon (PC → Télé)', sub: 'Bascule image et son vers votre télé à la manette' },
+            { value: 'handheld', label: 'Console portable (Handheld)', sub: 'ROG Ally, Legion Go, MSI Claw : batterie PC, luminosité et tactile 7–8"' },
+            { value: 'desktop', label: 'Bureau seul (sans télé)', sub: 'Lance toujours vos jeux sur votre écran PC' }
+          ],
+          set: (mode) => {
+            gp.handheld_mode = mode === 'handheld';
+            gp.desktop_only = mode === 'desktop';
+            if (mode !== 'tv') gp.desktop_launch_mode = 'desktop';
+            applyHandheldMode();
+            if (gp.handheld_mode) {
+              refreshSystemBattery();
+              refreshBrightness();
+            }
             renderStage();
           }
         },
-        ...(desktopOnly
+        ...(noTvMode
           ? []
           : [
               {
@@ -123,7 +141,7 @@ export function getGlobalSettings() {
                 options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
               }),
               {
-                label: 'Refaire la configuration de la télé',
+                label: 'Refaire la configuration initiale',
                 run: () => {
                   closeSettings();
                   openSetupWizard();
@@ -150,7 +168,7 @@ export function getGlobalSettings() {
         },
         streamSetting('turn_off_desk_screens', {
           label: 'Éteindre les écrans du bureau pendant Moonlight',
-          hint: 'Coupe vos écrans physiques (LG, M27Q…) tant que la session streaming est active',
+          hint: 'Coupe vos écrans physiques tant que la session streaming est active',
           toggle: true
         }),
         streamSetting('exclude_from_desktop', {
@@ -219,6 +237,11 @@ export function getGlobalSettings() {
           hint: 'Alerte discrète en haut à droite (succès, clips, batterie, son), sans toucher au jeu',
           toggle: true
         }),
+        setting('discord_rpc_enabled', {
+          label: 'Discord Rich Presence',
+          hint: 'Affiche « Console Vesper » et vos jeux émulés/hors-launcher sur Discord',
+          toggle: true
+        }),
         {
           label: 'Tester une notification',
           hint: 'Un exemple de succès débloqué, avec son propre son',
@@ -239,7 +262,7 @@ export function getGlobalSettings() {
     {
       label: 'Lancement',
       rows: [
-        ...(desktopOnly
+        ...(noTvMode
           ? []
           : [
               setting('desktop_launch_mode', {
@@ -255,6 +278,23 @@ export function getGlobalSettings() {
           toggle: true
         }),
         { label: 'Activer ou quitter le plein écran', hint: 'Aussi avec la touche F11', run: toggleFullscreenWindow },
+        appUpdateSettingsRow(),
+        {
+          label: 'Revoir la visite guidée',
+          hint: 'Rappel rapide en 4 étapes sur l’écran d’accueil',
+          run: () => {
+            closeSettings();
+            startTour();
+          }
+        },
+        {
+          label: 'Refaire l’assistant de premier démarrage',
+          hint: 'Choisir entre Télé de salon, Console portable ou Bureau seul',
+          run: () => {
+            closeSettings();
+            openSetupWizard();
+          }
+        },
         {
           label: 'Ouvrir les journaux',
           hint: 'Ce que Vesper a fait, et les erreurs rencontrées',
@@ -328,8 +368,9 @@ export function getGlobalSettings() {
           text: gp.steamgriddb_api_key ? 'Enregistrée' : 'Aucune',
           input: {
             secret: true,
-            current: gp.steamgriddb_api_key || '',
-            note: 'Clé gratuite sur steamgriddb.com, dans Preferences puis API. Elle reste sur ce PC. Laissez vide pour l’effacer.',
+            hasSaved: Boolean(gp.steamgriddb_api_key),
+            current: '',
+            note: 'Clé gratuite sur steamgriddb.com, dans Preferences puis API. Chiffrée sur ce PC. Laissez vide pour l’effacer.',
             save: saveSgdbKey
           }
         },

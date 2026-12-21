@@ -55,7 +55,23 @@ export function pushNotification(stackEl, notif) {
     ? `<span class="ps-notif-thumb"><img src="${escapeText(notif.thumb)}" alt="" /></span>`
     : `<span class="ps-notif-icon">${NOTIF_ICONS[kind]}</span>`;
   const body = notif.body ? `<span class="ps-notif-body">${escapeText(notif.body)}</span>` : '';
-  card.innerHTML = `${media}<div class="ps-notif-copy"><strong class="ps-notif-title">${escapeText(notif.title)}</strong>${body}</div>`;
+  const action =
+    notif.actionLabel && typeof notif.onAction === 'function'
+      ? `<button type="button" class="ps-notif-action">${escapeText(notif.actionLabel)}</button>`
+      : '';
+  card.innerHTML = `${media}<div class="ps-notif-copy"><strong class="ps-notif-title">${escapeText(notif.title)}</strong>${body}</div>${action}`;
+
+  if (action) {
+    card.classList.add('has-action');
+    const actBtn = card.querySelector('.ps-notif-action');
+    if (actBtn) {
+      actBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        card.remove();
+        notif.onAction();
+      });
+    }
+  }
 
   // Si la miniature ne charge pas, basculer proprement sur l'icône
   const img = card.querySelector('img');

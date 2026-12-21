@@ -1,11 +1,14 @@
 /* Centre de contrôle façon PlayStation 5 (bouton PS / Guide) */
+import { installAppUpdate } from './app-update.js';
 import { invokeBackend } from './backend.js';
+import { bluetoothSummary, getBluetoothItems, loadBluetooth } from './bluetooth.js';
 import { clipLength, getClipItems, openClips } from './clips.js';
 import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
 import { batteryText, closeKeyboard, padHintsHtml, refreshBattery } from './controller-help.js';
 import { refreshGlyphs, setBusy, showToast } from './feedback.js';
-import { escapeHtml, formatHz, formatPlayed, formatRes } from './format.js';
+import { escapeHtml, formatHz, formatPlayed, formatRes, safeColor, safeCssUrl } from './format.js';
+import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
 import { renderStage, showScreen } from './home.js';
 import { closeLaunchScreen } from './launch.js';
@@ -33,6 +36,7 @@ const PS_ICONS = {
   updates: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>',
   display: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>',
   pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 7.5h11a4 4 0 0 1 3.9 4.8l-.9 4.2a2.5 2.5 0 0 1-4.3 1.1L14.5 16h-5l-1.7 1.6a2.5 2.5 0 0 1-4.3-1.1l-.9-4.2A4 4 0 0 1 6.5 7.5z"/><path d="M8.5 10.5v3M7 12h3M15.5 11.2h.01M17.2 12.8h.01"/></svg>',
+  bluetooth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/></svg>',
   night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.2v13.6a.9.9 0 0 0 1.4.75l10.6-6.8a.9.9 0 0 0 0-1.5L8.9 4.45a.9.9 0 0 0-1.4.75z"/></svg>',
@@ -43,9 +47,11 @@ const POPOVER_META = {
   game: { title: 'Sélecteur', icon: PS_ICONS.switcher },
   sound: { title: 'Son', icon: PS_ICONS.sound },
   output: { title: 'Sortie audio', icon: PS_ICONS.sound },
+  brightness: { title: 'Luminosité', icon: PS_ICONS.display },
   music: { title: 'Musique', icon: PS_ICONS.music },
   clips: { title: 'Captures et clips', icon: PS_ICONS.clips },
   pad: { title: 'Accessoires', icon: PS_ICONS.pad },
+  bluetooth: { title: 'Bluetooth', icon: PS_ICONS.bluetooth },
   power: { title: 'Alimentation', icon: PS_ICONS.power }
 };
 
@@ -74,7 +80,8 @@ function getDockItems() {
     });
   }
 
-  const desktopOnly = Boolean(gp.desktop_only);
+  const noTvMode = isNoTvMode();
+  const handheldMode = Boolean(gp.handheld_mode);
   items.push(
     {
       id: 'home',
@@ -83,7 +90,20 @@ function getDockItems() {
       icon: PS_ICONS.home,
       run: () => showScreen('home')
     },
-    ...(desktopOnly && !isTv
+    ...(resumeTitle
+      ? [
+          {
+            id: 'close-game',
+            label: 'Fermer le jeu',
+            sub: resumeTitle,
+            icon: PS_ICONS.close,
+            danger: true,
+            confirmLabel: 'Fermer',
+            run: () => confirmCloseGame(resumeTitle)
+          }
+        ]
+      : []),
+    ...(noTvMode && !isTv
       ? []
       : [
           isTv
@@ -114,12 +134,24 @@ function getDockItems() {
     }
   );
 
-  if (state.music.installed) {
+  if (handheldMode || (state.brightness && state.brightness.supported)) {
+    items.push({
+      id: 'brightness',
+      pageId: 'brightness',
+      label: 'Luminosité',
+      sub: state.brightness && state.brightness.supported ? `${state.brightness.percent} %` : 'Écran',
+      icon: PS_ICONS.display,
+      keepOpen: true,
+      run: () => showQuickPage('brightness')
+    });
+  }
+
+  if (state.music.installed || state.music.now) {
     items.push({
       id: 'music',
       pageId: 'music',
       label: 'Musique',
-      sub: state.music.now ? state.music.now.title : 'Spotify',
+      sub: state.music.now ? state.music.now.title || state.music.now.app_name || 'Musique' : 'Lecteur audio',
       icon: PS_ICONS.music,
       activeDot: Boolean(state.music.now && state.music.now.playing),
       keepOpen: true,
@@ -150,7 +182,7 @@ function getDockItems() {
     });
   }
 
-  if (!resumeTitle && !desktopOnly) {
+  if (!resumeTitle && !noTvMode) {
     items.push({
       id: 'image',
       label: 'Image',
@@ -161,6 +193,16 @@ function getDockItems() {
   }
 
   items.push(
+    {
+      id: 'bluetooth',
+      pageId: 'bluetooth',
+      label: 'Bluetooth',
+      sub: bluetoothSummary(),
+      icon: PS_ICONS.bluetooth,
+      activeDot: Boolean(state.bluetooth && state.bluetooth.devices && state.bluetooth.devices.some((d) => d.connected)),
+      keepOpen: true,
+      run: () => showQuickPage('bluetooth')
+    },
     {
       id: 'pad',
       pageId: 'pad',
@@ -231,28 +273,51 @@ function getActivityCards() {
     ]
       .filter(Boolean)
       .join(' · ');
+    cards.push(
+      {
+        id: 'resume',
+        eyebrow: 'EN COURS',
+        title: resumeTitle,
+        sub: meta || 'Appuyez pour reprendre la partie',
+        art: (game && (game.hero_data_url || game.cover_data_url)) || null,
+        progress: progress && progress.total > 0 ? Math.round((progress.unlocked * 100) / progress.total) : null,
+        confirmLabel: 'Reprendre',
+        toGame: true,
+        run: resumeGame
+      },
+      {
+        id: 'close-game',
+        eyebrow: 'QUITTER',
+        title: 'Fermer le jeu',
+        sub: resumeTitle,
+        tone: 'danger',
+        confirmLabel: 'Fermer',
+        run: () => confirmCloseGame(resumeTitle)
+      }
+    );
+  }
+
+  if (state.appUpdate && state.appUpdate.state === 'ready') {
     cards.push({
-      id: 'resume',
-      eyebrow: 'EN COURS',
-      title: resumeTitle,
-      sub: meta || 'Appuyez pour reprendre la partie',
-      art: (game && (game.hero_data_url || game.cover_data_url)) || null,
-      progress: progress && progress.total > 0 ? Math.round((progress.unlocked * 100) / progress.total) : null,
-      confirmLabel: 'Reprendre',
-      toGame: true,
-      run: resumeGame
+      id: 'app-update',
+      eyebrow: 'MISE À JOUR VESPER',
+      title: `Vesper ${state.appUpdate.version || ''} prête`.trim(),
+      sub: 'Téléchargée en arrière-plan · Redémarrer pour installer',
+      confirmLabel: 'Redémarrer',
+      run: installAppUpdate
     });
   }
 
   if (state.music.now) {
     const { now } = state.music;
+    const sourceName = now.app_name || 'Musique';
     const dur = now.duration_ms || 0;
     const pct = dur > 0 ? Math.min(100, Math.round(((now.position_ms || 0) * 100) / dur)) : null;
     cards.push({
       id: 'music',
-      eyebrow: now.playing ? 'EN LECTURE' : 'EN PAUSE',
-      title: now.title || 'Spotify',
-      sub: [now.artist, now.album].filter(Boolean).join(' · ') || 'Spotify',
+      eyebrow: now.playing ? `EN LECTURE · ${sourceName.toUpperCase()}` : `EN PAUSE · ${sourceName.toUpperCase()}`,
+      title: now.title || sourceName,
+      sub: [now.artist, now.album].filter(Boolean).join(' · ') || sourceName,
       art: now.art || null,
       musicProgress: pct,
       keepOpen: true,
@@ -274,7 +339,7 @@ function getActivityCards() {
     });
   }
 
-  if (cards.length < 2) {
+  if (cards.length < 2 && (!isNoTvMode() || isTv)) {
     cards.push({
       id: 'display',
       eyebrow: isTv ? 'MODE TÉLÉ ACTIF' : 'MODE BUREAU',
@@ -335,7 +400,9 @@ function getPopoverItems(page) {
   if (page === 'music') return getMusicItems();
   if (page === 'sound') return getSoundItems();
   if (page === 'output') return getOutputItems();
+  if (page === 'brightness') return getBrightnessItems();
   if (page === 'pad') return getPadItems();
+  if (page === 'bluetooth') return getBluetoothItems(() => state.quickMenu.open && renderQuickMenu());
   if (page === 'clips') return getClipItems();
   return [];
 }
@@ -451,6 +518,8 @@ export function showQuickPage(page) {
   syncMusicProgressTicker();
   if (page === 'music') refreshMusic();
   if (page === 'sound') loadSound();
+  if (page === 'bluetooth') loadBluetooth(() => state.quickMenu.open && renderQuickMenu());
+  if (page === 'brightness') refreshBrightness().then(() => state.quickMenu.open && renderQuickMenu());
 }
 
 async function runPowerAction(action) {
@@ -502,14 +571,23 @@ function confirmCloseGame(title, force) {
       }
       setBusy(`Fermeture de ${title}…`);
       let closed = true;
+      let failed = false;
       try {
         closed = await invokeBackend('close_game', { force: Boolean(force) });
       } catch (err) {
+        failed = true;
         showToast(String(err), true);
       } finally {
         setBusy(null);
       }
-      if (!closed) confirmCloseGame(title, true);
+      if (!failed && closed) {
+        state.quickMenu.resumeTitle = null;
+        if (!(state.tvStatus && state.tvStatus.tv_mode_active)) {
+          showToast(`${title} fermé.`);
+        }
+      } else if (!failed && !closed) {
+        confirmCloseGame(title, true);
+      }
     }
   });
 }
@@ -547,6 +625,12 @@ export async function openQuickMenu(title = null) {
   if (!hasTauri) return;
   const menu = state.quickMenu;
   refreshBattery().then(() => {
+    if (state.quickMenu === menu && menu.open) renderQuickMenu();
+  });
+  refreshSystemBattery().then(() => {
+    if (state.quickMenu === menu && menu.open) renderQuickMenu();
+  });
+  refreshBrightness().then(() => {
     if (state.quickMenu === menu && menu.open) renderQuickMenu();
   });
   refreshMusic();
@@ -595,17 +679,25 @@ function miniBatteryHtml(battery) {
 
 function statusPillHtml() {
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
+  const handheldMode = Boolean(state.globalProfile && state.globalProfile.handheld_mode);
   const bat = state.padBattery;
+  const pcBat = state.systemBattery;
   const clockEl = document.getElementById('clock');
   const now = new Date();
   const time =
     (clockEl && clockEl.textContent) ||
     `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const modeLabel = isTv ? 'Mode Télé' : handheldMode ? 'Console portable' : 'Bureau';
+  const pcBatHtml =
+    pcBat && pcBat.present
+      ? `<span class="quick-status-bat ${!pcBat.charging && !pcBat.plugged_in && pcBat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${pcBat.percent}%"></i></b><span>PC ${escapeHtml(systemBatteryText(pcBat))}</span></span>`
+      : '';
   const batHtml = bat
     ? `<span class="quick-status-bat ${!bat.charging && bat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${bat.percent}%"></i></b><span>${escapeHtml(batteryText(bat))}</span></span>`
     : '';
   return `
-    <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${isTv ? 'Mode Télé' : 'Bureau'}${state.night ? ' · Nuit' : ''}</span>
+    <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${modeLabel}${state.night ? ' · Nuit' : ''}</span>
+    ${pcBatHtml}
     ${batHtml}
     <span class="quick-status-time mono">${escapeHtml(time)}</span>
   `;
@@ -619,7 +711,9 @@ function popoverSubtitle(page) {
     return current ? current.name : 'Volumes et sortie';
   }
   if (page === 'output') return 'Choisissez où envoyer le son';
+  if (page === 'brightness') return state.brightness && state.brightness.supported ? `Luminosité actuelle : ${state.brightness.percent} %` : 'Écran';
   if (page === 'pad') return state.padBattery ? `Batterie ${batteryText(state.padBattery)}` : 'Manette et souris';
+  if (page === 'bluetooth') return bluetoothSummary();
   if (page === 'clips') return state.globalProfile.clips_enabled ? `Mémoire active (${clipLength()})` : 'Vidéos et captures';
   if (page === 'power') return 'Options d’alimentation';
   return '';
@@ -685,7 +779,7 @@ export function renderQuickMenu() {
     surface.classList.toggle('is-popover', !isMain);
     surface.classList.toggle('is-cards', isMain);
     surface.classList.toggle('quick-music', isMusic);
-    const art = isMusic && state.music.now && state.music.now.art ? `url("${state.music.now.art}")` : 'none';
+    const art = isMusic && state.music.now && state.music.now.art ? safeCssUrl(state.music.now.art) : 'none';
     surface.style.setProperty('--music-art', art);
   }
 
@@ -695,7 +789,7 @@ export function renderQuickMenu() {
     itemsEl.innerHTML = cards
       .map((card, idx) => {
         const focused = qm.zone === 'cards' && qm.index === idx;
-        const bg = card.art ? ` style="--card-art:url('${escapeHtml(card.art)}')"` : '';
+        const bg = card.art ? ` style="--card-art:${escapeHtml(safeCssUrl(card.art))}"` : '';
         const bar =
           card.musicProgress != null
             ? `<span class="quick-card-bar"><i data-music-fill style="width:${card.musicProgress}%"></i></span>`
@@ -769,12 +863,13 @@ export function renderQuickMenu() {
           'quick-dock-btn',
           focused ? 'focused-row' : '',
           active ? 'is-active' : '',
+          item.danger ? 'is-danger' : '',
           item.avatar ? 'is-avatar' : ''
         ]
           .filter(Boolean)
           .join(' ');
         const inner = item.avatar
-          ? `<span class="quick-dock-avatar" style="background:${escapeHtml(state.profile.color)}">${avatarHtml()}</span>`
+          ? `<span class="quick-dock-avatar" style="background:${safeColor(state.profile.color)}">${avatarHtml()}</span>`
           : `<span class="quick-dock-icon">${item.icon}</span>`;
         const dot = item.activeDot ? '<span class="quick-dock-dot" aria-hidden="true"></span>' : '';
         const badge = item.badge ? `<span class="quick-dock-badge mono">${escapeHtml(item.badge)}</span>` : '';
@@ -816,6 +911,67 @@ export function renderQuickMenu() {
   syncMusicProgressTicker();
 }
 
+function updateQuickMenuMeta(dock, cards, activeList) {
+  const qm = state.quickMenu;
+  const isMain = qm.page === 'main';
+  const captionEl = document.getElementById('quickMenuCaption');
+  if (captionEl) {
+    if (isMain && qm.zone === 'dock') {
+      const focusedDock = dock[qm.index];
+      captionEl.innerHTML = focusedDock
+        ? `<strong>${escapeHtml(focusedDock.label)}</strong>${focusedDock.sub ? `<span>${escapeHtml(focusedDock.sub)}</span>` : ''}`
+        : '';
+    } else if (isMain && qm.zone === 'cards') {
+      const focusedCard = cards[qm.index];
+      captionEl.innerHTML = focusedCard
+        ? `<strong>${escapeHtml(focusedCard.title)}</strong><span>${escapeHtml(focusedCard.eyebrow)}</span>`
+        : '';
+    } else {
+      const activeDock = dock[qm.dockIndex];
+      captionEl.innerHTML = activeDock ? `<span>${escapeHtml(activeDock.label)}</span>` : '';
+    }
+  }
+
+  const current = activeList[qm.index];
+  const hints = [];
+  if (current && current.adjust) hints.push('<span>Gauche et droite pour régler</span>');
+  else if (isMain && qm.zone === 'dock' && cards.length) hints.push('<span>Haut pour les cartes</span>');
+  else if (isMain && qm.zone === 'cards') hints.push('<span>Bas pour la barre</span>');
+  const hintsEl = document.getElementById('quickMenuHints');
+  const hintsHtml = `${hints.join('')}${padHintsHtml([
+    ['confirm', (current && current.confirmLabel) || 'Choisir'],
+    ['cancel', !isMain ? 'Retour' : leadsToGame() ? 'Retour au jeu' : 'Fermer']
+  ])}`;
+  if (hintsEl && hintsEl.dataset.shown !== hintsHtml) {
+    hintsEl.dataset.shown = hintsHtml;
+    hintsEl.innerHTML = hintsHtml;
+    refreshGlyphs();
+  }
+}
+
+// Déplacement léger : met à jour le focus en place sans reconstruire le DOM ni casser les transitions CSS
+function updateQuickMenuFocus() {
+  const qm = state.quickMenu;
+  const dock = getDockItems();
+  const cards = getActivityCards();
+  const activeList = getActiveList();
+  const isMain = qm.page === 'main';
+
+  if (isMain) {
+    document.querySelectorAll('#quickMenuDock [data-quick-dock]').forEach((btn, idx) => {
+      btn.classList.toggle('focused-row', qm.zone === 'dock' && qm.index === idx);
+    });
+    document.querySelectorAll('#quickMenuItems [data-quick-card]').forEach((btn, idx) => {
+      btn.classList.toggle('focused-row', qm.zone === 'cards' && qm.index === idx);
+    });
+  } else {
+    document.querySelectorAll('#quickMenuItems [data-quick]').forEach((btn) => {
+      btn.classList.toggle('focused-row', Number(btn.getAttribute('data-quick')) === qm.index);
+    });
+  }
+  updateQuickMenuMeta(dock, cards, activeList);
+}
+
 // Directions dans le Centre de contrôle, à la manette comme au clavier
 export function quickMenuDirection(direction) {
   const qm = state.quickMenu;
@@ -828,12 +984,12 @@ export function quickMenuDirection(direction) {
         const delta = direction === 'left' ? -1 : 1;
         qm.dockIndex = (qm.dockIndex + delta + dock.length) % dock.length;
         qm.index = qm.dockIndex;
-        renderQuickMenu();
+        updateQuickMenuFocus();
       } else if (direction === 'up' && cards.length) {
         qm.zone = 'cards';
         qm.cardIndex = Math.max(0, Math.min(qm.cardIndex || 0, cards.length - 1));
         qm.index = qm.cardIndex;
-        renderQuickMenu();
+        updateQuickMenuFocus();
       }
       return;
     }
@@ -842,11 +998,11 @@ export function quickMenuDirection(direction) {
       const delta = direction === 'left' ? -1 : 1;
       qm.cardIndex = (qm.cardIndex + delta + cards.length) % cards.length;
       qm.index = qm.cardIndex;
-      renderQuickMenu();
+      updateQuickMenuFocus();
     } else if (direction === 'down') {
       qm.zone = 'dock';
       qm.index = Math.max(0, Math.min(qm.dockIndex || 0, dock.length - 1));
-      renderQuickMenu();
+      updateQuickMenuFocus();
     }
     return;
   }
@@ -862,10 +1018,10 @@ export function quickMenuDirection(direction) {
       if (direction === 'left' || direction === 'right') {
         const delta = direction === 'left' ? -1 : 1;
         qm.index = (qm.index + delta + transportCount) % transportCount;
-        renderQuickMenu();
+        updateQuickMenuFocus();
       } else if (direction === 'down' && items.length > transportCount) {
         qm.index = transportCount;
-        renderQuickMenu();
+        updateQuickMenuFocus();
       }
       return;
     }
@@ -875,10 +1031,10 @@ export function quickMenuDirection(direction) {
     }
     if (direction === 'up') {
       qm.index = qm.index === transportCount ? Math.min(1, transportCount - 1) : qm.index - 1;
-      renderQuickMenu();
+      updateQuickMenuFocus();
     } else if (direction === 'down' && qm.index < items.length - 1) {
       qm.index += 1;
-      renderQuickMenu();
+      updateQuickMenuFocus();
     }
     return;
   }
@@ -891,7 +1047,7 @@ export function quickMenuDirection(direction) {
   if (direction === 'up' || direction === 'down') {
     const delta = direction === 'up' ? -1 : 1;
     qm.index = (qm.index + delta + items.length) % items.length;
-    renderQuickMenu();
+    updateQuickMenuFocus();
   }
 }
 
@@ -939,11 +1095,16 @@ export function handleQuickMenuClick(e) {
   if (slider) {
     const idx = Number(slider.getAttribute('data-quick-slider'));
     const item = getPopoverItems(state.quickMenu.page)[idx];
-    if (item && item.adjust) {
+    if (item && (item.setPercent || item.adjust)) {
       state.quickMenu.index = idx;
       const rect = slider.getBoundingClientRect();
-      const delta = e.clientX - rect.left < rect.width / 2 ? -1 : 1;
-      item.adjust(delta);
+      if (item.setPercent && rect.width > 0) {
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        item.setPercent(Math.round(ratio * 100));
+      } else if (item.adjust) {
+        const delta = e.clientX - rect.left < rect.width / 2 ? -1 : 1;
+        item.adjust(delta);
+      }
     }
     return;
   }

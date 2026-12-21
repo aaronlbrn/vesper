@@ -851,8 +851,45 @@ pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<Str
 // HDR and scaling
 // ---------------------------------------------------------------------------------------------
 
+// Windows 11 24H2+ HDR v2 structs: separate HDR from Auto Color Management (ACM) on SDR monitors.
+const DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2: DISPLAYCONFIG_DEVICE_INFO_TYPE =
+    DISPLAYCONFIG_DEVICE_INFO_TYPE(15);
+const DEVICE_INFO_SET_HDR_STATE: DISPLAYCONFIG_DEVICE_INFO_TYPE =
+    DISPLAYCONFIG_DEVICE_INFO_TYPE(16);
+
+#[repr(C)]
+struct AdvancedColorInfo2 {
+    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+    value: u32,
+    color_encoding: i32,
+    bits_per_color_channel: u32,
+    active_color_mode: i32,
+}
+
+#[repr(C)]
+struct SetHdrStateReq {
+    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+    value: u32,
+}
+
 /// `None` when the screen does not support HDR.
 pub fn hdr_enabled(target: Key) -> Option<bool> {
+    // Prefer Win11 24H2+ v2 API so ACM on SDR displays is never mistaken for HDR.
+    let mut info2 = AdvancedColorInfo2 {
+        header: info_header::<AdvancedColorInfo2>(DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2, target),
+        value: 0,
+        color_encoding: 0,
+        bits_per_color_channel: 0,
+        active_color_mode: 0,
+    };
+    if unsafe { DisplayConfigGetDeviceInfo(&mut info2.header) } == 0 {
+        // Bit 2 = highDynamicRangeSupported, Bit 3 = highDynamicRangeUserEnabled; active_color_mode 2 = HDR
+        let hdr_supported = (info2.value & (1 << 2)) != 0;
+        let hdr_active = info2.active_color_mode == 2 || (info2.value & (1 << 3)) != 0;
+        return hdr_supported.then_some(hdr_active);
+    }
+
+    // Fallback for Windows 10 and Windows 11 <= 23H2
     let mut info = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO {
         header: info_header::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(
             DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
@@ -868,6 +905,15 @@ pub fn hdr_enabled(target: Key) -> Option<bool> {
 }
 
 pub fn set_hdr(target: Key, enable: bool) -> Result<(), String> {
+    // Prefer Win11 24H2+ SET_HDR_STATE so ACM stays untouched.
+    let req2 = SetHdrStateReq {
+        header: info_header::<SetHdrStateReq>(DEVICE_INFO_SET_HDR_STATE, target),
+        value: enable as u32,
+    };
+    if unsafe { DisplayConfigSetDeviceInfo(&req2.header) } == 0 {
+        return Ok(());
+    }
+
     let mut req = DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE {
         header: info_header::<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(
             DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE,
@@ -1015,10 +1061,10 @@ mod tests {
         }
     }
 
-    const LG: &str = r"\\?\DISPLAY#GSM1#a&UID260#{x}";
-    const M27: &str = r"\\?\DISPLAY#GBT2#a&UID264#{x}";
+    const DESK_1: &str = r"\\?\DISPLAY#MON1#a&UID260#{x}";
+    const DESK_2: &str = r"\\?\DISPLAY#MON2#a&UID264#{x}";
 
-    /// LG primary (2560x1440) with the M27Q on its left.
+    /// Primary monitor (2560x1440) with a secondary monitor on its left.
     fn desk() -> SavedLayout {
         let modes = [
             target_mode((0, 1, 260)),
@@ -1033,8 +1079,8 @@ mod tests {
         };
         SavedLayout {
             paths: vec![
-                saved(LG, path((0, 1, 0), (0, 1, 260), true, (1, 0))),
-                saved(M27, path((0, 1, 1), (0, 1, 264), true, (3, 2))),
+                saved(DESK_1, path((0, 1, 0), (0, 1, 260), true, (1, 0))),
+                saved(DESK_2, path((0, 1, 1), (0, 1, 264), true, (3, 2))),
             ],
             modes: modes.iter().map(to_raw).collect(),
         }
@@ -1042,27 +1088,27 @@ mod tests {
 
     #[test]
     fn tv_path_targets_the_tv_and_not_the_first_screen_sharing_the_gdi_name() {
-        // Real case: free source 2 (\\.\DISPLAY3) is routable to LG, M27Q and the TV, LG first.
-        let (lg, m27, tv) = ((0, 1, 260), (0, 1, 264), (0, 1, 268));
+        // Real case: free source 2 (\\.\DISPLAY3) is routable to desk1, desk2 and the TV, desk1 first.
+        let (desk1, desk2, tv) = ((0, 1, 260), (0, 1, 264), (0, 1, 268));
         let all = [
-            path((0, 1, 0), lg, true, (0, 0)),
-            path((0, 1, 1), m27, true, (0, 0)),
-            path((0, 1, 2), lg, false, (0, 0)),
-            path((0, 1, 2), m27, false, (0, 0)),
+            path((0, 1, 0), desk1, true, (0, 0)),
+            path((0, 1, 1), desk2, true, (0, 0)),
+            path((0, 1, 2), desk1, false, (0, 0)),
+            path((0, 1, 2), desk2, false, (0, 0)),
             path((0, 1, 0), tv, false, (0, 0)),
             path((0, 1, 2), tv, false, (0, 0)),
         ];
         let p = pick_path(&all, tv).expect("tv path");
         assert_eq!(p.targetInfo.id, 268);
         assert_eq!(p.sourceInfo.id, 2, "must use a source no desk screen is using");
-        assert_eq!(pick_path(&all, lg).unwrap().sourceInfo.id, 0);
+        assert_eq!(pick_path(&all, desk1).unwrap().sourceInfo.id, 0);
     }
 
     #[test]
     fn layout_survives_json_and_a_reboot_that_changes_ids() {
         let json = serde_json::to_string(&desk()).unwrap();
         let saved: SavedLayout = serde_json::from_str(&json).unwrap();
-        let now = [monitor(LG, (0, 77, 300)), monitor(M27, (0, 77, 304))];
+        let now = [monitor(DESK_1, (0, 77, 300)), monitor(DESK_2, (0, 77, 304))];
         let cfg = saved.rebuild(&now);
         assert_eq!(
             cfg.layout(),
@@ -1077,9 +1123,9 @@ mod tests {
 
     #[test]
     fn missing_primary_moves_the_origin_to_a_remaining_screen() {
-        let now = [monitor(M27, (0, 1, 264))];
+        let now = [monitor(DESK_2, (0, 1, 264))];
         let saved = desk();
-        assert_eq!(saved.missing(&now), vec![LG.to_string()]);
+        assert_eq!(saved.missing(&now), vec![DESK_1.to_string()]);
         let cfg = saved.rebuild(&now);
         assert_eq!(cfg.layout(), vec![((0, 1, 264), 0, 0, 1920, 1080)]);
         assert_eq!(cfg.modes.len(), 2, "modes of the missing screen must be dropped");
@@ -1087,14 +1133,14 @@ mod tests {
 
     #[test]
     fn finds_a_screen_moved_to_another_port_only_when_unambiguous() {
-        let moved = r"\\?\DISPLAY#GSM1#b&UID999#{x}";
-        let one = [monitor(moved, (0, 1, 1)), monitor(M27, (0, 1, 2))];
-        assert_eq!(find_monitor(&one, LG).unwrap().target, (0, 1, 1));
+        let moved = r"\\?\DISPLAY#MON1#b&UID999#{x}";
+        let one = [monitor(moved, (0, 1, 1)), monitor(DESK_2, (0, 1, 2))];
+        assert_eq!(find_monitor(&one, DESK_1).unwrap().target, (0, 1, 1));
         let two = [
             monitor(moved, (0, 1, 1)),
-            monitor(r"\\?\DISPLAY#GSM1#c&UID998#{x}", (0, 1, 2)),
+            monitor(r"\\?\DISPLAY#MON1#c&UID998#{x}", (0, 1, 2)),
         ];
-        assert!(find_monitor(&two, LG).is_none());
+        assert!(find_monitor(&two, DESK_1).is_none());
     }
 
     #[test]
@@ -1193,7 +1239,7 @@ mod tests {
     }
 
     /// What a game does: exclusive fullscreen on the TV, then something else takes the screen.
-    /// Switches the real screens for about 30 s: `VESPER_TV=HISENSE cargo test -- --ignored exclusive_game`
+    /// Switches the real screens for about 30 s: `VESPER_TV=MY_TV cargo test -- --ignored exclusive_game`
     #[test]
     #[ignore = "turns the real screens off and on"]
     fn exclusive_game_leaves_the_tv_alone() {

@@ -589,8 +589,12 @@ impl GpuVideoProcessor {
         };
 
         let blt_res = unsafe {
-            self.vctx
-                .VideoProcessorBlt(&self.processor, &slot.output_view, 0, &[stream.clone()])
+            self.vctx.VideoProcessorBlt(
+                &self.processor,
+                &slot.output_view,
+                0,
+                std::slice::from_ref(&stream),
+            )
         };
         unsafe {
             ManuallyDrop::drop(&mut stream.pInputSurface);

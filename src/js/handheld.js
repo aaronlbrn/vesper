@@ -1,0 +1,113 @@
+/* Mode Console portable (Handheld — ROG Ally, Legion Go, MSI Claw) : batterie PC et luminosité */
+import { invokeBackend } from './backend.js';
+import { showToast } from './feedback.js';
+import { renderQuickMenu } from './quick-menu.js';
+import { hasTauri, state } from './state.js';
+
+export const BRIGHTNESS_STEP = 5;
+
+export function applyHandheldMode() {
+  const on = Boolean(state.globalProfile && state.globalProfile.handheld_mode);
+  document.body.classList.toggle('handheld-mode', on);
+}
+
+export function isNoTvMode() {
+  const gp = state.globalProfile || {};
+  return Boolean(gp.desktop_only || gp.handheld_mode);
+}
+
+export function systemBatteryText(bat) {
+  if (!bat || !bat.present) return '';
+  const suffix = bat.charging ? ' · En charge' : bat.plugged_in ? ' · Secteur' : '';
+  return `${bat.percent} %${suffix}`;
+}
+
+export async function refreshSystemBattery() {
+  if (!hasTauri) return;
+  let bat = null;
+  try {
+    bat = await invokeBackend('system_battery');
+  } catch (_) {}
+  state.systemBattery = bat && bat.present ? bat : null;
+  renderSystemBatteryHeader();
+}
+
+export function renderSystemBatteryHeader() {
+  const el = document.getElementById('pcBattery');
+  if (!el) return;
+  const bat = state.systemBattery;
+  const show = Boolean(bat && bat.present);
+  el.hidden = !show;
+  if (!show) return;
+  const low = !bat.charging && !bat.plugged_in && bat.percent <= 20;
+  el.classList.toggle('low', low);
+  el.classList.toggle('charging', Boolean(bat.charging || bat.plugged_in));
+  el.title = `Batterie du PC : ${systemBatteryText(bat)}`;
+  const fill = el.querySelector('i');
+  if (fill) fill.style.width = `${bat.percent}%`;
+  const text = el.querySelector('span');
+  if (text) text.textContent = `${bat.percent} %${bat.charging ? ' ⚡' : ''}`;
+}
+
+export async function refreshBrightness() {
+  if (!hasTauri) return;
+  try {
+    const res = await invokeBackend('get_brightness');
+    if (res) state.brightness = res;
+  } catch (_) {}
+}
+
+export async function setScreenBrightness(percent) {
+  const clamped = Math.max(5, Math.min(100, Math.round(percent)));
+  state.brightness = { ...(state.brightness || { supported: true }), supported: true, percent: clamped };
+  if (state.quickMenu.open) renderQuickMenu();
+  if (!hasTauri) return;
+  try {
+    const res = await invokeBackend('set_brightness', { percent: clamped });
+    if (res) state.brightness = res;
+  } catch (err) {
+    showToast(String(err), true);
+  }
+  if (state.quickMenu.open) renderQuickMenu();
+}
+
+export function adjustScreenBrightness(deltaSteps) {
+  const current = (state.brightness && state.brightness.percent) || 70;
+  return setScreenBrightness(current + deltaSteps * BRIGHTNESS_STEP);
+}
+
+export function getBrightnessItems() {
+  const br = state.brightness || { supported: false, percent: 100 };
+  if (!br.supported) {
+    return [
+      {
+        label: 'Luminosité non disponible',
+        sub: 'Cet écran externe ne permet pas le réglage logiciel',
+        keepOpen: true,
+        run: () => {}
+      }
+    ];
+  }
+  const pct = br.percent;
+  const preset = (value, label) => ({
+    label,
+    sub: pct === value ? 'Actuel' : `${value} %`,
+    keepOpen: true,
+    run: () => setScreenBrightness(value)
+  });
+  return [
+    {
+      label: 'Luminosité de l’écran',
+      sub: `${pct} %`,
+      level: pct,
+      setPercent: (p) => setScreenBrightness(p),
+      adjust: (dir) => adjustScreenBrightness(dir),
+      keepOpen: true,
+      run: () => {}
+    },
+    preset(25, 'Nuit (25 %)'),
+    preset(50, 'Intérieur (50 %)'),
+    preset(75, 'Confort (75 %)'),
+    preset(100, 'Maximum (100 %)')
+  ];
+}

@@ -25,8 +25,9 @@ import {
 } from './library.js';
 import { quickMenuBack, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
 import { openSettings, settingsAction } from './settings.js';
-import { getSetupStepChoices, renderSetupWizard } from './setup.js';
+import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
+import { tourAction } from './tour.js';
 import { whoAction } from './players.js';
 import { yearAction } from './year.js';
 
@@ -152,13 +153,23 @@ function runPadAction(action) {
       Promise.resolve(choices[state.setupFocusIndex].apply()).then(() => {
         if (state.setupOpen) renderSetupWizard();
       });
-    } else if (action === 'north' && state.setupStep === 0) {
-      document.getElementById('btnSetupRefreshDisplays').click();
-    } else if (action === 'cancel' && state.setupStep > 0) {
-      state.setupStep -= 1;
-      state.setupFocusIndex = 0;
-      renderSetupWizard();
+    } else if (action === 'north' && state.setupStep === 1) {
+      const ref = document.getElementById('btnSetupRefreshDisplays');
+      if (ref) ref.click();
+    } else if (action === 'cancel') {
+      if (state.setupStep > 0) {
+        state.setupStep -= 1;
+        state.setupFocusIndex = 0;
+        renderSetupWizard();
+      } else if (state.globalProfile.setup_completed) {
+        closeSetupWizard();
+      }
     }
+    return;
+  }
+
+  if (state.tour && state.tour.open) {
+    tourAction(action);
     return;
   }
 
@@ -183,7 +194,7 @@ function runPadAction(action) {
   else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
   else if (action === 'confirm') confirmFocus();
   else if (action === 'cancel') goBack();
-  else if (state.screen === 'home' && (action === 'lb' || action === 'rb')) showScreen('library');
+  else if (state.screen === 'home' && action === 'rb') showScreen('library');
   else if (state.screen === 'library' && action === 'lb') {
     // Avant le premier filtre, il y a l'écran Jeux
     if (state.activeFilter === 'all') showScreen('home');

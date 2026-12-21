@@ -129,4 +129,41 @@ test('menu rapide sur le Bureau : ouvre en transparence et referme sans toucher 
   assert.equal(state.overGame, false);
 });
 
+test('fermer le jeu depuis le menu rapide (carte directe et bouton dock)', async () => {
+  calls.length = 0;
+  let closeAttempts = 0;
+  replies.close_game = ({ force }) => {
+    closeAttempts += 1;
+    return force ? true : false;
+  };
+  emit('vesper://guide-over-game', { title: 'Hades', over_game: true, desktop_overlay: true });
+  await settle();
+
+  // Carte directe "Fermer le jeu" et bouton dock dédiés visibles dès l'ouverture
+  const cardsText = document.getElementById('quickMenuItems').textContent;
+  assert.ok(cardsText.includes('Fermer le jeu'), 'carte Fermer le jeu visible');
+  const closeDock = document.querySelector('#quickMenuDock [aria-label="Fermer le jeu"]');
+  assert.ok(closeDock, 'bouton Fermer le jeu présent dans la barre');
+
+  // Cliquer ouvre la confirmation, puis appelle close_game(false) et propose de forcer si le jeu reste ouvert
+  closeDock.click();
+  await settle();
+  assert.equal(state.confirmModal.open, true);
+  assert.ok(document.getElementById('confirmModalBody').textContent.includes('Fermer Hades'));
+
+  document.getElementById('btnConfirmOk').click();
+  await settle();
+  assert.equal(closeAttempts, 1);
+  assert.ok(calls.some((c) => c.cmd === 'close_game' && c.args.force === false));
+  assert.equal(state.confirmModal.open, true, 'propose de forcer la fermeture');
+
+  document.getElementById('btnConfirmOk').click();
+  await settle();
+  assert.equal(closeAttempts, 2);
+  assert.ok(calls.some((c) => c.cmd === 'close_game' && c.args.force === true));
+  assert.equal(state.confirmModal.open, false);
+  assert.equal(state.quickMenu.resumeTitle, null);
+  delete replies.close_game;
+});
+
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

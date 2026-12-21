@@ -1413,7 +1413,7 @@ mod tests {
         let raw = vec![
             (
                 "tv".to_string(),
-                "4 - HISENSE (AMD High Definition Audio Device)".to_string(),
+                "4 - LIVINGROOM TV (AMD High Definition Audio Device)".to_string(),
             ),
             (
                 "spk".to_string(),
@@ -1435,7 +1435,7 @@ mod tests {
             vec![
                 SoundOutput {
                     id: "tv".to_string(),
-                    name: "HISENSE".to_string(),
+                    name: "LIVINGROOM TV".to_string(),
                     current: true,
                 },
                 SoundOutput {

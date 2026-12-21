@@ -110,7 +110,8 @@ export function getIgdbRows() {
       text: secret ? 'Enregistré' : 'Aucun',
       input: {
         secret: true,
-        current: secret,
+        hasSaved: Boolean(secret),
+        current: '',
         note: 'Il est chiffré et reste sur ce PC. Laissez vide pour l’effacer.',
         save: (value) => saveIgdb(id, value)
       }

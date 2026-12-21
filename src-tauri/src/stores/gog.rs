@@ -30,6 +30,7 @@ impl StoreConnector for GogConnector {
 
             for (root, base_key) in [
                 (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games"),
+                (HKEY_LOCAL_MACHINE, "SOFTWARE\\GOG.com\\Games"),
                 (HKEY_CURRENT_USER, "Software\\GOG.com\\Games"),
             ] {
                 for sub in list_subkeys(root, base_key) {
@@ -134,14 +135,7 @@ pub fn build_gog_launch_target(
     }
 
     if !exe_path.is_empty() && Path::new(exe_path).is_file() {
-        let args = if launch_param.trim().is_empty() {
-            Vec::new()
-        } else {
-            launch_param
-                .split_whitespace()
-                .map(|s| s.to_string())
-                .collect()
-        };
+        let args = split_launch_params(launch_param);
         return Some(LaunchTarget::Executable {
             path: exe_path.to_string(),
             args,
@@ -150,6 +144,27 @@ pub fn build_gog_launch_target(
     }
 
     None
+}
+
+fn split_launch_params(raw: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in raw.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() {
+                    args.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+    args
 }
 
 #[cfg(windows)]
@@ -176,7 +191,11 @@ fn locate_gog_galaxy_client() -> Option<PathBuf> {
 }
 
 fn find_gog_cached_cover(game_id: &str) -> Option<PathBuf> {
-    let webcache = PathBuf::from(r"C:\ProgramData\GOG.com\Galaxy\webcache");
+    let program_data = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string());
+    let webcache = PathBuf::from(program_data)
+        .join("GOG.com")
+        .join("Galaxy")
+        .join("webcache");
     let Ok(users) = fs::read_dir(&webcache) else {
         return None;
     };

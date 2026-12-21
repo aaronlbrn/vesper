@@ -220,24 +220,49 @@ impl BatteryAlertState {
     }
 }
 
-/// Lightweight background monitor for in-game battery alerts (reads cached HID state, zero polling overhead).
+/// Lightweight background monitor for in-game battery alerts (controller + PC/handheld battery).
 pub fn start_monitors(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut battery_state = BatteryAlertState::default();
+        let mut pad_battery_state = BatteryAlertState::default();
+        let mut pc_battery_state = BatteryAlertState::default();
         loop {
             std::thread::sleep(Duration::from_secs(25));
-            if let Some(percent) = battery_state.update(playstation::battery()) {
+            if let Some(percent) = pad_battery_state.update(playstation::battery()) {
                 if !gamepad::is_vesper_foreground() {
                     notify(
                         &app,
                         OverlayNotification::new(
                             "battery",
-                            if percent <= LOW_BATTERY[0] { "Manette presque vide" } else { "Batterie de la manette faible" },
+                            if percent <= LOW_BATTERY[0] {
+                                "Manette presque vide"
+                            } else {
+                                "Batterie de la manette faible"
+                            },
                         )
                         .body(format!("{percent} % restants · Branchez la manette"))
-                            .duration_ms(6000),
+                        .duration_ms(6000),
                     );
                 }
+            }
+            let sys_bat = crate::handheld::battery();
+            let sys_sample = sys_bat.present.then_some(playstation::PadBattery {
+                percent: sys_bat.percent,
+                charging: sys_bat.charging || sys_bat.plugged_in,
+            });
+            if let Some(percent) = pc_battery_state.update(sys_sample) {
+                notify(
+                    &app,
+                    OverlayNotification::new(
+                        "battery",
+                        if percent <= LOW_BATTERY[0] {
+                            "Batterie du PC presque vide"
+                        } else {
+                            "Batterie du PC faible"
+                        },
+                    )
+                    .body(format!("{percent} % restants · Branchez le chargeur"))
+                    .duration_ms(6500),
+                );
             }
         }
     });

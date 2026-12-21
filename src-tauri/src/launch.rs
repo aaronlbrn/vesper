@@ -463,7 +463,7 @@ pub fn show_what_waits(target: Option<WatchTarget>) -> bool {
 }
 
 /// Windows's own programs never wait for an answer about a game.
-fn is_shell(path: &str) -> bool {
+pub(crate) fn is_shell(path: &str) -> bool {
     path.to_ascii_lowercase().contains(r"\windows\")
 }
 

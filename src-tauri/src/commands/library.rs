@@ -138,7 +138,7 @@ pub(crate) async fn add_manual_games_batch(
 
             save_state(&persisted)?;
             let key = persisted.global_profile.steamgriddb_api_key.clone();
-            (persisted.clone(), key)
+            (persisted.redacted_for_frontend(), key)
         };
 
         let updated_library = {
@@ -208,7 +208,7 @@ pub(crate) async fn update_manual_game(
             let cloned_entry = entry.clone();
             save_state(&persisted)?;
             let key = persisted.global_profile.steamgriddb_api_key.clone();
-            (cloned_entry, persisted.clone(), key)
+            (cloned_entry, persisted.redacted_for_frontend(), key)
         };
 
         let updated_library = {
@@ -274,7 +274,7 @@ pub(crate) async fn remove_manual_game(
             persisted.set_favorite(&id, false);
             persisted.local_last_played.remove(&id);
             save_state(&persisted)?;
-            persisted.clone()
+            persisted.redacted_for_frontend()
         };
 
         let updated_library = {
@@ -319,7 +319,7 @@ pub(crate) async fn set_game_hidden(
                 persisted.hidden_game_ids.retain(|id| id != &game_id);
             }
             save_state(&persisted)?;
-            persisted.clone()
+            persisted.redacted_for_frontend()
         };
 
         let updated_library = {
@@ -352,7 +352,7 @@ pub(crate) fn set_game_favorite(
         .map_err(|_| "State lock poisoned".to_string())?;
     guard.set_favorite(&game_id, favorite);
     save_state(&guard)?;
-    Ok(guard.clone())
+    Ok(guard.redacted_for_frontend())
 }
 
 /// Name shown instead of the one found, also used to look for pictures. Empty: back to the one found.
@@ -393,7 +393,10 @@ pub(crate) async fn set_game_title(
             settings.global_profile.steamgriddb_api_key.clone(),
             false,
         );
-        Ok(LibrarySettingsUpdate { library, settings })
+        Ok(LibrarySettingsUpdate {
+            library,
+            settings: settings.redacted_for_frontend(),
+        })
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
@@ -410,7 +413,7 @@ pub(crate) async fn unhide_all_games(app: AppHandle) -> Result<LibrarySettingsUp
                 .map_err(|_| "State lock poisoned".to_string())?;
             persisted.hidden_game_ids.clear();
             save_state(&persisted)?;
-            persisted.clone()
+            persisted.redacted_for_frontend()
         };
 
         let updated_library = {
@@ -451,7 +454,7 @@ pub(crate) async fn add_watched_folder(folder: String, app: AppHandle) -> Result
             save_state(&persisted)?;
             spawn_watched_candidates_scan(&app);
         }
-        Ok(persisted.clone())
+        Ok(persisted.redacted_for_frontend())
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
@@ -472,7 +475,7 @@ pub(crate) async fn remove_watched_folder(folder: String, app: AppHandle) -> Res
             .retain(|f| normalize_windows_path(f) != norm_target);
         save_state(&persisted)?;
         spawn_watched_candidates_scan(&app);
-        Ok(persisted.clone())
+        Ok(persisted.redacted_for_frontend())
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?

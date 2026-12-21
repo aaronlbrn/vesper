@@ -5,16 +5,21 @@ use crate::*;
 #[derive(Serialize)]
 pub(crate) struct MusicState {
     installed: bool,
+    spotify_installed: bool,
     now: Option<media::NowPlaying>,
     volume: Option<u32>,
 }
 
 impl MusicState {
     fn read() -> Self {
+        let spotify_installed = media::is_installed();
+        let now = media::now_playing();
+        let volume = media::app_volume();
         Self {
-            installed: media::is_installed(),
-            now: media::now_playing(),
-            volume: media::app_volume(),
+            installed: spotify_installed || now.is_some(),
+            spotify_installed,
+            now,
+            volume,
         }
     }
 

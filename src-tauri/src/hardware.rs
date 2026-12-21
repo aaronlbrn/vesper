@@ -441,8 +441,8 @@ fn list_audio_outputs() -> Vec<AudioOutputInfo> {
         DEVICE_STATE_ACTIVE, DEVICE_STATE_UNPLUGGED,
     };
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
-        STGM_READ,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_MULTITHREADED, STGM_READ,
     };
 
     let mut outputs = Vec::new();
@@ -457,7 +457,11 @@ fn list_audio_outputs() -> Vec<AudioOutputInfo> {
                 .GetDefaultAudioEndpoint(eRender, eConsole)
                 .ok()
                 .and_then(|d| d.GetId().ok())
-                .and_then(|pw| pw.to_string().ok())
+                .map(|pw| {
+                    let s = pw.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(pw.0 as *const _));
+                    s
+                })
                 .unwrap_or_default();
 
             let mask = DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_UNPLUGGED.0);
@@ -471,6 +475,7 @@ fn list_audio_outputs() -> Vec<AudioOutputInfo> {
                         continue;
                     };
                     let id = raw_id.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(raw_id.0 as *const _));
                     if id.is_empty() {
                         continue;
                     }

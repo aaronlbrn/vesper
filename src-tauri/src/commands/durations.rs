@@ -39,21 +39,33 @@ pub(crate) async fn save_igdb_account(
     app: AppHandle,
 ) -> Result<settings::IgdbAccount, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let trimmed_secret = client_secret.trim();
+        let resolved_secret = if trimmed_secret == settings::SECRET_SET_MARKER {
+            state
+                .persisted
+                .lock()
+                .map_err(|_| "State lock poisoned".to_string())?
+                .igdb
+                .client_secret
+                .clone()
+        } else {
+            trimmed_secret.to_string()
+        };
         let account = settings::IgdbAccount {
             client_id: client_id.trim().to_string(),
-            client_secret: client_secret.trim().to_string(),
+            client_secret: resolved_secret,
         };
         if account.is_complete() {
             durations::check(&account)?;
         }
-        let state = app.state::<AppState>();
         let mut guard = state
             .persisted
             .lock()
             .map_err(|_| "State lock poisoned".to_string())?;
         guard.igdb = account.clone();
         save_state(&guard)?;
-        Ok(account)
+        Ok(account.redacted())
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?

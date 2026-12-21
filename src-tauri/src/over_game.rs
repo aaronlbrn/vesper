@@ -17,6 +17,9 @@ const DESKTOP_BLUR_GRACE: Duration = Duration::from_millis(600);
 static READY: AtomicBool = AtomicBool::new(false);
 /// Menu being shown. Opening another one, or leaving, stops the previous watch.
 static SHOWN: AtomicU64 = AtomicU64::new(0);
+/// Keeps Vesper in the `HWND_TOPMOST` band while the quick menu is open over a game/desktop.
+static PINNED: AtomicBool = AtomicBool::new(false);
+static PIN_GEN: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 struct DesktopOverlay {
@@ -77,6 +80,7 @@ pub fn watch(app: &AppHandle, game: isize) {
             return;
         }
         if !is_behind(&app, game) {
+            unpin_on_top(&app);
             let _ = app.emit_to("tv", "vesper://over-game", false);
             return;
         }
@@ -86,6 +90,38 @@ pub fn watch(app: &AppHandle, game: isize) {
 /// The menu is closed, or Vesper shows its own background again.
 pub fn stop() {
     SHOWN.fetch_add(1, Ordering::SeqCst);
+}
+
+pub fn is_pinned() -> bool {
+    PINNED.load(Ordering::SeqCst)
+}
+
+pub fn pin_gen() -> u64 {
+    PIN_GEN.load(Ordering::SeqCst)
+}
+
+/// Pins Vesper above borderless/topmost games while the quick menu is open.
+pub fn pin_on_top(app: &AppHandle) -> u64 {
+    PINNED.store(true, Ordering::SeqCst);
+    let gen = PIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    if let Some(win) = app.get_webview_window("tv") {
+        let _ = win.set_always_on_top(true);
+    }
+    gen
+}
+
+/// Releases the topmost pin once the quick menu closes or promotes to a normal screen.
+pub fn unpin_on_top(app: &AppHandle) {
+    let was_pinned = PINNED.swap(false, Ordering::SeqCst);
+    PIN_GEN.fetch_add(1, Ordering::SeqCst);
+    if was_pinned {
+        if let Some(win) = app.get_webview_window("tv") {
+            let _ = win.set_always_on_top(false);
+            if let Ok(hwnd) = win.hwnd() {
+                running_game::stop_covering(hwnd.0 as isize);
+            }
+        }
+    }
 }
 
 /// Shows Vesper's quick menu as a transparent borderless overlay on the active desktop monitor,
@@ -131,7 +167,8 @@ pub fn enter_desktop_overlay(app: &AppHandle, prev_fg: isize) {
     }
     let _ = win.set_position(Position::Physical(PhysicalPosition::new(mx, my)));
     let _ = win.set_fullscreen(true);
-    crate::bring_vesper_to_front(app);
+    pin_on_top(app);
+    crate::bring_vesper_to_front_pinned(app);
 }
 
 fn restore_window_rect(win: &tauri::WebviewWindow, saved: &DesktopOverlay) {
@@ -154,8 +191,10 @@ pub fn dismiss_desktop_overlay(app: &AppHandle) -> bool {
     };
     let state = app.state::<crate::AppState>();
     if state.tv_mode_active.load(Ordering::SeqCst) {
+        unpin_on_top(app);
         return false;
     }
+    unpin_on_top(app);
     if let Some(win) = app.get_webview_window("tv") {
         if !saved.was_visible {
             let _ = win.hide();
@@ -171,6 +210,9 @@ pub fn dismiss_desktop_overlay(app: &AppHandle) -> bool {
     }
     let game = crate::commands::game::running_game_window(&state);
     if game != 0 {
+        if let Some(hwnd) = app.get_webview_window("tv").and_then(|w| w.hwnd().ok()) {
+            running_game::put_behind(hwnd.0 as isize, game);
+        }
         crate::foreground::bring_back(game);
     } else if saved.prev_fg != 0 {
         crate::foreground::bring_back(saved.prev_fg);
@@ -181,6 +223,7 @@ pub fn dismiss_desktop_overlay(app: &AppHandle) -> bool {
 /// User picked a full Vesper screen (Home, Profile, Settings…) from the desktop overlay:
 /// leave the fullscreen overlay and show Vesper's normal desktop window.
 pub fn promote_desktop_overlay(app: &AppHandle) {
+    unpin_on_top(app);
     let Some(saved) = DESKTOP_OVERLAY
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -206,7 +249,8 @@ pub fn promote_desktop_overlay(app: &AppHandle) {
 }
 
 /// Discards any pending desktop overlay state (e.g. when entering TV/Stream mode).
-pub fn clear_desktop_overlay() {
+pub fn clear_desktop_overlay(app: &AppHandle) {
+    unpin_on_top(app);
     let _ = DESKTOP_OVERLAY
         .lock()
         .unwrap_or_else(|e| e.into_inner())

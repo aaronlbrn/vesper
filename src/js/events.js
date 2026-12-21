@@ -1,4 +1,5 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
+import { applyAppUpdateStatus } from './app-update.js';
 import { clipSaved, viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
@@ -14,17 +15,20 @@ import {
   saveGameNote,
   toggleSelectedFavorite
 } from './game-hub.js';
-import { clearSearch, setSearchQuery } from './games.js';
+import { clearLibraryFilters, clearSearch, getVisibleItems, setSearchQuery } from './games.js';
 import { handleHomeDetailsClick, openHomeDetails } from './home-details.js';
 import {
   chooseHomeRow,
   confirmFocus,
   cycleLibrarySort,
   goBack,
+  jumpToLetter,
   movePage,
   moveSelection,
   openSearch,
+  openSeeAll,
   renderStage,
+  runBatchAction,
   showScreen
 } from './home.js';
 import { checkIdle, wakeUp } from './idle.js';
@@ -65,9 +69,10 @@ import {
   settingsAction,
   showSettingsCategory
 } from './settings.js';
-import { getSetupStepChoices, renderSetupWizard } from './setup.js';
+import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
+import { tourAction } from './tour.js';
 import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
 import { applyUpdates } from './updates.js';
 import { endBoot, isBooting } from './boot.js';
@@ -97,6 +102,8 @@ export function bindEvents() {
     if (state.year) yearAction(e.clientX < window.innerWidth / 4 ? 'left' : 'confirm');
   };
   document.getElementById('btnOpenSettings').onclick = () => openSettings('global');
+  const quickBtn = document.getElementById('btnQuickMenu');
+  if (quickBtn) quickBtn.onclick = () => toggleQuickMenu();
   document.getElementById('btnProfile').onclick = () => openSettings('profile');
   document.getElementById('btnUpdates').onclick = () => openSettings('updates');
   document.getElementById('btnMusic').onclick = () => openSettings('music');
@@ -175,6 +182,18 @@ export function bindEvents() {
     const card = e.target.closest('.poster');
     if (!card) return;
     const idx = Number(card.getAttribute('data-idx'));
+    const items = getVisibleItems();
+    const item = items[idx];
+    if (item && item.kind === 'see-all') {
+      openSeeAll(item);
+      return;
+    }
+    if (state.batchMode && item && item.kind === 'game') {
+      if (state.batchSelectedIds.has(item.game.id)) state.batchSelectedIds.delete(item.game.id);
+      else state.batchSelectedIds.add(item.game.id);
+      renderStage();
+      return;
+    }
     state.zone = 'cards';
     if (state.selectedIndex === idx) {
       activatePrimaryAction();
@@ -183,6 +202,34 @@ export function bindEvents() {
       renderStage();
     }
   });
+  const libTools = document.getElementById('libraryTools');
+  if (libTools) {
+    libTools.addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-lib-filter]');
+      if (!sel) return;
+      state.libraryFilters[sel.getAttribute('data-lib-filter')] = sel.value;
+      state.selectedIndex = 0;
+      renderStage();
+    });
+    libTools.addEventListener('click', (e) => {
+      if (e.target.closest('[data-lib-unplayed]')) {
+        state.libraryFilters.unplayed = !state.libraryFilters.unplayed;
+        state.selectedIndex = 0;
+        renderStage();
+      } else if (e.target.closest('[data-lib-reset]')) {
+        clearLibraryFilters();
+      } else if (e.target.closest('[data-batch-action]')) {
+        runBatchAction(e.target.closest('[data-batch-action]').getAttribute('data-batch-action'));
+      }
+    });
+  }
+  const azBar = document.getElementById('libraryAzBar');
+  if (azBar) {
+    azBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-az]');
+      if (btn && !btn.disabled) jumpToLetter(btn.getAttribute('data-az'));
+    });
+  }
   const search = document.getElementById('librarySearch');
   search.addEventListener('input', () => setSearchQuery(search.value));
   search.addEventListener('keydown', (e) => {
@@ -265,6 +312,11 @@ export function bindEvents() {
     if (e.key === 'F11') {
       e.preventDefault();
       toggleFullscreenWindow();
+      return;
+    }
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && state.pendingUndo && Date.now() < state.pendingUndo.expires) {
+      e.preventDefault();
+      state.pendingUndo.run();
       return;
     }
 
@@ -357,12 +409,25 @@ export function bindEvents() {
         Promise.resolve(choices[state.setupFocusIndex].apply()).then(() => {
           if (state.setupOpen) renderSetupWizard();
         });
-      } else if ((e.key === 'Escape' || e.key === 'Backspace') && state.setupStep > 0) {
-        e.preventDefault();
-        state.setupStep -= 1;
-        state.setupFocusIndex = 0;
-        renderSetupWizard();
+      } else if (e.key === 'Escape' || e.key === 'Backspace') {
+        if (state.setupStep > 0) {
+          e.preventDefault();
+          state.setupStep -= 1;
+          state.setupFocusIndex = 0;
+          renderSetupWizard();
+        } else if (state.globalProfile.setup_completed) {
+          e.preventDefault();
+          closeSetupWizard();
+        }
       }
+      return;
+    }
+
+    if (state.tour && state.tour.open) {
+      e.preventDefault();
+      if (e.key === 'Escape' || e.key === 'Backspace') tourAction('cancel');
+      else if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') tourAction('confirm');
+      else if (e.key === 'ArrowLeft') tourAction('left');
       return;
     }
 
@@ -457,6 +522,10 @@ export function bindEvents() {
 
     window.__TAURI__.event.listen('vesper://updates', (ev) => {
       if (ev) applyUpdates(ev.payload);
+    });
+
+    window.__TAURI__.event.listen('vesper://app-update', (ev) => {
+      if (ev && ev.payload) applyAppUpdateStatus(ev.payload);
     });
 
     window.__TAURI__.event.listen('vesper://launch', (ev) => {

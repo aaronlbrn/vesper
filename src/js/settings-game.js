@@ -32,9 +32,9 @@ export const HDR_OPTIONS = [
 ];
 
 export const ARTWORK_KINDS = {
-  poster: { list: 'grids', cols: 3, max: 24 },
-  hero: { list: 'heroes', cols: 1, max: 12 },
-  logo: { list: 'logos', cols: 2, max: 16 },
+  poster: { list: 'grids', currentKey: 'current_poster', cols: 3, max: 24 },
+  hero: { list: 'heroes', currentKey: 'current_hero', cols: 1, max: 12 },
+  logo: { list: 'logos', currentKey: 'current_logo', cols: 2, max: 16 },
   avatar: { cols: 4 }
 };
 
@@ -84,22 +84,61 @@ export function getGameSettings(game) {
 
   const images = gp.steamgriddb_api_key
     ? [
-        { label: 'Changer la jaquette', artwork: 'poster' },
-        { label: 'Changer le fond d’écran', artwork: 'hero' },
-        { label: 'Changer le titre dessiné', artwork: 'logo' }
+        {
+          label: 'Changer la jaquette',
+          hint: game.cover_data_url ? 'Image actuelle affichée à droite' : 'Aucune jaquette',
+          poster: game.cover_data_url || '',
+          currentSrc: game.cover_data_url || '',
+          artwork: 'poster'
+        },
+        {
+          label: 'Changer le fond d’écran',
+          hint: game.hero_data_url ? 'Fond actuel affiché à droite' : 'Aucun fond d’écran',
+          wide: game.hero_data_url || '',
+          currentSrc: game.hero_data_url || '',
+          artwork: 'hero'
+        },
+        {
+          label: 'Changer le titre dessiné',
+          hint: game.logo_data_url ? 'Titre actuel affiché à droite' : 'Aucun titre dessiné',
+          wide: game.logo_data_url || '',
+          currentSrc: game.logo_data_url || '',
+          artwork: 'logo'
+        }
       ]
     : [
         {
           label: 'Choisir d’autres images',
           hint: 'Demande une clé SteamGridDB gratuite',
+          poster: game.cover_data_url || '',
           run: () => openSettings('global', 'sgdb')
         }
       ];
-  images.push({
-    label: 'Revenir aux images automatiques',
-    hint: 'Images officielles, mises à jour avec les événements du jeu',
-    run: () => resetArtwork(game)
-  });
+  images.push(
+    {
+      label: 'Importer une jaquette locale',
+      hint: 'PNG, JPG ou WebP depuis ce PC (sans clé SteamGridDB)',
+      poster: game.cover_data_url || '',
+      run: () => pickLocalArtwork(game, 'poster')
+    },
+    {
+      label: 'Importer un fond d’écran local',
+      hint: 'PNG, JPG ou WebP depuis ce PC',
+      wide: game.hero_data_url || '',
+      run: () => pickLocalArtwork(game, 'hero')
+    },
+    {
+      label: 'Importer un logo local',
+      hint: 'PNG ou WebP transparent recommandé',
+      wide: game.logo_data_url || '',
+      run: () => pickLocalArtwork(game, 'logo')
+    },
+    {
+      label: 'Revenir aux images automatiques',
+      hint: 'Images officielles, mises à jour avec les événements du jeu',
+      run: () => resetArtwork(game)
+    }
+  );
 
   const library = [
     {
@@ -182,7 +221,7 @@ export function getGameSettings(game) {
   }
 
   return [
-    ...(gp.desktop_only
+    ...(gp.desktop_only || gp.handheld_mode
       ? []
       : [
           {
@@ -199,6 +238,21 @@ export function getGameSettings(game) {
       ? [{ label: 'Succès', rows: [{ label: 'Voir les succès', progress, run: () => openAchievements(progress) }] }]
       : [])
   ];
+}
+
+async function pickLocalArtwork(game, kind) {
+  try {
+    const ev = await invokeBackend('pick_local_artwork', { gameId: game.id, kind });
+    if (ev) {
+      if (ev.cover_data_url) game.cover_data_url = ev.cover_data_url;
+      if (ev.hero_data_url) game.hero_data_url = ev.hero_data_url;
+      if (ev.logo_data_url) game.logo_data_url = ev.logo_data_url;
+      showToast(`Image locale appliquée à ${game.title}.`);
+      if (state.settings.mode) renderSettings();
+    }
+  } catch (err) {
+    showToast(String(err), true);
+  }
 }
 
 async function resetArtwork(game) {

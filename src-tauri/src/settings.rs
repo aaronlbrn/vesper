@@ -26,7 +26,7 @@ pub struct StreamProfile {
     /// Audio device id, "tv_auto" or "keep"
     #[serde(default = "default_stream_audio")]
     pub audio_device_id: String,
-    /// Turn off physical desk screens (e.g. LG, M27Q) while streaming.
+    /// Turn off physical desk screens while streaming.
     #[serde(default = "default_true")]
     pub turn_off_desk_screens: bool,
     /// Never include the virtual stream display in the Desktop snapshot.
@@ -100,6 +100,12 @@ pub struct GlobalTvProfile {
     /// Use Vesper purely as a desktop launcher, hiding TV-switching UI and prompts
     #[serde(default)]
     pub desktop_only: bool,
+    /// Handheld PC console mode (ROG Ally, Legion Go, MSI Claw): 7-8" touch-friendly UI, PC battery & brightness
+    #[serde(default)]
+    pub handheld_mode: bool,
+    /// True once the interactive post-setup home tour has been completed or skipped
+    #[serde(default)]
+    pub tour_completed: bool,
     /// Wake Vesper & switch to TV when pressing Xbox Guide / PS button in the background
     #[serde(default = "default_true")]
     pub guide_wake_enabled: bool,
@@ -132,6 +138,12 @@ pub struct GlobalTvProfile {
     /// Dedicated Sunshine / Moonlight streaming profile (virtual display)
     #[serde(default)]
     pub stream_profile: StreamProfile,
+    /// Publish live "Console Vesper" status to local Discord client via IPC
+    #[serde(default = "default_true")]
+    pub discord_rpc_enabled: bool,
+    /// Optional custom Discord Application ID (falls back to built-in Vesper ID)
+    #[serde(default)]
+    pub discord_client_id: Option<String>,
     /// Format of this profile, see `migrate_profile`
     #[serde(default)]
     pub profile_version: u32,
@@ -162,16 +174,18 @@ impl Default for GlobalTvProfile {
             target_display: "primary".to_string(),
             target_display_name: None,
             multi_monitor_mode: "tv_only".to_string(),
-            resolution: "3840x2160".to_string(),
-            refresh_hz: 120,
-            hdr_mode: "on".to_string(),
-            dpi_scale: 150,
+            resolution: "native".to_string(),
+            refresh_hz: 0,
+            hdr_mode: "keep".to_string(),
+            dpi_scale: 0,
             audio_device_id: crate::audio::TV_AUTO.to_string(),
             after_game_close: "vesper_tv".to_string(),
             custom_playnite_path: None,
             steamgriddb_api_key: None,
             setup_completed: false,
             desktop_only: false,
+            handheld_mode: false,
+            tour_completed: false,
             guide_wake_enabled: true,
             global_hotkeys_enabled: true,
             start_with_windows: false,
@@ -183,6 +197,8 @@ impl Default for GlobalTvProfile {
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),
             stream_profile: StreamProfile::default(),
+            discord_rpc_enabled: true,
+            discord_client_id: None,
             profile_version: PROFILE_VERSION,
         }
     }
@@ -274,9 +290,68 @@ pub struct RetroAccount {
     pub api_key: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct XboxAccount {
+    pub api_key: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EpicAccount {
+    pub account_id: String,
+}
+
+/// Marker sent to the WebView so it knows a secret is stored without ever seeing the plaintext value.
+pub const SECRET_SET_MARKER: &str = "__VESPER_SECRET_SET__";
+
+fn redact_secret(value: &str) -> String {
+    if value.trim().is_empty() {
+        String::new()
+    } else {
+        SECRET_SET_MARKER.to_string()
+    }
+}
+
+fn sanitize_hex_color(color: &str) -> String {
+    let c = color.trim();
+    if c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        c.to_string()
+    } else if c.is_empty() {
+        String::new()
+    } else {
+        "#7db4ff".to_string()
+    }
+}
+
 impl RetroAccount {
     pub fn is_complete(&self) -> bool {
         !self.user.is_empty() && !self.api_key.is_empty()
+    }
+
+    pub fn redacted(&self) -> Self {
+        Self {
+            user: self.user.clone(),
+            api_key: redact_secret(&self.api_key),
+        }
+    }
+}
+
+impl XboxAccount {
+    pub fn is_complete(&self) -> bool {
+        !self.api_key.trim().is_empty()
+    }
+
+    pub fn redacted(&self) -> Self {
+        Self {
+            api_key: redact_secret(&self.api_key),
+        }
+    }
+}
+
+impl EpicAccount {
+    pub fn is_complete(&self) -> bool {
+        !self.account_id.trim().is_empty()
     }
 }
 
@@ -291,6 +366,13 @@ pub struct IgdbAccount {
 impl IgdbAccount {
     pub fn is_complete(&self) -> bool {
         !self.client_id.is_empty() && !self.client_secret.is_empty()
+    }
+
+    pub fn redacted(&self) -> Self {
+        Self {
+            client_id: self.client_id.clone(),
+            client_secret: redact_secret(&self.client_secret),
+        }
     }
 }
 
@@ -355,8 +437,15 @@ pub struct PersistedState {
     /// Game id -> name given by the user
     #[serde(default)]
     pub custom_titles: HashMap<String, String>,
+    /// Media app id -> custom URL (e.g. Jellyfin local server)
+    #[serde(default)]
+    pub media_app_urls: HashMap<String, String>,
     #[serde(default)]
     pub retro_account: RetroAccount,
+    #[serde(default)]
+    pub xbox_account: XboxAccount,
+    #[serde(default)]
+    pub epic_account: EpicAccount,
     #[serde(default)]
     pub igdb: IgdbAccount,
     #[serde(default)]
@@ -379,6 +468,7 @@ impl PersistedState {
             .steamgriddb_api_key
             .iter_mut()
             .chain(std::iter::once(&mut self.retro_account.api_key))
+            .chain(std::iter::once(&mut self.xbox_account.api_key))
             .chain(std::iter::once(&mut self.igdb.client_secret))
             .filter(|key| !key.is_empty())
     }
@@ -398,6 +488,21 @@ impl PersistedState {
         self.global_profile.steamgriddb_api_key.take_if(|key| key.is_empty());
     }
 
+    /// Returns a copy safe to send over IPC to the WebView: API secrets are replaced by `SECRET_SET_MARKER`.
+    pub fn redacted_for_frontend(&self) -> Self {
+        let mut out = self.clone();
+        out.global_profile.steamgriddb_api_key = out
+            .global_profile
+            .steamgriddb_api_key
+            .as_deref()
+            .filter(|k| !k.trim().is_empty())
+            .map(|_| SECRET_SET_MARKER.to_string());
+        out.retro_account = out.retro_account.redacted();
+        out.xbox_account = out.xbox_account.redacted();
+        out.igdb = out.igdb.redacted();
+        out
+    }
+
     pub fn active_player(&self) -> &str {
         if self.active_player.is_empty() { OWNER } else { &self.active_player }
     }
@@ -408,18 +513,19 @@ impl PersistedState {
         if player.id.trim().is_empty() || name.is_empty() {
             return Err("Il faut un nom.".to_string());
         }
+        let color = sanitize_hex_color(&player.color);
         let full = self.players.len() >= MAX_PLAYERS;
         match self.players.iter_mut().find(|p| p.id == player.id) {
             Some(known) => {
                 known.name = name;
-                known.color = player.color;
+                known.color = color;
                 known.avatar = player.avatar;
                 known.theme = player.theme;
             }
             None if full => {
                 return Err(format!("Vesper garde {MAX_PLAYERS} joueurs au plus."));
             }
-            None => self.players.push(Player { name, favorite_game_ids: Vec::new(), collections: Vec::new(), ..player }),
+            None => self.players.push(Player { name, color, favorite_game_ids: Vec::new(), collections: Vec::new(), ..player }),
         }
         Ok(())
     }
@@ -581,8 +687,12 @@ fn to_json(state: &PersistedState) -> Result<String, String> {
     for key in state.keys_mut() {
         match secrets::seal(key) {
             Ok(sealed) => *key = sealed,
-            // A readable key is better than a lost one
-            Err(e) => logs::error(format!("Clé enregistrée sans chiffrement : {e}")),
+            Err(e) => {
+                logs::error(format!("Chiffrement DPAPI impossible : {e}"));
+                return Err(format!(
+                    "Windows n’a pas pu chiffrer vos clés en toute sécurité : {e}"
+                ));
+            }
         }
     }
     serde_json::to_string_pretty(&state)
@@ -650,9 +760,34 @@ mod tests {
     fn default_global_profile_has_valid_button_and_hdr_values() {
         let p = GlobalTvProfile::default();
         assert_eq!(p.button_style, "auto");
-        assert_eq!(p.hdr_mode, "on");
-        assert_eq!(p.refresh_hz, 120);
+        assert_eq!(p.hdr_mode, "keep");
+        assert_eq!(p.resolution, "native");
+        assert_eq!(p.refresh_hz, 0);
         assert_eq!(p.desktop_launch_mode, "ask");
+        assert!(!p.handheld_mode);
+        assert!(!p.tour_completed);
+    }
+
+    #[test]
+    fn redacts_secrets_for_frontend_and_validates_player_color() {
+        let mut s = PersistedState::default();
+        s.global_profile.steamgriddb_api_key = Some("real-sgdb".into());
+        s.retro_account = RetroAccount { user: "alice".into(), api_key: "real-retro".into() };
+        s.igdb = IgdbAccount { client_id: "cid".into(), client_secret: "real-igdb".into() };
+        let red = s.redacted_for_frontend();
+        assert_eq!(red.global_profile.steamgriddb_api_key.as_deref(), Some(SECRET_SET_MARKER));
+        assert_eq!(red.retro_account.user, "alice");
+        assert_eq!(red.retro_account.api_key, SECRET_SET_MARKER);
+        assert_eq!(red.igdb.client_id, "cid");
+        assert_eq!(red.igdb.client_secret, SECRET_SET_MARKER);
+
+        s.save_player(Player {
+            id: OWNER.into(),
+            name: "Alice".into(),
+            color: "red; background-image: url(evil)".into(),
+            ..Default::default()
+        }).unwrap();
+        assert_eq!(s.players[0].color, "#7db4ff");
     }
 
     #[test]
@@ -669,10 +804,10 @@ mod tests {
         assert!(!migrate_profile(&mut p, |_| None), "TV unplugged: untouched");
         assert_eq!(p.target_display, r"\\.\DISPLAY3");
 
-        let tv = || Some((r"\\?\DISPLAY#HEC0030#x".to_string(), "HISENSE".to_string()));
+        let tv = || Some((r"\\?\DISPLAY#TV0001#x".to_string(), "LIVINGROOM_TV".to_string()));
         assert!(migrate_profile(&mut p, |_| tv()));
-        assert_eq!(p.target_display, r"\\?\DISPLAY#HEC0030#x");
-        assert_eq!(p.target_display_name.as_deref(), Some("HISENSE"));
+        assert_eq!(p.target_display, r"\\?\DISPLAY#TV0001#x");
+        assert_eq!(p.target_display_name.as_deref(), Some("LIVINGROOM_TV"));
         assert_eq!(p.multi_monitor_mode, "tv_only");
         assert_eq!(p.audio_device_id, "tv_auto");
 

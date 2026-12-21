@@ -12,7 +12,7 @@ fn change(
         .map_err(|_| "State lock poisoned".to_string())?;
     run(&mut guard)?;
     save_state(&guard)?;
-    Ok(guard.clone())
+    Ok(guard.redacted_for_frontend())
 }
 
 #[tauri::command]

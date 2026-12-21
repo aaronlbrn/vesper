@@ -4,7 +4,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 72; /* au-dessus des fenêtres, sous l'écran d'attente */
+  z-index: 78; /* au-dessus de who-screen (72) et des fenêtres, sous l'écran d'attente */
   width: 100%;
   max-height: 24rem;
   padding: 1.15rem 3.25rem 1.05rem;

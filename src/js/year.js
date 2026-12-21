@@ -1,7 +1,7 @@
 /* Bilan de l'année : quelques pages plein écran, fabriquées avec ce qui est déjà sur le PC */
 import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
-import { escapeHtml, formatPlayed, plural } from './format.js';
+import { escapeHtml, formatPlayed, plural, safeColor } from './format.js';
 import { avatarHtml } from './header.js';
 import { allSessions } from './play-time.js';
 import { OWNER, state } from './state.js';
@@ -85,13 +85,14 @@ function pagesOf(r) {
   }
   const best = r.top[0];
   const month = Math.max(...r.months);
+  const hasPlayniteData = Boolean(state.play && Array.isArray(state.play.playnite) && state.play.playnite.length);
   const pages = [
     {
       image: picture(best),
       html: `<h2>${escapeHtml(state.profile.name)}, voici votre année ${r.year}.</h2>
         <p class="year-huge">${formatPlayed(r.total)}</p>
         <p>de jeu, dans ${games(r.top.length)}, sur ${plural(r.daysPlayed, 'jour')}.</p>
-        <p class="year-note">D’après les parties notées par Vesper et Playnite depuis le ${dayOf(r.since)}.</p>`
+        <p class="year-note">D’après les parties notées par ${hasPlayniteData ? 'Vesper et Playnite' : 'Vesper'} depuis le ${dayOf(r.since)}.</p>`
     },
     {
       image: picture(best),
@@ -150,7 +151,7 @@ function pagesOf(r) {
   pages.push({
     image: picture(best),
     html: `<div class="year-card">
-      <header><span class="settings-avatar" style="background:${state.profile.color}">${avatarHtml()}</span><div><b>${escapeHtml(state.profile.name)}</b><span>Bilan ${r.year}</span></div></header>
+      <header><span class="settings-avatar" style="background:${safeColor(state.profile.color)}">${avatarHtml()}</span><div><b>${escapeHtml(state.profile.name)}</b><span>Bilan ${r.year}</span></div></header>
       <dl>
         <div><dt>Temps de jeu</dt><dd>${formatPlayed(r.total)}</dd></div>
         <div><dt>Jeux</dt><dd>${r.top.length}</dd></div>
@@ -183,11 +184,19 @@ function renderYear() {
   el.innerHTML = `
     ${page.image ? `<img class="year-back" src="${escapeHtml(page.image)}" alt="" />` : ''}
     <div class="year-bars">${pages.map((_, i) => `<i class="${i <= index ? 'done' : ''}"></i>`).join('')}</div>
+    <button type="button" class="year-close-btn" id="btnYearClose" aria-label="Fermer le bilan">×</button>
     <div class="year-page">${page.html}</div>
     <footer>${padHintsHtml([
       ['confirm', index === pages.length - 1 ? 'Terminer' : 'Continuer'],
       ['cancel', 'Fermer']
     ])}</footer>`;
+  const closeBtn = document.getElementById('btnYearClose');
+  if (closeBtn) {
+    closeBtn.onclick = (e) => {
+      e.stopPropagation();
+      closeYear();
+    };
+  }
   refreshGlyphs();
 }
 

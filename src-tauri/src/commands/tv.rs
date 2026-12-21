@@ -164,13 +164,20 @@ pub(crate) fn save_global_profile(
     if change.sound {
         mixer::clear_manual_choice();
     }
+    // Never overwrite or receive real API secrets through generic profile saves
+    let existing_sgdb_key = guard.global_profile.steamgriddb_api_key.clone();
     guard.global_profile = profile;
+    guard.global_profile.steamgriddb_api_key = existing_sgdb_key;
     save_state(&guard)?;
     haptics::set_enabled(guard.global_profile.menu_vibrations);
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
+    discord_rpc::configure(
+        guard.global_profile.discord_rpc_enabled,
+        guard.global_profile.discord_client_id.as_deref(),
+    );
     configure_clips(&app);
     schedule_tv_change(&app, change);
-    Ok(guard.clone())
+    Ok(guard.redacted_for_frontend())
 }
 
 #[tauri::command]
@@ -189,7 +196,7 @@ pub(crate) fn save_game_tv_override(
         guard.game_overrides.insert(game_id, override_cfg);
     }
     save_state(&guard)?;
-    Ok(guard.clone())
+    Ok(guard.redacted_for_frontend())
 }
 
 #[tauri::command]

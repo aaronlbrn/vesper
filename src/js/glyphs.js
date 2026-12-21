@@ -49,6 +49,20 @@
       </svg>`;
     }
 
+    if (btn === 'lt') {
+      return `<svg width="34" height="24" viewBox="0 0 36 24" fill="none" aria-hidden="true">
+        <path d="M6.2 4.5H27.4C29.8 4.5 31.4 6.2 31.4 8.6V14.8C31.4 18.1 28.8 20 25.2 20H11.2C7.4 20 4.6 17.6 4.6 13.8V6.1C4.6 5.2 5.3 4.5 6.2 4.5Z" stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
+        <text x="18" y="15.2" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">LT</text>
+      </svg>`;
+    }
+
+    if (btn === 'rt') {
+      return `<svg width="34" height="24" viewBox="0 0 36 24" fill="none" aria-hidden="true">
+        <path d="M8.6 4.5H29.8C30.7 4.5 31.4 5.2 31.4 6.1V13.8C31.4 17.6 28.6 20 24.8 20H10.8C7.2 20 4.6 18.1 4.6 14.8V8.6C4.6 6.2 6.2 4.5 8.6 4.5Z" stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
+        <text x="18" y="15.2" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">RT</text>
+      </svg>`;
+    }
+
     if (btn === 'dpad') {
       return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="9.6" stroke="${baseFg}" stroke-width="1.8"/>

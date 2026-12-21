@@ -429,6 +429,9 @@ pub struct SgdbChoicesPayload {
     pub grids: Vec<SgdbArtworkChoice>,
     pub heroes: Vec<SgdbArtworkChoice>,
     pub logos: Vec<SgdbArtworkChoice>,
+    pub current_poster: Option<String>,
+    pub current_hero: Option<String>,
+    pub current_logo: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -626,9 +629,13 @@ pub fn load_epic_catalog_cache() -> HashMap<String, EpicCatalogEntry> {
     if !map.is_empty() {
         return map;
     }
-    let mut candidates = vec![PathBuf::from(
-        r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Catalog\catcache.bin",
-    )];
+    let program_data = env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string());
+    let mut candidates = vec![PathBuf::from(program_data)
+        .join("Epic")
+        .join("EpicGamesLauncher")
+        .join("Data")
+        .join("Catalog")
+        .join("catcache.bin")];
     if let Ok(local) = env::var("LOCALAPPDATA") {
         candidates.push(
             PathBuf::from(local)
@@ -678,6 +685,17 @@ pub fn load_epic_catalog_cache() -> HashMap<String, EpicCatalogEntry> {
     map
 }
 
+fn sanitize_https_image_url(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.starts_with("https://") {
+        Some(trimmed.to_string())
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        Some(format!("https://{rest}"))
+    } else {
+        None
+    }
+}
+
 fn pick_best_epic_wide_image(images: &[RawEpicKeyImage]) -> Option<String> {
     const PRIORITY: &[&str] = &[
         "DieselGameBoxWide",
@@ -689,19 +707,18 @@ fn pick_best_epic_wide_image(images: &[RawEpicKeyImage]) -> Option<String> {
         "Thumbnail",
     ];
     for wanted in PRIORITY {
-        if let Some(found) = images
+        if let Some(url) = images
             .iter()
-            .find(|img| img.img_type.eq_ignore_ascii_case(wanted) && img.url.starts_with("http"))
+            .filter(|img| img.img_type.eq_ignore_ascii_case(wanted))
+            .find_map(|img| sanitize_https_image_url(&img.url))
         {
-            return Some(found.url.clone());
+            return Some(url);
         }
     }
     images
         .iter()
-        .find(|img| {
-            img.url.starts_with("http") && !img.img_type.to_ascii_lowercase().contains("tall")
-        })
-        .map(|img| img.url.clone())
+        .filter(|img| !img.img_type.to_ascii_lowercase().contains("tall"))
+        .find_map(|img| sanitize_https_image_url(&img.url))
 }
 
 /* ---------- Shared HTTP 429 rate limiting ---------- */
@@ -933,11 +950,51 @@ pub fn list_sgdb_artworks_for_game(
         _ => Vec::new(),
     };
 
+    let record = global_store().get_record(&game.id);
+    let current_poster = record.versions.get(ArtKind::Poster.name()).cloned();
+    let current_hero = record.versions.get(ArtKind::Hero.name()).cloned();
+    let current_logo = record.versions.get(ArtKind::Logo.name()).cloned();
+
     Ok(SgdbChoicesPayload {
         grids,
         heroes,
         logos,
+        current_poster,
+        current_hero,
+        current_logo,
     })
+}
+
+fn build_strict_download_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(9)))
+        .build()
+        .new_agent()
+}
+
+/// Restricts user-chosen artwork downloads strictly to official SteamGridDB HTTPS CDN hosts,
+/// preventing SSRF, credential injection, custom ports, and redirect abuse.
+pub fn is_allowed_sgdb_image_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains(':')
+        || authority.chars().any(|c| c.is_ascii_control() || c.is_whitespace())
+    {
+        return false;
+    }
+    let host = authority.to_ascii_lowercase();
+    host == "cdn2.steamgriddb.com"
+        || host == "cdn.steamgriddb.com"
+        || (host.ends_with(".steamgriddb.com")
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
 }
 
 /// Downloads and saves the picture chosen by the user, which is then never replaced automatically.
@@ -946,14 +1003,14 @@ pub fn apply_chosen_artwork(
     kind: ArtKind,
     url: &str,
 ) -> Result<CoverReadyEvent, String> {
-    if !url.starts_with("https://") {
-        return Err("URL d'image non valide.".to_string());
+    if !is_allowed_sgdb_image_url(url) {
+        return Err("URL d’image non autorisée (seul SteamGridDB HTTPS est accepté).".to_string());
     }
     let store = global_store();
     fs::create_dir_all(&store.cache_dir)
         .map_err(|e| format!("Impossible de créer le cache : {e}"))?;
 
-    let agent = build_download_agent();
+    let agent = build_strict_download_agent();
     let limiter = global_rate_limiter();
     let image = match fetch_image_bytes(&agent, &limiter, url) {
         HttpFetch::Ok(img) => img,
@@ -977,6 +1034,56 @@ pub fn apply_chosen_artwork(
         record
             .versions
             .insert(kind.name().to_string(), url.to_string());
+        if !record.is_pinned(kind) {
+            record.pinned.push(kind.name().to_string());
+        }
+    });
+
+    let mut event = CoverReadyEvent {
+        game_id: game_id.to_string(),
+        ..Default::default()
+    };
+    event.set(kind, data_url);
+    Ok(event)
+}
+
+/// Saves a local image file chosen by the user for any game (Steam, Epic, Xbox, GOG, manual…)
+/// and pins it so automatic artwork refreshes never overwrite it.
+pub fn apply_local_artwork(
+    game_id: &str,
+    kind: ArtKind,
+    file_path: &Path,
+) -> Result<CoverReadyEvent, String> {
+    let ext = file_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .ok_or_else(|| "Format d’image non pris en charge.".to_string())?;
+    let normalized_ext: &'static str = match ext.as_str() {
+        "png" => "png",
+        "jpg" | "jpeg" => "jpg",
+        "webp" => "webp",
+        "bmp" => "bmp",
+        _ => return Err("Format d’image non pris en charge (PNG, JPG, WebP ou BMP).".to_string()),
+    };
+    let meta = fs::metadata(file_path).map_err(|_| "Fichier image introuvable.".to_string())?;
+    if meta.len() == 0 || meta.len() > 20 * 1024 * 1024 {
+        return Err("L’image doit faire moins de 20 Mo.".to_string());
+    }
+    let bytes = fs::read(file_path).map_err(|e| format!("Lecture de l’image impossible : {e}"))?;
+
+    let store = global_store();
+    fs::create_dir_all(&store.cache_dir)
+        .map_err(|e| format!("Impossible de créer le cache : {e}"))?;
+
+    let data_url = save_downloaded_image(&store, &kind.stem(game_id), normalized_ext, &bytes)
+        .and_then(|(saved, _)| artwork_url_for_file(&saved))
+        .ok_or_else(|| "Impossible d’enregistrer l’image locale.".to_string())?;
+
+    store.update_record(game_id, true, false, |record| {
+        record
+            .versions
+            .insert(kind.name().to_string(), format!("local:{normalized_ext}"));
         if !record.is_pinned(kind) {
             record.pinned.push(kind.name().to_string());
         }
@@ -2666,6 +2773,21 @@ mod tests {
             after_elapsed < before_elapsed,
             "after ({after_elapsed:?}) must be faster than before ({before_elapsed:?})"
         );
+    }
+
+    #[test]
+    fn sgdb_artwork_url_allowlist_blocks_ssrf_and_non_sgdb_hosts() {
+        assert!(is_allowed_sgdb_image_url(
+            "https://cdn2.steamgriddb.com/grid/abc123.png"
+        ));
+        assert!(is_allowed_sgdb_image_url(
+            "https://cdn.steamgriddb.com/hero/abc123.jpg"
+        ));
+        assert!(!is_allowed_sgdb_image_url("http://cdn2.steamgriddb.com/grid/a.png"));
+        assert!(!is_allowed_sgdb_image_url("https://127.0.0.1/secret.png"));
+        assert!(!is_allowed_sgdb_image_url("https://cdn2.steamgriddb.com@evil.com/a.png"));
+        assert!(!is_allowed_sgdb_image_url("https://cdn2.steamgriddb.com:8443/a.png"));
+        assert!(!is_allowed_sgdb_image_url("https://evilsteamgriddb.com/a.png"));
     }
 
     /// Fills the cache of the folder given by APPDATA: run it with a temporary one.

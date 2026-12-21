@@ -35,21 +35,25 @@ export const state = {
     target_display: 'primary',
     target_display_name: null,
     multi_monitor_mode: 'tv_only',
-    resolution: '3840x2160',
-    refresh_hz: 120,
-    hdr_mode: 'on',
-    dpi_scale: 150,
+    resolution: 'native',
+    refresh_hz: 0,
+    hdr_mode: 'keep',
+    dpi_scale: 0,
     audio_device_id: 'tv_auto',
     after_game_close: 'vesper_tv',
     custom_playnite_path: null,
     steamgriddb_api_key: null,
     setup_completed: false,
     desktop_only: false,
+    handheld_mode: false,
+    tour_completed: false,
     guide_wake_enabled: true,
     global_hotkeys_enabled: true,
     start_with_windows: false,
     desktop_launch_mode: 'ask',
     overlay_notifications: true,
+    discord_rpc_enabled: true,
+    discord_client_id: null,
     stream_profile: {
       target_display: '',
       target_display_name: null,
@@ -111,6 +115,15 @@ export const state = {
   },
   detectedPadBrand: null, // 'xbox' | 'playstation' | null
   padBattery: null, // { percent, charging }, inconnue sur beaucoup de manettes
+  bluetooth: { loaded: false, available: true, loading: false, scanning: false, busyAddress: null, devices: [], nearby: [] },
+  systemBattery: null, // { present, percent, charging, plugged_in, power_saver, remaining_minutes }
+  brightness: { supported: false, percent: 100 },
+  libraryFilters: { status: '', collection: '', genre: '', duration: '', unplayed: false },
+  batchMode: false,
+  batchSelectedIds: new Set(),
+  pendingUndo: null,
+  appUpdate: { current_version: '0.1.0', state: 'idle', version: null, notes: null, progress: null, message: null },
+  tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
@@ -122,6 +135,8 @@ export const state = {
   profile: loadProfile(),
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
+  xboxAccount: { api_key: '' },
+  epicAccount: { account_id: '' },
   igdb: { client_id: '', client_secret: '' },
   durations: {}, // jeu -> { main, extra, full } en secondes (durations.rs)
   collections: [], // { id, name, game_ids }
@@ -137,7 +152,8 @@ export const state = {
   },
   music: {
     installed: false,
-    now: null, // morceau en cours, null quand Spotify est fermé
+    spotify_installed: false,
+    now: null, // morceau en cours (tous lecteurs hors navigateurs)
     syncedAt: 0,
     volume: null,
     account: null, // { client_id, connected, name, error }

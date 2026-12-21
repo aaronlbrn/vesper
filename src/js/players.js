@@ -133,11 +133,16 @@ function renderWho() {
   refreshGlyphs();
 }
 
+function applyWhoFocus() {
+  const cards = document.querySelectorAll('#whoScreen [data-who]');
+  cards.forEach((card, i) => card.classList.toggle('focused-row', i === state.who.index));
+}
+
 export async function whoAction(action, index = state.who.index) {
   const list = choices();
   if (action === 'left' || action === 'right') {
     state.who.index = Math.max(0, Math.min(list.length - 1, index + (action === 'right' ? 1 : -1)));
-    renderWho();
+    applyWhoFocus();
   } else if (action === 'cancel') closeWho();
   else if (action === 'confirm') {
     const chosen = list[index];

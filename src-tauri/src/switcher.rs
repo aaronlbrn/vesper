@@ -968,7 +968,7 @@ mod tests {
     #[test]
     fn a_desk_screen_turned_off_during_a_game_is_put_back_later() {
         use crate::displays::test_screens::{layout_of, monitor};
-        let (lg, m27) = (r"\\?\DISPLAY#GSM1#a&UID260#{x}", r"\\?\DISPLAY#GBT1#a&UID264#{x}");
+        let (desk1, desk2) = (r"\\?\DISPLAY#MON1#a&UID260#{x}", r"\\?\DISPLAY#MON2#a&UID264#{x}");
         let snap = |on: &[&str]| DesktopSnapshot {
             active: true,
             captured_at_unix: on.len() as u64,
@@ -977,13 +977,13 @@ mod tests {
             monitors: Vec::new(),
             audio: Default::default(),
         };
-        let (full, small) = (snap(&[lg, m27]), snap(&[m27]));
-        let without_lg = [monitor(m27, (0, 1, 1))];
-        let all = [monitor(lg, (0, 1, 0)), monitor(m27, (0, 1, 1))];
+        let (full, small) = (snap(&[desk1, desk2]), snap(&[desk2]));
+        let without_desk1 = [monitor(desk2, (0, 1, 1))];
+        let all = [monitor(desk1, (0, 1, 0)), monitor(desk2, (0, 1, 1))];
         let left = |known, done, now: &[Monitor]| incomplete_desk(known, done, now).map(|s| s.captured_at_unix);
         assert_eq!(left(None, &full, &all), None);
-        assert_eq!(left(None, &full, &without_lg), Some(2));
-        assert_eq!(left(Some(&full), &small, &without_lg), Some(2), "played again with the screen off");
+        assert_eq!(left(None, &full, &without_desk1), Some(2));
+        assert_eq!(left(Some(&full), &small, &without_desk1), Some(2), "played again with the screen off");
         assert_eq!(left(Some(&full), &full, &all), None);
     }
 

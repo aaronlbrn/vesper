@@ -1,6 +1,6 @@
-/* Goûts de ce PC, gardés par la page : ambiance, démarrage, écran de veille, sons, fond */
+/* Goûts de ce PC, gardés par la page : ambiance, démarrage, écran de veille, sons, fond, densité */
 const KEY = 'vesper.prefs';
-const DEFAULTS = { ambience: true, boot: true, saver: 'images', sounds: 'auto', backdrop: 'game' };
+const DEFAULTS = { ambience: true, boot: true, saver: 'images', sounds: 'auto', backdrop: 'game', density: 'standard' };
 
 export const prefs = { ...DEFAULTS };
 try {

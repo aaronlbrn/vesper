@@ -58,14 +58,45 @@ const NOT_GAMES: &[&str] = &[
 ];
 
 fn may_be_a_game(path: &str) -> bool {
-    !crate::launch::accepts_pointer(path) && !NOT_GAMES.contains(&crate::launch::stem(path).as_str())
+    !crate::launch::accepts_pointer(path)
+        && !crate::launch::is_shell(path)
+        && !NOT_GAMES.contains(&crate::launch::stem(path).as_str())
 }
 
 /// Does a game, even one started without Vesper, fill the screen in front? Launchers, browsers, video
 /// players and the Windows desktop are not games.
 pub fn is_game_in_front() -> bool {
-    native::front_fills_screen()
-        && native::process_path(front_pid()).is_none_or(|path| may_be_a_game(&path))
+    let pid = native::front_pid();
+    pid != 0
+        && pid != std::process::id()
+        && native::front_fills_screen()
+        && native::process_path(pid).is_none_or(|path| may_be_a_game(&path))
+}
+
+/// Foreground fullscreen game (even started outside Vesper): `(hwnd, exe_path, fallback_title)`.
+pub fn foreground_game() -> Option<(isize, String, String)> {
+    let pid = native::front_pid();
+    if pid == 0 || pid == std::process::id() || !native::front_fills_screen() {
+        return None;
+    }
+    let path = native::process_path(pid)?;
+    if !may_be_a_game(&path) {
+        return None;
+    }
+    let hwnd = native::front_window();
+    if hwnd == 0 {
+        return None;
+    }
+    let title = native::window_title(hwnd)
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| {
+            std::path::Path::new(&path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Jeu".to_string())
+        });
+    Some((hwnd, path, title))
 }
 
 /// Splash screens and tool windows are smaller than the game itself.
@@ -124,8 +155,8 @@ mod native {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
-        GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-        IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowPos,
+        GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowPos,
         ShowWindowAsync, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST,
         HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         SW_RESTORE, SetWindowLongW, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_EX_NOACTIVATE,
@@ -330,6 +361,19 @@ mod native {
         unsafe { GetForegroundWindow() }.0 as isize
     }
 
+    pub fn window_title(handle: isize) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 256];
+        let len = unsafe { GetWindowTextW(HWND(handle as *mut _), &mut buf) };
+        if len <= 0 {
+            return None;
+        }
+        let text = String::from_utf16_lossy(&buf[..len as usize]).trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
     /// Process of the window in front, 0 when there is none.
     pub fn front_pid() -> u32 {
         let mut pid = 0u32;
@@ -503,6 +547,9 @@ mod native {
     }
     pub fn front_window() -> isize {
         0
+    }
+    pub fn window_title(_handle: isize) -> Option<String> {
+        None
     }
     pub fn process_path(_pid: u32) -> Option<String> {
         None

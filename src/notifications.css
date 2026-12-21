@@ -4,7 +4,7 @@
   position: fixed;
   top: 4.8rem;
   right: 2.2rem;
-  z-index: 95;
+  z-index: 96;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -203,4 +203,24 @@ html.is-overlay body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+.ps-notif.has-action {
+  pointer-events: auto;
+}
+
+.ps-notif-action {
+  flex: none;
+  margin-left: auto;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #0b0d11;
+  background: var(--accent, #7db4ff);
+  cursor: pointer;
+}
+
+.ps-notif-action:hover {
+  filter: brightness(1.08);
 }

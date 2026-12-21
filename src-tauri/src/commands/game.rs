@@ -8,26 +8,70 @@ pub(crate) fn game_screen_rate(state: State<'_, AppState>) -> Option<u32> {
     state.watchdog.lowered_hz()
 }
 
+/// Currently active game (TV watchdog, Desktop Vesper launch, or external fullscreen game):
+/// `(title, watch_target, main_window_handle)`.
+pub(crate) fn active_game_info(state: &AppState) -> Option<(String, WatchTarget, isize)> {
+    if let Some(target) = state.watchdog.running_target() {
+        let hwnd = match running_game::window(&target) {
+            0 => Some(state.game_window.load(Ordering::SeqCst))
+                .filter(|w| foreground::exists(*w))
+                .unwrap_or(0),
+            found => found,
+        };
+        if hwnd != 0 {
+            if let Some(title) = state.active_game_title.lock().ok().and_then(|t| t.clone()) {
+                return Some((title, target, hwnd));
+            }
+        }
+    }
+
+    if let Some((title, target)) = play::current_game() {
+        let hwnd = match running_game::window(&target) {
+            0 => Some(state.game_window.load(Ordering::SeqCst))
+                .filter(|w| foreground::exists(*w))
+                .unwrap_or(0),
+            found => found,
+        };
+        if hwnd != 0 || !switcher::find_game_pids(&target).is_empty() {
+            return Some((title, target, hwnd));
+        }
+    }
+
+    if let Some(ext) = state.external_game.lock().ok().and_then(|g| g.clone()) {
+        if !switcher::find_game_pids(&ext.target).is_empty() {
+            let hwnd = match running_game::window(&ext.target) {
+                0 if foreground::exists(ext.hwnd) => ext.hwnd,
+                found => found,
+            };
+            if hwnd != 0 {
+                return Some((ext.title, ext.target, hwnd));
+            }
+        } else if let Ok(mut guard) = state.external_game.lock() {
+            *guard = None;
+        }
+    }
+
+    None
+}
+
 /// Window of the running game, 0 when there is none to go back to.
 pub(crate) fn running_game_window(state: &AppState) -> isize {
-    let Some(target) = state.watchdog.running_target() else {
-        return 0;
-    };
-    match running_game::window(&target) {
-        // Not listed among its processes: the window that was in front when Vesper was called
-        0 => Some(state.game_window.load(Ordering::SeqCst))
-            .filter(|w| foreground::exists(*w))
-            .unwrap_or(0),
-        found => found,
-    }
+    active_game_info(state).map_or(0, |(_, _, hwnd)| hwnd)
 }
 
 pub(crate) fn bring_game_back(app: &AppHandle) -> bool {
     let window = running_game_window(&app.state::<AppState>());
-    if !foreground::bring_back(window) {
+    if !foreground::exists(window) {
         return false;
     }
     over_game::stop();
+    over_game::unpin_on_top(app);
+    if let Some(hwnd) = app.get_webview_window("tv").and_then(|w| w.hwnd().ok()) {
+        running_game::put_behind(hwnd.0 as isize, window);
+    }
+    if !foreground::bring_back(window) {
+        return false;
+    }
     // Behind a game that fills the screen, Vesper stays ready: no coming back from the taskbar
     if !running_game::covers_screen(window) {
         if let Some(win) = app.get_webview_window("tv") {
@@ -44,6 +88,7 @@ pub(crate) fn over_game_state(shown: bool, app: AppHandle) {
         over_game::interface_is_ready();
     } else {
         over_game::stop();
+        over_game::unpin_on_top(&app);
         over_game::promote_desktop_overlay(&app);
     }
 }
@@ -55,13 +100,10 @@ pub(crate) fn dismiss_desktop_overlay(app: AppHandle) -> bool {
     over_game::dismiss_desktop_overlay(&app)
 }
 
-/// Title of the game that `resume_game` can bring back.
+/// Title of the game that `resume_game` / `close_game` can act on.
 #[tauri::command]
 pub(crate) fn resumable_game(state: State<'_, AppState>) -> Option<String> {
-    if running_game_window(&state) == 0 {
-        return None;
-    }
-    state.active_game_title.lock().ok()?.clone()
+    active_game_info(&state).map(|(title, _, _)| title)
 }
 
 #[tauri::command]
@@ -99,7 +141,24 @@ pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Resul
 #[tauri::command]
 pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        close_running(&app.state::<AppState>().watchdog, force)
+        let state = app.state::<AppState>();
+        if state.watchdog.running_target().is_some() {
+            return close_running(&state.watchdog, force);
+        }
+        let Some((_, target, _)) = active_game_info(&state) else {
+            return Ok(true);
+        };
+        let closed = if force {
+            running_game::kill(&target).map(|_| true)
+        } else {
+            Ok(running_game::close(&target))
+        };
+        if closed == Ok(true) {
+            if let Ok(mut ext) = state.external_game.lock() {
+                *ext = None;
+            }
+        }
+        closed
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
@@ -231,7 +290,7 @@ pub(crate) async fn launch_installed_game(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
 
-        let (target, install_dir, title, is_manual, is_emulated) = {
+        let (target, install_dir, title, store_name, is_manual, is_emulated) = {
             let lib = state
                 .library
                 .lock()
@@ -245,6 +304,7 @@ pub(crate) async fn launch_installed_game(
                 g.launch_target.clone(),
                 g.install_dir.clone(),
                 g.title.clone(),
+                g.store_name.clone(),
                 g.store_id == "manual",
                 emulation::is_emulated(&g.store_id),
             )
@@ -384,6 +444,16 @@ pub(crate) async fn launch_installed_game(
         }
         launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
         play::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
+        discord_rpc::set_game(
+            &title,
+            if is_emulated {
+                Some(store_name.as_str())
+            } else if is_manual {
+                None
+            } else {
+                Some(store_name.as_str())
+            },
+        );
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
             if let Ok(mut guard) = state.active_game_title.lock() {
