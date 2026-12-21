@@ -1,6 +1,6 @@
 /* État de l’interface et profil local */
 import { invokeBackend } from './backend.js';
-import { GAME_HUB_META_KEY, LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
+import { LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
 
 export const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
 
@@ -120,7 +120,7 @@ export const state = {
   systemBattery: null, // { present, percent, charging, plugged_in, power_saver, remaining_minutes }
   brightness: { supported: false, percent: 100 },
   libraryFilters: { status: '', collection: '', genre: '', duration: '', unplayed: false },
-  filterDrawer: { open: false, focusIndex: 0 },
+  filterDrawer: { open: false, focusIndex: 0, picker: null }, // picker : { rowId, index }, liste de choix ouverte
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
@@ -202,7 +202,7 @@ export const state = {
     editingNote: false,
     editingDuration: null
   },
-  gameMeta: {},
+  gameMeta: {}, // statut, note et durées par jeu, voir game-meta.js
   toastTimer: null,
   homeRowId: null, // rangée affichée à l'accueil, la première par défaut
   rowIndexes: {}, // dernier jeu choisi dans chaque rangée
@@ -244,23 +244,3 @@ export function rememberProfile() {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile));
   } catch (_) {}
 }
-
-const metaKey = () => (state.profile.id === OWNER ? GAME_HUB_META_KEY : `${GAME_HUB_META_KEY}.${state.profile.id}`);
-
-// Statuts, notes et durées écrites à la main : à chaque joueur les siens
-export function loadGameMeta() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(metaKey()));
-    return saved && typeof saved === 'object' ? saved : {};
-  } catch (_) {
-    return {};
-  }
-}
-
-export function saveGameMeta() {
-  try {
-    localStorage.setItem(metaKey(), JSON.stringify(state.gameMeta));
-  } catch (_) {}
-}
-
-state.gameMeta = loadGameMeta();

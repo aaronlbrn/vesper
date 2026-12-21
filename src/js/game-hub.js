@@ -17,6 +17,7 @@ import {
   formatUnlockDate,
   normalizeText
 } from './format.js';
+import { saveGameMeta } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
@@ -24,7 +25,7 @@ import { setGameFavorite } from './library.js';
 import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
 import { achievementsOfGame, loadAchievements, openAchievements, progressHtml } from './profile.js';
 import { openSettings } from './settings.js';
-import { hasTauri, saveGameMeta, state } from './state.js';
+import { hasTauri, state } from './state.js';
 import { updateText } from './updates.js';
 
 export function getGameMeta(gameId) {
@@ -40,11 +41,7 @@ export function cycleGameStatus(gameId) {
   if (!gameId) return;
   const current = getGameStatus(gameId);
   const next = GAME_STATUSES[(GAME_STATUSES.findIndex((s) => s.id === current.id) + 1) % GAME_STATUSES.length];
-  const entry = { ...getGameMeta(gameId), status: next.id };
-  if (!entry.status) delete entry.status;
-  if (Object.keys(entry).length) state.gameMeta[gameId] = entry;
-  else delete state.gameMeta[gameId];
-  saveGameMeta();
+  saveGameMeta(gameId, { status: next.id });
   showToast(next.id ? `Statut : ${next.label}` : 'Statut effacé.');
   if (state.gameHub.open && state.gameHub.gameId === gameId) renderGameHub();
 }
@@ -52,11 +49,7 @@ export function cycleGameStatus(gameId) {
 export function saveGameNote(gameId, rawNote) {
   if (!gameId) return;
   const note = String(rawNote || '').trim().slice(0, 240);
-  const entry = { ...getGameMeta(gameId), note };
-  if (!entry.note) delete entry.note;
-  if (Object.keys(entry).length) state.gameMeta[gameId] = entry;
-  else delete state.gameMeta[gameId];
-  saveGameMeta();
+  saveGameMeta(gameId, { note });
   state.gameHub.editingNote = false;
   closeKeyboard();
   showToast(note ? 'Note personnelle enregistrée.' : 'Note effacée.');

@@ -8,6 +8,7 @@ import { applyHardware } from './displays.js';
 import { applyEmulation } from './emulation.js';
 import { bindEvents } from './events.js';
 import { refreshGlyphs, showToast, updateClock } from './feedback.js';
+import { applyGameMeta, importLocalGameMeta } from './game-meta.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage, stopBackdropVideo } from './home.js';
 import { refreshMusic } from './music.js';
@@ -44,6 +45,7 @@ export function applyBootstrap(payload) {
     state.hiddenGameIds = payload.settings.hidden_game_ids || [];
     state.watchedFolders = payload.settings.watched_folders || [];
     applyPlayers(payload.settings);
+    importLocalGameMeta(payload.settings);
     state.igdb = payload.settings.igdb || state.igdb;
     state.retroAccount = payload.settings.retro_account || state.retroAccount;
     state.xboxAccount = payload.settings.xbox_account || state.xboxAccount;
@@ -179,6 +181,7 @@ async function init() {
     await startLibrary();
   } else {
     state.games = BROWSER_DEMO_GAMES;
+    applyGameMeta({});
     state.stores = [
       { id: 'steam', name: 'Steam', count: 3 },
       { id: 'epic', name: 'Epic Games', count: 1 },

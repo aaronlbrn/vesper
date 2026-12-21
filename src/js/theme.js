@@ -96,6 +96,17 @@ export function getThemeRows() {
         { value: 'tv', label: 'Salon (10-foot)', sub: 'Textes et cartes plus grands à distance' }
       ]
     }),
+    {
+      label: 'Sons de Vesper',
+      hint: 'Menus, démarrage, succès et musique d’ambiance',
+      toggle: true,
+      value: !areVesperSoundsMuted(),
+      set: (on) => {
+        state.globalProfile.menu_sounds = Boolean(on);
+        if (on && prefs.sounds === 'none') setPref('sounds', 'auto');
+        applyTheme();
+      }
+    },
     choice('sounds', { label: 'Famille de sons', options: SOUND_PACKS }),
     choice('ambience', {
       label: 'Musique d’ambiance',

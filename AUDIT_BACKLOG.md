@@ -58,16 +58,17 @@ Langues cibles : **EN, ES, FR, DE, ZH, RU, JA, PT, IT**.
 ## 4. Parité UX Souris / Clavier, Responsive & Grandes Bibliothèques
 
 ### A. Compléter la parité Souris & Clavier
-- [ ] **Visionneuse de clips/captures (`clips.js`)** : ajouter une barre de contrôles cliquable/tactile (fermer `×`, précédent/suivant, barre de progression vidéo cliquable, ouvrir le dossier, supprimer). Actuellement, une capture d’écran ne peut pas se fermer à la souris.
-- [ ] **Détails sur l’accueil (`home-details.js`)** : ajouter un bouton « Retour aux jeux » + support molette pour remonter vers le rail.
-- [ ] **Scrolls & sliders à la souris** :
-  - Activer le scroll horizontal à la molette + boutons gauche/droite discrets sur le rail de jeux, les onglets de rangées et les onglets de boutiques.
-  - Permettre le glisser-déposer (drag) sur les sliders de volume (Son & Musique), et ajouter un glisser-déposer de fichiers `.exe` / `.lnk` / images directement sur Vesper.
+- [x] **Visionneuse de clips/captures (`clips.js`)** : vrais boutons (fermer, précédent/suivant, ouvrir le dossier, supprimer) et barre de progression cliquable.
+- [x] **Détails sur l’accueil** : panneau supprimé, tout est dans la Fiche du jeu (`game-hub.js`), durée modifiable comprise.
+- [x] **Molette** sur le rail de jeux, les onglets de rangées et les onglets de boutiques.
+- [x] **Filtres de la Bibliothèque** : liste de choix au lieu de faire défiler les valeurs une par une ; une seule recherche et un seul bouton « Filtres ».
+- [ ] **Scrolls & sliders à la souris** : boutons gauche/droite discrets sur le rail, glisser (drag) sur les sliders de volume (Son & Musique), glisser-déposer de fichiers `.exe` / `.lnk` / images sur Vesper.
 - [ ] **Menu contextuel clic droit sur les jaquettes** : Jouer, Favori, Statut, Collection, Image locale, Ouvrir le dossier, Masquer.
-- [ ] **Raccourcis & navigation clavier** :
-  - Ne plus détourner `Tab` (garder `M` ou `F2` pour Réglages) ; ne plus forcer `btn.blur()` au clic ; ajouter un raccourci `Jeux ↔ Bibliothèque` ; support `Espace` pour lancer ; navigation 2D réelle dans le Hub jeu (`game-hub.js`).
-  - Ajouter une **modale d’aide raccourcis (`?` / `F1`)**.
-- [ ] **Glyphes dynamiques Clavier/Souris & Nintendo Switch** : afficher les vraies touches (`Entrée`, `Échap`, `F`, `I`…) quand l’utilisateur utilise clavier/souris, ajouter les glyphes Nintendo Switch, et adapter les textes (« bouton PS / Create / Options + Rond ») à la manette réellement connectée.
+- [x] **Navigation clavier** : `Tab` déplace le focus et reste dans la fenêtre ouverte, Réglages sur `M`, navigation 2D dans la Fiche.
+- [ ] **Raccourcis clavier restants** : `Espace` pour lancer, une touche `Jeux ↔ Bibliothèque`, **modale d’aide (`?` / `F1`)**.
+- [x] **Aides selon l’appareil utilisé** : touches du clavier ou boutons de la manette, basculés en direct.
+- [ ] **Glyphes Nintendo Switch**.
+- [x] **Réglages rangés** : sons dans « Apparence et ambiance », ID Discord dans « Avancé », un seul bouton pour refaire l’assistant.
 
 ### B. Responsive, Accessibilité & Performance 500+ jeux
 - [x] **Ultrawide 21:9 / 32:9 & petites fenêtres (`960×540`)** :
@@ -98,8 +99,9 @@ Langues cibles : **EN, ES, FR, DE, ZH, RU, JA, PT, IT**.
 - [ ] **Jeux possédés non installés** (option d’affichage grisé avec bouton « Installer »).
 
 ### B. Fiabilité matériel Windows & manettes
-- [ ] **Confirmation 15 s au premier switch Télé** (« Garder ces réglages ? » avec retour automatique au Bureau si écran noir).
-- [ ] **Conflits manettes** : détecter DS4Windows / Steam Input pour éviter le double-input et ne pas bloquer l’accès HID exclusif dans `playstation.rs` ; option pour éviter les collisions du bouton Guide avec Xbox Game Bar / Steam.
+- [x] **Confirmation 15 s au premier switch Télé** (`tv_check.rs`, retour automatique au Bureau sans réponse). Reste à essayer sur une vraie télé.
+- [x] **Conflits manettes, détection** : DS4Windows, DualSenseX, reWASD et Steam Big Picture signalés dans Réglages > Manette.
+- [ ] **Conflits manettes, reste** : ne pas bloquer l’accès HID exclusif dans `playstation.rs` ; option pour éviter les collisions du bouton Guide avec Xbox Game Bar / Steam.
 - [ ] **Fréquences fractionnaires NTSC (`59.94` / `119.88` Hz)** dans `displays.rs`, et gestion des laptops hybrides Optimus (ne pas garder la dGPU éveillée dans `tv_watch.rs`, filtrer l’encodeur matériel par LUID GPU dans `clips/encoder.rs`).
 - [ ] **Clips instantanés** : gérer le changement de sortie audio en cours de partie (`IMMNotificationClient` dans `clips/audio.rs`), synchronisation du pool NV12, avertissement sur Windows 10 < 21H2 (bordure jaune WGC), unifier le dossier par défaut (`Videos\Vesper`).
 - [ ] **Audio TV automatique (`audio.rs`)** : améliorer l’appariement HDMI / ampli AVR / barre de son (matching souple au lieu d’égalité exacte du nom EDID).
@@ -119,7 +121,8 @@ Langues cibles : **EN, ES, FR, DE, ZH, RU, JA, PT, IT**.
 
 ## 7. Architecture & Dette technique
 
-- [ ] **Unifier la persistance** : migrer les notes perso, statuts de jeu, durées manuelles et préférences d’apparence de `localStorage` WebView2 vers `settings.json` (évite les pertes si le cache WebView2 est vidé et supprime les clés orphelines lors de la suppression d’un joueur).
+- [x] **Notes, statuts et durées dans `settings.json`** (`game_meta`, par joueur) : reprise automatique de l’ancien cache WebView2, effacés avec le joueur.
+- [ ] **Unifier la persistance, reste** : préférences d’apparence et tri de la Bibliothèque, encore dans le `localStorage` WebView2.
 - [ ] **Découper les fichiers monolithiques** : `emulation.rs` (3 425 L), `covers.rs` (2 706 L), `spotify.rs` (2 498 L), `updates.rs` (2 184 L), `styles.css` (4 224 L) + supprimer les imports circulaires JS et nettoyer les listeners persistants (`boot.js`, polling `ambience.js` quand Spotify/média absent).
 - [ ] **Tests & CI** :
   - Ajouter des tests UI pour clavier/souris, Visionneuse de clips, Clavier virtuel, Émulation, mode 0 jeu / 500 jeux ;

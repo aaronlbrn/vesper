@@ -5137,6 +5137,8 @@ body.handheld-mode .setup-panel {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  min-height: 0;
+  scroll-padding: 0.45rem;
   overflow-y: auto;
 }
 

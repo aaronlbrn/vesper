@@ -419,6 +419,32 @@ pub struct Player {
 
 const MAX_PLAYERS: usize = 8;
 
+/// What a player wrote about a game.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameMeta {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub status: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// "main" | "extra" | "full" -> seconds
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub times: HashMap<String, u64>,
+}
+
+impl GameMeta {
+    fn cleaned(mut self) -> Self {
+        self.status = self.status.trim().chars().take(20).collect();
+        self.note = self.note.trim().chars().take(240).collect();
+        self.times.retain(|kind, seconds| matches!(kind.as_str(), "main" | "extra" | "full") && *seconds > 0);
+        self
+    }
+
+    fn is_empty(&self) -> bool {
+        self.status.is_empty() && self.note.is_empty() && self.times.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedState {
     pub global_profile: GlobalTvProfile,
@@ -455,6 +481,9 @@ pub struct PersistedState {
     /// Empty: the owner
     #[serde(default)]
     pub active_player: String,
+    /// Player id -> game id -> status, note and durations written by hand
+    #[serde(default)]
+    pub game_meta: HashMap<String, HashMap<String, GameMeta>>,
     #[serde(default)]
     pub emulation: crate::emulation::EmulationSettings,
     /// What the last search found, offered in the settings
@@ -574,7 +603,44 @@ impl PersistedState {
             self.switch_player(OWNER)?;
         }
         self.players.retain(|p| p.id != id);
+        self.game_meta.remove(id);
         Ok(())
+    }
+
+    fn knows_player(&self, id: &str) -> bool {
+        id == OWNER || self.players.iter().any(|p| p.id == id)
+    }
+
+    /// An empty entry erases what was written about the game.
+    pub fn set_game_meta(&mut self, player: &str, game_id: &str, meta: GameMeta) -> Result<(), String> {
+        if !self.knows_player(player) {
+            return Err("Ce joueur n’existe plus.".to_string());
+        }
+        let games = self.game_meta.entry(player.to_string()).or_default();
+        let meta = meta.cleaned();
+        if meta.is_empty() {
+            games.remove(game_id);
+        } else {
+            games.insert(game_id.to_string(), meta);
+        }
+        Ok(())
+    }
+
+    /// Notes kept by the page before they were saved here. What is already here wins, and every player
+    /// given gets an entry, so that the page knows they were taken.
+    pub fn import_game_meta(&mut self, meta: HashMap<String, HashMap<String, GameMeta>>) {
+        for (player, games) in meta {
+            if !self.knows_player(&player) {
+                continue;
+            }
+            let known = self.game_meta.entry(player).or_default();
+            for (id, entry) in games {
+                let entry = entry.cleaned();
+                if !entry.is_empty() {
+                    known.entry(id).or_insert(entry);
+                }
+            }
+        }
     }
 
     pub fn set_favorite(&mut self, game_id: &str, favorite: bool) {
@@ -757,6 +823,42 @@ mod tests {
         assert_eq!(s.active_player(), OWNER);
         assert_eq!(s.favorite_game_ids, ["a"]);
         assert_eq!(s.players.len(), 1);
+    }
+
+    #[test]
+    fn notes_belong_to_a_player_and_an_import_never_overwrites_them() {
+        let note = |text: &str| GameMeta { note: text.into(), ..Default::default() };
+        let mut s = PersistedState::default();
+        s.save_player(Player { id: "p2".into(), name: "Deux".into(), ..Default::default() }).unwrap();
+        s.set_game_meta(OWNER, "steam:1", note("  ici  ")).unwrap();
+        assert!(s.set_game_meta("nobody", "steam:1", note("x")).is_err());
+
+        let old = GameMeta {
+            status: "playing".into(),
+            times: HashMap::from([("main".into(), 3600), ("extra".into(), 0), ("autre".into(), 5)]),
+            ..Default::default()
+        };
+        s.import_game_meta(HashMap::from([
+            (OWNER.to_string(), HashMap::from([("steam:1".into(), note("ancienne")), ("steam:2".into(), old)])),
+            ("p2".to_string(), HashMap::new()),
+            ("nobody".to_string(), HashMap::from([("steam:1".into(), note("perdue"))])),
+        ]));
+        assert_eq!(s.game_meta[OWNER]["steam:1"].note, "ici");
+        assert_eq!(s.game_meta[OWNER]["steam:2"].times, HashMap::from([("main".to_string(), 3600)]));
+        assert!(s.game_meta["p2"].is_empty() && !s.game_meta.contains_key("nobody"));
+
+        // Read back from the file, and still there while someone else plays
+        let path = unique_temp_file("settings.json");
+        s.switch_player("p2").unwrap();
+        save_state_to_path(&path, &s).unwrap();
+        let (mut loaded, _) = load_state_from_path(&path);
+        assert_eq!(loaded.game_meta, s.game_meta);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+
+        loaded.set_game_meta(OWNER, "steam:1", GameMeta::default()).unwrap();
+        assert!(!loaded.game_meta[OWNER].contains_key("steam:1"));
+        loaded.remove_player("p2").unwrap();
+        assert!(!loaded.game_meta.contains_key("p2"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! Players of this PC.
+//! Players of this PC, and what they write about their games.
 
 use crate::*;
+use std::collections::HashMap;
 
 fn change(
     state: &AppState,
@@ -28,4 +29,27 @@ pub(crate) fn switch_player(id: String, state: State<'_, AppState>) -> Result<Pe
 #[tauri::command]
 pub(crate) fn remove_player(id: String, state: State<'_, AppState>) -> Result<PersistedState, String> {
     change(&state, |s| s.remove_player(&id))
+}
+
+#[tauri::command]
+pub(crate) fn save_game_meta(
+    player_id: String,
+    game_id: String,
+    meta: settings::GameMeta,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    change(&state, |s| s.set_game_meta(&player_id, &game_id, meta)).map(drop)
+}
+
+/// Notes the page kept by itself, before settings.json had them.
+#[tauri::command]
+pub(crate) fn import_game_meta(
+    meta: HashMap<String, HashMap<String, settings::GameMeta>>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    change(&state, |s| {
+        s.import_game_meta(meta);
+        Ok(())
+    })
+    .map(drop)
 }

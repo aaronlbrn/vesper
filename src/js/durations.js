@@ -2,10 +2,11 @@
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { renderGameHub } from './game-hub.js';
+import { saveGameMeta } from './game-meta.js';
 import { getVisibleGames } from './games.js';
 import { renderDetailsPeek } from './home.js';
 import { refreshSettings } from './settings.js';
-import { hasTauri, saveGameMeta, state } from './state.js';
+import { hasTauri, state } from './state.js';
 
 export const DURATION_KINDS = [
   { id: 'main', label: 'Histoire', hint: 'Aller au bout, sans s’attarder' },
@@ -40,14 +41,7 @@ export function parseHours(text) {
 export function saveOwnTime(game, kind, text) {
   const seconds = text ? parseHours(text) : 0;
   if (seconds == null) throw new Error('Écrivez un nombre d’heures, par exemple 12 ou 12h30.');
-  const meta = { ...(state.gameMeta[game.id] || {}) };
-  const times = { ...(meta.times || {}), [kind]: seconds };
-  if (!seconds) delete times[kind];
-  if (Object.keys(times).length) meta.times = times;
-  else delete meta.times;
-  if (Object.keys(meta).length) state.gameMeta[game.id] = meta;
-  else delete state.gameMeta[game.id];
-  saveGameMeta();
+  saveGameMeta(game.id, { times: { ...(state.gameMeta[game.id] || {}).times, [kind]: seconds } });
   renderDetailsPeek();
   if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
 }

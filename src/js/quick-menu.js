@@ -425,7 +425,7 @@ function getPadItems() {
       sub: `Pour économiser la batterie. ${padLabels(true).guide.replace(/^./, (c) => c.toUpperCase())} pour la rallumer`,
       run: turnPadOff
     },
-    { label: 'Réglages de la manette', sub: 'Boutons, sons, vibrations', run: () => openSettings('global', 'buttons') }
+    { label: 'Réglages de la manette', sub: 'Boutons, vibrations, raccourcis', run: () => openSettings('global', 'buttons') }
   ];
 }
 

@@ -99,6 +99,16 @@ export function bindEvents() {
         closeFilterDrawer();
         return;
       }
+      if (e.target.closest('[data-filter-back]')) {
+        filterDrawerAction('cancel');
+        return;
+      }
+      const option = e.target.closest('[data-filter-option]');
+      if (option) {
+        state.filterDrawer.picker.index = Number(option.getAttribute('data-filter-option'));
+        filterDrawerAction('confirm');
+        return;
+      }
       const row = e.target.closest('[data-filter-row]');
       if (row) {
         state.filterDrawer.focusIndex = Number(row.getAttribute('data-filter-row'));

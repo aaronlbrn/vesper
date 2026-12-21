@@ -21,12 +21,11 @@ import { getHiddenGames } from './games.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
-import { prefs, setPref } from './prefs.js';
 import { closeSettings } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
-import { applyTheme, areVesperSoundsMuted, getThemeRows, syncSoundsMuted } from './theme.js';
+import { getThemeRows } from './theme.js';
 import { startTour } from './tour.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
@@ -140,14 +139,7 @@ export function getGlobalSettings() {
               setting('dpi_scale', {
                 label: 'Taille du texte de Windows',
                 options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
-              }),
-              {
-                label: 'Refaire la configuration initiale',
-                run: () => {
-                  closeSettings();
-                  openSetupWizard();
-                }
-              }
+              })
             ])
       ]
     },
@@ -213,21 +205,6 @@ export function getGlobalSettings() {
           hint: `${padLabels(true).guide.replace(/^./, (c) => c.toUpperCase())} pour le menu rapide sur le Bureau, ${padLabels(true).tvCombo} pour passer sur la télé`,
           toggle: true
         }),
-        {
-          label: 'Sons de Vesper',
-          hint: 'Menus, démarrage, succès et musique d’ambiance',
-          toggle: true,
-          value: !areVesperSoundsMuted(),
-          set: (on) => {
-            gp.menu_sounds = Boolean(on);
-            if (on && prefs.sounds === 'none') {
-              setPref('sounds', 'auto');
-              applyTheme();
-            } else {
-              syncSoundsMuted();
-            }
-          }
-        },
         setting('menu_vibrations', {
           label: 'Vibrations dans les menus',
           hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
@@ -263,21 +240,11 @@ export function getGlobalSettings() {
         }),
         setting('discord_rpc_enabled', {
           label: 'Discord Rich Presence',
-          hint: 'Affiche « Console Vesper » et vos jeux émulés/hors-launcher sur Discord',
+          hint: gp.discord_client_id
+            ? 'Affiche « Console Vesper » et vos jeux émulés/hors-launcher sur Discord'
+            : 'Il manque l’ID d’application Discord, à saisir dans Avancé',
           toggle: true
         }),
-        {
-          id: 'discord_client_id',
-          label: 'ID d’application Discord',
-          hint: 'Requis pour activer Rich Presence : créez une app « Vesper » sur discord.com/developers/applications',
-          text: gp.discord_client_id ? gp.discord_client_id : 'Non défini',
-          input: {
-            current: gp.discord_client_id || '',
-            maxLength: 24,
-            note: 'Collez l’Application ID numérique (17-20 chiffres) depuis discord.com/developers/applications.',
-            save: saveDiscordClientId
-          }
-        },
         {
           label: 'Tester une notification',
           hint: 'Un exemple de succès débloqué, avec son propre son',
@@ -417,6 +384,23 @@ export function getGlobalSettings() {
           }
         },
         ...getIgdbRows()
+      ]
+    },
+    {
+      label: 'Avancé',
+      rows: [
+        {
+          id: 'discord_client_id',
+          label: 'ID d’application Discord',
+          hint: 'Requis pour Discord Rich Presence : créez une app « Vesper » sur discord.com/developers/applications',
+          text: gp.discord_client_id ? gp.discord_client_id : 'Non défini',
+          input: {
+            current: gp.discord_client_id || '',
+            maxLength: 24,
+            note: 'Collez l’Application ID numérique (17-20 chiffres) depuis discord.com/developers/applications.',
+            save: saveDiscordClientId
+          }
+        }
       ]
     }
   ];

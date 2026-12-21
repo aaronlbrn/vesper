@@ -852,104 +852,64 @@ export function jumpToLetter(letter) {
 function getFilterDrawerRows() {
   const f = state.libraryFilters || {};
   const genres = getAvailableGenres();
-  const sortLabel = (LIBRARY_SORTS.find((s) => s.id === state.librarySort) || LIBRARY_SORTS[0]).label;
-  const statusList = [{ id: '', label: 'Tous' }, ...GAME_STATUSES.filter((s) => s.id)];
-  const curStatus = statusList.find((s) => s.id === (f.status || '')) || statusList[0];
-  const durList = [
-    { id: '', label: 'Toutes' },
-    { id: 'short', label: 'Court (< 5 h)' },
-    { id: 'medium', label: 'Moyen (5–20 h)' },
-    { id: 'long', label: 'Long (20+ h)' }
-  ];
-  const curDur = durList.find((d) => d.id === (f.duration || '')) || durList[0];
+  const filter = (id, label, options) => ({
+    id,
+    label,
+    options,
+    value: f[id] || '',
+    set: (value) => {
+      state.libraryFilters[id] = value;
+    }
+  });
 
   const rows = [
     {
       id: 'sort',
       label: 'Trier par',
-      value: sortLabel,
-      step: (delta) => {
-        const idx = LIBRARY_SORTS.findIndex((s) => s.id === state.librarySort);
-        state.librarySort = LIBRARY_SORTS[(idx + delta + LIBRARY_SORTS.length) % LIBRARY_SORTS.length].id;
+      options: LIBRARY_SORTS.map((s) => ({ value: s.id, label: s.label })),
+      value: state.librarySort,
+      set: (value) => {
+        state.librarySort = value;
         try {
-          localStorage.setItem('vesper.library.sort', state.librarySort);
+          localStorage.setItem('vesper.library.sort', value);
         } catch (_) {}
-        state.selectedIndex = 0;
-        renderStage();
       }
     },
-    {
-      id: 'status',
-      label: 'Statut',
-      value: curStatus.label,
-      step: (delta) => {
-        const idx = statusList.findIndex((s) => s.id === curStatus.id);
-        state.libraryFilters.status = statusList[(idx + delta + statusList.length) % statusList.length].id;
-        state.selectedIndex = 0;
-        renderStage();
-      }
-    }
+    filter('status', 'Statut', [
+      { value: '', label: 'Tous' },
+      ...GAME_STATUSES.filter((s) => s.id).map((s) => ({ value: s.id, label: s.label }))
+    ])
   ];
-
   if (state.collections.length) {
-    const colList = [{ id: '', name: 'Toutes' }, ...state.collections];
-    const curCol = colList.find((c) => c.id === (f.collection || '')) || colList[0];
-    rows.push({
-      id: 'collection',
-      label: 'Collection',
-      value: curCol.name,
-      step: (delta) => {
-        const idx = colList.findIndex((c) => c.id === curCol.id);
-        state.libraryFilters.collection = colList[(idx + delta + colList.length) % colList.length].id;
-        state.selectedIndex = 0;
-        renderStage();
-      }
-    });
+    rows.push(
+      filter('collection', 'Collection', [
+        { value: '', label: 'Toutes' },
+        ...state.collections.map((c) => ({ value: c.id, label: c.name }))
+      ])
+    );
   }
-
   if (genres.length) {
-    const genreList = ['', ...genres];
-    const curGenre = f.genre || '';
-    rows.push({
-      id: 'genre',
-      label: 'Genre',
-      value: curGenre || 'Tous',
-      step: (delta) => {
-        const idx = Math.max(0, genreList.indexOf(curGenre));
-        state.libraryFilters.genre = genreList[(idx + delta + genreList.length) % genreList.length];
-        state.selectedIndex = 0;
-        renderStage();
-      }
-    });
+    rows.push(filter('genre', 'Genre', [{ value: '', label: 'Tous' }, ...genres.map((g) => ({ value: g, label: g }))]));
   }
-
   rows.push(
-    {
-      id: 'duration',
-      label: 'Durée',
-      value: curDur.label,
-      step: (delta) => {
-        const idx = durList.findIndex((d) => d.id === curDur.id);
-        state.libraryFilters.duration = durList[(idx + delta + durList.length) % durList.length].id;
-        state.selectedIndex = 0;
-        renderStage();
-      }
-    },
+    filter('duration', 'Durée', [
+      { value: '', label: 'Toutes' },
+      ...Object.entries(DURATION_FILTER_LABELS).map(([value, label]) => ({ value, label }))
+    ]),
     {
       id: 'unplayed',
       label: 'Jamais joué uniquement',
-      value: f.unplayed ? 'Oui' : 'Non',
-      step: () => {
-        state.libraryFilters.unplayed = !state.libraryFilters.unplayed;
-        state.selectedIndex = 0;
-        renderStage();
+      toggle: true,
+      value: Boolean(f.unplayed),
+      set: (value) => {
+        state.libraryFilters.unplayed = value;
       }
     },
     {
       id: 'batch',
       label: state.batchMode ? 'Quitter la sélection par lot' : 'Sélection par lot (Favori / Masquer)',
-      value: state.batchMode ? `${state.batchSelectedIds.size} choisi(s)` : 'Activer',
-      step: () => {
+      text: state.batchMode ? `${state.batchSelectedIds.size} choisi(s)` : 'Activer',
+      run: () => {
         runBatchAction(state.batchMode ? 'cancel' : 'start');
         closeFilterDrawer();
       }
@@ -957,38 +917,41 @@ function getFilterDrawerRows() {
     {
       id: 'search',
       label: 'Rechercher un jeu',
-      value: state.searchQuery || 'Clavier',
-      step: () => {
+      text: state.searchQuery || 'Clavier',
+      run: () => {
         closeFilterDrawer();
         openSearch();
       }
     }
   );
-
   if (hasActiveLibraryFilters()) {
-    rows.push({
-      id: 'reset',
-      label: 'Réinitialiser tous les filtres',
-      value: 'Effacer',
-      step: () => {
-        clearLibraryFilters();
-        renderFilterDrawer();
-      }
-    });
+    rows.push({ id: 'reset', label: 'Réinitialiser tous les filtres', text: 'Effacer', run: clearLibraryFilters });
   }
   return rows;
 }
 
+function setFilterRow(row, value) {
+  row.set(value);
+  state.selectedIndex = 0;
+  renderStage();
+}
+
+// La ligne dont la liste de choix est ouverte
+function pickedFilterRow(rows) {
+  const { picker } = state.filterDrawer;
+  return picker && rows.find((r) => r.id === picker.rowId);
+}
+
 export function openFilterDrawer() {
   if (state.screen !== 'library') showScreen('library');
-  state.filterDrawer.open = true;
-  state.filterDrawer.focusIndex = 0;
+  state.filterDrawer = { open: true, focusIndex: 0, picker: null };
   renderFilterDrawer();
 }
 
 export function closeFilterDrawer() {
   if (!state.filterDrawer.open) return;
   state.filterDrawer.open = false;
+  state.filterDrawer.picker = null;
   const el = document.getElementById('libraryFilterDrawer');
   if (el) {
     el.classList.remove('open');
@@ -1006,65 +969,97 @@ export function renderFilterDrawer() {
     return;
   }
   const rows = getFilterDrawerRows();
-  state.filterDrawer.focusIndex = Math.max(0, Math.min(rows.length - 1, state.filterDrawer.focusIndex));
+  const drawer = state.filterDrawer;
+  drawer.focusIndex = Math.max(0, Math.min(rows.length - 1, drawer.focusIndex));
+  const picked = pickedFilterRow(rows);
   const total = getVisibleItems().length;
+  const rowText = (r) => {
+    if (r.options) return `‹ ${(r.options.find((o) => o.value === r.value) || r.options[0]).label} ›`;
+    if (r.toggle) return r.value ? 'Oui' : 'Non';
+    return r.text;
+  };
+  const check =
+    '<svg class="pick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const optionHtml = (o, idx) => {
+    const current = o.value === picked.value;
+    return `<button type="button" class="filter-drawer-row ${idx === drawer.picker.index ? 'focused-row' : ''}" data-filter-option="${idx}" role="option" aria-selected="${current}">
+            <span class="filter-drawer-label">${escapeHtml(o.label)}</span>${current ? check : ''}
+          </button>`;
+  };
+  const rowHtml = (r, idx) => `<button type="button" class="filter-drawer-row ${idx === drawer.focusIndex ? 'focused-row' : ''}" data-filter-row="${idx}">
+            <span class="filter-drawer-label">${escapeHtml(r.label)}</span>
+            <span class="filter-drawer-val">${escapeHtml(rowText(r))}</span>
+          </button>`;
+  const hints = picked
+    ? [
+        ['confirm', 'Choisir'],
+        ['cancel', 'Retour']
+      ]
+    : [
+        ['dpad', 'Choisir / Changer'],
+        ['confirm', rows[drawer.focusIndex].options ? 'Voir la liste' : 'Valider'],
+        ['cancel', 'Fermer']
+      ];
+  // Même liste redessinée : elle garde sa position
+  const view = picked ? picked.id : 'rows';
+  const before = el.querySelector('.filter-drawer-list');
+  const scrollTop = before && before.dataset.view === view ? before.scrollTop : 0;
   el.classList.add('open');
   el.setAttribute('aria-hidden', 'false');
   el.innerHTML = `
     <div class="filter-drawer-panel">
       <div class="filter-drawer-head">
         <div>
-          <h3>Filtres, tri et sélection</h3>
+          <h3>${picked ? escapeHtml(picked.label) : 'Filtres, tri et sélection'}</h3>
           <p class="filter-drawer-sub">${total} jeu${total > 1 ? 'x' : ''} affiché${total > 1 ? 's' : ''}</p>
         </div>
-        <button type="button" class="btn-secondary btn-compact" data-filter-close>Fermer</button>
+        <button type="button" class="btn-secondary btn-compact" ${picked ? 'data-filter-back' : 'data-filter-close'}>${picked ? 'Retour' : 'Fermer'}</button>
       </div>
-      <div class="filter-drawer-list" role="listbox" aria-label="Options de filtrage">
-        ${rows
-          .map(
-            (r, idx) => `
-          <button type="button" class="filter-drawer-row ${idx === state.filterDrawer.focusIndex ? 'focused-row' : ''}" data-filter-row="${idx}" role="option" aria-selected="${idx === state.filterDrawer.focusIndex}">
-            <span class="filter-drawer-label">${escapeHtml(r.label)}</span>
-            <span class="filter-drawer-val">‹ ${escapeHtml(r.value)} ›</span>
-          </button>`
-          )
-          .join('')}
+      <div class="filter-drawer-list" data-view="${view}" ${picked ? `role="listbox" aria-label="${escapeHtml(picked.label)}"` : ''}>
+        ${(picked ? picked.options.map(optionHtml) : rows.map(rowHtml)).join('')}
       </div>
       <div class="filter-drawer-foot">
-        ${padHintsHtml([
-          ['dpad', 'Choisir / Changer'],
-          ['confirm', 'Suivant'],
-          ['cancel', 'Fermer']
-        ])}
+        ${padHintsHtml(hints)}
       </div>
     </div>
   `;
+  el.querySelector('.filter-drawer-list').scrollTop = scrollTop;
+  const focused = el.querySelector('.focused-row');
+  if (focused) focused.scrollIntoView({ block: 'nearest' });
   refreshGlyphs();
 }
 
 export function filterDrawerAction(action) {
+  const drawer = state.filterDrawer;
   const rows = getFilterDrawerRows();
-  if (!rows.length) {
-    closeFilterDrawer();
-    return;
-  }
+  const picked = pickedFilterRow(rows);
   if (action === 'cancel') {
-    closeFilterDrawer();
-    return;
-  }
-  if (action === 'down') {
-    state.filterDrawer.focusIndex = (state.filterDrawer.focusIndex + 1) % rows.length;
-    renderFilterDrawer();
-  } else if (action === 'up') {
-    state.filterDrawer.focusIndex = (state.filterDrawer.focusIndex - 1 + rows.length) % rows.length;
-    renderFilterDrawer();
-  } else if (action === 'left' || action === 'right' || action === 'confirm') {
-    const row = rows[state.filterDrawer.focusIndex];
-    if (row) {
-      row.step(action === 'left' ? -1 : 1);
-      if (state.filterDrawer.open) renderFilterDrawer();
+    if (!picked) {
+      closeFilterDrawer();
+      return;
     }
+    drawer.picker = null;
+  } else if (action === 'up' || action === 'down') {
+    const delta = action === 'down' ? 1 : -1;
+    if (picked) drawer.picker.index = (drawer.picker.index + delta + picked.options.length) % picked.options.length;
+    else drawer.focusIndex = (drawer.focusIndex + delta + rows.length) % rows.length;
+  } else if (picked) {
+    if (action !== 'confirm') return;
+    const { value } = picked.options[drawer.picker.index];
+    drawer.picker = null;
+    if (value !== picked.value) setFilterRow(picked, value);
+  } else {
+    const row = rows[drawer.focusIndex];
+    const side = { left: -1, right: 1 }[action] || 0;
+    if (!side && action !== 'confirm') return;
+    if (row.toggle) setFilterRow(row, !row.value);
+    else if (row.options) {
+      const at = Math.max(0, row.options.findIndex((o) => o.value === row.value));
+      if (side) setFilterRow(row, row.options[(at + side + row.options.length) % row.options.length].value);
+      else drawer.picker = { rowId: row.id, index: at };
+    } else if (!side) row.run();
   }
+  if (drawer.open) renderFilterDrawer();
 }
 
 export async function runBatchAction(action) {

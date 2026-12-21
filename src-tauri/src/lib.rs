@@ -1133,6 +1133,8 @@ pub fn run() {
             commands::players::save_player,
             commands::players::switch_player,
             commands::players::remove_player,
+            commands::players::save_game_meta,
+            commands::players::import_game_meta,
             commands::sound::get_volume,
             commands::sound::change_volume,
             commands::sound::toggle_mute,

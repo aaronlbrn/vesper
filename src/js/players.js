@@ -5,10 +5,11 @@ import { PROFILE_COLORS } from './constants.js';
 import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml } from './format.js';
+import { applyGameMeta } from './game-meta.js';
 import { avatarHtml } from './header.js';
 import { renderStage } from './home.js';
 import { openSettings, renderSettings } from './settings.js';
-import { OWNER, hasTauri, loadGameMeta, rememberProfile, state } from './state.js';
+import { OWNER, hasTauri, rememberProfile, state } from './state.js';
 import { applyTheme } from './theme.js';
 
 const looks = ({ id, name, color, avatar, theme }) => ({ id, name, color, avatar: avatar || null, theme: theme || null });
@@ -31,8 +32,8 @@ export function applyPlayers(settings) {
   }
   state.favoriteGameIds = settings.favorite_game_ids || [];
   state.collections = settings.collections || [];
+  applyGameMeta(settings);
   if (state.profile.id !== before) {
-    state.gameMeta = loadGameMeta();
     state.homeRowId = null;
     state.rowIndexes = {};
     state.selectedIndex = 0;
@@ -60,7 +61,7 @@ async function addPlayer(name) {
 function removePlayer(player) {
   openConfirmModal({
     title: `Supprimer ${player.name} ?`,
-    message: 'Ses favoris, ses collections et son temps de jeu ne seront plus affichés. Les jeux ne changent pas.',
+    message: 'Ses notes et ses statuts seront effacés. Ses favoris, ses collections et son temps de jeu ne seront plus affichés. Les jeux ne changent pas.',
     confirmLabel: 'Supprimer',
     onConfirm: async () => {
       try {

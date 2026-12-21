@@ -106,7 +106,7 @@ function focusSignature() {
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
     [state.year && state.year.index, state.who],
     [state.gameHub.open, state.gameHub.focusIndex],
-    [state.filterDrawer && state.filterDrawer.open, state.filterDrawer && state.filterDrawer.focusIndex],
+    [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
     state.launching && state.launching.focus,
     state.tvCheck && state.tvCheck.focus,
     state.emptyFocus
