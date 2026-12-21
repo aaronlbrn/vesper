@@ -12,6 +12,12 @@ const REPEAT_START_MS: f32 = 125.0;
 const REPEAT_MIN_VERTICAL_MS: f32 = 45.0;
 const REPEAT_MIN_HORIZONTAL_MS: f32 = 80.0;
 const REPEAT_FULL_SPEED_HOLD_MS: f32 = 1500.0;
+/// Each step scrolls several rows
+const REPEAT_MIN_SCROLL_MS: f32 = 90.0;
+
+/// Below, a stick is considered at rest
+const STICK_REST: f32 = 0.35;
+const SCROLL_PRESS: f32 = 0.6;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PadConflict {
@@ -158,6 +164,9 @@ pub(crate) struct PadButtons {
     pub(crate) create: bool,
     pub(crate) menu: bool,
     pub(crate) guide: bool,
+    /// Clicks of the left and right sticks
+    pub(crate) l3: bool,
+    pub(crate) r3: bool,
     /// Analog sticks in -1.0..=1.0: X right is positive, Y up is positive.
     pub(crate) lx: f32,
     pub(crate) ly: f32,
@@ -205,6 +214,8 @@ impl PadButtons {
         self.create |= other.create;
         self.menu |= other.menu;
         self.guide |= other.guide;
+        self.l3 |= other.l3;
+        self.r3 |= other.r3;
         (self.lx, self.ly) = pick_stronger_stick((self.lx, self.ly), (other.lx, other.ly));
         (self.rx, self.ry) = pick_stronger_stick((self.rx, self.ry), (other.rx, other.ry));
         self.lt = self.lt.max(other.lt);
@@ -229,6 +240,8 @@ impl PadButtons {
             || self.create
             || self.menu
             || self.guide
+            || self.l3
+            || self.r3
             || self.lt >= TRIGGER_PRESS
             || self.rt >= TRIGGER_PRESS
     }
@@ -257,6 +270,19 @@ impl PadButtons {
         }
         .any_pressed()
     }
+}
+
+/// A stick is often clicked by accident while it is being pushed to browse
+fn stick_click(pressed: bool, x: f32, y: f32) -> bool {
+    pressed && x.abs() < STICK_REST && y.abs() < STICK_REST
+}
+
+/// Long pages and libraries scroll with the right stick.
+fn scroll_action(x: f32, y: f32) -> Option<&'static str> {
+    if !x.is_finite() || !y.is_finite() || y.abs() < SCROLL_PRESS || x.abs() > y.abs() {
+        return None;
+    }
+    Some(if y > 0.0 { "scroll_up" } else { "scroll_down" })
 }
 
 /// Schmitt-trigger hysteresis for analog triggers so resting fingers never double-fire.
@@ -289,6 +315,7 @@ pub(crate) fn repeat_interval(action: &str, held: Duration) -> Duration {
     let raw = REPEAT_START_MS - t * (REPEAT_START_MS - REPEAT_MIN_VERTICAL_MS);
     let floor = match action {
         "left" | "right" => REPEAT_MIN_HORIZONTAL_MS,
+        "scroll_up" | "scroll_down" => REPEAT_MIN_SCROLL_MS,
         _ => REPEAT_MIN_VERTICAL_MS,
     };
     Duration::from_millis(raw.max(floor).round() as u64)
@@ -296,19 +323,23 @@ pub(crate) fn repeat_interval(action: &str, held: Duration) -> Duration {
 
 /// Emits once on press and repeats with acceleration while held.
 #[derive(Debug, Default)]
-struct HoldRepeat {
+pub(crate) struct HoldRepeat {
     held: Option<(&'static str, Instant, Instant)>,
     /// Action already held when Vesper returned to the foreground; ignored until released.
     suppressed: Option<&'static str>,
 }
 
 impl HoldRepeat {
-    fn suspend(&mut self, active: Option<&'static str>) {
+    pub(crate) fn suspend(&mut self, active: Option<&'static str>) {
         self.held = None;
         self.suppressed = active;
     }
 
-    fn update(&mut self, active: Option<&'static str>, now: Instant) -> Option<&'static str> {
+    pub(crate) fn update(
+        &mut self,
+        active: Option<&'static str>,
+        now: Instant,
+    ) -> Option<&'static str> {
         if let Some(sup) = self.suppressed {
             if active == Some(sup) {
                 return None;
@@ -528,6 +559,9 @@ fn listen(app: AppHandle) {
     let mut rt_hyst = TriggerHysteresis::default();
     let mut lt_repeat = HoldRepeat::default();
     let mut rt_repeat = HoldRepeat::default();
+    let mut scroll_repeat = HoldRepeat::default();
+    // Some unknown pads report something else than a stick there: it must first be seen at rest
+    let mut scroll_ready = false;
     let mut last_wake: Option<Instant> = None;
     let mut last_refusal: Option<Instant> = None;
     let mut last_awake: Option<Instant> = None;
@@ -564,6 +598,15 @@ fn listen(app: AppHandle) {
         } else {
             None
         };
+
+        scroll_ready = cur.connected && (scroll_ready || cur.ry.abs() < STICK_REST);
+        let active_scroll = if scroll_ready {
+            scroll_action(cur.rx, cur.ry)
+        } else {
+            None
+        };
+        let l3 = stick_click(cur.l3, cur.lx, cur.ly);
+        let r3 = stick_click(cur.r3, cur.rx, cur.ry);
 
         if cur.connected && (cur.any_pressed() || !prev.connected) {
             PLAYSTATION_LAST.store(brand == "playstation", Ordering::Relaxed);
@@ -682,6 +725,7 @@ fn listen(app: AppHandle) {
             dir_repeat.suspend(active_dir);
             lt_repeat.suspend(lt_on.then_some("lt"));
             rt_repeat.suspend(rt_on.then_some("rt"));
+            scroll_repeat.suspend(active_scroll);
             continue;
         }
 
@@ -708,7 +752,7 @@ fn listen(app: AppHandle) {
             );
         }
 
-        let actions: [(&str, bool, bool); 9] = [
+        let actions: [(&str, bool, bool); 11] = [
             ("confirm", cur.confirm, prev.confirm),
             ("cancel", cur.cancel, prev.cancel),
             ("west", cur.west, prev.west),
@@ -718,6 +762,8 @@ fn listen(app: AppHandle) {
             ("create", cur.create, prev.create),
             ("menu", cur.menu, prev.menu),
             ("guide", guide_tapped, false),
+            ("l3", l3, prev.l3),
+            ("r3", r3, prev.r3),
         ];
 
         for (name, now_on, was_on) in actions {
@@ -737,6 +783,7 @@ fn listen(app: AppHandle) {
             dir_repeat.update(active_dir, now),
             lt_repeat.update(lt_on.then_some("lt"), now),
             rt_repeat.update(rt_on.then_some("rt"), now),
+            scroll_repeat.update(active_scroll, now),
         ]
         .into_iter()
         .flatten()
@@ -858,7 +905,8 @@ fn poll_xinput() -> PadButtons {
     use windows::Win32::UI::Input::XboxController::{
         XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_DPAD_DOWN,
         XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_UP,
-        XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_START,
+        XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_LEFT_THUMB, XINPUT_GAMEPAD_RIGHT_SHOULDER,
+        XINPUT_GAMEPAD_RIGHT_THUMB, XINPUT_GAMEPAD_START,
         XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE,
     };
 
@@ -893,6 +941,8 @@ fn poll_xinput() -> PadButtons {
             create: (b & XINPUT_GAMEPAD_BACK).0 != 0,
             menu: (b & XINPUT_GAMEPAD_START).0 != 0,
             guide: (b.0 & XINPUT_GAMEPAD_GUIDE) != 0,
+            l3: (b & XINPUT_GAMEPAD_LEFT_THUMB).0 != 0,
+            r3: (b & XINPUT_GAMEPAD_RIGHT_THUMB).0 != 0,
             dpad_up,
             dpad_down,
             dpad_left,
@@ -954,6 +1004,8 @@ fn poll_wgi_gamepad() -> PadButtons {
             create: (b & GamepadButtons::View) != GamepadButtons::None,
             menu: (b & GamepadButtons::Menu) != GamepadButtons::None,
             guide: false,
+            l3: (b & GamepadButtons::LeftThumbstick) != GamepadButtons::None,
+            r3: (b & GamepadButtons::RightThumbstick) != GamepadButtons::None,
             dpad_up,
             dpad_down,
             dpad_left,
@@ -1042,6 +1094,8 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
             pad.create = *btns.get(8).unwrap_or(&false);
             pad.menu = *btns.get(9).unwrap_or(&false);
             pad.guide = *btns.get(12).unwrap_or(&false);
+            pad.l3 = *btns.get(10).unwrap_or(&false);
+            pad.r3 = *btns.get(11).unwrap_or(&false);
         } else if vid == 0x057E {
             pad.brand = "xbox";
             pad.cancel = *btns.first().unwrap_or(&false);
@@ -1063,6 +1117,8 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
             pad.create = *btns.get(8).unwrap_or(&false);
             pad.menu = *btns.get(9).unwrap_or(&false);
             pad.guide = *btns.get(12).unwrap_or(&false);
+            pad.l3 = *btns.get(10).unwrap_or(&false);
+            pad.r3 = *btns.get(11).unwrap_or(&false);
         } else {
             pad.brand = "xbox";
             pad.confirm = *btns.first().unwrap_or(&false);
@@ -1073,6 +1129,8 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
             pad.rb = *btns.get(5).unwrap_or(&false);
             pad.create = *btns.get(6).unwrap_or(&false);
             pad.menu = *btns.get(7).unwrap_or(&false);
+            pad.l3 = *btns.get(8).unwrap_or(&false);
+            pad.r3 = *btns.get(9).unwrap_or(&false);
         }
 
         if let Some(&hat) = sws.first() {
@@ -1312,6 +1370,46 @@ mod tests {
         assert_eq!(rep.update(Some("rt"), at(1700)), None);
         assert_eq!(rep.update(None, at(1750)), None);
         assert_eq!(rep.update(Some("rt"), at(1800)), Some("rt"));
+    }
+
+    #[test]
+    fn stick_clicks_count_only_with_the_stick_at_rest() {
+        // Pushing the stick hard to browse often clicks it by accident
+        assert!(stick_click(true, 0.0, 0.1));
+        assert!(!stick_click(true, 0.9, 0.0));
+        assert!(!stick_click(true, 0.0, -0.8));
+        assert!(!stick_click(false, 0.0, 0.0));
+    }
+
+    #[test]
+    fn right_stick_scrolls_vertically_only_when_clearly_pushed() {
+        assert_eq!(scroll_action(0.0, 0.9), Some("scroll_up"));
+        assert_eq!(scroll_action(0.2, -0.9), Some("scroll_down"));
+        assert_eq!(scroll_action(0.0, 0.4), None);
+        assert_eq!(scroll_action(0.95, 0.6), None, "mostly sideways");
+        assert_eq!(scroll_action(f32::NAN, 0.9), None);
+    }
+
+    #[test]
+    fn scrolling_repeats_calmly() {
+        assert_eq!(
+            repeat_interval("scroll_down", Duration::from_millis(3000)).as_millis(),
+            90
+        );
+    }
+
+    #[test]
+    fn merge_keeps_stick_clicks_and_they_count_as_a_press() {
+        let mut out = PadButtons::default();
+        out.merge(&PadButtons {
+            connected: true,
+            brand: "playstation",
+            l3: true,
+            r3: true,
+            ..Default::default()
+        });
+        assert!(out.l3 && out.r3 && out.any_pressed());
+        assert_eq!(out.brand, "playstation");
     }
 
     #[test]

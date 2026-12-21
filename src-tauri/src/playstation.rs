@@ -105,6 +105,8 @@ fn parse_report(model: Model, report: &[u8], max_len: usize) -> Option<PadButton
         create: shoulder & 0x10 != 0,
         menu: shoulder & 0x20 != 0,
         guide: system & 0x01 != 0,
+        l3: shoulder & 0x40 != 0,
+        r3: shoulder & 0x80 != 0,
         lx: normalize_u8_axis(x),
         ly: -normalize_u8_axis(y),
         rx: normalize_u8_axis(rx),
@@ -112,6 +114,13 @@ fn parse_report(model: Model, report: &[u8], max_len: usize) -> Option<PadButton
         lt,
         rt,
     })
+}
+
+/// Vibration or the light bar switches a Bluetooth DualSense to its full report, until it is turned off.
+/// Chromium decodes that one for the DualShock 4 only: browsers, and apps made with them, see a
+/// controller that never moves.
+fn browsers_miss(model: Model, report: &[u8]) -> bool {
+    model == Model::DualSense && report.first() == Some(&0x31)
 }
 
 /// Decodes battery level and charging state from full HID input reports.
@@ -193,7 +202,12 @@ fn select_active_pad(
 #[cfg(windows)]
 pub use reader::battery;
 #[cfg(windows)]
-pub(crate) use reader::{active_pad, poll, start, turn_off};
+pub(crate) use reader::{active_pad, poll, poll_missed_by_browsers, start, turn_off};
+
+#[cfg(not(windows))]
+pub(crate) fn poll_missed_by_browsers() -> PadButtons {
+    PadButtons::default()
+}
 
 #[cfg(not(windows))]
 pub(crate) fn active_pad() -> Option<ActivePadInfo> {
@@ -249,6 +263,8 @@ mod reader {
         buttons: PadButtons,
         battery: Option<PadBattery>,
         last_input: u64,
+        /// See `browsers_miss`
+        browsers_miss_it: bool,
     }
 
     /// Last known state of each open controller, by HID path. Over Bluetooth a report may be sent only
@@ -266,6 +282,15 @@ mod reader {
     pub(crate) fn poll() -> PadButtons {
         let mut out = PadButtons::default();
         for pad in pads().values() {
+            out.merge(&pad.buttons);
+        }
+        out
+    }
+
+    /// Same as `poll`, only for the controllers a Chromium page gets nothing from.
+    pub(crate) fn poll_missed_by_browsers() -> PadButtons {
+        let mut out = PadButtons::default();
+        for pad in pads().values().filter(|pad| pad.browsers_miss_it) {
             out.merge(&pad.buttons);
         }
         out
@@ -311,6 +336,7 @@ mod reader {
                         buttons: device.idle(),
                         battery: None,
                         last_input: 0,
+                        browsers_miss_it: false,
                     };
                     pads().insert(path.clone(), idle);
                     thread::spawn(move || {
@@ -324,6 +350,7 @@ mod reader {
                                 if let Some(entry) = guard.get_mut(&path) {
                                     entry.buttons = buttons;
                                     entry.battery = bat;
+                                    entry.browsers_miss_it = browsers_miss(device.model, &report);
                                     if pressed {
                                         entry.last_input =
                                             INPUT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
@@ -513,6 +540,14 @@ mod tests {
     }
 
     #[test]
+    fn browsers_only_miss_a_dualsense_in_its_full_bluetooth_report() {
+        assert!(browsers_miss(Model::DualSense, &[0x31, 0]));
+        assert!(!browsers_miss(Model::DualSense, &[0x01, 0]));
+        assert!(!browsers_miss(Model::DualShock4, &[0x11, 0]));
+        assert!(!browsers_miss(Model::DualSense, &[]));
+    }
+
+    #[test]
     fn reads_the_same_buttons_from_every_report_format() {
         // Cross + D-pad right, R1 + Options, PS
         let b = [0x22, 0x22, 0x01];
@@ -670,6 +705,16 @@ mod tests {
             assert!((p.lt - 0.8).abs() < 0.01, "{name}");
             assert!((p.rt - 0.2).abs() < 0.01, "{name}");
         }
+    }
+
+    #[test]
+    fn reads_the_stick_clicks() {
+        let left = report(64, 0x01, 1, 8, [0x08, 0x40, 0x00]);
+        let p = parse_report(Model::DualSense, &left, 64).unwrap();
+        assert!(p.l3 && !p.r3);
+        let right = report(78, 0x31, 2, 9, [0x08, 0x80, 0x00]);
+        let p = parse_report(Model::DualSense, &right, 78).unwrap();
+        assert!(p.r3 && !p.l3);
     }
 
     #[test]

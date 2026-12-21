@@ -113,7 +113,21 @@ pub fn close(target: &WatchTarget) -> bool {
     for (handle, _) in native::windows_of(&pids) {
         native::ask_to_close(handle);
     }
+    if stays_in_tray(target) {
+        // Time to leave by itself, when its settings say so
+        thread::sleep(Duration::from_millis(1500));
+        let pids = find_game_pids(target);
+        if native::windows_of(&pids).is_empty() {
+            pids.into_iter().for_each(native::terminate);
+        }
+    }
     wait_for_exit(target)
+}
+
+/// Closing its window only hides it near the clock
+fn stays_in_tray(target: &WatchTarget) -> bool {
+    matches!(target, WatchTarget::ExactExe(exe)
+        if matches!(crate::launch::stem(exe).as_str(), "stremio" | "stremio-shell-ng"))
 }
 
 /// Ends the game without letting it save.
@@ -599,6 +613,14 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_stremio_is_known_to_hide_instead_of_closing() {
+        let exe = |path: &str| WatchTarget::ExactExe(path.to_string());
+        assert!(stays_in_tray(&exe(r"C:\Programs\Stremio\stremio-shell-ng.exe")));
+        assert!(!stays_in_tray(&exe(r"C:\Plex\Plex.exe")));
+        assert!(!stays_in_tray(&WatchTarget::Folder(r"C:\Games\Stremio".to_string())));
+    }
 
     #[test]
     fn videos_and_browsers_in_fullscreen_are_not_games() {

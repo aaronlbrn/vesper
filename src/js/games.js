@@ -3,7 +3,9 @@ import { durationsOf } from './durations.js';
 import { normalizeText } from './format.js';
 import { getGameStatus } from './game-hub.js';
 import { renderStage } from './home.js';
+import { getIntlLocale, t } from './i18n.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
+import { getMissingGames, onOwnedTab } from './owned.js';
 import { OWNER, state } from './state.js';
 
 export function getVisibleGames() {
@@ -25,20 +27,46 @@ function getSearchWords() {
 }
 
 export const isEmulated = (game) => game.store_id.startsWith('emu-');
-const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, sensitivity: 'base' });
+// Un comparateur gardé : le recréer à chaque comparaison coûte dix fois plus sur une grande bibliothèque
+let collator = { locale: null, compare: null };
+
+export function compareText(a, b) {
+  const locale = getIntlLocale();
+  if (collator.locale !== locale) {
+    collator = { locale, compare: new Intl.Collator(locale, { numeric: true, sensitivity: 'base' }).compare };
+  }
+  return collator.compare(a, b);
+}
+
+const byTitle = (a, b) => compareText(a.title, b.title);
 const HOME_RECENT = 12;
 export const HOME_ROW_LIMIT = 24;
 
-// Rangées de l'accueil : limitées à 24 éléments + carte « Tout voir » si la rangée en compte davantage
+// Un affichage demande les rangées plusieurs fois : elles ne sont calculées qu'une fois
+let homeRows = null;
+
+export function forgetHomeRows() {
+  homeRows = null;
+}
+
 export function getHomeRows() {
+  if (!homeRows) {
+    homeRows = buildHomeRows();
+    queueMicrotask(forgetHomeRows);
+  }
+  return homeRows;
+}
+
+// Rangées de l'accueil : limitées à 24 éléments + carte « Tout voir » si la rangée en compte davantage
+function buildHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
   const recent = games.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
   const others = games.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
   const raw = [
-    { id: 'main', label: 'Récents et jeux PC', games: [...recent, ...others] },
-    { id: 'favorites', label: 'Favoris', games: games.filter((g) => isFavorite(g.id)) },
-    ...(localCoop.length ? [{ id: 'local_coop', label: 'Soirée Canapé', games: localCoop }] : []),
+    { id: 'main', label: t('home.row.main'), games: [...recent, ...others] },
+    { id: 'favorites', label: t('home.row.favorites'), games: games.filter((g) => isFavorite(g.id)) },
+    ...(localCoop.length ? [{ id: 'local_coop', label: t('home.row.couch'), games: localCoop }] : []),
     ...state.collections.map((c) => ({ id: c.id, label: c.name, games: games.filter((g) => c.game_ids.includes(g.id)) }))
   ];
   const consoles = new Map();
@@ -80,7 +108,7 @@ export function getAvailableGenres() {
       if (genre && genre.trim()) set.add(genre.trim());
     }
   }
-  return Array.from(set).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+  return Array.from(set).sort(compareText);
 }
 
 function matchesLibraryFilters(game) {
@@ -114,16 +142,33 @@ function matchesLibraryFilters(game) {
   return true;
 }
 
+export const isSortedByName = () => state.librarySort === 'name' || onOwnedTab();
+
 function sortLibrary(list) {
   if (state.librarySort === 'name') return list.slice().sort(byTitle);
   if (state.librarySort === 'played') return list.slice().sort((a, b) => playedSeconds(b.id) - playedSeconds(a.id));
   return list;
 }
 
+// 'game' : installé ; 'owned' : à installer
+const itemOf = (kind, game) => ({
+  kind,
+  game,
+  cover: game.cover_data_url || game.hero_data_url || null,
+  hero: game.hero_data_url || game.cover_data_url || null
+});
+
 export function getVisibleItems() {
+  if (state.screen === 'media') return []; // les boutons des jeux n'y font rien
   const visible = getVisibleGames();
   const words = getSearchWords();
   const home = state.screen === 'home';
+  const matchesSearch = (g) => {
+    const haystack = normalizeText(`${g.title} ${g.store_name}`);
+    return words.every((w) => haystack.includes(w));
+  };
+  const missing = () => getMissingGames().filter(matchesSearch).map((g) => itemOf('owned', g));
+  if (onOwnedTab()) return missing();
   let list = visible;
   let seeAll = null;
 
@@ -132,7 +177,7 @@ export function getVisibleItems() {
     const row = rows.length ? rows[homeRowIndex(rows)] : null;
     list = row ? row.games : [];
     if (row && row.totalCount > row.games.length) {
-      seeAll = { kind: 'see-all', rowId: row.id, label: 'Tout voir', count: row.totalCount };
+      seeAll = { kind: 'see-all', rowId: row.id, count: row.totalCount };
     }
   } else if (state.activeFilter === 'favorites') {
     list = visible.filter((g) => isFavorite(g.id));
@@ -144,19 +189,13 @@ export function getVisibleItems() {
   }
   if (!home) list = sortLibrary(list);
   if (!home && words.length) {
-    list = list.filter((g) => {
-      const haystack = normalizeText(`${g.title} ${g.store_name}`);
-      return words.every((w) => haystack.includes(w));
-    });
+    list = list.filter(matchesSearch);
   }
 
-  const items = list.map((g) => ({
-    kind: 'game',
-    game: g,
-    cover: g.cover_data_url || g.hero_data_url || null,
-    hero: g.hero_data_url || g.cover_data_url || null
-  }));
+  const items = list.map((g) => itemOf('game', g));
   if (seeAll) items.push(seeAll);
+  // Chercher un jeu qu'on possède doit le trouver, même s'il reste à installer
+  if (!home && words.length && state.activeFilter === 'all' && !hasActiveLibraryFilters() && !state.batchMode) items.push(...missing());
   return items;
 }
 

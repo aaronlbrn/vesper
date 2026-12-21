@@ -1,4 +1,4 @@
-/* Démarrage : l'étoile du soir se lève, son nom apparaît, puis l'accueil */
+/* Démarrage : les étoiles paraissent, l'ours s'éveille, le nom apparaît, puis l'accueil */
 import { prefs } from './prefs.js';
 import { state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';

@@ -5,6 +5,7 @@ import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { t } from './i18n.js';
+import { onOwnedTab } from './owned.js';
 import { state } from './state.js';
 
 export function renderHeader() {
@@ -15,7 +16,9 @@ export function renderHeader() {
     btn.setAttribute('aria-current', active ? 'page' : 'false');
   });
   getHeaderButtons().forEach((btn, idx) => {
-    btn.classList.toggle('nav-focus', inHeader && idx === state.headerIndex);
+    const focused = inHeader && idx === state.headerIndex;
+    btn.classList.toggle('nav-focus', focused);
+    if (focused && btn.scrollIntoView) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   document.querySelector('.tv-stage').classList.toggle('header-focus', inHeader);
 
@@ -30,7 +33,9 @@ export function renderHeader() {
   document.getElementById('btnMusic').hidden = !(state.music.installed || state.music.now);
   const updatesBtn = document.getElementById('btnUpdates');
   updatesBtn.hidden = !state.updates.length;
-  updatesBtn.textContent = t('header.updates_count', { count: state.updates.length });
+  updatesBtn.querySelector('.count-badge').textContent = state.updates.length;
+  updatesBtn.title = t('header.updates_count', { count: state.updates.length });
+  updatesBtn.setAttribute('aria-label', updatesBtn.title);
   avatar.title = t('header.profile_of', { name: state.profile.name });
   avatar.setAttribute('aria-label', avatar.title);
 
@@ -39,14 +44,15 @@ export function renderHeader() {
 
   const filtersBtn = document.getElementById('btnFilters');
   if (filtersBtn) {
-    filtersBtn.hidden = state.screen !== 'library';
+    filtersBtn.hidden = state.screen !== 'library' || onOwnedTab();
     const f = state.libraryFilters || {};
     const activeCount = [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed].filter(Boolean).length;
-    filtersBtn.textContent = state.batchMode
-      ? t('header.selection_count', { count: state.batchSelectedIds.size })
-      : activeCount > 0
-        ? t('header.filters_count', { count: activeCount })
-        : t('header.filters');
+    const count = state.batchMode ? state.batchSelectedIds.size : activeCount;
+    const key = state.batchMode ? 'header.selection_count' : count ? 'header.filters_count' : 'header.filters';
+    filtersBtn.setAttribute('aria-label', t(key, { count }));
+    const badge = filtersBtn.querySelector('.count-badge');
+    badge.hidden = !count;
+    badge.textContent = String(count);
     filtersBtn.classList.toggle('is-active', activeCount > 0 || state.batchMode);
   }
 
@@ -84,6 +90,12 @@ export function renderHeader() {
 export function getHeaderButtons() {
   const recovery = document.querySelector('.recovery-banner.visible [data-nav]');
   return Array.from(document.querySelectorAll('#tvHeader [data-nav]:not([hidden])')).concat(recovery || []);
+}
+
+/** Nom du bouton choisi, pour l'aide du bas : les icônes n'ont pas de texte */
+export function focusedHeaderLabel() {
+  const btn = getHeaderButtons()[state.headerIndex];
+  return btn ? btn.getAttribute('aria-label') || btn.textContent.trim() : '';
 }
 
 function avatarSrc(avatar) {

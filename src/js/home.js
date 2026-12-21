@@ -15,24 +15,28 @@ import {
   clearLibraryFilters,
   clearSearch,
   getAvailableGenres,
+  forgetHomeRows,
   getHomeRows,
   getVisibleGames,
   getVisibleItems,
   hasActiveLibraryFilters,
   homeRowIndex,
-  isFavorite
+  isFavorite,
+  isSortedByName
 } from './games.js';
-import { getHeaderButtons, renderHeader } from './header.js';
+import { focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
 import { getIntlLocale, t } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
-import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite } from './library.js';
+import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite, switchStoreFilter } from './library.js';
 import { nextCardIndex } from './navigation.js';
+import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
+import { getMissingGames, onOwnedTab, OWNED_TAB } from './owned.js';
 import { playedSeconds } from './play-time.js';
 import { prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { openQuickMenu } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
-import { areVesperSoundsMuted } from './theme.js';
+import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
 
 export function prefersReducedMotion() {
@@ -42,7 +46,7 @@ export function prefersReducedMotion() {
 const VIRTUAL_THRESHOLD = 60;
 const VIRTUAL_OVERSCAN_ROWS = 2;
 
-function gridColumns(rail) {
+export function gridColumns(rail) {
   const cols = getComputedStyle(rail)
     .gridTemplateColumns.split(' ')
     .filter((v) => v && v !== 'none').length;
@@ -246,7 +250,7 @@ function scheduleBackdropVideo(item) {
 }
 
 // Le fond attend la fin d'un défilement rapide : les grandes images passées au vol ne sont pas chargées
-function showBackdrop(src) {
+export function showBackdrop(src) {
   clearTimeout(backdropTimer);
   if (!isMovingFast()) {
     swapBackdrop(src);
@@ -276,12 +280,14 @@ function swapBackdrop(src) {
 export function getStoreFilters() {
   const visible = getVisibleGames();
   const favorites = visible.filter((g) => isFavorite(g.id)).length;
+  const missing = getMissingGames().length;
   return [
     { id: 'all', label: t('home.filter_all_count', { count: visible.length }) },
     { id: 'favorites', label: t('home.filter_favorites_count', { count: favorites }) },
     ...state.stores
       .filter((s) => s.count > 0 || s.id === state.activeFilter)
-      .map((s) => ({ id: s.id, label: `${s.name} (${s.count})` }))
+      .map((s) => ({ id: s.id, label: `${s.name} (${s.count})` })),
+    ...(missing ? [{ id: OWNED_TAB, label: t('owned.tab_count', { count: missing }) }] : [])
   ];
 }
 
@@ -314,16 +320,37 @@ export function renderAddGameBadge() {
     : t('home.add_game_title');
 }
 
-export function showScreen(screen) {
+// Où l'on en était sur chaque écran, le temps de passer par l'autre
+const places = {};
+
+/** Le jeu choisi reste celui-ci, où qu'il soit dans la liste affichée */
+export function selectGame(id) {
+  const index = getVisibleItems().findIndex((item) => item.game && item.game.id === id);
+  if (index >= 0) state.selectedIndex = index;
+  return index >= 0;
+}
+
+export function forgetPlaces() {
+  delete places.home;
+  delete places.library;
+}
+
+/** `fresh` : repartir du début. Sinon l'écran retrouve son jeu, si sa liste est la même */
+export function showScreen(screen, { fresh = false } = {}) {
+  const { screen: from, homeRowId, rowIndexes } = state;
+  if (from !== screen) places[from] = { ...shownChoice, homeRowId, rowIndexes };
   state.screen = screen;
   state.zone = 'cards';
-  state.selectedIndex = 0;
-  state.homeRowId = null;
-  state.rowIndexes = {};
   if (screen === 'home' && state.searchQuery) {
     document.getElementById('librarySearch').value = '';
     state.searchQuery = '';
   }
+  const place = fresh || from === screen ? null : places[screen];
+  state.homeRowId = (place && place.homeRowId) || null;
+  state.rowIndexes = (place && place.rowIndexes) || {};
+  state.selectedIndex = 0;
+  if (place && place.view === viewKey() && !(place.id && selectGame(place.id))) state.selectedIndex = place.index;
+  if (screen === 'media') loadMediaApps();
   if (window.__TAURI__ && window.__TAURI__.core) {
     invokeBackend('discord_set_screen', { screen }).catch(() => {});
   }
@@ -349,12 +376,13 @@ export function openSearch() {
 // Dernier choix affiché : le même jeu reste choisi quand la liste bouge autour de lui
 let shownChoice = { view: '', index: 0, id: null };
 
-function keepChoice(items) {
+// L'accueil ne dépend ni des filtres, ni de la recherche, ni du tri
+function viewKey() {
+  const who = [state.profile.id, state.screen];
+  if (state.screen === 'home') return [...who, state.homeRowId].join('|');
   const f = state.libraryFilters || {};
-  const view = [
-    state.profile.id,
-    state.screen,
-    state.homeRowId,
+  return [
+    ...who,
     state.activeFilter,
     state.searchQuery,
     state.librarySort,
@@ -362,16 +390,21 @@ function keepChoice(items) {
     f.collection,
     f.genre,
     f.duration,
+    f.controller,
     f.unplayed
   ].join('|');
+}
+
+function keepChoice(items) {
+  const view = viewKey();
   const { index, id } = shownChoice;
   if (view === shownChoice.view && index === state.selectedIndex && id) {
-    const now = items.findIndex((item) => item.kind === 'game' && item.game.id === id);
+    const now = items.findIndex((item) => item.game && item.game.id === id);
     if (now >= 0) state.selectedIndex = now;
   }
   state.selectedIndex = Math.max(0, Math.min(items.length - 1, state.selectedIndex));
   const chosen = items[state.selectedIndex];
-  shownChoice = { view, index: state.selectedIndex, id: chosen && chosen.kind === 'game' ? chosen.game.id : null };
+  shownChoice = { view, index: state.selectedIndex, id: chosen && chosen.game ? chosen.game.id : null };
 }
 
 let lastMove = -1000;
@@ -426,15 +459,28 @@ export function changeHomeRow(delta) {
 }
 
 export function renderStage() {
+  applyDensity();
+  forgetHomeRows();
   // Une console disparaît avec son dernier jeu : son onglet ne peut pas rester ouvert
   if (!getStoreFilters().some((f) => f.id === state.activeFilter)) state.activeFilter = 'all';
+  const media = state.screen === 'media';
+  const tvStage = document.querySelector('.tv-stage');
+  tvStage.classList.toggle('media-mode', media);
+  if (media) {
+    tvStage.classList.remove('library-mode');
+    document.querySelector('.backdrop').classList.remove('dimmed');
+    stopBackdropVideo();
+    renderHeader();
+    renderStageHints();
+  }
+  renderMediaStage();
+  if (media) return;
   const items = getVisibleItems();
   keepChoice(items);
   renderHeader();
   renderRowNames();
 
   const library = state.screen === 'library';
-  const tvStage = document.querySelector('.tv-stage');
   tvStage.classList.toggle('library-mode', library);
   document.querySelector('.backdrop').classList.toggle('dimmed', library);
   renderLibraryTools(items);
@@ -455,9 +501,8 @@ export function renderStage() {
   }
 
   const current = items[state.selectedIndex];
-  showBackdrop(current.kind === 'game' ? current.hero || current.cover : null);
-  if (current.kind === 'game') applyGameAmbilight(current.game);
-  else clearGameAmbilight();
+  showBackdrop(current.game ? current.hero || current.cover : null);
+  applyGameAmbilight(current.game);
   scheduleBackdropVideo(current);
   renderHero(current);
   renderStageHints();
@@ -471,17 +516,19 @@ export function renderStage() {
       selectedEl.scrollIntoView({ behavior, block: 'nearest' });
     }
   } else {
-    // Calculé et non mesuré : les jaquettes changent de largeur pendant l'animation
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const railStyle = getComputedStyle(rail);
-    const step =
-      (parseFloat(railStyle.getPropertyValue('--card')) +
-        parseFloat(railStyle.getPropertyValue('--card-gap'))) *
-      rem;
-    rail.scrollTo({ left: Math.max(0, state.selectedIndex - 1) * step, behavior });
+    scrollRail(rail, state.selectedIndex, behavior);
   }
 
   refreshGlyphs();
+}
+
+/** Calculé et non mesuré : les jaquettes changent de largeur pendant l'animation */
+export function scrollRail(rail, index, behavior = isMovingFast() || prefersReducedMotion() ? 'instant' : 'smooth') {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const railStyle = getComputedStyle(rail);
+  const step =
+    (parseFloat(railStyle.getPropertyValue('--card')) + parseFloat(railStyle.getPropertyValue('--card-gap'))) * rem;
+  rail.scrollTo({ left: Math.max(0, index - 1) * step, behavior });
 }
 
 // Rien à afficher : on cherche encore, la recherche a échoué, ou il n'y a vraiment rien
@@ -579,6 +626,21 @@ function renderHero(current) {
     renderDetailsPeek();
     return;
   }
+  if (current.kind === 'owned') {
+    logo.hidden = true;
+    logo.removeAttribute('src');
+    title.hidden = false;
+    title.textContent = current.game.title;
+    store.textContent = `${current.game.store_name} · ${t('owned.not_installed')}`;
+    document.getElementById('heroOverrideTag').hidden = true;
+    document.getElementById('btnPlayLabel').textContent = t('owned.install');
+    document.getElementById('btnPlay').classList.remove('starting');
+    for (const id of ['btnGameOptions', 'btnGameFavorite', 'btnGameHub']) document.getElementById(id).style.display = 'none';
+    document.getElementById('heroDetails').innerHTML = '';
+    renderHeroUpdate();
+    renderDetailsPeek();
+    return;
+  }
   const favBtnEl = document.getElementById('btnGameFavorite');
   if (favBtnEl) favBtnEl.style.display = '';
   const hubBtnEl = document.getElementById('btnGameHub');
@@ -631,28 +693,40 @@ function renderHero(current) {
   renderDetailsPeek();
 }
 
-function renderStageHints() {
+export function renderStageHints() {
   const el = document.getElementById('stageHints');
   if (!el) return;
   const library = state.screen === 'library';
-  const hints = library
-    ? [
-        ['confirm', state.batchMode ? t('home.hint.select') : t('hero.play')],
-        ['lb', t('home.hint.stores')],
-        ...(state.librarySort === 'name' ? [['lt', t('home.hint.az_jump')]] : []),
-        ['view', t('hero.hub')],
-        ['menu', t('header.settings')]
-      ]
-    : [
-        ...(getHomeRows().length > 1 ? [['lt', t('home.hint.rows')]] : []),
-        ['rb', t('nav.library')],
-        ['view', t('hero.hub')],
-        ['menu', t('header.settings')]
-      ];
+  const search = ['l3', t('header.search')];
+  let hints;
+  if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
+  else if (state.screen === 'media') hints = mediaHints();
+  else if (library) {
+    const current = getVisibleItems()[state.selectedIndex];
+    const owned = Boolean(current && current.kind === 'owned');
+    hints = [
+      ['confirm', state.batchMode ? t('home.hint.select') : t(owned ? 'owned.install' : 'hero.play')],
+      ['lt', t('home.hint.stores')],
+      ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),
+      search,
+      ...(onOwnedTab() ? [] : [['r3', t('header.filters')]]),
+      ...(owned ? [] : [['view', t('hero.hub')]]),
+      ['menu', t('header.settings')]
+    ];
+  } else {
+    hints = [
+      ...(getHomeRows().length > 1 ? [['lt', t('home.hint.rows')]] : []),
+      ['rb', t('nav.library')],
+      search,
+      ['view', t('hero.hub')],
+      ['menu', t('header.settings')]
+    ];
+  }
   const html = padHintsHtml(hints);
   if (el.dataset.shown !== html) {
     el.dataset.shown = html;
     el.innerHTML = html;
+    refreshGlyphs();
   }
 }
 
@@ -816,19 +890,28 @@ function renderVirtualCards(rail, items) {
   const endIdx = Math.min(items.length, (endRow + 1) * cols);
   const topPx = startRow * rowH;
   const bottomPx = Math.max(0, (totalRows - 1 - endRow) * rowH);
-  const sliceKey = `${shownChoice.view}|${startIdx}|${endIdx}|${state.batchMode}|${state.batchSelectedIds.size}`;
+  drawCards(rail, items.slice(startIdx, endIdx), { virtual: true, first: startIdx, topPx, bottomPx });
+}
 
-  if (!renderedCards || renderedCards.sliceKey !== sliceKey) {
-    const parts = [];
-    if (topPx > 0) parts.push(`<div class="virtual-spacer" style="height:${topPx}px" aria-hidden="true"></div>`);
-    for (let i = startIdx; i < endIdx; i++) parts.push(cardHtml(items[i], i));
-    if (bottomPx > 0) parts.push(`<div class="virtual-spacer" style="height:${bottomPx}px" aria-hidden="true"></div>`);
-    rail.innerHTML = parts.join('');
-    renderedCards = { virtual: true, view: shownChoice.view, sliceKey };
+export const cardAt = (idx) => document.querySelector(`#gameRail .poster[data-idx="${idx}"]`);
+
+// Une jaquette, un favori ou un statut qui arrive ne change que sa carte
+function drawCards(rail, items, { virtual = false, first = 0, topPx = 0, bottomPx = 0 } = {}) {
+  const cards = items.map((item, i) => cardHtml(item, first + i));
+  const ids = items.map((item) => (item.game ? `${item.kind}:${item.game.id}` : item.rowId)).join('|');
+  const frame = [virtual, first, topPx, bottomPx, ids].join('|');
+  if (renderedCards && renderedCards.frame === frame) {
+    cards.forEach((html, i) => {
+      if (html !== renderedCards.cards[i]) cardAt(first + i).outerHTML = html;
+    });
+  } else {
+    const spacer = (height) => (height > 0 ? `<div class="virtual-spacer" style="height:${height}px" aria-hidden="true"></div>` : '');
+    rail.innerHTML = `${spacer(topPx)}${cards.join('')}${spacer(bottomPx)}`;
   }
+  renderedCards = { cards, frame, view: shownChoice.view, virtual };
 
   const old = rail.querySelector('.poster.selected');
-  const chosen = rail.querySelector(`.poster[data-idx="${state.selectedIndex}"]`);
+  const chosen = cardAt(state.selectedIndex);
   if (old && old !== chosen) {
     old.classList.remove('selected');
     old.setAttribute('aria-selected', 'false');
@@ -846,33 +929,7 @@ function renderCards(rail, items) {
     renderVirtualCards(rail, items);
     return;
   }
-  const cards = items.map((item) =>
-    item.kind === 'see-all'
-      ? ['see-all', item.rowId, item.count, null]
-      : [item.game.id, item.game.title, isFavorite(item.game.id), item.cover, state.batchMode && state.batchSelectedIds.has(item.game.id)]
-  );
-  const before = renderedCards && !renderedCards.virtual && renderedCards.cards;
-  const sameGames = before && before.length === cards.length && cards.every((card, i) => card[0] === before[i][0]);
-  if (!sameGames) {
-    rail.innerHTML = items.map(cardHtml).join('');
-  } else {
-    // Une jaquette qui arrive ne change que sa carte
-    cards.forEach((card, i) => {
-      if (!card.every((value, k) => value === before[i][k])) rail.children[i].outerHTML = cardHtml(items[i], i);
-    });
-  }
-  renderedCards = { cards, view: shownChoice.view, virtual: false };
-  const old = rail.querySelector('.poster.selected');
-  const chosen = rail.children[state.selectedIndex];
-  if (old && old !== chosen) {
-    old.classList.remove('selected');
-    old.setAttribute('aria-selected', 'false');
-  }
-  if (chosen) {
-    chosen.classList.add('selected');
-    chosen.setAttribute('aria-selected', 'true');
-  }
-  decorateUpdates();
+  drawCards(rail, items);
 }
 
 function posterBadgesHtml(game) {
@@ -907,6 +964,9 @@ function cardHtml(item, idx) {
   const picture = item.cover
     ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
     : `<span class="poster-name">${escapeHtml(name)}</span>`;
+  if (item.kind === 'owned') {
+    return `<button type="button" class="poster poster-owned" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('owned.card_aria', { title: name }))}">${picture}<svg class="poster-get" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></button>`;
+  }
   const star = isFavorite(item.game.id)
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
     : '';
@@ -932,7 +992,7 @@ export function openSeeAll(item) {
   } else {
     state.activeFilter = 'all';
   }
-  showScreen('library');
+  showScreen('library', { fresh: true });
 }
 
 function durationFilterLabels() {
@@ -958,7 +1018,7 @@ function renderLibraryTools() {
     el.hidden = true;
     return;
   }
-  const f = state.libraryFilters || {};
+  const f = onOwnedTab() ? {} : state.libraryFilters || {};
   const durLabels = durationFilterLabels();
   const ctrlLabels = controllerFilterLabels();
   const chips = [];
@@ -1022,13 +1082,13 @@ function firstLetterOf(title) {
 function renderLibraryAzBar(items) {
   const el = document.getElementById('libraryAzBar');
   if (!el) return;
-  if (state.screen !== 'library' || state.librarySort !== 'name') {
+  if (state.screen !== 'library' || !isSortedByName()) {
     el.hidden = true;
     return;
   }
   const present = new Set();
   for (const item of items) {
-    if (item.kind === 'game') present.add(firstLetterOf(item.game.title));
+    if (item.game) present.add(firstLetterOf(item.game.title));
   }
   const letters = AZ_LETTERS.filter((letter) => present.has(letter));
   if (letters.length < 2) {
@@ -1037,7 +1097,7 @@ function renderLibraryAzBar(items) {
   }
   el.hidden = false;
   const cur = items[state.selectedIndex];
-  const curLetter = cur && cur.kind === 'game' ? firstLetterOf(cur.game.title) : '';
+  const curLetter = cur && cur.game ? firstLetterOf(cur.game.title) : '';
   const html = letters
     .map(
       (letter) =>
@@ -1068,14 +1128,14 @@ function showAzHud(letter) {
 
 export function jumpToLetter(letter) {
   if (state.screen !== 'library') return;
-  if (state.librarySort !== 'name') {
+  if (!isSortedByName()) {
     state.librarySort = 'name';
     try {
       localStorage.setItem('vesper.library.sort', 'name');
     } catch (_) {}
   }
   const items = getVisibleItems();
-  const idx = items.findIndex((item) => item.kind === 'game' && firstLetterOf(item.game.title) === letter);
+  const idx = items.findIndex((item) => item.game && firstLetterOf(item.game.title) === letter);
   if (idx >= 0) {
     state.zone = 'cards';
     state.selectedIndex = idx;
@@ -1182,6 +1242,7 @@ function pickedFilterRow(rows) {
 }
 
 export function openFilterDrawer() {
+  if (onOwnedTab()) return; // toujours par nom, et rien à filtrer
   if (state.screen !== 'library') showScreen('library');
   state.filterDrawer = { open: true, focusIndex: 0, picker: null };
   renderFilterDrawer();
@@ -1272,6 +1333,10 @@ export function filterDrawerAction(action) {
   const drawer = state.filterDrawer;
   const rows = getFilterDrawerRows();
   const picked = pickedFilterRow(rows);
+  if (action === 'r3') {
+    closeFilterDrawer();
+    return;
+  }
   if (action === 'cancel') {
     if (!picked) {
       closeFilterDrawer();
@@ -1352,6 +1417,51 @@ export async function runBatchAction(action) {
   }
 }
 
+// Stick droit en Bibliothèque : de lettre en lettre si elle est triée par nom, sinon trois lignes à la fois
+const FAST_ROWS = 3;
+
+export function scrollGames(delta) {
+  if (state.screen !== 'library') return;
+  const items = getVisibleItems();
+  if (!items.length) return;
+  previousMove = lastMove;
+  lastMove = performance.now();
+  state.zone = 'cards';
+  if (isSortedByName() && jumpLetter(items, delta)) return;
+  const step = delta * FAST_ROWS * gridColumns(document.getElementById('gameRail'));
+  state.selectedIndex = Math.max(0, Math.min(items.length - 1, state.selectedIndex + step));
+  renderStage();
+}
+
+// Au premier jeu de la lettre suivante ou précédente. Renvoie false s'il n'y a qu'une lettre
+function jumpLetter(items, delta) {
+  const letters = [...new Set(items.filter((item) => item.game).map((item) => firstLetterOf(item.game.title)))];
+  if (letters.length < 2) return false;
+  const current = items[state.selectedIndex];
+  const from = Math.max(0, letters.indexOf(current && current.game ? firstLetterOf(current.game.title) : letters[0]));
+  const letter = letters[Math.max(0, Math.min(letters.length - 1, from + delta))];
+  state.selectedIndex = items.findIndex((item) => item.game && firstLetterOf(item.game.title) === letter);
+  renderStage();
+  showAzHud(letter);
+  return true;
+}
+
+const SCREENS = ['home', 'library', 'media'];
+
+/** L1 / R1 : l'écran voisin, partout pareil */
+export function changeScreen(delta) {
+  showScreen(SCREENS[(SCREENS.indexOf(state.screen) + delta + SCREENS.length) % SCREENS.length]);
+}
+
+/** L2 / R2 : l'onglet voisin dans l'écran, rangée de l'accueil ou boutique */
+export function changeTab(delta) {
+  if (state.screen === 'home') changeHomeRow(delta);
+  else if (state.screen === 'library') {
+    state.zone = 'cards';
+    switchStoreFilter(delta);
+  }
+}
+
 export function moveSelection(direction) {
   previousMove = lastMove;
   lastMove = performance.now();
@@ -1360,7 +1470,17 @@ export function moveSelection(direction) {
     if (direction === 'down') state.zone = 'cards';
     else if (direction === 'right') state.headerIndex = (state.headerIndex + 1) % count;
     else if (direction === 'left') state.headerIndex = (state.headerIndex - 1 + count) % count;
+    if (state.screen === 'media') renderMediaStage();
     renderHeader();
+    renderStageHints();
+    return;
+  }
+
+  if (state.screen === 'media') {
+    if (moveMediaSelection(direction)) return;
+    state.zone = 'header';
+    state.headerIndex = 2;
+    renderStage();
     return;
   }
 
@@ -1386,6 +1506,7 @@ export function moveSelection(direction) {
     state.zone = 'header';
     state.headerIndex = library ? 1 : 0;
     renderHeader();
+    renderStageHints();
     return;
   }
   if (!count) return;
@@ -1398,55 +1519,16 @@ export function moveSelection(direction) {
 }
 
 // L2 / R2 : saut alphabétique A–Z en Bibliothèque triée par nom (avec lettre géante), ou page de jaquettes ; rangée à l'accueil
-export function movePage(delta) {
-  if (state.screen === 'home') {
-    changeHomeRow(delta);
-    return;
-  }
-  const items = getVisibleItems();
-  const count = items.length;
-  if (!count) return;
-  state.zone = 'cards';
-
-  if (state.librarySort === 'name') {
-    const letters = [];
-    for (const item of items) {
-      if (item.kind !== 'game') continue;
-      const l = firstLetterOf(item.game.title);
-      if (letters[letters.length - 1] !== l) letters.push(l);
-    }
-    if (letters.length > 1) {
-      const curItem = items[state.selectedIndex];
-      const curLetter = curItem && curItem.kind === 'game' ? firstLetterOf(curItem.game.title) : letters[0];
-      const curIdx = Math.max(0, letters.indexOf(curLetter));
-      const nextIdx = Math.max(0, Math.min(letters.length - 1, curIdx + Math.sign(delta)));
-      const targetLetter = letters[nextIdx];
-      const firstMatch = items.findIndex(
-        (item) => item.kind === 'game' && firstLetterOf(item.game.title) === targetLetter
-      );
-      if (firstMatch >= 0) {
-        state.selectedIndex = firstMatch;
-        renderStage();
-        showAzHud(targetLetter);
-        return;
-      }
-    }
-  }
-
-  const rail = document.getElementById('gameRail');
-  const columns = gridColumns(rail);
-  const posterEl = rail.querySelector('.poster');
-  const card = posterEl ? posterEl.getBoundingClientRect().height : 0;
-  const step = columns * Math.max(1, card > 0 ? Math.floor(rail.clientHeight / card) : 1);
-  state.selectedIndex = Math.max(0, Math.min(count - 1, state.selectedIndex + delta * step));
-  renderStage();
-}
 
 // A / ✕ / Entrée : bouton de l'en-tête, sélection par lot, ou jeu choisi
 export function confirmFocus() {
   if (state.zone === 'header') {
     const btn = getHeaderButtons()[state.headerIndex];
     if (btn && !btn.disabled) btn.click();
+    return;
+  }
+  if (state.screen === 'media') {
+    launchMediaApp();
     return;
   }
   const current = getVisibleItems()[state.selectedIndex];
@@ -1467,9 +1549,11 @@ export function confirmFocus() {
 export function goBack() {
   if (state.zone === 'header') {
     state.zone = 'cards';
+    if (state.screen === 'media') renderMediaStage();
     renderHeader();
+    renderStageHints();
   } else if (state.screen === 'library' && state.batchMode) runBatchAction('cancel');
   else if (state.searchQuery) clearSearch();
-  else if (state.screen === 'library') showScreen('home');
+  else if (state.screen !== 'home') showScreen('home');
   else openQuickMenu();
 }

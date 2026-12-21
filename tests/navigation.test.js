@@ -43,11 +43,47 @@ test('bibliothèque : grille, filtres et retour', async () => {
   state.selectedIndex = 0;
   await press('down');
   assert.equal(state.selectedIndex, COLUMNS);
-  await press('rb');
+  await press('rt');
   assert.notEqual(state.activeFilter, 'all');
-  await press('lb');
+  assert.equal(state.screen, 'library');
+  await press('lt');
   assert.equal(state.activeFilter, 'all');
   await press('cancel');
+  assert.equal(state.screen, 'home');
+});
+
+test('L1 / R1 ne changent que d’écran, en boucle, quel que soit l’onglet ouvert', async () => {
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    await press('rb');
+    seen.push(state.screen);
+    if (state.screen === 'library') await press('rt', 'up');
+  }
+  assert.deepEqual(seen, ['library', 'media', 'home']);
+  for (let i = 0; i < 3; i++) {
+    await press('lb');
+    seen.push(state.screen);
+  }
+  assert.deepEqual(seen.slice(3), ['media', 'library', 'home']);
+  state.activeFilter = 'all';
+});
+
+test('l’en-tête et les boutiques montrent les boutons qui les font défiler', () => {
+  const pads = (sel) => [...document.querySelectorAll(`${sel} .bumper-hint`)].map((el) => el.dataset.padBtn);
+  assert.deepEqual(pads('.screen-tabs'), ['lb', 'rb']);
+  assert.deepEqual(pads('#storeTabs'), ['lt', 'rt']);
+  assert.equal(document.querySelector('.screen-tabs .home-only'), null);
+});
+
+test('au clavier : Q / E pour l’écran, Page pour l’onglet', () => {
+  const key = (k, extra) => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
+  key('e');
+  assert.equal(state.screen, 'library');
+  key('PageDown');
+  assert.notEqual(state.activeFilter, 'all');
+  key('PageUp');
+  assert.equal(state.activeFilter, 'all');
+  key('q');
   assert.equal(state.screen, 'home');
 });
 
@@ -188,3 +224,22 @@ test('fermer le jeu depuis le Sélecteur du menu rapide + cartes d’activité +
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));
+
+test('bibliothèque : le bouton des filtres est une icône, avec leur nombre et un nom complet', async () => {
+  const { showScreen } = await import('../src/js/home.js');
+  const { renderHeader } = await import('../src/js/header.js');
+  showScreen('library');
+  const button = document.getElementById('btnFilters');
+  const badge = button.querySelector('.count-badge');
+  assert.ok(button.querySelector('svg'));
+  assert.equal(button.getAttribute('aria-label'), 'Filtres');
+  assert.equal(badge.hidden, true);
+  const saved = state.libraryFilters;
+  state.libraryFilters = { ...saved, status: 'playing', genre: 'Action' };
+  renderHeader();
+  assert.equal(button.getAttribute('aria-label'), 'Filtres (2)');
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '2');
+  state.libraryFilters = saved;
+  showScreen('home');
+});

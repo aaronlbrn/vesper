@@ -34,6 +34,41 @@ struct DesktopOverlay {
 
 static DESKTOP_OVERLAY: Mutex<Option<DesktopOverlay>> = Mutex::new(None);
 
+/// Vesper filled the screen when it opened the game or media app now running.
+static WAS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+impl DesktopOverlay {
+    /// The menu puts Vesper in fullscreen for itself: undone only if Vesper was in a window before,
+    /// minimised or hidden included. Otherwise it would come back in a window the next time.
+    fn leaves_fullscreen(&self) -> bool {
+        !self.was_fullscreen
+    }
+}
+
+fn remember_fullscreen(on: bool) {
+    WAS_FULLSCREEN.store(on, Ordering::SeqCst);
+}
+
+fn take_remembered_fullscreen() -> bool {
+    WAS_FULLSCREEN.swap(false, Ordering::SeqCst)
+}
+
+/// To be called when Vesper opens a game or a media app.
+pub fn note_window_before_launch(app: &AppHandle) {
+    remember_fullscreen(
+        app.get_webview_window("tv")
+            .and_then(|win| win.is_fullscreen().ok())
+            .unwrap_or(false),
+    );
+}
+
+/// What Vesper had opened was closed from its menu: Vesper is back as it was before.
+pub fn restore_window_after_close(app: &AppHandle) {
+    if take_remembered_fullscreen() {
+        crate::show_vesper_fullscreen(app, false);
+    }
+}
+
 /// Can this game be seen behind Vesper? To be asked while the game is still in front.
 pub fn can_show_behind(app: &AppHandle, game: isize) -> bool {
     game != 0
@@ -156,6 +191,9 @@ pub fn enter_desktop_overlay(app: &AppHandle, prev_fg: isize) {
                 prev_pos,
                 prev_size,
             });
+            crate::logs::info(format!(
+                "Menu sur le Bureau : fenêtre visible={was_visible}, réduite={was_minimized}, plein écran={was_fullscreen}"
+            ));
         }
     }
 
@@ -198,12 +236,10 @@ pub fn dismiss_desktop_overlay(app: &AppHandle) -> bool {
     if let Some(win) = app.get_webview_window("tv") {
         if !saved.was_visible {
             let _ = win.hide();
-            let _ = win.set_fullscreen(false);
-            restore_window_rect(&win, &saved);
         } else if saved.was_minimized {
             let _ = win.minimize();
-            let _ = win.set_fullscreen(false);
-        } else if !saved.was_fullscreen {
+        }
+        if saved.leaves_fullscreen() {
             let _ = win.set_fullscreen(false);
             restore_window_rect(&win, &saved);
         }
@@ -239,7 +275,7 @@ pub fn promote_desktop_overlay(app: &AppHandle) {
         return;
     }
     if let Some(win) = app.get_webview_window("tv") {
-        if !saved.was_fullscreen {
+        if saved.leaves_fullscreen() {
             let _ = win.set_fullscreen(false);
             restore_window_rect(&win, &saved);
         }
@@ -264,4 +300,40 @@ pub fn desktop_overlay_ready_to_blur() -> bool {
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .is_some_and(|d| d.opened_at.elapsed() >= DESKTOP_BLUR_GRACE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overlay(was_visible: bool, was_minimized: bool, was_fullscreen: bool) -> DesktopOverlay {
+        DesktopOverlay {
+            opened_at: Instant::now(),
+            prev_fg: 0,
+            was_visible,
+            was_minimized,
+            was_fullscreen,
+            prev_pos: None,
+            prev_size: None,
+        }
+    }
+
+    #[test]
+    fn closing_the_menu_never_takes_away_the_fullscreen_vesper_had() {
+        for visible in [true, false] {
+            for minimized in [true, false] {
+                assert!(!overlay(visible, minimized, true).leaves_fullscreen());
+                assert!(overlay(visible, minimized, false).leaves_fullscreen());
+            }
+        }
+    }
+
+    #[test]
+    fn fullscreen_comes_back_once_after_what_was_opened_from_it() {
+        remember_fullscreen(true);
+        assert!(take_remembered_fullscreen());
+        assert!(!take_remembered_fullscreen(), "only once");
+        remember_fullscreen(false);
+        assert!(!take_remembered_fullscreen());
+    }
 }

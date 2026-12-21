@@ -1,0 +1,82 @@
+// Minuterie : mettre le PC en veille ou l'éteindre plus tard, depuis le Centre de contrôle
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { calls, emit, errors, press, replies, settle, state } from './helpers.js';
+
+after(() => setTimeout(() => process.exit(), 50));
+
+const { openQuickMenu, showQuickPage } = await import('../src/js/quick-menu.js');
+const $ = (selector) => document.querySelector(selector);
+const rows = () => [...document.querySelectorAll('#quickMenu .quick-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim());
+const choose = async (text) => {
+  const row = [...document.querySelectorAll('#quickMenu .quick-row')].find((r) => r.textContent.includes(text));
+  assert.ok(row, `« ${text} » dans ${JSON.stringify(rows())}`);
+  row.click();
+  await settle();
+};
+const lastCall = (cmd) => calls.filter((c) => c.cmd === cmd).at(-1);
+
+test('un délai se choisit depuis l’alimentation', async () => {
+  openQuickMenu(null);
+  showQuickPage('power');
+  await choose('Minuterie');
+  assert.equal(state.quickMenu.page, 'timer');
+  // Rien en cours : ni fin de jeu, ni fin de téléchargements
+  assert.ok(!rows().some((r) => /fin d/.test(r)), JSON.stringify(rows()));
+  await choose('30 min');
+  const { args } = lastCall('set_power_timer');
+  assert.deepEqual([args.action, args.until, args.minutes], ['sleep', 'minutes', 30]);
+  assert.match(args.warning.title, /veille dans 2 min/i);
+  assert.match(args.warning.body, /annuler/);
+});
+
+test('la minuterie se voit dans l’en-tête et s’annule', async () => {
+  emit('vesper://power-timer', { action: 'sleep', until: 'minutes', seconds_left: 1800 });
+  assert.equal($('#powerTimer').hidden, false);
+  assert.match($('#powerTimer').textContent, /30 min/);
+  openQuickMenu(null);
+  showQuickPage('power');
+  assert.match(rows()[0], /Annuler la minuterie.*Veille dans 30 min/);
+  await choose('Annuler la minuterie');
+  assert.ok(lastCall('cancel_power_timer'));
+  emit('vesper://power-timer', null);
+  assert.equal($('#powerTimer').hidden, true);
+  assert.ok(!rows().some((r) => /Annuler la minuterie/.test(r)));
+});
+
+test('on peut éteindre à la fin du jeu ou des téléchargements quand il y en a', async () => {
+  state.updates = [{ game_id: 'steam:2', title: 'Jeu 2', state: 'downloading' }];
+  openQuickMenu('Jeu 1');
+  showQuickPage('timer');
+  await choose('Action');
+  assert.ok(rows().some((r) => /Action.*Éteindre/.test(r)), JSON.stringify(rows()));
+  await choose('À la fin des téléchargements');
+  assert.deepEqual([lastCall('set_power_timer').args.action, lastCall('set_power_timer').args.until], ['shut_down', 'downloads']);
+  showQuickPage('timer');
+  await choose('À la fin du jeu');
+  assert.equal(lastCall('set_power_timer').args.until, 'game');
+  emit('vesper://power-timer', { action: 'shut_down', until: 'game', seconds_left: null });
+  assert.match($('#powerTimer').title, /fin du jeu/);
+  assert.equal($('#powerTimer').textContent.trim(), '', 'l’en-tête n’a pas la place');
+  emit('vesper://power-timer', null);
+  state.updates = [];
+});
+
+test('retour ramène à l’alimentation', async () => {
+  openQuickMenu(null);
+  showQuickPage('timer');
+  await press('cancel');
+  assert.equal(state.quickMenu.page, 'power');
+});
+
+test('un refus est expliqué', async () => {
+  replies.set_power_timer = () => {
+    throw 'Aucun jeu n’est en cours.';
+  };
+  showQuickPage('timer');
+  await choose('30 min');
+  assert.match($('#notifStack').textContent, /Aucun jeu n’est en cours/);
+  delete replies.set_power_timer;
+});
+
+test('aucune autre erreur que le refus', () => assert.deepEqual(errors, ['set_power_timer : Aucun jeu n’est en cours.']));

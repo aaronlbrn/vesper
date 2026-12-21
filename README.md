@@ -33,8 +33,13 @@ Vesper est un lanceur 10-foot léger (Tauri v2 + Rust) pensé pour jouer sur une
 | Passer sur la Télé / Revenir au Bureau | `PS` / `Guide` (en veille) | `Ctrl + Alt + T` / `Ctrl + Alt + B` |
 | Ouvrir la Fiche du jeu | `Bas` (depuis l'accueil) | `I` ou `↓` |
 | Favori | `□` / `X` | `F` |
-| Rechercher | — | `/` ou `Ctrl + F` |
-| Réglages | — | `M` |
+| Rechercher | `L3` (clic du stick gauche) | `/` ou `Ctrl + F` |
+| Filtres de la bibliothèque | `R3` (clic du stick droit) | `T` |
+| Défiler vite (bibliothèque : de lettre en lettre si triée par nom ; Fiche, réglages) | Stick droit | `Maj + Page préc.` / `Page suiv.` (bibliothèque) |
+| Changer d'écran (Jeux, Bibliothèque, Multimédia) | `L1` / `R1` | `Q` / `E` |
+| Changer de rangée ou de boutique | `L2` / `R2` | `Page préc.` / `Page suiv.` |
+| Télécommande dans YouTube TV | Croix ou stick gauche, `✕` valider, `○` retour, `□` pause | — |
+| Réglages | `Options` / `Menu` | `M` |
 | Basculer le plein écran | — | `F11` |
 
 ---

@@ -644,6 +644,9 @@ pub enum WatchTarget {
     Folder(String),
     /// Only processes matching this exact executable path (used for shared/root folders).
     ExactExe(String),
+    /// One process Vesper started itself, when other copies of the same program must be left alone:
+    /// the browser of a media app is often the one used every day.
+    Process { pid: u32, exe: String },
 }
 
 const WATCHDOG_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
@@ -851,6 +854,8 @@ pub fn process_path_matches_target(process_path: &str, target: &WatchTarget) -> 
             let exe_norm = normalize_windows_path(exe);
             !proc_norm.is_empty() && proc_norm == exe_norm
         }
+        // A path alone does not tell which copy it is
+        WatchTarget::Process { .. } => false,
     }
 }
 
@@ -866,7 +871,15 @@ pub(crate) fn is_companion_process(process_path: &str) -> bool {
 
 /// Processes of the game, which may be several.
 pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
-    let (WatchTarget::Folder(path) | WatchTarget::ExactExe(path)) = target;
+    let path = match target {
+        WatchTarget::Folder(path) | WatchTarget::ExactExe(path) => path,
+        WatchTarget::Process { pid, exe } => {
+            let same = is_pid_alive(*pid)
+                && crate::running_game::process_path(*pid)
+                    .is_some_and(|path| normalize_windows_path(&path) == normalize_windows_path(exe));
+            return if same { vec![*pid] } else { Vec::new() };
+        }
+    };
     if path.trim().is_empty() {
         return Vec::new();
     }
@@ -939,7 +952,7 @@ pub(crate) fn pids_where(_accept: impl Fn(&str) -> bool) -> Vec<u32> {
 }
 
 #[cfg(windows)]
-fn is_pid_alive(pid: u32) -> bool {
+pub(crate) fn is_pid_alive(pid: u32) -> bool {
     use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
     use windows::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -957,13 +970,47 @@ fn is_pid_alive(pid: u32) -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_pid_alive(_pid: u32) -> bool {
+pub(crate) fn is_pid_alive(_pid: u32) -> bool {
     false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The browser of a media app is often the one used every day: only the window Vesper opened counts.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_target_leaves_other_copies_of_the_program_alone() {
+        let start = || {
+            std::process::Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let (mut ours, mut other) = (start(), start());
+        let exe = crate::running_game::process_path(ours.id()).unwrap();
+        let target = |exe: &str| WatchTarget::Process {
+            pid: ours.id(),
+            exe: exe.to_string(),
+        };
+        let found = find_game_pids(&target(&exe));
+        // The number may be given to another program once ours is gone
+        let reused = find_game_pids(&target(r"C:\Other\app.exe"));
+        let ours_target = target(&exe);
+        let _ = ours.kill();
+        let _ = ours.wait();
+        let gone = find_game_pids(&ours_target);
+        let other_alive = other.try_wait().unwrap().is_none();
+        let _ = other.kill();
+        let _ = other.wait();
+
+        assert_eq!(found, vec![ours.id()]);
+        assert!(reused.is_empty());
+        assert!(gone.is_empty());
+        assert!(other_alive);
+    }
 
     #[test]
     fn a_desk_screen_turned_off_during_a_game_is_put_back_later() {

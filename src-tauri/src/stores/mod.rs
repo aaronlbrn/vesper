@@ -14,6 +14,7 @@ pub mod playnite;
 pub mod riot;
 pub mod rockstar;
 pub mod steam;
+pub mod steam_owned;
 pub mod ubisoft;
 pub mod xbox;
 

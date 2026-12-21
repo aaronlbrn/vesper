@@ -164,6 +164,13 @@ pub fn current() -> Vec<GameUpdate> {
     CURRENT.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
+/// Is a store downloading or installing something, or about to?
+pub fn any_active() -> bool {
+    CURRENT
+        .lock()
+        .is_ok_and(|g| g.iter().any(|u| u.state.is_active()))
+}
+
 /// Opens the downloads or library page of a store using Vesper's standard protocol opener.
 pub fn open_downloads(store: &str) -> Result<(), String> {
     let uri = downloads_uri_for_store(store)?;

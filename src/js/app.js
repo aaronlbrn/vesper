@@ -16,8 +16,10 @@ import { fillDurations } from './durations.js';
 import { loadNight } from './night.js';
 import { startAmbience } from './ambience.js';
 import { afterBoot, bootReady, startBoot } from './boot.js';
-import { applyDocumentLocale } from './i18n.js';
+import { applyDocumentLocale, t } from './i18n.js';
 import { loadPlayTime } from './play-time.js';
+import { loadPowerTimer } from './power-timer.js';
+import { loadOwnedGames } from './owned.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadAchievements } from './profile.js';
@@ -63,7 +65,7 @@ export function applyBootstrap(payload) {
   loadAchievements();
   checkPadConflicts(true);
   if (payload.settings_from_backup) {
-    showToast('Le fichier des réglages était abîmé : Vesper a repris sa dernière copie.', true);
+    showToast(t('app.settings_restored'), true);
   }
   if (!state.globalProfile.setup_completed && !state.setupOpen) {
     openSetupWizard();
@@ -151,6 +153,7 @@ export async function startLibrary() {
   refreshBrightness();
   refreshAppUpdateStatus();
   loadPlayTime();
+  loadOwnedGames();
   fillDurations();
   if (!polling) {
     polling = true;
@@ -171,6 +174,7 @@ async function init() {
   bindEvents();
   initModalA11y();
   loadNight();
+  loadPowerTimer();
   applyDocumentLocale();
   applyTheme();
   applyHandheldMode();

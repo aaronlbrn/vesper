@@ -2,6 +2,32 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.10.0] — Multimédia à la manette, jeux à installer & nouvelle identité
+
+### Nouveautés
+- **Nouvelle identité** : un ours-manette bleu nuit, une icône Windows nette de 16 à 256 px et un écran de démarrage où l'ours s'éveille sous les étoiles. Le logo et le nom affichés en haut à gauche se masquent séparément dans Apparence.
+- **Onglet « À installer »** : les jeux Steam possédés mais absents du PC, sans clé ni compte à saisir. *Installer* ouvre la fenêtre de Steam, la progression s'affiche sur la jaquette. La recherche les trouve aussi.
+- **Minuteur de fin de soirée** (Centre de contrôle → Alimentation) : veille ou arrêt après un délai, à la fin du jeu ou des téléchargements, avec un avertissement annulable.
+- **Onglet « Multimédia »** : YouTube TV, Netflix, Twitch, Plex, Jellyfin… depuis l'en-tête ou avec L1 / R1, en jaquettes comme les jeux. YouTube TV se pilote à la manette comme avec une télécommande (croix ou stick, ✕ valider, ○ retour, □ pause) ; les autres sites gardent la souris à la manette.
+- **Mêmes boutons partout** : L1 / R1 change d'écran, L2 / R2 change de rangée ou de boutique. Le saut A–Z passe sur le stick droit.
+- **En-tête** : icônes à la place des textes, l'aide du bas nomme le bouton choisi, l'horloge reste toujours visible.
+- **Manette** : L3 cherche, R3 ouvre les filtres, le stick droit défile vite.
+- **Taille des textes « Automatique »** : plus grande en mode Télé, normale au Bureau.
+
+### Correctifs
+- « Jouer » dans la Fiche lance toujours le jeu de la Fiche.
+- Favoris, jaquettes, statuts et téléchargements s'affichent tout de suite dans les grandes bibliothèques.
+- Chaque écran garde sa position ; l'accueil reste fluide avec des centaines de jeux.
+- YouTube TV : vignettes nettes et vidéos jusqu'en 4K à 60 images par seconde, au lieu de 720p.
+- YouTube TV s'ouvre dans Chrome : Edge affichait le site pour ordinateur.
+- Vesper garde son plein écran après la fermeture d'un jeu ou d'une application depuis le Centre de contrôle.
+- Stremio s'ouvre en plein écran et se pilote avec une DualSense en Bluetooth : stick droit pour le curseur, ✕ clic, stick gauche pour défiler, croix pour choisir, ○ retour, □ pause, △ plein écran. Il ne recevait rien d'elle, même avec sa propre prise en charge activée.
+- Bouton PS : *Fermer* et *Reprendre* sont proposés aussi pour les applications multimédias installées, et fermer Stremio l'arrête vraiment au lieu de le cacher près de l'horloge.
+- Multimédia : passer d'une jaquette à l'autre fait le même son que dans les jeux.
+- Stremio s'ouvre de nouveau : sa nouvelle version refusait une option de lancement. Une application qui s'arrête aussitôt est maintenant signalée.
+- Fermer une application multimédia depuis Vesper ne touche plus aux autres fenêtres du navigateur.
+- Jaquettes coupées en taille Salon, et textes restés en français dans les autres langues.
+
 ## [0.9.1] — Barre lumineuse DualSense & bouton « Mettre à jour »
 
 ### Nouveautés & correctifs

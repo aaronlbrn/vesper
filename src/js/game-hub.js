@@ -22,7 +22,7 @@ import { getGameRating, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
 import { t } from './i18n.js';
-import { activatePrimaryAction, isRunning } from './launch.js';
+import { isRunning, launchGame } from './launch.js';
 import { setGameFavorite } from './library.js';
 import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
 import { achievementsOfGame, loadAchievements, openAchievements, progressHtml } from './profile.js';
@@ -805,7 +805,7 @@ export function handleGameHubClick(e) {
   const action = btn.getAttribute('data-hub-action');
   if (action === 'play') {
     closeGameHub();
-    activatePrimaryAction();
+    launchGame(game);
   } else if (action === 'favorite') {
     toggleSelectedFavorite(game);
   } else if (action === 'status') {
@@ -902,6 +902,11 @@ export function gameHubAction(action) {
   }
   if (action === 'north') {
     openSettings('game');
+    return;
+  }
+  if (action === 'scroll_up' || action === 'scroll_down') {
+    const shell = document.querySelector('#gameHub .hub-shell');
+    if (shell) shell.scrollBy({ top: (action === 'scroll_down' ? 1 : -1) * (window.innerHeight * 0.24), behavior: 'smooth' });
     return;
   }
   const els = hubFocusElements();

@@ -64,6 +64,7 @@ pub(crate) fn bring_game_back(app: &AppHandle) -> bool {
     if !foreground::exists(window) {
         return false;
     }
+    pointer::resume_media(app);
     over_game::stop();
     over_game::unpin_on_top(app);
     if let Some(hwnd) = app.get_webview_window("tv").and_then(|w| w.hwnd().ok()) {
@@ -156,6 +157,9 @@ pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, Stri
         if closed == Ok(true) {
             if let Ok(mut ext) = state.external_game.lock() {
                 *ext = None;
+            }
+            if !state.tv_mode_active.load(Ordering::SeqCst) {
+                over_game::restore_window_after_close(&app);
             }
         }
         closed
@@ -512,6 +516,7 @@ pub(crate) async fn launch_installed_game(
 
         haptics::reset_dualsense_effects();
         logs::info(format!("Lancement de {title} ({game_id}), {action:?}"));
+        over_game::note_window_before_launch(&app);
         let resolved_exe = match launch_game_target(&target) {
             Ok(exe) => exe,
             Err(launch_err) => {

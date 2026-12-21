@@ -5,9 +5,10 @@ import { padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatMoment, formatPlayed } from './format.js';
-import { getVisibleItems } from './games.js';
-import { renderStage } from './home.js';
+import { forgetHomeRows, getVisibleItems } from './games.js';
+import { forgetPlaces, renderStage, selectGame } from './home.js';
 import { t } from './i18n.js';
+import { installOwnedGame } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
@@ -64,8 +65,10 @@ async function startGame(g, targetMode, closeRunning) {
     launching.pending = false;
     if (updatedLib && Array.isArray(updatedLib.games)) {
       state.games = updatedLib.games;
-      state.selectedIndex = 0;
-      state.homeRowId = null;
+      // Le jeu lancé passe en tête des récents : il reste choisi, l'autre écran repart du début
+      forgetPlaces();
+      forgetHomeRows();
+      selectGame(g.id);
       renderStage();
     }
   } catch (err) {
@@ -260,7 +263,13 @@ export async function activatePrimaryAction() {
     return;
   }
 
-  const g = current.game;
+  if (current.kind === 'owned') await installOwnedGame(current.game);
+  else await launchGame(current.game);
+}
+
+/** Lance ce jeu, là où les réglages le demandent */
+export async function launchGame(g) {
+  if (state.busyMessage) return;
   if (state.tvStatus && state.tvStatus.tv_mode_active) {
     await executeLaunchGame(g, null);
     return;

@@ -510,6 +510,10 @@ export function settingsAction(action) {
     return;
   }
   const isArrow = ['left', 'right', 'up', 'down'].includes(action);
+  if (action === 'scroll_up' || action === 'scroll_down') {
+    jumpSettingsRows(action === 'scroll_down' ? 3 : -3);
+    return;
+  }
   if (action === 'lt' || action === 'rt') {
     if (st.zone === 'rows' && isStorageCategory(getSettingsCategories()[st.category])) {
       handleStorageNav(action);

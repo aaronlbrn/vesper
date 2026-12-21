@@ -129,7 +129,7 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.9.1', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.10.0', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
@@ -137,12 +137,14 @@ export const state = {
   loadError: null,
   emptyFocus: 0, // bouton choisi quand il n'y a aucun jeu à afficher
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
-  screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux)
+  screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux) | 'media' (media-apps.js)
+  mediaApps: { index: 0, list: [], editing: false }, // editing : l'adresse du serveur est en train d'être tapée
   zone: 'cards', // 'cards' | 'header'
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
   quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null },
   profile: loadProfile(),
+  ownedGames: [], // jeux Steam possédés, installés ou non, voir owned.js
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
   xboxAccount: { api_key: '' },
@@ -187,6 +189,7 @@ export const state = {
   clipStatus: null,
   viewer: null, // clip affiché en grand
   pointer: false, // la manette sert de souris dans les boutiques
+  powerTimer: null, // { action, until, endsAt } : veille ou arrêt prévu
   updates: [], // téléchargements et mises à jour des boutiques
   activeFilter: 'all',
   searchQuery: '',

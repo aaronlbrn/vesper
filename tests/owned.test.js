@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { calls, chosen, emit, errors, press, replies, settle, state } from './helpers.js';
+
+after(() => setTimeout(() => process.exit(), 50));
+
+const { showScreen } = await import('../src/js/home.js');
+const { setSearchQuery } = await import('../src/js/games.js');
+const { loadOwnedGames } = await import('../src/js/owned.js');
+
+const owned = (id, title) => ({ id: `steam:${id}`, store_id: 'steam', store_name: 'Steam', title, cover_data_url: null });
+const LIST = [owned(1, 'Jeu 1'), owned(620, 'Portal 2'), owned(400, 'Portal'), owned(80, 'Jeu 8'), owned(50, 'Abzû')];
+const tabs = () => [...document.querySelectorAll('#storeTabList [data-filter]')];
+const ownedTab = () => tabs().find((el) => el.dataset.filter === 'owned');
+const names = () => [...document.querySelectorAll('#gameRail .poster')].map((el) => el.getAttribute('aria-label'));
+const text = (id) => document.getElementById(id).textContent;
+const called = (cmd) => calls.filter((c) => c.cmd === cmd);
+
+async function openOwned() {
+  showScreen('library', { fresh: true });
+  ownedTab().click();
+  await settle();
+}
+
+before(async () => {
+  replies.owned_games = LIST;
+  await loadOwnedGames();
+});
+
+test('dernier onglet : les jeux possédés qui ne sont installés nulle part, par nom', async () => {
+  showScreen('library');
+  assert.equal(tabs().at(-1).dataset.filter, 'owned');
+  assert.equal(ownedTab().textContent, 'À installer (3)');
+  await openOwned();
+  // Jeu 1 est installé, Jeu 8 l'est par une autre boutique
+  assert.deepEqual(names(), ['Abzû, pas installé', 'Portal, pas installé', 'Portal 2, pas installé']);
+  assert.equal(text('btnPlayLabel'), 'Installer');
+  assert.equal(text('heroStore'), 'Steam · Pas installé');
+  for (const id of ['btnGameFavorite', 'btnGameHub', 'btnGameOptions']) {
+    assert.equal(document.getElementById(id).style.display, 'none', id);
+  }
+  assert.match(text('stageHints'), /Installer/);
+  assert.doesNotMatch(text('stageHints'), /Fiche|Filtres/);
+});
+
+test('l’accueil et « Tous » ne montrent que les jeux installés', async () => {
+  showScreen('library', { fresh: true });
+  tabs()[0].click();
+  assert.equal(names().length, state.games.length);
+  showScreen('home');
+  assert.ok(!names().some((n) => n.startsWith('Portal')));
+});
+
+test('une recherche dans « Tous » trouve aussi un jeu à installer, après les autres', async () => {
+  showScreen('library');
+  setSearchQuery('portal');
+  assert.deepEqual(names(), ['Portal, pas installé', 'Portal 2, pas installé']);
+  setSearchQuery('jeu');
+  assert.equal(names().length, 9);
+  setSearchQuery('');
+});
+
+test('Croix demande l’installation à Steam, et la manette devient souris', async () => {
+  await openOwned();
+  await press('right', 'confirm');
+  await settle();
+  assert.deepEqual(called('install_owned_game').map((c) => c.args), [{ gameId: 'steam:400', withPad: true }]);
+  assert.match(document.body.textContent, /Portal : Steam ouvre sa fenêtre/);
+  assert.equal(state.launchModeModal.open, false);
+  assert.equal(called('launch_installed_game').length, 0);
+});
+
+test('un refus de Steam se voit', async () => {
+  replies.install_owned_game = () => Promise.reject('Steam introuvable');
+  await press('confirm');
+  await settle();
+  assert.match(document.body.textContent, /Steam introuvable/);
+  delete replies.install_owned_game;
+});
+
+test('Favori, Options, Fiche et filtres ne font rien sur un jeu absent', async () => {
+  await openOwned();
+  const favorites = called('set_game_favorite').length;
+  await press('west', 'north', 'create', 'r3');
+  assert.equal(called('set_game_favorite').length, favorites);
+  assert.equal(state.settings.mode, null);
+  assert.equal(state.gameHub.open, false);
+  assert.equal(state.filterDrawer.open, false);
+});
+
+test('le choix multiple laisse de côté les jeux à installer', async () => {
+  const before = called('install_owned_game').length;
+  await openOwned();
+  state.batchMode = true;
+  await press('confirm');
+  chosen().click();
+  await settle();
+  assert.equal(state.batchSelectedIds.size, 0);
+  assert.equal(called('install_owned_game').length, before);
+  state.batchMode = false;
+});
+
+test('les filtres d’une autre liste ne vident pas l’onglet', async () => {
+  state.libraryFilters.unplayed = false;
+  state.libraryFilters.genre = 'Action';
+  await openOwned();
+  assert.equal(names().length, 3);
+  assert.equal(document.getElementById('libraryTools').hidden, true);
+  state.libraryFilters.genre = '';
+});
+
+test('le stick droit saute de lettre en lettre, sans changer le tri des autres listes', async () => {
+  const sort = state.librarySort;
+  await openOwned();
+  await press('scroll_down');
+  assert.equal(chosen().getAttribute('aria-label'), 'Portal, pas installé');
+  assert.equal(state.librarySort, sort);
+});
+
+test('le téléchargement se suit sur la jaquette, puis le jeu rejoint la bibliothèque', async () => {
+  await openOwned();
+  await press('right');
+  emit('vesper://updates', [
+    { game_id: 'steam:400', title: 'Portal', store: 'steam', state: 'downloading', progress: 0.42, new_install: true }
+  ]);
+  assert.match(chosen().querySelector('.poster-update').textContent, /42 %/);
+  assert.match(text('heroUpdate'), /42 %/);
+  replies.rescan_library = {
+    library: {
+      games: [...state.games, { ...LIST[2], last_played_unix: 0 }],
+      stores: state.stores
+    }
+  };
+  emit('vesper://updates', []);
+  await settle();
+  assert.deepEqual(names(), ['Abzû, pas installé', 'Portal 2, pas installé']);
+  assert.equal(ownedTab().textContent, 'À installer (2)');
+});
+
+test('changer de langue redemande les noms', async () => {
+  const before = called('owned_games').length;
+  window.dispatchEvent(new window.CustomEvent('vesper:locale-changed'));
+  await settle();
+  assert.equal(called('owned_games').length, before + 1);
+});
+
+test('sans jeu à installer, pas d’onglet', async () => {
+  await openOwned();
+  replies.owned_games = [];
+  await loadOwnedGames();
+  assert.equal(ownedTab(), undefined);
+  assert.equal(state.activeFilter, 'all');
+});
+
+test('une lecture ratée garde la liste d’avant et ne dérange personne', async () => {
+  replies.owned_games = LIST;
+  await loadOwnedGames();
+  replies.owned_games = () => Promise.reject('illisible');
+  await loadOwnedGames();
+  assert.ok(ownedTab());
+});
+
+test('aucune autre erreur que les deux refus demandés', () => {
+  assert.deepEqual(errors, ['install_owned_game : Steam introuvable', 'owned_games : illisible']);
+});

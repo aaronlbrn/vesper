@@ -7,17 +7,29 @@ const DEFAULTS = {
   saver: 'images',
   sounds: 'auto',
   backdrop: 'game',
-  density: 'standard',
+  brand_logo: true,
+  brand_name: true,
+  density: 'auto', // 'auto' | 'compact' | 'standard' | 'tv'
+  density_auto: true, // absent des réglages d'avant la taille automatique
   video_preview: true,
   ambilight: true,
   poster_badges: true,
   game_audio: 'off' // 'off' | 'preview' | 'theme'
 };
 
-export const prefs = { ...DEFAULTS };
+export function loadPrefs(stored) {
+  const loaded = { ...DEFAULTS, ...stored };
+  // « Standard » était la valeur par défaut, enregistrée avec le reste sans avoir été choisie
+  if (stored && !stored.density_auto && stored.density === 'standard') loaded.density = 'auto';
+  loaded.density_auto = true;
+  return loaded;
+}
+
+let stored = null;
 try {
-  Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)));
+  stored = JSON.parse(localStorage.getItem(KEY));
 } catch (_) {}
+export const prefs = loadPrefs(stored);
 
 export function setPref(key, value) {
   prefs[key] = value;

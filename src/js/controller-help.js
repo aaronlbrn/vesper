@@ -77,6 +77,8 @@ export function padLabels(forcePad = false) {
       rb: 'E',
       lt: t('padhelp.key.pgup'),
       rt: t('padhelp.key.pgdn'),
+      l3: '/',
+      r3: 'T',
       tvCombo: 'Ctrl + Alt + T'
     };
   }
@@ -93,6 +95,8 @@ export function padLabels(forcePad = false) {
       rb: 'R1',
       lt: 'L2',
       rt: 'R2',
+      l3: 'L3',
+      r3: 'R3',
       tvCombo: t('padhelp.ps.tv_combo')
     };
   }
@@ -108,6 +112,8 @@ export function padLabels(forcePad = false) {
     rb: 'RB',
     lt: 'LT',
     rt: 'RT',
+    l3: 'LS',
+    r3: 'RS',
     tvCombo: t('padhelp.xbox.tv_combo')
   };
 }

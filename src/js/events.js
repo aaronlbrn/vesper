@@ -18,7 +18,7 @@ import {
 } from './game-hub.js';
 import { clearLibraryFilters, clearSearch, getVisibleItems, setSearchQuery } from './games.js';
 import { renderHeader } from './header.js';
-import { applyDocumentLocale } from './i18n.js';
+import { applyDocumentLocale, t } from './i18n.js';
 import {
   chooseHomeRow,
   closeFilterDrawer,
@@ -26,7 +26,9 @@ import {
   filterDrawerAction,
   goBack,
   jumpToLetter,
-  movePage,
+  changeScreen,
+  changeTab,
+  scrollGames,
   moveSelection,
   openFilterDrawer,
   openSearch,
@@ -47,9 +49,11 @@ import {
   launchScreenAction,
   renderLaunchModeModal
 } from './launch.js';
-import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame, switchStoreFilter } from './library.js';
+import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame } from './library.js';
 import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
+import { editMediaUrl } from './media-apps.js';
+import { loadOwnedGames } from './owned.js';
 import { loadPlayTime } from './play-time.js';
 import {
   closeDesktopOverlayFromBackend,
@@ -88,6 +92,7 @@ import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
 import { applyUpdates } from './updates.js';
 import { endBoot, isBooting } from './boot.js';
 import { closeWho, whoAction } from './players.js';
+import { applyPowerTimer } from './power-timer.js';
 import { loadAchievements } from './profile.js';
 import { yearAction } from './year.js';
 
@@ -309,7 +314,7 @@ export function bindEvents() {
     });
   }
   // Une molette ne fait défiler que de haut en bas : ces listes vont de gauche à droite
-  for (const id of ['gameRail', 'rowTabs', 'storeTabList']) {
+  for (const id of ['gameRail', 'mediaRail', 'rowTabs', 'storeTabList']) {
     const list = document.getElementById(id);
     list.addEventListener(
       'wheel',
@@ -614,16 +619,23 @@ export function bindEvents() {
       withFeedback(arrows[e.key], () => moveSelection(arrows[e.key]));
     } else if (e.key === 'PageDown' || e.key === 'PageUp') {
       e.preventDefault();
-      withFeedback('rt', () => movePage(e.key === 'PageDown' ? 1 : -1));
-    } else if (state.screen === 'library' && (e.key.toLowerCase() === 'q' || e.key === '[')) {
-      switchStoreFilter(-1);
-    } else if (state.screen === 'library' && (e.key.toLowerCase() === 'e' || e.key === ']')) {
-      switchStoreFilter(1);
+      const delta = e.key === 'PageDown' ? 1 : -1;
+      withFeedback('rt', () => (e.shiftKey ? scrollGames(delta) : changeTab(delta)));
+    } else if (e.key.toLowerCase() === 'q' || e.key === '[') {
+      withFeedback('lb', () => changeScreen(-1));
+    } else if (e.key.toLowerCase() === 'e' || e.key === ']') {
+      withFeedback('rb', () => changeScreen(1));
+    } else if (state.screen === 'library' && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      withFeedback('confirm', () => openFilterDrawer());
     } else if (e.key === 'Enter') {
       e.preventDefault();
       confirmFocus();
     } else if (e.key.toLowerCase() === 'y') {
-      openSettings('game');
+      if (state.screen === 'media') {
+        e.preventDefault();
+        editMediaUrl();
+      } else openSettings('game');
     } else if (e.key.toLowerCase() === 'f') {
       e.preventDefault();
       withFeedback('west', () => toggleSelectedFavorite());
@@ -643,6 +655,7 @@ export function bindEvents() {
     applyDocumentLocale();
     renderHeader();
     renderStage();
+    loadOwnedGames();
     if (state.settings.mode) renderSettings();
     if (state.gameHub.open) renderGameHub();
     if (state.quickMenu.open) renderQuickMenu();
@@ -656,7 +669,8 @@ export function bindEvents() {
     });
 
     window.__TAURI__.event.listen('vesper://pointer', (ev) => {
-      state.pointer = Boolean(ev && ev.payload && ev.payload.active);
+      const { active, profile } = (ev && ev.payload) || {};
+      state.pointer = Boolean(active) && profile !== 'remote'; // la télécommande n'a pas de souris
       if (state.quickMenu.open) renderQuickMenu();
     });
 
@@ -683,17 +697,17 @@ export function bindEvents() {
             c.created <= endUnix &&
             normalizeText(c.game || '') === normalizeText(info.title || '')
         );
-      const parts = [`${formatPlayed(info.seconds)} sur ${info.title}`];
+      const parts = [t('session.played', { time: formatPlayed(info.seconds), title: info.title })];
       if (unlockedDuring > 0) {
-        parts.push(`${unlockedDuring} succès débloqué${unlockedDuring > 1 ? 's' : ''}`);
+        parts.push(t(unlockedDuring > 1 ? 'session.unlocked_many' : 'session.unlocked_one', { count: unlockedDuring }));
       }
       const game = state.games.find((g) => g.id === info.game_id);
       showToast(parts.join(' · '), false, {
         kind: unlockedDuring > 0 ? 'trophy' : 'success',
-        title: 'Session terminée',
+        title: t('session.ended'),
         body: parts.join(' · '),
         thumb: (sessionClip && sessionClip.thumb) || (game && game.cover_data_url) || null,
-        ...(sessionClip ? { actionLabel: 'Voir le clip', onAction: () => openViewer(sessionClip.id) } : {})
+        ...(sessionClip ? { actionLabel: t('session.view_clip'), onAction: () => openViewer(sessionClip.id) } : {})
       });
     });
     window.__TAURI__.event.listen('vesper://achievement', loadAchievements);
@@ -708,6 +722,11 @@ export function bindEvents() {
 
     window.__TAURI__.event.listen('vesper://updates', (ev) => {
       if (ev) applyUpdates(ev.payload);
+    });
+
+    window.__TAURI__.event.listen('vesper://power-timer', (ev) => {
+      applyPowerTimer(ev && ev.payload);
+      if (state.quickMenu.open) renderQuickMenu();
     });
 
     window.__TAURI__.event.listen('vesper://app-update', (ev) => {
@@ -784,7 +803,7 @@ export function bindEvents() {
 
     window.__TAURI__.event.listen('vesper://tv-busy', (ev) => {
       if (!ev || !ev.payload) return;
-      setBusy(ev.payload.busy ? (ev.payload.message || 'Changement en cours…') : null);
+      setBusy(ev.payload.busy ? (ev.payload.message || t('app.busy')) : null);
     });
 
     window.__TAURI__.event.listen('vesper://notify', (ev) => {

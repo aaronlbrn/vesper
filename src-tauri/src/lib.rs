@@ -30,6 +30,7 @@ pub mod playtime_sources;
 pub mod playstation;
 pub mod pointer;
 pub mod power;
+pub mod power_timer;
 pub mod running_game;
 pub mod secrets;
 pub mod settings;
@@ -40,6 +41,7 @@ pub mod switcher;
 pub mod tray;
 pub mod desk_watch;
 pub mod tv_check;
+pub mod tv_page;
 pub mod tv_watch;
 pub mod updates;
 pub mod volume;
@@ -80,6 +82,8 @@ pub struct ExternalGame {
     pub title: String,
     pub target: WatchTarget,
     pub hwnd: isize,
+    /// Opened from the Multimedia tab
+    pub media: bool,
 }
 
 pub struct AppState {
@@ -674,10 +678,17 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
                 title: matched_title.unwrap_or(fallback_title),
                 target: WatchTarget::ExactExe(exe_path),
                 hwnd,
+                media: false,
             }
         });
         if let Ok(mut ext) = state.external_game.lock() {
-            *ext = detected_ext;
+            // A media app never looks like a game: it stays known while it is open
+            let media_is_open = ext.as_ref().is_some_and(|e| {
+                e.media && !switcher::find_game_pids(&e.target).is_empty()
+            });
+            if detected_ext.is_some() || !media_is_open {
+                *ext = detected_ext;
+            }
         }
         fg
     } else {
@@ -1225,6 +1236,9 @@ pub fn run() {
             commands::emulation::save_emulation,
             commands::emulation::pick_emulator,
             commands::system::power_action,
+            commands::system::power_timer,
+            commands::system::set_power_timer,
+            commands::system::cancel_power_timer,
             commands::system::quit_vesper,
             commands::system::open_logs,
             commands::system::log_frontend_error,
@@ -1249,6 +1263,8 @@ pub fn run() {
             commands::tv::restore_desktop_now,
             commands::system::hide_to_tray,
             commands::game::launch_installed_game,
+            commands::library::owned_games,
+            commands::library::install_owned_game,
             commands::library::pick_game_file,
             commands::library::pick_cover_image,
             commands::library::pick_watched_folder,

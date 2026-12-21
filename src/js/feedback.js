@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
 import { renderHeader } from './header.js';
+import { t } from './i18n.js';
 import { inferKindFromMessage, pushNotification } from './notifications.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
@@ -99,7 +100,7 @@ function feedback(kind, how) {
 function focusSignature() {
   const { settings: st, quickMenu: qm, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
   return JSON.stringify([
-    [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter],
+    [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
     [qm.open, qm.page, qm.zone, qm.index],
     [st.mode, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
@@ -124,7 +125,9 @@ const FEEDBACK_OF = {
   lb: 'tab',
   rb: 'tab',
   lt: 'tab',
-  rt: 'tab'
+  rt: 'tab',
+  l3: 'confirm',
+  r3: 'confirm'
 };
 
 // D'où vient le son : il suit le sens du déplacement
@@ -215,18 +218,25 @@ export function tellUnexpected(actions) {
 }
 
 export function refreshGlyphs() {
-  window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand, state.usingPad);
+  window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand, state.usingPad, {
+    enter: t('padhelp.key.enter'),
+    escape: t('padhelp.key.escape'),
+    del: t('padhelp.key.delete'),
+    arrows: t('padhelp.key.arrows'),
+    pgup: t('padhelp.key.pgup'),
+    pgdn: t('padhelp.key.pgdn')
+  });
   const quickBtn = document.getElementById('btnQuickMenu');
   if (quickBtn) {
     quickBtn.title = state.usingPad
-      ? `Ouvrir le Centre de contrôle (${padLabels().guide})`
-      : 'Ouvrir le Centre de contrôle';
+      ? `${t('header.quick_menu_title')} (${padLabels().guide})`
+      : t('header.quick_menu_title');
   }
   const clipHint = document.querySelector('#gameHub [data-device-clip-hint]');
   if (clipHint) {
     clipHint.textContent = state.usingPad
-      ? `Aucun clip ni capture pour ce jeu. En partie, maintenez ${padLabels().create} ou ouvrez le Centre de contrôle.`
-      : 'Aucun clip ni capture pour ce jeu. En partie, ouvrez le Centre de contrôle.';
+      ? t('hub.clips_empty_pad', { button: padLabels().create })
+      : t('hub.clips_empty_kb');
   }
 }
 

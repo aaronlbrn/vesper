@@ -1,6 +1,7 @@
 /* Mode Console portable (Handheld — ROG Ally, Legion Go, MSI Claw) : batterie PC et luminosité */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
+import { t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
 
@@ -18,7 +19,7 @@ export function isNoTvMode() {
 
 export function systemBatteryText(bat) {
   if (!bat || !bat.present) return '';
-  const suffix = bat.charging ? ' · En charge' : bat.plugged_in ? ' · Secteur' : '';
+  const suffix = bat.charging ? ` · ${t('handheld.charging')}` : bat.plugged_in ? ` · ${t('handheld.plugged_in')}` : '';
   return `${bat.percent} %${suffix}`;
 }
 
@@ -42,7 +43,7 @@ export function renderSystemBatteryHeader() {
   const low = !bat.charging && !bat.plugged_in && bat.percent <= 20;
   el.classList.toggle('low', low);
   el.classList.toggle('charging', Boolean(bat.charging || bat.plugged_in));
-  el.title = `Batterie du PC : ${systemBatteryText(bat)}`;
+  el.title = t('handheld.pc_battery', { level: systemBatteryText(bat) });
   const fill = el.querySelector('i');
   if (fill) fill.style.width = `${bat.percent}%`;
   const text = el.querySelector('span');
@@ -81,8 +82,8 @@ export function getBrightnessItems() {
   if (!br.supported) {
     return [
       {
-        label: 'Luminosité non disponible',
-        sub: 'Cet écran externe ne permet pas le réglage logiciel',
+        label: t('handheld.brightness_unavailable'),
+        sub: t('handheld.brightness_unavailable_sub'),
         keepOpen: true,
         run: () => {}
       }
@@ -91,13 +92,13 @@ export function getBrightnessItems() {
   const pct = br.percent;
   const preset = (value, label) => ({
     label,
-    sub: pct === value ? 'Actuel' : `${value} %`,
+    sub: pct === value ? t('handheld.current') : `${value} %`,
     keepOpen: true,
     run: () => setScreenBrightness(value)
   });
   return [
     {
-      label: 'Luminosité de l’écran',
+      label: t('handheld.brightness'),
       sub: `${pct} %`,
       level: pct,
       setPercent: (p) => setScreenBrightness(p),
@@ -105,9 +106,9 @@ export function getBrightnessItems() {
       keepOpen: true,
       run: () => {}
     },
-    preset(25, 'Nuit (25 %)'),
-    preset(50, 'Intérieur (50 %)'),
-    preset(75, 'Confort (75 %)'),
-    preset(100, 'Maximum (100 %)')
+    preset(25, t('handheld.preset_night')),
+    preset(50, t('handheld.preset_indoor')),
+    preset(75, t('handheld.preset_comfort')),
+    preset(100, t('handheld.preset_max'))
   ];
 }

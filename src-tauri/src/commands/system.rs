@@ -6,20 +6,53 @@ use crate::*;
 #[tauri::command]
 pub(crate) async fn power_action(action: String, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let run = match action.as_str() {
-            "sleep" => power::sleep,
-            "shut_down" => power::shut_down,
-            _ => return Err("Action inconnue".to_string()),
-        };
-        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
-            restore_desktop_internal(&app, false)?;
-        }
-        // Left alone, it would stay lit looking for the PC
-        playstation::turn_off();
-        run()
+        power_timer::cancel(&app);
+        run_power(&app, &action)
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+fn power_function(action: &str) -> Result<fn() -> Result<(), String>, String> {
+    match action {
+        "sleep" => Ok(power::sleep),
+        "shut_down" => Ok(power::shut_down),
+        _ => Err("Action inconnue".to_string()),
+    }
+}
+
+fn run_power(app: &AppHandle, action: &str) -> Result<(), String> {
+    let run = power_function(action)?;
+    if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+        restore_desktop_internal(app, false)?;
+    }
+    // Left alone, it would stay lit looking for the PC
+    playstation::turn_off();
+    run()
+}
+
+#[tauri::command(async)]
+pub(crate) fn power_timer() -> Option<power_timer::PowerTimer> {
+    power_timer::current()
+}
+
+/// `until`: "minutes" (with `minutes`), "game" or "downloads".
+#[tauri::command(async)]
+pub(crate) fn set_power_timer(
+    action: String,
+    until: String,
+    minutes: Option<u32>,
+    warning: power_timer::Warning,
+    app: AppHandle,
+) -> Result<(), String> {
+    power_function(&action)?;
+    let until = power_timer::Until::parse(&until, minutes)?;
+    power_timer::set(&app, action, until, warning, run_power)
+}
+
+#[tauri::command(async)]
+pub(crate) fn cancel_power_timer(app: AppHandle) {
+    power_timer::cancel(&app);
 }
 
 #[tauri::command(async)]

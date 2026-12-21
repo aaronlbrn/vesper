@@ -23,6 +23,7 @@ import { hasTauri, state } from './state.js';
 import { minimizeToDesktop, toggleTvModeHardware } from './tv.js';
 import { toggleNight } from './night.js';
 import { openWho } from './players.js';
+import { getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
 
 const PS_ICONS = {
@@ -53,8 +54,14 @@ const POPOVER_META = {
   clips: { titleKey: 'quick.clips_captures', icon: PS_ICONS.clips },
   pad: { titleKey: 'quick.accessories', icon: PS_ICONS.pad },
   bluetooth: { titleKey: 'quick.bluetooth', icon: PS_ICONS.bluetooth },
-  power: { titleKey: 'quick.power', icon: PS_ICONS.power }
+  power: { titleKey: 'quick.power', icon: PS_ICONS.power },
+  timer: { titleKey: 'timer.title', icon: PS_ICONS.power }
 };
+
+// Pages ouvertes depuis une autre, et non depuis le dock
+const PARENT_PAGE = { output: 'sound', timer: 'power' };
+const dockPage = (page) => PARENT_PAGE[page] || page;
+const redrawMenu = () => state.quickMenu.open && renderQuickMenu();
 
 function findGameByTitle(title) {
   if (!title) return null;
@@ -223,8 +230,9 @@ function getDockItems() {
       id: 'power',
       pageId: 'power',
       label: t('quick.power'),
-      sub: t('quick.power_sub'),
+      sub: powerTimerText() || t('quick.power_sub'),
       icon: PS_ICONS.power,
+      activeDot: Boolean(state.powerTimer),
       keepOpen: true,
       run: () => showQuickPage('power')
     }
@@ -421,6 +429,7 @@ function getPopoverItems(page) {
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   if (page === 'game') return getGameSwitcherItems();
   if (page === 'power') return getPowerItems(isTv);
+  if (page === 'timer') return getTimerItems(redrawMenu);
   if (page === 'music') return getMusicItems();
   if (page === 'sound') return getSoundItems();
   if (page === 'output') return getOutputItems();
@@ -489,7 +498,9 @@ function getPowerItems(isTv) {
       confirmLabel,
       onConfirm: () => runPowerAction(action)
     });
+  const timerRow = powerTimerRow(showQuickPage, redrawMenu);
   return [
+    ...(state.powerTimer ? [timerRow] : []),
     ...(state.players.length > 1
       ? [{ label: t('quick.power.switch_player'), sub: t('quick.power.playing_now', { name: state.profile.name }), run: openWho }]
       : []),
@@ -503,6 +514,7 @@ function getPowerItems(isTv) {
       sub: t('quick.power.shutdown_sub'),
       run: power('shut_down', t('quick.power.shutdown_title'), t('quick.power.shutdown_confirm'))
     },
+    ...(state.powerTimer ? [] : [timerRow]),
     {
       label: t('quick.power.minimize'),
       sub: t('quick.power.minimize_sub'),
@@ -537,7 +549,7 @@ export function showQuickPage(page) {
     qm.index = qm.dockIndex;
   } else {
     const dock = getDockItems();
-    const targetDockId = page === 'output' ? 'sound' : page;
+    const targetDockId = dockPage(page);
     const dockIdx = dock.findIndex((d) => d.pageId === targetDockId || d.id === targetDockId);
     if (dockIdx >= 0) qm.dockIndex = dockIdx;
     qm.page = page;
@@ -918,7 +930,7 @@ export function renderQuickMenu() {
   }
 
   const dockEl = document.getElementById('quickMenuDock');
-  const openDockTarget = qm.page === 'output' ? 'sound' : qm.page;
+  const openDockTarget = dockPage(qm.page);
   if (dockEl) {
     dockEl.innerHTML = dock
       .map((item, idx) => {
@@ -964,11 +976,11 @@ export function renderQuickMenu() {
 
   const current = activeList[qm.index];
   const hints = [];
-  if (current && current.adjust) hints.push(`<span>${escapeHtml(t('quick.hint.adjust'))}</span>`);
-  else if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
+  if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
   else if (isMain && qm.zone === 'cards') hints.push(`<span>${escapeHtml(t('quick.hint.down_dock'))}</span>`);
   document.getElementById('quickMenuHints').innerHTML = `${hints.join('')}${padHintsHtml([
-    ...(!isMain ? [['lb', t('quick.hint.prev_drawer')], ['rb', t('quick.hint.next_drawer')]] : []),
+    ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
+    ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
     ['confirm', (current && current.confirmLabel) || t('settings.choose')],
     ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
   ])}`;
@@ -1000,12 +1012,12 @@ function updateQuickMenuMeta(dock, cards, activeList) {
 
   const current = activeList[qm.index];
   const hints = [];
-  if (current && current.adjust) hints.push(`<span>${escapeHtml(t('quick.hint.adjust'))}</span>`);
-  else if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
+  if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
   else if (isMain && qm.zone === 'cards') hints.push(`<span>${escapeHtml(t('quick.hint.down_dock'))}</span>`);
   const hintsEl = document.getElementById('quickMenuHints');
   const hintsHtml = `${hints.join('')}${padHintsHtml([
-    ...(!isMain ? [['lb', t('quick.hint.prev_drawer')], ['rb', t('quick.hint.next_drawer')]] : []),
+    ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
+    ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
     ['confirm', (current && current.confirmLabel) || t('settings.choose')],
     ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
   ])}`;
@@ -1125,7 +1137,7 @@ export function quickMenuCyclePopover(delta) {
   const dock = getDockItems();
   const popovers = dock.filter((d) => d.pageId && d.keepOpen);
   if (popovers.length < 2) return false;
-  const currentId = qm.page === 'output' ? 'sound' : qm.page;
+  const currentId = dockPage(qm.page);
   const curIdx = popovers.findIndex((d) => d.pageId === currentId);
   const next = popovers[((curIdx >= 0 ? curIdx : 0) + Math.sign(delta) + popovers.length) % popovers.length];
   if (!next || next.pageId === currentId) return false;
@@ -1136,7 +1148,7 @@ export function quickMenuCyclePopover(delta) {
 export function quickMenuBack() {
   const { page } = state.quickMenu;
   if (page === 'main') dismissQuickMenu();
-  else showQuickPage(page === 'output' ? 'sound' : 'main');
+  else showQuickPage(PARENT_PAGE[page] || 'main');
 }
 
 export function runQuickItem(index) {
@@ -1254,7 +1266,7 @@ export function handleQuickMenuClick(e) {
     const item = getDockItems()[idx];
     if (!item) return;
     // Cliquer sur l'icône déjà ouverte referme son tiroir
-    const activeTarget = state.quickMenu.page === 'output' ? 'sound' : state.quickMenu.page;
+    const activeTarget = dockPage(state.quickMenu.page);
     if (state.quickMenu.page !== 'main' && (item.pageId === activeTarget || item.id === activeTarget)) {
       showQuickPage('main');
       return;

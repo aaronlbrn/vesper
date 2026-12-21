@@ -163,7 +163,7 @@ pub fn fetch_official(agent: &ureq::Agent, game: &DetectedGame) -> OfficialArt {
     out
 }
 
-fn get_json(agent: &ureq::Agent, url: &str) -> Result<Value, ()> {
+pub(crate) fn get_json(agent: &ureq::Agent, url: &str) -> Result<Value, ()> {
     let mut resp = agent.get(url).call().map_err(|_| ())?;
     let body = resp.body_mut().read_to_string().map_err(|_| ())?;
     serde_json::from_str(&body).map_err(|_| ())

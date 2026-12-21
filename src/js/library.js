@@ -9,6 +9,7 @@ import { escapeHtml, formatSizeMb } from './format.js';
 import { getHiddenGames, getVisibleGames } from './games.js';
 import { getStoreFilters, renderAddGameBadge, renderStage } from './home.js';
 import { t } from './i18n.js';
+import { loadOwnedGames } from './owned.js';
 import { closeSettings, renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 
@@ -36,6 +37,7 @@ export async function rescanAllStores() {
     const payload = await invokeBackend('rescan_library');
     state.loading = 'ready';
     applyBootstrap(payload);
+    loadOwnedGames();
     const count = getVisibleGames().length;
     showToast(
       count

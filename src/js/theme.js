@@ -45,6 +45,14 @@ export function syncSoundsMuted() {
   checkAmbience();
 }
 
+// Vue du canapé, l'interface doit être plus grande que sur le bureau
+export function applyDensity() {
+  const onTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
+  const density = prefs.density === 'auto' ? (onTv ? 'tv' : 'standard') : prefs.density;
+  const root = document.documentElement;
+  if (root.dataset.density !== density) root.dataset.density = density;
+}
+
 export function applyTheme() {
   const theme = currentTheme();
   const root = document.documentElement;
@@ -53,7 +61,8 @@ export function applyTheme() {
     root.style.setProperty(`--${part}-rgb`, channels(theme[part]));
   }
   root.dataset.backdrop = prefs.backdrop;
-  root.dataset.density = prefs.density || 'standard';
+  root.dataset.brand = prefs.brand_logo ? (prefs.brand_name ? 'both' : 'logo') : prefs.brand_name ? 'name' : 'none';
+  applyDensity();
   if (prefs.ambilight === false) clearGameAmbilight();
   else syncThemeLightbar();
   if (prefs.sounds !== 'none') {
@@ -99,6 +108,8 @@ export function getThemeRows() {
       }
     },
     choice('backdrop', { label: t('settings.backdrop'), options: getBackdrops() }),
+    choice('brand_logo', { label: t('settings.brand_logo'), hint: t('settings.brand_hint'), toggle: true }),
+    choice('brand_name', { label: t('settings.brand_name'), hint: t('settings.brand_hint'), toggle: true }),
     choice('ambilight', {
       label: t('settings.ambilight'),
       hint: t('settings.ambilight_hint'),
@@ -127,6 +138,7 @@ export function getThemeRows() {
       label: t('settings.density'),
       hint: t('settings.density_hint'),
       options: [
+        { value: 'auto', label: t('theme.density.auto'), sub: t('theme.density.auto_sub') },
         { value: 'compact', label: t('theme.density.compact'), sub: t('theme.density.compact_sub') },
         { value: 'standard', label: t('theme.density.standard'), sub: t('theme.density.standard_sub') },
         { value: 'tv', label: t('theme.density.tv'), sub: t('theme.density.tv_sub') }

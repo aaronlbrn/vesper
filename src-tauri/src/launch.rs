@@ -363,7 +363,9 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
     let app = app.clone();
     emit(&app, &game_id, LaunchState::Starting, None);
     let unknown = match &target {
-        WatchTarget::Folder(path) | WatchTarget::ExactExe(path) => path.trim().is_empty(),
+        WatchTarget::Folder(path)
+        | WatchTarget::ExactExe(path)
+        | WatchTarget::Process { exe: path, .. } => path.trim().is_empty(),
     };
     // A game that cannot be recognised must not stay hidden
     if hide_launchers && !unknown {

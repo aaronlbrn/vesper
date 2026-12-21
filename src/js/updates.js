@@ -4,8 +4,10 @@ import { showToast } from './feedback.js';
 import { escapeHtml, formatBytes, normalizeText, remainingTime } from './format.js';
 import { getVisibleItems, isEmulated } from './games.js';
 import { renderHeader } from './header.js';
+import { cardAt } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
 import { applyLibrarySettingsUpdate } from './library.js';
+import { getMissingGames } from './owned.js';
 import { pointerHelpText, renderQuickMenu } from './quick-menu.js';
 import { renderSettings } from './settings.js';
 import { state } from './state.js';
@@ -28,6 +30,7 @@ function gameOfUpdate(update) {
   return (
     state.games.find((g) => g.id === update.game_id) ||
     state.games.find((g) => !isEmulated(g) && normalizeText(g.title) === title) ||
+    getMissingGames().find((g) => g.id === update.game_id) ||
     null
   );
 }
@@ -59,14 +62,15 @@ export function decorateUpdates() {
   document.querySelectorAll('#gameRail .poster-update').forEach((el) => el.remove());
   if (!state.updates.length) return;
   const items = getVisibleItems();
-  const cards = document.getElementById('gameRail').children;
   state.updates.forEach((update) => {
     const game = gameOfUpdate(update);
     const index = game ? items.findIndex((item) => item.game === game) : -1;
-    if (index < 0 || !cards[index]) return;
+    // Une grande bibliothèque n'a dans la page que les jaquettes proches de l'écran
+    const card = index < 0 ? null : cardAt(index);
+    if (!card) return;
     const share = update.progress == null ? null : Math.floor(update.progress * 100);
     const word = share != null && update.state !== 'available' ? `${share} %` : update.state === 'available' ? t('updates.badge_available') : updateStateLabel(update.state);
-    cards[index].insertAdjacentHTML(
+    card.insertAdjacentHTML(
       'beforeend',
       `<span class="poster-update">${escapeHtml(word)}${
         share != null && update.state !== 'available' ? `<i><b style="width:${share}%"></b></i>` : ''

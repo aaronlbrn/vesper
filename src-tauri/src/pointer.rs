@@ -7,13 +7,17 @@
 use crate::gamepad::PadButtons;
 use crate::switcher::{process_path_matches_target, WatchTarget, WatchdogPhase};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const LOOP_INTERVAL: Duration = Duration::from_millis(8);
+/// Vesper or an unknown window is in front: nothing to send
+const PAUSED_INTERVAL: Duration = Duration::from_millis(40);
+/// How often the media app is checked to be still open
+const OWNER_CHECK: Duration = Duration::from_secs(2);
 const POINTER_DEADZONE: f32 = 0.14;
 const POINTER_EXPONENT: f32 = 2.2;
 /// Full-tilt cursor speed as a fraction of the current monitor's height per second.
@@ -34,6 +38,12 @@ pub enum PointerProfile {
     /// Living-room web media remote (Netflix, Twitch, Crunchyroll, web Plex/Jellyfin):
     /// Cross = click, Circle = browser back, Square = Space (play/pause), Triangle = F (fullscreen).
     MediaRemote = 2,
+    /// Interfaces made for a TV (YouTube TV): D-pad or left stick = arrows, Cross = Enter,
+    /// Circle = Escape, Square = Space (play/pause). No mouse at all.
+    TvRemote = 3,
+    /// Stremio: right stick = cursor, left stick = wheel, D-pad = arrows, Circle = Backspace (Escape would
+    /// leave its full screen), Triangle = F. Cross clicks, or validates when the D-pad was used last.
+    AppRemote = 4,
 }
 
 impl PointerProfile {
@@ -41,7 +51,44 @@ impl PointerProfile {
         match v {
             1 => Self::Dialog,
             2 => Self::MediaRemote,
+            3 => Self::TvRemote,
+            4 => Self::AppRemote,
             _ => Self::Standard,
+        }
+    }
+
+    /// These belong to one media app, and last as long as it does.
+    fn is_media(self) -> bool {
+        matches!(self, Self::MediaRemote | Self::TvRemote | Self::AppRemote)
+    }
+
+    /// Directions and Circle are tapped by `RemoteTaps`
+    fn is_remote(self) -> bool {
+        matches!(self, Self::TvRemote | Self::AppRemote)
+    }
+
+    fn back_key(self) -> PointerButton {
+        if self == Self::AppRemote {
+            PointerButton::Backspace
+        } else {
+            PointerButton::Escape
+        }
+    }
+
+    fn direction(self, pad: &PadButtons) -> Option<&'static str> {
+        if self == Self::AppRemote {
+            cross_direction(pad)
+        } else {
+            remote_direction(pad)
+        }
+    }
+
+    fn poll_pad(self) -> PadButtons {
+        if self == Self::AppRemote {
+            // The app reads every other controller itself: each press would count twice
+            crate::playstation::poll_missed_by_browsers()
+        } else {
+            crate::gamepad::poll_all_controllers()
         }
     }
 }
@@ -120,6 +167,7 @@ pub(crate) fn decide_tick(
     active: bool,
     fg: ForegroundKind,
     saw_non_vesper: bool,
+    media: bool,
 ) -> PointerDecision {
     if !active {
         return PointerDecision::Deactivate {
@@ -131,7 +179,7 @@ pub(crate) fn decide_tick(
             release_inputs: false,
         },
         ForegroundKind::Vesper => {
-            if saw_non_vesper {
+            if saw_non_vesper && !media {
                 PointerDecision::Deactivate {
                     release_inputs: true,
                 }
@@ -245,6 +293,9 @@ pub(crate) enum PointerButton {
     BrowserForward,
     Space,
     KeyF,
+    /// Only tapped, never held
+    Backspace,
+    F11,
 }
 
 const ALL_BUTTONS: [PointerButton; 12] = [
@@ -287,6 +338,19 @@ fn read_button_states_for(pad: &PadButtons, profile: PointerProfile) -> [bool; 1
             pad.west,                 // Square / X -> Space (play / pause)
             pad.north,                // Triangle / Y -> F (fullscreen toggle)
         ],
+        // Directions and Circle are not held but tapped, see `RemoteTaps`
+        PointerProfile::TvRemote | PointerProfile::AppRemote => {
+            let mut states = [false; 12];
+            for (idx, button) in ALL_BUTTONS.iter().enumerate() {
+                states[idx] = match button {
+                    PointerButton::Enter => pad.confirm,
+                    PointerButton::Space => pad.west,
+                    PointerButton::KeyF => profile == PointerProfile::AppRemote && pad.north,
+                    _ => false,
+                };
+            }
+            states
+        }
         PointerProfile::Standard | PointerProfile::Dialog => [
             pad.confirm, // Cross -> Left click (hold = drag)
             pad.west,    // Square -> Right click
@@ -312,12 +376,15 @@ pub(crate) struct HeldInputs {
     suppressed: [bool; 12],
     initialized: bool,
     profile: u8,
+    /// `AppRemote`: the mouse moved last, so Cross clicks instead of validating
+    aiming: bool,
 }
 
 impl HeldInputs {
     pub(crate) fn with_profile(profile: PointerProfile) -> Self {
         Self {
             profile: profile as u8,
+            aiming: profile == PointerProfile::AppRemote,
             ..Self::default()
         }
     }
@@ -326,15 +393,42 @@ impl HeldInputs {
         PointerProfile::from_u8(self.profile)
     }
 
+    /// Whether Cross clicks or validates. Never changes while it is down.
+    fn note_aim(&mut self, pad: &PadButtons) {
+        if self.current_profile() != PointerProfile::AppRemote || pad.confirm {
+            return;
+        }
+        if pad.rx.hypot(pad.ry) > AIM_STICK {
+            self.aiming = true;
+        } else if cross_direction(pad).is_some() {
+            self.aiming = false;
+        }
+    }
+
+    fn desired(&self, pad: &PadButtons) -> [bool; 12] {
+        let mut states = read_button_states_for(pad, self.current_profile());
+        if self.aiming {
+            for (state, button) in states.iter_mut().zip(ALL_BUTTONS) {
+                match button {
+                    PointerButton::LeftClick => *state = pad.connected && pad.confirm,
+                    PointerButton::Enter => *state = false,
+                    _ => {}
+                }
+            }
+        }
+        states
+    }
+
     /// Marks buttons already pressed when entering active pointer control so activating
     /// pointer mode with Cross does not immediately fire a stray click.
     pub(crate) fn sync_initial(&mut self, pad: &PadButtons) {
-        self.suppressed = read_button_states_for(pad, self.current_profile());
+        self.suppressed = self.desired(pad);
         self.initialized = true;
     }
 
     pub(crate) fn update(&mut self, pad: &PadButtons) -> Vec<ButtonEvent> {
-        let desired = read_button_states_for(pad, self.current_profile());
+        self.note_aim(pad);
+        let desired = self.desired(pad);
         if !self.initialized {
             self.suppressed = desired;
             self.initialized = true;
@@ -380,9 +474,94 @@ impl HeldInputs {
     }
 }
 
+const REMOTE_STICK: f32 = 0.52;
+/// Above the drift of a worn stick
+const AIM_STICK: f32 = 0.3;
+
+fn cross_direction(pad: &PadButtons) -> Option<&'static str> {
+    if !pad.connected {
+        return None;
+    }
+    let cross = [
+        (pad.dpad_up, "up"),
+        (pad.dpad_down, "down"),
+        (pad.dpad_left, "left"),
+        (pad.dpad_right, "right"),
+    ];
+    cross.into_iter().find(|(on, _)| *on).map(|(_, dir)| dir)
+}
+
+/// Direction asked by the D-pad, else by the left stick, whichever way it leans the most.
+fn remote_direction(pad: &PadButtons) -> Option<&'static str> {
+    if let Some(dir) = cross_direction(pad) {
+        return Some(dir);
+    }
+    if !pad.connected {
+        return None;
+    }
+    if pad.lx.abs().max(pad.ly.abs()) < REMOTE_STICK {
+        return None;
+    }
+    Some(if pad.lx.abs() > pad.ly.abs() {
+        if pad.lx > 0.0 { "right" } else { "left" }
+    } else if pad.ly > 0.0 {
+        "up"
+    } else {
+        "down"
+    })
+}
+
+/// Keys of the TV remote sent as short presses. A held key would not repeat by itself, and holding
+/// Escape makes the browser leave its full screen.
+#[derive(Debug, Default)]
+struct RemoteTaps {
+    repeat: crate::gamepad::HoldRepeat,
+    back_was_down: bool,
+    ready: bool,
+}
+
+impl RemoteTaps {
+    /// What is held right now will not count.
+    fn reset(&mut self) {
+        self.ready = false;
+    }
+
+    fn update(
+        &mut self,
+        pad: &PadButtons,
+        now: Instant,
+        profile: PointerProfile,
+    ) -> Vec<PointerButton> {
+        let dir = profile.direction(pad);
+        let back = pad.connected && pad.cancel;
+        if !self.ready {
+            self.ready = true;
+            self.repeat.suspend(dir);
+            self.back_was_down = back;
+            return Vec::new();
+        }
+        let mut taps = Vec::new();
+        taps.extend(self.repeat.update(dir, now).map(|dir| match dir {
+            "up" => PointerButton::Up,
+            "down" => PointerButton::Down,
+            "left" => PointerButton::Left,
+            _ => PointerButton::Right,
+        }));
+        if back && !self.back_was_down {
+            taps.push(profile.back_key());
+        }
+        self.back_was_down = back;
+        taps
+    }
+}
+
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PROFILE: AtomicU8 = AtomicU8::new(0);
+/// Process of the media app the controller drives, 0 for none
+static OWNER: AtomicU32 = AtomicU32::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Last media app opened, to give its remote back after another mode was used
+static LAST_MEDIA: Mutex<Option<(u32, PointerProfile)>> = Mutex::new(None);
 static RUNTIME: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
 
 fn runtime() -> &'static Mutex<Option<JoinHandle<()>>> {
@@ -394,6 +573,7 @@ fn profile_name(profile: PointerProfile) -> &'static str {
         PointerProfile::Standard => "standard",
         PointerProfile::Dialog => "dialog",
         PointerProfile::MediaRemote => "media",
+        PointerProfile::TvRemote | PointerProfile::AppRemote => "remote",
     }
 }
 
@@ -434,7 +614,7 @@ impl DialogPointerGuard {
                 enabled_here: false,
             };
         }
-        let enabled_here = set_active_with_profile(app, true, PointerProfile::Dialog).is_ok();
+        let enabled_here = set_active_with_profile(app, true, PointerProfile::Dialog, 0).is_ok();
         if enabled_here && crate::gamepad::poll_all_controllers().connected {
             crate::overlay::notify(
                 app,
@@ -461,18 +641,56 @@ impl Drop for DialogPointerGuard {
 /// Manually enables or disables gamepad-as-mouse pointer mode (standard store/launcher profile).
 /// Refuses to activate when a watched game is running and in the foreground.
 pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
-    set_active_with_profile(app, on, PointerProfile::Standard)
+    set_active_with_profile(app, on, PointerProfile::Standard, 0)
 }
 
-/// Enables or disables the Media Remote profile for non-TV web apps (Netflix, Twitch, Crunchyroll…).
-pub fn set_media_remote(app: &AppHandle, on: bool) -> Result<(), String> {
-    set_active_with_profile(app, on, PointerProfile::MediaRemote)
+/// The controller drives this media app, and only its windows, until it closes.
+pub fn drive_media(app: &AppHandle, pid: u32, profile: PointerProfile) -> Result<(), String> {
+    *LAST_MEDIA.lock().unwrap_or_else(|e| e.into_inner()) = Some((pid, profile));
+    set_active_with_profile(app, true, profile, pid)
+}
+
+/// Puts an app that always opens in a window in full screen, with its own keys. They do nothing until its
+/// page is loaded, hence the new attempts, and only go to its window.
+pub fn make_fullscreen(pid: u32) {
+    const GIVE_UP: Duration = Duration::from_secs(30);
+    const TIME_TO_REACT: Duration = Duration::from_millis(1500);
+    thread::spawn(move || {
+        let start = Instant::now();
+        let mut keys = [PointerButton::F11, PointerButton::KeyF].into_iter().cycle();
+        while start.elapsed() < GIVE_UP && crate::switcher::is_pid_alive(pid) {
+            thread::sleep(TIME_TO_REACT);
+            let Some(window) = crate::running_game::main_window(&[pid]) else {
+                continue;
+            };
+            if window.fills_screen {
+                return;
+            }
+            if crate::running_game::front_pid() == pid {
+                if let Some(key) = keys.next() {
+                    native::send_inputs(0, 0, 0, &[ButtonEvent::Down(key), ButtonEvent::Up(key)]);
+                }
+            }
+        }
+        crate::logs::info(format!("Plein écran non obtenu (PID {pid})"));
+    });
+}
+
+/// Going back to an app: its remote is there again, even if the mouse mode was used meanwhile.
+pub fn resume_media(app: &AppHandle) {
+    let last = *LAST_MEDIA.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((pid, profile)) = last {
+        if crate::switcher::is_pid_alive(pid) {
+            let _ = set_active_with_profile(app, true, profile, pid);
+        }
+    }
 }
 
 fn set_active_with_profile(
     app: &AppHandle,
     on: bool,
     profile: PointerProfile,
+    owner: u32,
 ) -> Result<(), String> {
     if !on {
         ACTIVE.store(false, Ordering::SeqCst);
@@ -487,12 +705,17 @@ fn set_active_with_profile(
         return Ok(());
     }
 
-    let fg = native::classify_current_foreground(app, &mut native::PidExeCache::default(), profile);
+    let fg = native::classify_current_foreground(
+        app,
+        &mut native::PidExeCache::default(),
+        profile,
+        owner,
+    );
     can_activate(fg)?;
 
     let mut guard = runtime().lock().unwrap_or_else(|e| e.into_inner());
     if ACTIVE.load(Ordering::SeqCst) {
-        if current_profile() == profile {
+        if current_profile() == profile && OWNER.load(Ordering::SeqCst) == owner {
             return Ok(());
         }
         ACTIVE.store(false, Ordering::SeqCst);
@@ -506,6 +729,7 @@ fn set_active_with_profile(
 
     let gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     PROFILE.store(profile as u8, Ordering::SeqCst);
+    OWNER.store(owner, Ordering::SeqCst);
     ACTIVE.store(true, Ordering::SeqCst);
     emit_state(app, true);
 
@@ -513,7 +737,7 @@ fn set_active_with_profile(
     let initial_saw_non_vesper = fg == ForegroundKind::Other;
     let handle = thread::Builder::new()
         .name("vesper-pointer".to_string())
-        .spawn(move || pointer_loop(app_clone, gen, initial_saw_non_vesper, profile))
+        .spawn(move || pointer_loop(app_clone, gen, initial_saw_non_vesper, profile, owner))
         .map_err(|e| {
             ACTIVE.store(false, Ordering::SeqCst);
             PROFILE.store(PointerProfile::Standard as u8, Ordering::SeqCst);
@@ -529,6 +753,7 @@ fn pointer_loop(
     gen: u64,
     mut saw_non_vesper: bool,
     profile: PointerProfile,
+    owner: u32,
 ) {
     #[cfg(windows)]
     unsafe {
@@ -542,9 +767,18 @@ fn pointer_loop(
     let mut pid_cache = native::PidExeCache::default();
     let mut last_tick = Instant::now();
     let mut last_awake: Option<Instant> = None;
+    let mut taps = RemoteTaps::default();
+    let mut last_owner_check = Instant::now();
+    let mut paused = false;
 
     let release_inputs = loop {
-        thread::sleep(LOOP_INTERVAL);
+        thread::sleep(if paused { PAUSED_INTERVAL } else { LOOP_INTERVAL });
+        if owner != 0 && last_owner_check.elapsed() >= OWNER_CHECK {
+            last_owner_check = Instant::now();
+            if !crate::switcher::is_pid_alive(owner) {
+                break true;
+            }
+        }
 
         let now = Instant::now();
         let dt = now
@@ -554,27 +788,50 @@ fn pointer_loop(
         last_tick = now;
 
         let active = ACTIVE.load(Ordering::SeqCst) && GENERATION.load(Ordering::SeqCst) == gen;
-        let fg = native::classify_current_foreground(&app, &mut pid_cache, profile);
+        let fg = native::classify_current_foreground(&app, &mut pid_cache, profile, owner);
 
-        match decide_tick(active, fg, saw_non_vesper) {
+        match decide_tick(active, fg, saw_non_vesper, profile.is_media()) {
             PointerDecision::Deactivate { release_inputs } => break release_inputs,
             PointerDecision::Pause => {
                 pixels.reset();
                 scroll.reset();
+                taps.reset();
+                // Back in Vesper with a button still down: let go, and do not count it on return
+                if fg == ForegroundKind::Vesper && !paused {
+                    let releases = held.release_all();
+                    if !releases.is_empty() {
+                        native::send_inputs(0, 0, 0, &releases);
+                    }
+                }
+                paused = true;
                 continue;
             }
             PointerDecision::Allow => {
-                let pad = crate::gamepad::poll_all_controllers();
+                paused = false;
+                let pad = profile.poll_pad();
                 if !saw_non_vesper {
                     saw_non_vesper = true;
                     held.sync_initial(&pad);
                 }
 
                 let screen_h = native::cursor_monitor_height();
-                let (fx, fy) = pointer_delta(pad.lx, pad.ly, screen_h, dt);
-                let (dx, dy) = pixels.accumulate(fx, fy);
-                let wheel = scroll.accumulate(pad.ry, dt);
-                let button_events = held.update(&pad);
+                let mut button_events = held.update(&pad);
+                if profile.is_remote() {
+                    for key in taps.update(&pad, now, profile) {
+                        button_events.extend([ButtonEvent::Down(key), ButtonEvent::Up(key)]);
+                    }
+                }
+                let (dx, dy, wheel) = if profile == PointerProfile::TvRemote {
+                    (0, 0, 0)
+                } else if profile == PointerProfile::AppRemote {
+                    let (fx, fy) = pointer_delta(pad.rx, pad.ry, screen_h, dt);
+                    let (dx, dy) = pixels.accumulate(fx, fy);
+                    (dx, dy, scroll.accumulate(pad.ly, dt))
+                } else {
+                    let (fx, fy) = pointer_delta(pad.lx, pad.ly, screen_h, dt);
+                    let (dx, dy) = pixels.accumulate(fx, fy);
+                    (dx, dy, scroll.accumulate(pad.ry, dt))
+                };
 
                 if (dx != 0 || dy != 0 || wheel != 0 || !button_events.is_empty())
                     && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
@@ -587,7 +844,7 @@ fn pointer_loop(
                 if (dx != 0 || dy != 0 || wheel != 0 || !button_events.is_empty())
                     && ACTIVE.load(Ordering::SeqCst)
                     && GENERATION.load(Ordering::SeqCst) == gen
-                    && native::classify_current_foreground(&app, &mut pid_cache, profile)
+                    && native::classify_current_foreground(&app, &mut pid_cache, profile, owner)
                         == ForegroundKind::Other
                 {
                     native::send_inputs(dx, dy, wheel, &button_events);
@@ -599,7 +856,7 @@ fn pointer_loop(
     if release_inputs {
         let releases = held.release_all();
         if !releases.is_empty()
-            && native::classify_current_foreground(&app, &mut pid_cache, profile)
+            && native::classify_current_foreground(&app, &mut pid_cache, profile, owner)
                 != ForegroundKind::Game
         {
             native::send_inputs(0, 0, 0, &releases);
@@ -632,8 +889,8 @@ mod native {
         MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
         KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-        MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_DOWN,
-        VK_ESCAPE, VK_F, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
+        MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_DOWN,
+        VK_ESCAPE, VK_F, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
@@ -676,6 +933,7 @@ mod native {
         app: &AppHandle,
         cache: &mut PidExeCache,
         profile: PointerProfile,
+        owner: u32,
     ) -> ForegroundKind {
         let (fg_hwnd, fg_pid) = unsafe {
             let hwnd = GetForegroundWindow();
@@ -714,13 +972,11 @@ mod native {
             None
         };
 
-        // In MediaRemote mode, a browser launched as a living-room web app (Netflix, Twitch,
-        // Crunchyroll, Plex/Jellyfin web) may be tracked by the TV watchdog as `target`.
-        // Real games are never known browsers, so allowing known browsers preserves anti-cheat safety.
-        if profile == PointerProfile::MediaRemote
-            && fg_pid != vesper_pid
-            && exe.is_some_and(crate::launch::is_browser)
-        {
+        // The media app is a browser Vesper opened, or Stremio, never a game. Another window of the same
+        // browser is not it: the controller must not act there.
+        let media = profile.is_media();
+        let known_app = profile == PointerProfile::AppRemote && owner != 0;
+        if media && fg_pid == owner && (known_app || exe.is_some_and(crate::launch::is_browser)) {
             return ForegroundKind::Other;
         }
 
@@ -734,7 +990,9 @@ mod native {
             exe,
         );
         // Anything but a known launcher or browser gets nothing: it may be a game Vesper did not start
-        if kind == ForegroundKind::Other && !exe.is_some_and(crate::launch::accepts_pointer) {
+        if kind == ForegroundKind::Other
+            && (media || !exe.is_some_and(crate::launch::accepts_pointer))
+        {
             return ForegroundKind::None;
         }
         kind
@@ -848,6 +1106,8 @@ mod native {
                 PointerButton::BrowserForward => key_input(VK_BROWSER_FORWARD, true, is_up),
                 PointerButton::Space => key_input(VK_SPACE, false, is_up),
                 PointerButton::KeyF => key_input(VK_F, false, is_up),
+                PointerButton::Backspace => key_input(VK_BACK, false, is_up),
+                PointerButton::F11 => key_input(VK_F11, false, is_up),
             };
             batch.push(input);
         }
@@ -870,6 +1130,7 @@ mod native {
         _app: &AppHandle,
         _cache: &mut PidExeCache,
         _profile: PointerProfile,
+        _owner: u32,
     ) -> ForegroundKind {
         ForegroundKind::Other
     }
@@ -1083,13 +1344,13 @@ mod tests {
         // Off at startup -> never emits SendInput
         assert!(!is_active());
         assert_eq!(
-            decide_tick(false, ForegroundKind::Other, true),
+            decide_tick(false, ForegroundKind::Other, true, false),
             PointerDecision::Deactivate {
                 release_inputs: true
             }
         );
         assert_eq!(
-            decide_tick(false, ForegroundKind::Game, true),
+            decide_tick(false, ForegroundKind::Game, true, false),
             PointerDecision::Deactivate {
                 release_inputs: false
             }
@@ -1097,24 +1358,24 @@ mod tests {
 
         // While Vesper has not yet yielded focus after activation -> Pause (zero SendInput)
         assert_eq!(
-            decide_tick(true, ForegroundKind::Vesper, false),
+            decide_tick(true, ForegroundKind::Vesper, false, false),
             PointerDecision::Pause
         );
         // Once store window is foreground -> Allow
         assert_eq!(
-            decide_tick(true, ForegroundKind::Other, true),
+            decide_tick(true, ForegroundKind::Other, true, false),
             PointerDecision::Allow
         );
         // As soon as Vesper returns to foreground -> Deactivate and release held inputs
         assert_eq!(
-            decide_tick(true, ForegroundKind::Vesper, true),
+            decide_tick(true, ForegroundKind::Vesper, true, false),
             PointerDecision::Deactivate {
                 release_inputs: true
             }
         );
         // If a game takes foreground -> Deactivate WITHOUT sending any release SendInput
         assert_eq!(
-            decide_tick(true, ForegroundKind::Game, true),
+            decide_tick(true, ForegroundKind::Game, true, false),
             PointerDecision::Deactivate {
                 release_inputs: false
             }
@@ -1149,5 +1410,157 @@ mod tests {
                 ButtonEvent::Up(PointerButton::KeyF),
             ]
         );
+    }
+
+    #[test]
+    fn a_media_app_keeps_its_remote_after_a_visit_to_vesper() {
+        assert_eq!(
+            decide_tick(true, ForegroundKind::Vesper, true, true),
+            PointerDecision::Pause
+        );
+        assert_eq!(
+            decide_tick(true, ForegroundKind::Other, true, true),
+            PointerDecision::Allow
+        );
+        // A game always wins
+        assert_eq!(
+            decide_tick(true, ForegroundKind::Game, true, true),
+            PointerDecision::Deactivate {
+                release_inputs: false
+            }
+        );
+    }
+
+    fn pad() -> PadButtons {
+        PadButtons {
+            connected: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn tv_remote_validates_with_cross_pauses_with_square_and_never_clicks() {
+        let mut held = HeldInputs::with_profile(PointerProfile::TvRemote);
+        assert!(held.update(&pad()).is_empty());
+        let all = PadButtons {
+            confirm: true,
+            west: true,
+            north: true,
+            cancel: true,
+            menu: true,
+            lb: true,
+            rb: true,
+            dpad_up: true,
+            ..pad()
+        };
+        assert_eq!(
+            held.update(&all),
+            vec![
+                ButtonEvent::Down(PointerButton::Enter),
+                ButtonEvent::Down(PointerButton::Space),
+            ]
+        );
+    }
+
+    #[test]
+    fn app_remote_clicks_unless_the_cross_was_used_last() {
+        let mut held = HeldInputs::with_profile(PointerProfile::AppRemote);
+        assert!(held.update(&pad()).is_empty());
+        let cross = PadButtons { confirm: true, ..pad() };
+        let down = |b| vec![ButtonEvent::Down(b)];
+        let up = |b| vec![ButtonEvent::Up(b)];
+
+        assert_eq!(held.update(&cross), down(PointerButton::LeftClick), "a cursor from the start");
+        assert_eq!(held.update(&pad()), up(PointerButton::LeftClick));
+
+        assert!(held.update(&PadButtons { dpad_left: true, ..pad() }).is_empty());
+        assert_eq!(held.update(&cross), down(PointerButton::Enter));
+        // The stick moves with Cross still down: the key let go is the one that was pressed
+        let dragging = PadButtons { rx: 0.9, ..cross.clone() };
+        assert!(held.update(&dragging).is_empty());
+        assert_eq!(held.update(&pad()), up(PointerButton::Enter));
+
+        assert!(held.update(&PadButtons { rx: 0.9, ..pad() }).is_empty());
+        assert_eq!(held.update(&cross), down(PointerButton::LeftClick));
+        assert_eq!(held.update(&pad()), up(PointerButton::LeftClick));
+
+        // The left stick scrolls: still a cursor
+        let scrolling = PadButtons { ly: -0.9, ..pad() };
+        assert!(held.update(&scrolling).is_empty());
+        assert_eq!(held.update(&cross), down(PointerButton::LeftClick));
+        assert_eq!(PointerProfile::AppRemote.direction(&scrolling), None);
+        assert_eq!(PointerProfile::TvRemote.direction(&scrolling), Some("down"));
+    }
+
+    #[test]
+    fn app_remote_goes_back_without_escape_and_toggles_full_screen() {
+        assert_eq!(PointerProfile::AppRemote.back_key(), PointerButton::Backspace);
+        assert_eq!(PointerProfile::TvRemote.back_key(), PointerButton::Escape);
+
+        let mut held = HeldInputs::with_profile(PointerProfile::AppRemote);
+        assert!(held.update(&pad()).is_empty());
+        let buttons = PadButtons { west: true, north: true, cancel: true, menu: true, ..pad() };
+        assert_eq!(
+            held.update(&buttons),
+            vec![
+                ButtonEvent::Down(PointerButton::Space),
+                ButtonEvent::Down(PointerButton::KeyF),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_media_profile_survives_its_number() {
+        for profile in [
+            PointerProfile::MediaRemote,
+            PointerProfile::TvRemote,
+            PointerProfile::AppRemote,
+        ] {
+            assert_eq!(PointerProfile::from_u8(profile as u8), profile);
+            assert!(profile.is_media());
+        }
+    }
+
+    #[test]
+    fn tv_remote_moves_with_the_cross_or_the_left_stick() {
+        let dir = |pad: PadButtons| remote_direction(&pad);
+        assert_eq!(dir(pad()), None);
+        assert_eq!(dir(PadButtons { dpad_down: true, ..pad() }), Some("down"));
+        assert_eq!(dir(PadButtons { lx: 0.9, ly: 0.3, ..pad() }), Some("right"));
+        assert_eq!(dir(PadButtons { lx: -0.4, ly: -0.8, ..pad() }), Some("down"));
+        assert_eq!(dir(PadButtons { lx: 0.3, ly: 0.3, ..pad() }), None, "stick barely moved");
+        assert_eq!(dir(PadButtons { dpad_up: true, connected: false, ..pad() }), None);
+    }
+
+    #[test]
+    fn tv_remote_repeats_a_held_direction_but_goes_back_once() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut taps = RemoteTaps::default();
+        let down = PadButtons { dpad_down: true, ..pad() };
+        assert!(taps.update(&pad(), at(0), PointerProfile::TvRemote).is_empty());
+        assert_eq!(taps.update(&down, at(8), PointerProfile::TvRemote), vec![PointerButton::Down]);
+        assert!(taps.update(&down, at(100), PointerProfile::TvRemote).is_empty());
+        assert_eq!(taps.update(&down, at(500), PointerProfile::TvRemote), vec![PointerButton::Down]);
+
+        let back = PadButtons { cancel: true, ..pad() };
+        assert_eq!(taps.update(&back, at(600), PointerProfile::TvRemote), vec![PointerButton::Escape]);
+        assert!(taps.update(&back, at(3000), PointerProfile::TvRemote).is_empty());
+    }
+
+    #[test]
+    fn tv_remote_ignores_what_was_held_when_it_started() {
+        let now = Instant::now();
+        let mut taps = RemoteTaps::default();
+        let held = PadButtons { cancel: true, dpad_left: true, ..pad() };
+        assert!(taps.update(&held, now, PointerProfile::TvRemote).is_empty());
+        assert!(taps.update(&pad(), now, PointerProfile::TvRemote).is_empty());
+        assert_eq!(
+            taps.update(&held, now, PointerProfile::TvRemote),
+            vec![PointerButton::Left, PointerButton::Escape]
+        );
+        // Same thing when coming back from Vesper
+        taps.reset();
+        assert!(taps.update(&held, now, PointerProfile::TvRemote).is_empty());
     }
 }

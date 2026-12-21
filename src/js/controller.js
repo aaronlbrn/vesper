@@ -5,7 +5,18 @@ import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
 import { gameHubAction, openGameHub, toggleSelectedFavorite } from './game-hub.js';
-import { confirmFocus, filterDrawerAction, goBack, movePage, moveSelection, openSearch, runBatchAction, showScreen } from './home.js';
+import {
+  changeScreen,
+  changeTab,
+  confirmFocus,
+  filterDrawerAction,
+  goBack,
+  moveSelection,
+  openFilterDrawer,
+  openSearch,
+  runBatchAction,
+  scrollGames
+} from './home.js';
 import { wakeUp } from './idle.js';
 import {
   closeLaunchModeModal,
@@ -14,8 +25,9 @@ import {
   leaveLaunch,
   renderLaunchModeModal
 } from './launch.js';
-import { libraryModalAction, switchStoreFilter } from './library.js';
+import { libraryModalAction } from './library.js';
 import { quickMenuBack, quickMenuCyclePopover, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
+import { editMediaUrl } from './media-apps.js';
 import { openSettings, settingsAction } from './settings.js';
 import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
@@ -172,16 +184,17 @@ function runPadAction(action) {
     return;
   }
 
+  if (state.screen === 'media' && state.zone === 'cards' && action === 'north') {
+    editMediaUrl();
+    return;
+  }
+
   if (action === 'menu') openSettings('global');
   else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
   else if (action === 'confirm') confirmFocus();
   else if (action === 'cancel') goBack();
-  else if (state.screen === 'home' && action === 'rb') showScreen('library');
-  else if (state.screen === 'library' && action === 'lb') {
-    // Avant le premier filtre, il y a l'écran Jeux
-    if (state.activeFilter === 'all') showScreen('home');
-    else switchStoreFilter(-1);
-  } else if (state.screen === 'library' && action === 'rb') switchStoreFilter(1);
+  else if (action === 'lb' || action === 'rb') changeScreen(action === 'rb' ? 1 : -1);
+  else if (action === 'lt' || action === 'rt') changeTab(action === 'rt' ? 1 : -1);
   else if (action === 'north') {
     if (state.screen === 'library' && state.batchMode) runBatchAction('hide');
     else openSettings('game');
@@ -190,7 +203,9 @@ function runPadAction(action) {
     else if (state.screen === 'library' && state.batchMode) runBatchAction('favorite');
     else toggleSelectedFavorite();
   } else if (action === 'create') openGameHub();
-  else if (action === 'lt' || action === 'rt') movePage(action === 'rt' ? 1 : -1);
+  else if (action === 'l3') openSearch();
+  else if (action === 'r3') openFilterDrawer();
+  else if (action === 'scroll_up' || action === 'scroll_down') scrollGames(action === 'scroll_down' ? 1 : -1);
 }
 
 /* Boucle Web Gamepad API conservée uniquement pour l'aperçu hors Tauri */
@@ -219,6 +234,10 @@ export function pollBrowserGamepadFallback() {
         lt: Boolean(b[6] && b[6].pressed),
         rt: Boolean(b[7] && b[7].pressed),
         create: Boolean(b[8] && b[8].pressed),
+        l3: Boolean(b[10] && b[10].pressed),
+        r3: Boolean(b[11] && b[11].pressed),
+        scroll_up: (pad.axes[3] || 0) < -0.6,
+        scroll_down: (pad.axes[3] || 0) > 0.6,
         menu: Boolean((b[9] && b[9].pressed) || (b[16] && b[16].pressed)),
         up: Boolean((b[12] && b[12].pressed) || axY < -0.55),
         down: Boolean((b[13] && b[13].pressed) || axY > 0.55),

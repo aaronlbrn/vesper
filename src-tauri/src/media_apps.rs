@@ -5,12 +5,23 @@
 //! logins persist and Vesper can track/resume/close the app cleanly via the PS/Guide button.
 
 use serde::Serialize;
+use crate::pointer::PointerProfile;
+use crate::switcher::{pids_where, process_path_matches_target, WatchTarget};
 use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-const YOUTUBE_TV_UA: &str = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36";
+/// YouTube only opens its TV interface to TV clients, and sends small thumbnails to old ones (a 2020 Samsung TV
+/// got 320×180). This is the format of Cobalt, the browser of the YouTube app on TVs, under Vesper's own name.
+const YOUTUBE_TV_UA: &str = concat!(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Cobalt/27.lts.3.1040976-gold (unlike Gecko) ",
+    "v8/13.8.258.54-jit gles Starboard/18, Vesper_DESKTOP_x8664_2026/",
+    env!("CARGO_PKG_VERSION"),
+    " (Vesper, Windows)"
+);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MediaAppItem {
@@ -25,6 +36,26 @@ pub struct MediaAppItem {
     /// `"native"` when a native desktop app is found, otherwise `"web"`
     pub launch_kind: String,
     pub native_path: Option<String>,
+    /// See `control_of`
+    pub control: &'static str,
+}
+
+/// How the controller drives an app. `None`: installed apps are left to handle it themselves.
+fn pad_profile(spec: &MediaAppSpec, installed: bool) -> Option<PointerProfile> {
+    match (installed, spec.tv_user_agent) {
+        (true, _) => spec.keys_when_installed.then_some(PointerProfile::AppRemote),
+        (false, true) => Some(PointerProfile::TvRemote),
+        (false, false) => Some(PointerProfile::MediaRemote),
+    }
+}
+
+/// The same, for the interface: `"remote"`, `"mouse"` or `"app"`
+fn control_of(spec: &MediaAppSpec, installed: bool) -> &'static str {
+    match pad_profile(spec, installed) {
+        None => "app",
+        Some(PointerProfile::TvRemote) => "remote",
+        Some(_) => "mouse",
+    }
 }
 
 struct MediaAppSpec {
@@ -35,6 +66,8 @@ struct MediaAppSpec {
     default_url: &'static str,
     configurable_url: bool,
     tv_user_agent: bool,
+    /// Driven by Vesper even when installed: see `PointerProfile::AppRemote`
+    keys_when_installed: bool,
     native_candidates: &'static [&'static str],
     native_args: &'static [&'static str],
 }
@@ -43,11 +76,12 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "youtube_tv",
         name: "YouTube TV",
-        tagline: "Interface TV 10-foot navigable à la manette",
+        tagline: "YouTube comme sur une télé",
         accent: "#ff3b30",
         default_url: "https://www.youtube.com/tv",
         configurable_url: false,
         tv_user_agent: true,
+        keys_when_installed: false,
         native_candidates: &[],
         native_args: &[],
     },
@@ -59,6 +93,7 @@ const CATALOG: &[MediaAppSpec] = &[
         default_url: "https://web.stremio.com",
         configurable_url: false,
         tv_user_agent: false,
+        keys_when_installed: true,
         native_candidates: &[
             "%LOCALAPPDATA%\\Programs\\LNV\\Stremio-4\\stremio.exe",
             "%LOCALAPPDATA%\\Programs\\Stremio\\stremio.exe",
@@ -76,6 +111,7 @@ const CATALOG: &[MediaAppSpec] = &[
         default_url: "https://app.plex.tv",
         configurable_url: true,
         tv_user_agent: false,
+        keys_when_installed: false,
         native_candidates: &[
             "%PROGRAMFILES%\\Plex\\Plex HTPC\\Plex HTPC.exe",
             "%PROGRAMFILES%\\Plex\\Plex\\Plex.exe",
@@ -91,6 +127,7 @@ const CATALOG: &[MediaAppSpec] = &[
         default_url: "http://localhost:8096",
         configurable_url: true,
         tv_user_agent: false,
+        keys_when_installed: false,
         native_candidates: &[
             "%PROGRAMFILES%\\Jellyfin\\Jellyfin Media Player\\JellyfinMediaPlayer.exe",
             "%LOCALAPPDATA%\\Programs\\Jellyfin\\Jellyfin Media Player\\JellyfinMediaPlayer.exe",
@@ -105,6 +142,7 @@ const CATALOG: &[MediaAppSpec] = &[
         default_url: "https://www.twitch.tv",
         configurable_url: false,
         tv_user_agent: false,
+        keys_when_installed: false,
         native_candidates: &[],
         native_args: &[],
     },
@@ -116,6 +154,7 @@ const CATALOG: &[MediaAppSpec] = &[
         default_url: "https://www.netflix.com",
         configurable_url: false,
         tv_user_agent: false,
+        keys_when_installed: false,
         native_candidates: &[],
         native_args: &[],
     },
@@ -127,6 +166,7 @@ const CATALOG: &[MediaAppSpec] = &[
         default_url: "https://www.crunchyroll.com",
         configurable_url: false,
         tv_user_agent: false,
+        keys_when_installed: false,
         native_candidates: &[],
         native_args: &[],
     },
@@ -159,15 +199,24 @@ fn find_native_exe(candidates: &[&str]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn find_chromium_browser() -> Option<PathBuf> {
-    const BROWSERS: &[&str] = &[
-        "%PROGRAMFILES(X86)%\\Microsoft\\Edge\\Application\\msedge.exe",
-        "%PROGRAMFILES%\\Microsoft\\Edge\\Application\\msedge.exe",
-        "%PROGRAMFILES%\\Google\\Chrome\\Application\\chrome.exe",
-        "%PROGRAMFILES(X86)%\\Google\\Chrome\\Application\\chrome.exe",
-        "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe",
-    ];
-    find_native_exe(BROWSERS)
+const EDGE: &[&str] = &[
+    "%PROGRAMFILES(X86)%\\Microsoft\\Edge\\Application\\msedge.exe",
+    "%PROGRAMFILES%\\Microsoft\\Edge\\Application\\msedge.exe",
+];
+const CHROME: &[&str] = &[
+    "%PROGRAMFILES%\\Google\\Chrome\\Application\\chrome.exe",
+    "%PROGRAMFILES(X86)%\\Google\\Chrome\\Application\\chrome.exe",
+    "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe",
+];
+
+/// Edge has its own list of identities per site and ignores `--user-agent` on youtube.com, which then
+/// sends the desktop site: a TV interface needs Chrome.
+fn pick_browser(
+    tv_user_agent: bool,
+    mut find: impl FnMut(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    let edge = if tv_user_agent { &[][..] } else { EDGE };
+    edge.iter().chain(CHROME).find_map(|path| find(path))
 }
 
 /// Validates a custom media app URL (only `http://` or `https://`).
@@ -205,6 +254,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>) -> Vec<MediaAppIte
                 default_url: spec.default_url.to_string(),
                 configurable_url: spec.configurable_url,
                 installed: native.is_some(),
+                control: control_of(spec, native.is_some()),
                 launch_kind: if native.is_some() {
                     "native".to_string()
                 } else {
@@ -220,10 +270,24 @@ pub struct LaunchedMediaApp {
     pub name: String,
     pub pid: u32,
     pub exe_path: String,
-    pub install_dir: Option<String>,
-    /// True when launched as a non-TV web page (Netflix, Twitch, Crunchyroll, web Plex/Jellyfin)
-    /// that benefits from Vesper's automatic gamepad Media Remote mode.
-    pub needs_media_remote: bool,
+    pub control: &'static str,
+    pub pad_profile: Option<PointerProfile>,
+    pub in_browser: bool,
+    /// Its window was still there: nothing was started
+    pub already_open: bool,
+}
+
+/// Browser processes opened for each app, to come back to them instead of opening a second window
+static OPENED: Mutex<Option<HashMap<&'static str, (u32, String)>>> = Mutex::new(None);
+
+fn still_open(app_id: &str) -> Option<(u32, String)> {
+    let opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+    let (pid, exe) = opened.as_ref()?.get(app_id)?.clone();
+    let target = crate::switcher::WatchTarget::Process {
+        pid,
+        exe: exe.clone(),
+    };
+    (!crate::switcher::find_game_pids(&target).is_empty()).then_some((pid, exe))
 }
 
 fn media_profile_dir(app_id: &str) -> PathBuf {
@@ -231,6 +295,42 @@ fn media_profile_dir(app_id: &str) -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(env::temp_dir);
     base.join("com.vesper.tv").join("media-profiles").join(app_id)
+}
+
+/// The new Stremio stops with an error on any option it does not know, `--fullscreen` included.
+fn native_args_for(spec: &MediaAppSpec, exe: &Path) -> &'static [&'static str] {
+    let new_stremio = exe
+        .file_stem()
+        .is_some_and(|name| name.eq_ignore_ascii_case("stremio-shell-ng"));
+    if new_stremio {
+        &[]
+    } else {
+        spec.native_args
+    }
+}
+
+/// Did it stop at once with an error? Leaving without one is normal: it was already open.
+fn failed_at_start(child: &mut Child) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(700) {
+        if let Ok(Some(status)) = child.try_wait() {
+            return !status.success();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+/// An app already open shows its window and the new process stops at once: the one to follow is the first.
+fn running_pid(child: &mut Child, exe: &Path) -> u32 {
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        let target = WatchTarget::ExactExe(exe.to_string_lossy().into_owned());
+        let same = |path: &str| process_path_matches_target(path, &target);
+        if let Some(pid) = pids_where(same).first() {
+            return *pid;
+        }
+    }
+    child.id()
 }
 
 pub fn launch_media_app_process(
@@ -245,27 +345,48 @@ pub fn launch_media_app_process(
     // 1. Prefer native desktop application when installed
     if let Some(exe) = find_native_exe(spec.native_candidates) {
         let mut cmd = Command::new(&exe);
-        cmd.args(spec.native_args);
+        cmd.args(native_args_for(spec, &exe));
         if let Some(dir) = exe.parent() {
             cmd.current_dir(dir);
         }
-        let child = cmd
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("Impossible de lancer {} : {e}", spec.name))?;
-        let install_dir = exe.parent().map(|p| p.to_string_lossy().into_owned());
+        if failed_at_start(&mut child) {
+            return Err(format!("{} s’est fermé aussitôt ouvert.", spec.name));
+        }
         return Ok(LaunchedMediaApp {
             name: spec.name.to_string(),
-            pid: child.id(),
+            pid: running_pid(&mut child, &exe),
             exe_path: exe.to_string_lossy().into_owned(),
-            install_dir,
-            needs_media_remote: false,
+            control: control_of(spec, true),
+            pad_profile: pad_profile(spec, true),
+            in_browser: false,
+            already_open: false,
+        });
+    }
+
+    let control = control_of(spec, false);
+    if let Some((pid, exe_path)) = still_open(spec.id) {
+        return Ok(LaunchedMediaApp {
+            name: spec.name.to_string(),
+            pid,
+            exe_path,
+            control,
+            pad_profile: pad_profile(spec, false),
+            in_browser: true,
+            already_open: true,
         });
     }
 
     // 2. Otherwise launch a dedicated borderless fullscreen Edge/Chrome app window
-    let browser = find_chromium_browser().ok_or_else(|| {
-        "Microsoft Edge ou Chrome est requis pour ouvrir les applications web en plein écran."
-            .to_string()
+    let browser = pick_browser(spec.tv_user_agent, |path| find_native_exe(&[path])).ok_or_else(|| {
+        if spec.tv_user_agent {
+            format!("{} a besoin de Google Chrome : Edge ouvre le site pour ordinateur.", spec.name)
+        } else {
+            "Microsoft Edge ou Chrome est requis pour ouvrir les applications web en plein écran."
+                .to_string()
+        }
     })?;
 
     let url = custom_urls
@@ -289,24 +410,54 @@ pub fn launch_media_app_process(
         cmd.arg(format!("--user-agent={YOUTUBE_TV_UA}"));
     }
 
-    let child = cmd
-        .spawn()
-        .map_err(|e| format!("Impossible d’ouvrir {} : {e}", spec.name))?;
+    let started = if spec.tv_user_agent {
+        crate::tv_page::spawn(&mut cmd, clean_url)
+    } else {
+        cmd.spawn()
+    };
+    let child = started.map_err(|e| format!("Impossible d’ouvrir {} : {e}", spec.name))?;
 
+    let exe_path = browser.to_string_lossy().into_owned();
+    OPENED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_default()
+        .insert(spec.id, (child.id(), exe_path.clone()));
     Ok(LaunchedMediaApp {
         name: spec.name.to_string(),
         pid: child.id(),
-        exe_path: browser.to_string_lossy().into_owned(),
-        install_dir: Path::new(&browser)
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned()),
-        needs_media_remote: !spec.tv_user_agent,
+        exe_path,
+        control,
+        pad_profile: pad_profile(spec, false),
+        in_browser: true,
+        already_open: false,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_new_stremio_refuses_unknown_options() {
+        let stremio = CATALOG.iter().find(|s| s.id == "stremio").unwrap();
+        assert!(native_args_for(stremio, Path::new(r"C:\Stremio\stremio-shell-ng.exe")).is_empty());
+        assert_eq!(native_args_for(stremio, Path::new(r"C:\Stremio-4\stremio.exe")), ["--fullscreen"]);
+        let plex = CATALOG.iter().find(|s| s.id == "plex").unwrap();
+        assert_eq!(native_args_for(plex, Path::new(r"C:\Plex\Plex HTPC.exe")), ["--fullscreen"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_app_that_stops_at_once_with_an_error_is_not_opened() {
+        let run = |code: &str| {
+            let mut child = Command::new("cmd").args(["/C", "exit", code]).spawn().unwrap();
+            failed_at_start(&mut child)
+        };
+        assert!(run("2"));
+        // Already open: the new process hands over to the first one and leaves
+        assert!(!run("0"));
+    }
 
     #[test]
     fn catalog_contains_expected_living_room_apps() {
@@ -323,6 +474,45 @@ mod tests {
         ] {
             assert!(ids.contains(&expected), "missing {expected}");
         }
+    }
+
+    #[test]
+    fn each_app_says_how_the_controller_drives_it() {
+        let apps = list_media_apps(&HashMap::new());
+        let control = |id: &str| apps.iter().find(|a| a.id == id).unwrap().control;
+        assert_eq!(control("youtube_tv"), "remote");
+        assert_eq!(control("netflix"), "mouse");
+        let profile = |id: &str| pad_profile(CATALOG.iter().find(|s| s.id == id).unwrap(), true);
+        assert_eq!(profile("plex"), None, "an installed app handles the controller itself");
+        assert_eq!(profile("stremio"), Some(PointerProfile::AppRemote));
+        let stremio = CATALOG.iter().find(|s| s.id == "stremio").unwrap();
+        assert_eq!(control_of(stremio, true), "mouse");
+        assert_eq!(control_of(stremio, false), "mouse");
+    }
+
+    #[test]
+    fn youtube_sees_a_recent_tv() {
+        assert!(YOUTUBE_TV_UA.contains("Cobalt/"), "{YOUTUBE_TV_UA}");
+    }
+
+    #[test]
+    fn youtube_tv_never_opens_in_edge() {
+        // Edge replaces the TV identity on youtube.com: the desktop site opens instead
+        let everything = |_: &str| Some(PathBuf::from("found"));
+        let only_edge = |path: &str| path.contains("Edge").then(|| PathBuf::from(path));
+        let only_chrome = |path: &str| path.contains("Chrome").then(|| PathBuf::from(path));
+
+        let mut asked = Vec::new();
+        pick_browser(true, |path| {
+            asked.push(path.to_string());
+            everything(path)
+        });
+        assert!(asked[0].contains("Chrome"), "{asked:?}");
+        assert!(pick_browser(true, only_edge).is_none());
+        assert!(pick_browser(true, only_chrome).is_some());
+
+        assert!(pick_browser(false, only_edge).is_some());
+        assert!(pick_browser(false, only_chrome).is_some());
     }
 
     #[test]

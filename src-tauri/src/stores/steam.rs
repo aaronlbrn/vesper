@@ -264,7 +264,7 @@ pub(crate) fn collect_library_folders(steam_root: &Path) -> Vec<PathBuf> {
     result
 }
 
-fn find_steam_cover(steam_root: &Path, appid: &str) -> Option<PathBuf> {
+pub(super) fn find_steam_cover(steam_root: &Path, appid: &str) -> Option<PathBuf> {
     let cache = steam_root.join("appcache").join("librarycache");
     if !cache.is_dir() {
         return None;
@@ -366,7 +366,7 @@ pub struct SteamShortcut {
 }
 
 #[derive(Debug)]
-enum BinaryVdfValue {
+pub(super) enum BinaryVdfValue {
     Map(Vec<(String, BinaryVdfValue)>),
     String(String),
     U32(u32),
@@ -380,7 +380,7 @@ fn read_cstr(bytes: &[u8], pos: &mut usize) -> Option<String> {
     Some(s)
 }
 
-fn parse_binary_vdf_map(
+pub(super) fn parse_binary_vdf_map(
     bytes: &[u8],
     pos: &mut usize,
     depth: usize,
@@ -412,8 +412,8 @@ fn parse_binary_vdf_map(
                 *pos += 4;
                 BinaryVdfValue::Skipped
             }
-            0x07 => {
-                // UInt64 (8 bytes)
+            0x07 | 0x0A => {
+                // UInt64 / Int64 (8 bytes)
                 if bytes.len().saturating_sub(*pos) < 8 {
                     return None;
                 }

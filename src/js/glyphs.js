@@ -30,8 +30,28 @@
     north: '#149456'
   };
 
+  // Clic d'un stick : le stick vu de dessus, avec son nom
+  function stickIcon(label, fg) {
+    return `<svg width="26" height="24" viewBox="0 0 26 24" fill="none" aria-hidden="true">
+      <circle cx="13" cy="12" r="10.4" stroke="${fg}" stroke-opacity="0.55" stroke-width="1.5"/>
+      <circle cx="13" cy="12" r="7.6" stroke="${fg}" stroke-width="1.75"/>
+      <text x="13" y="15" text-anchor="middle" fill="${fg}" font-size="8" font-weight="700" font-family="Sora, sans-serif">${label}</text>
+    </svg>`;
+  }
+
+  // Stick droit incliné vers le haut ou le bas, sans clic
+  function tiltIcon(fg) {
+    return `<svg width="26" height="24" viewBox="0 0 26 24" fill="none" aria-hidden="true">
+      <circle cx="13" cy="12" r="6" stroke="${fg}" stroke-width="1.75"/>
+      <text x="13" y="14.9" text-anchor="middle" fill="${fg}" font-size="8" font-weight="700" font-family="Sora, sans-serif">R</text>
+      <path d="M10 3.6L13 1L16 3.6M10 20.4L13 23L16 20.4" stroke="${fg}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
   function xboxIcon(btn, onLight, colored) {
     const baseFg = onLight ? '#0b0d11' : '#f5f6f8';
+    if (btn === 'rs') return tiltIcon(baseFg);
+    if (btn === 'l3' || btn === 'r3') return stickIcon(btn === 'l3' ? 'LS' : 'RS', baseFg);
     const palette = onLight ? XBOX_COLORS_ON_LIGHT : XBOX_COLORS;
     const stroke = colored && palette[btn] ? palette[btn] : baseFg;
 
@@ -118,6 +138,8 @@
 
   function playstationIcon(btn, onLight, colored) {
     const baseFg = onLight ? '#0b0d11' : '#f5f6f8';
+    if (btn === 'rs') return tiltIcon(baseFg);
+    if (btn === 'l3' || btn === 'r3') return stickIcon(btn.toUpperCase(), baseFg);
     const palette = onLight ? PS_COLORS_ON_LIGHT : PS_COLORS;
     const stroke = colored && palette[btn] ? palette[btn] : baseFg;
 
@@ -199,6 +221,9 @@
     };
   }
 
+  // Noms des touches dans la langue de Vesper, donnés par applyAll
+  let keys = { enter: 'Entrée', escape: 'Échap', del: 'Suppr', arrows: 'Flèches', pgup: 'Page préc.', pgdn: 'Page suiv.' };
+
   function keyLabelFor(btn, el) {
     if (!el || !btn) return null;
     if (el.hasAttribute('data-key-label')) {
@@ -207,33 +232,36 @@
     }
     if (el.closest('#tvHeader')) return null;
     if (el.closest('#clipViewer')) {
-      return { confirm: 'Entrée', cancel: 'Échap', lb: 'Q', rb: 'E', west: 'Suppr' }[btn] || null;
+      return { confirm: keys.enter, cancel: keys.escape, lb: 'Q', rb: 'E', west: keys.del }[btn] || null;
     }
     if (el.closest('#setupModal')) {
-      return { confirm: 'Entrée', cancel: 'Échap' }[btn] || null;
+      return { confirm: keys.enter, cancel: keys.escape }[btn] || null;
     }
     if (el.closest('#notifStack')) {
       return btn === 'view' ? 'Ctrl+Z' : null;
     }
     if (el.closest('#gameHub')) {
-      return { confirm: 'Entrée', cancel: 'Échap', west: 'F', north: 'Y', dpad: 'Flèches' }[btn] || null;
+      return { confirm: keys.enter, cancel: keys.escape, west: 'F', north: 'Y', dpad: keys.arrows }[btn] || null;
     }
     if (el.closest('.hero-actions')) {
-      return { confirm: 'Entrée', west: 'F', view: 'I', north: 'Y' }[btn] || null;
+      return { confirm: keys.enter, west: 'F', view: 'I', north: 'Y' }[btn] || null;
     }
     if (el.closest('#rowName')) {
-      return { lt: 'Page préc.', rt: 'Page suiv.' }[btn] || null;
+      return { lt: keys.pgup, rt: keys.pgdn }[btn] || null;
     }
     return (
       {
-        confirm: 'Entrée',
-        cancel: 'Échap',
-        dpad: 'Flèches',
+        confirm: keys.enter,
+        cancel: keys.escape,
+        dpad: keys.arrows,
         dpad_down: '↓',
         lb: 'Q',
         rb: 'E',
-        lt: 'Page préc.',
-        rt: 'Page suiv.',
+        lt: keys.pgup,
+        rt: keys.pgdn,
+        l3: '/',
+        r3: 'T',
+        rs: '⇧ Page',
         menu: 'M'
       }[btn] || null
     );
@@ -246,7 +274,8 @@
         : xboxIcon(btn, Boolean(onLight), Boolean(colored));
     },
     keyLabelFor,
-    applyAll(configuredMode, detectedBrand, usingPad = true) {
+    applyAll(configuredMode, detectedBrand, usingPad = true, keyNames = null) {
+      if (keyNames) keys = keyNames;
       const pad = Boolean(usingPad);
       const spec = parseStyleSpec(configuredMode, detectedBrand);
       if (document.documentElement) {

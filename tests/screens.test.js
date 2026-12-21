@@ -942,7 +942,7 @@ test('Bibliothèque 100 % manette : tiroir Filtres, saut A–Z sur LT/RT, Undo e
   await pad('cancel');
   assert.equal(state.filterDrawer.open, false);
 
-  // Réinitialiser les filtres et tester le saut alphabétique LT/RT avec grande lettre HUD
+  // Réinitialiser les filtres et tester le saut alphabétique au stick droit avec grande lettre HUD
   state.libraryFilters = { status: '', collection: '', genre: '', duration: '', unplayed: false };
   state.librarySort = 'name';
   const savedGames = state.games;
@@ -951,10 +951,10 @@ test('Bibliothèque 100 % manette : tiroir Filtres, saut A–Z sur LT/RT, Undo e
     { ...savedGames[0], id: 'steam:z', title: 'Zelda Echoes' }
   ];
   showScreen('library');
-  await pad('rt');
+  await pad('scroll_down');
   assert.equal($('azHud').textContent, 'Z');
   assert.ok($('azHud').classList.contains('visible'));
-  await pad('lt');
+  await pad('scroll_up');
   assert.equal($('azHud').textContent, 'A');
   state.games = savedGames;
   showScreen('home');
