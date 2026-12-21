@@ -1,6 +1,7 @@
 /* Mises à jour automatiques de Vesper (téléchargement silencieux via GitHub Releases) */
 import { invokeBackend } from './backend.js';
 import { setBusy, showToast } from './feedback.js';
+import { t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
@@ -21,15 +22,15 @@ export async function refreshAppUpdateStatus() {
 
 export async function checkAppUpdate() {
   if (!hasTauri) {
-    showToast('Vérification disponible uniquement dans l’application Windows.');
+    showToast(t('appupdate.windows_only'));
     return;
   }
-  showToast('Recherche d’une mise à jour de Vesper…');
+  showToast(t('appupdate.checking_toast'));
   try {
     const status = await invokeBackend('check_app_update');
     applyAppUpdateStatus(status);
-    if (status.state === 'up_to_date') showToast('Vesper est déjà à jour.');
-    else if (status.state === 'ready') showToast(`Vesper ${status.version} prête : redémarrez pour l’installer.`);
+    if (status.state === 'up_to_date') showToast(t('appupdate.up_to_date'));
+    else if (status.state === 'ready') showToast(t('appupdate.ready_toast', { version: status.version }));
     else if (status.message) showToast(status.message);
   } catch (err) {
     showToast(String(err), true);
@@ -38,7 +39,7 @@ export async function checkAppUpdate() {
 
 export async function installAppUpdate() {
   if (!hasTauri) return;
-  setBusy('Installation de la mise à jour…');
+  setBusy(t('appupdate.installing'));
   try {
     await invokeBackend('install_app_update');
   } catch (err) {
@@ -48,33 +49,33 @@ export async function installAppUpdate() {
 }
 
 export function appUpdateSettingsRow() {
-  const up = state.appUpdate || { current_version: '0.8.0', state: 'idle' };
-  const ver = up.current_version || '0.8.0';
+  const up = state.appUpdate || { current_version: '0.9.0', state: 'idle' };
+  const ver = up.current_version || '0.9.0';
   if (up.state === 'ready') {
     return {
       id: 'app_update',
-      label: `Redémarrer pour installer Vesper ${up.version || ''}`.trim(),
-      hint: 'Téléchargée en arrière-plan · Sera aussi appliquée automatiquement à la fermeture',
-      text: 'Prête',
+      label: t('appupdate.restart_to_install', { version: up.version || '' }).trim(),
+      hint: t('appupdate.ready_hint'),
+      text: t('appupdate.ready_badge'),
       run: installAppUpdate
     };
   }
   if (up.state === 'downloading') {
     return {
       id: 'app_update',
-      label: `Téléchargement de Vesper ${up.version || ''}…`.trim(),
-      hint: 'Téléchargement silencieux en arrière-plan',
-      text: up.progress != null ? `${up.progress} %` : 'En cours',
+      label: t('appupdate.downloading_label', { version: up.version || '' }).trim(),
+      hint: t('appupdate.downloading_hint'),
+      text: up.progress != null ? `${up.progress} %` : t('appupdate.in_progress'),
       run: () => {}
     };
   }
   return {
     id: 'app_update',
-    label: 'Mises à jour de Vesper',
+    label: t('appupdate.row_label'),
     hint:
       up.state === 'checking'
-        ? 'Vérification en cours…'
-        : up.message || `Version actuelle : v${ver} · Téléchargement automatique via GitHub Releases`,
+        ? t('appupdate.checking_hint')
+        : up.message || t('appupdate.version_hint', { version: ver }),
     text: `v${ver}`,
     run: checkAppUpdate
   };

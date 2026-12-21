@@ -33,6 +33,11 @@ pub(crate) fn log_frontend_error(message: String) {
     logs::error(format!("Interface : {message}"));
 }
 
+#[tauri::command]
+pub(crate) fn set_app_locale(locale: String) {
+    official::set_language(&locale);
+}
+
 #[tauri::command(async)]
 pub(crate) fn discord_set_screen(screen: String, state: State<'_, AppState>) {
     let tv_mode = state.tv_mode_active.load(Ordering::SeqCst);

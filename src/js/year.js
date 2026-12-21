@@ -2,19 +2,25 @@
 import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml, formatPlayed, plural, safeColor } from './format.js';
+import { escapeHtml, formatPlayed, safeColor } from './format.js';
 import { avatarHtml } from './header.js';
+import { getIntlLocale, t } from './i18n.js';
 import { allSessions } from './play-time.js';
 import { OWNER, hasTauri, state } from './state.js';
 
-const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-const DAYS = ['le dimanche', 'le lundi', 'le mardi', 'le mercredi', 'le jeudi', 'le vendredi', 'le samedi'];
+const monthLabel = (i) => t(`year.month.${i}`);
+const dayLabel = (i) => t(`year.day.${i}`);
 // Suivis par Playnite sans être des jeux
 const NOT_GAMES = /^(stremio|spotify|netflix|youtube|wallpaper engine|discord|kodi|plex)\b/i;
 
-const games = (n) => `${n.toLocaleString('fr-FR')} jeu${n > 1 ? 'x' : ''}`;
-const dayOf = (unix) =>
-  new Date(unix * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }).replace(/^1 /, '1er ');
+const games = (n) => t(n > 1 ? 'year.games_other' : 'year.games_one', { count: n.toLocaleString(getIntlLocale()) });
+const daysCount = (n) => t(n > 1 ? 'year.days_other' : 'year.days_one', { count: n.toLocaleString(getIntlLocale()) });
+const sessionsCount = (n) => t(n > 1 ? 'year.sessions_other' : 'year.sessions_one', { count: n.toLocaleString(getIntlLocale()) });
+const dayOf = (unix) => {
+  const intl = getIntlLocale();
+  const formatted = new Date(unix * 1000).toLocaleDateString(intl, { day: 'numeric', month: 'long' });
+  return intl.startsWith('fr') ? formatted.replace(/^1 /, '1er ') : formatted;
+};
 const largest = (list) => list.reduce((best, value, i) => (value > list[best] ? i : best), 0);
 
 /** Tout ce que les pages montrent */
@@ -74,15 +80,16 @@ const coverHtml = (entry) => {
 };
 
 function moment(hour) {
-  if (hour < 5) return 'la nuit';
-  if (hour < 12) return 'le matin';
-  if (hour < 18) return 'l’après-midi';
-  return 'le soir';
+  if (hour < 5) return t('year.moment_night');
+  if (hour < 12) return t('year.moment_morning');
+  if (hour < 18) return t('year.moment_afternoon');
+  return t('year.moment_evening');
 }
 
 function pagesOf(r) {
+  const intl = getIntlLocale();
   if (!r.count) {
-    return [{ html: `<h2>Votre année ${r.year} commence à peine.</h2><p>Jouez depuis Vesper : votre bilan se remplira tout seul.</p>` }];
+    return [{ html: `<h2>${escapeHtml(t('year.empty_title', { year: r.year }))}</h2><p>${escapeHtml(t('year.empty_desc'))}</p>` }];
   }
   const best = r.top[0];
   const month = Math.max(...r.months);
@@ -90,25 +97,25 @@ function pagesOf(r) {
   const pages = [
     {
       image: picture(best),
-      html: `<h2>${escapeHtml(state.profile.name)}, voici votre année ${r.year}.</h2>
+      html: `<h2>${escapeHtml(t('year.intro_title', { name: state.profile.name, year: r.year }))}</h2>
         <p class="year-huge">${formatPlayed(r.total)}</p>
-        <p>de jeu, dans ${games(r.top.length)}, sur ${plural(r.daysPlayed, 'jour')}.</p>
-        <p class="year-note">D’après les parties notées par ${hasPlayniteData ? 'Vesper et Playnite' : 'Vesper'} depuis le ${dayOf(r.since)}.</p>`
+        <p>${escapeHtml(t('year.intro_summary', { games: games(r.top.length), days: daysCount(r.daysPlayed) }))}</p>
+        <p class="year-note">${escapeHtml(t(hasPlayniteData ? 'year.intro_note_playnite' : 'year.intro_note_vesper', { date: dayOf(r.since) }))}</p>`
     },
     {
       image: picture(best),
-      html: `<h2>Votre jeu de l’année</h2>
+      html: `<h2>${escapeHtml(t('year.goty_title'))}</h2>
         <div class="year-best">${coverHtml(best)}<div>
           <p class="year-title">${escapeHtml(best.title)}</p>
           <p class="year-huge">${formatPlayed(best.seconds)}</p>
-          <p>en ${plural(best.times, 'partie')}, soit ${Math.round((best.seconds * 100) / r.total)} % de votre temps de jeu.</p>
+          <p>${escapeHtml(t('year.goty_summary', { sessions: sessionsCount(best.times), pct: Math.round((best.seconds * 100) / r.total) }))}</p>
         </div></div>`
     }
   ];
   if (r.top.length > 1) {
     pages.push({
       image: picture(r.top[1]),
-      html: `<h2>Vos jeux les plus joués</h2>
+      html: `<h2>${escapeHtml(t('year.top_title'))}</h2>
         <ol class="year-top">${r.top
           .slice(0, 5)
           .map(
@@ -120,30 +127,30 @@ function pagesOf(r) {
   }
   pages.push(
     {
-      html: `<h2>Votre année, mois par mois</h2>
+      html: `<h2>${escapeHtml(t('year.months_title'))}</h2>
         <div class="year-months">${r.months
           .map(
             (s, i) =>
-              `<div class="${s === month ? 'is-best' : ''}"><strong>${s >= 3600 ? `${Math.round(s / 3600)} h` : ''}</strong><i style="height:${(s * 100) / month}%"></i><span>${MONTHS[i]}</span></div>`
+              `<div class="${s === month ? 'is-best' : ''}"><strong>${s >= 3600 ? escapeHtml(t('year.hours_short', { hours: Math.round(s / 3600) })) : ''}</strong><i style="height:${(s * 100) / month}%"></i><span>${escapeHtml(monthLabel(i))}</span></div>`
           )
           .join('')}</div>`
     },
     {
       image: picture({ id: r.longest.game_id }),
-      html: `<h2>Vos habitudes</h2>
-        <p class="year-title">Vous jouez surtout ${DAYS[r.day]}, ${moment(r.hour)}.</p>
-        <p>Votre plus longue partie : <b>${formatPlayed(r.longest.seconds)}</b> sur ${escapeHtml(r.longest.title)}, le ${dayOf(r.longest.start)}.</p>`
+      html: `<h2>${escapeHtml(t('year.habits_title'))}</h2>
+        <p class="year-title">${escapeHtml(t('year.habits_when', { day: dayLabel(r.day), moment: moment(r.hour) }))}</p>
+        <p>${t('year.habits_longest', { duration: `<b>${formatPlayed(r.longest.seconds)}</b>`, game: escapeHtml(r.longest.title), date: escapeHtml(dayOf(r.longest.start)) })}</p>`
     }
   );
   if (r.trophies) {
     pages.push({
-      html: `<h2>Vos succès</h2>
-        <p class="year-huge">${r.trophies.toLocaleString('fr-FR')}</p>
-        <p>succès débloqué${r.trophies > 1 ? 's' : ''} cette année.</p>
+      html: `<h2>${escapeHtml(t('year.trophies_title'))}</h2>
+        <p class="year-huge">${r.trophies.toLocaleString(intl)}</p>
+        <p>${escapeHtml(t(r.trophies > 1 ? 'year.trophies_other' : 'year.trophies_one'))}</p>
         ${
           r.rarest
             ? `<div class="year-trophy">${r.rarest.icon ? `<img src="${escapeHtml(r.rarest.icon)}" alt="" />` : ''}<div><b>${escapeHtml(r.rarest.title)}</b><span>${escapeHtml(r.rarest.game_title)}${
-                r.rarest.rarity ? ` · ${r.rarest.rarity.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % des joueurs l’ont` : ''
+                r.rarest.rarity ? ` · ${escapeHtml(t('year.rarest_pct', { pct: r.rarest.rarity.toLocaleString(intl, { maximumFractionDigits: 1 }) }))}` : ''
               }</span></div></div>`
             : ''
         }`
@@ -153,16 +160,16 @@ function pagesOf(r) {
     isCard: true,
     image: picture(best),
     html: `<div class="year-card">
-      <header><span class="settings-avatar" style="background:${safeColor(state.profile.color)}">${avatarHtml()}</span><div><b>${escapeHtml(state.profile.name)}</b><span>Bilan ${r.year}</span></div></header>
+      <header><span class="settings-avatar" style="background:${safeColor(state.profile.color)}">${avatarHtml()}</span><div><b>${escapeHtml(state.profile.name)}</b><span>${escapeHtml(t('profile.year_review', { year: r.year }))}</span></div></header>
       <dl>
-        <div><dt>Temps de jeu</dt><dd>${formatPlayed(r.total)}</dd></div>
-        <div><dt>Jeux</dt><dd>${r.top.length}</dd></div>
-        <div><dt>Parties</dt><dd>${r.count.toLocaleString('fr-FR')}</dd></div>
-        <div><dt>Succès</dt><dd>${r.trophies.toLocaleString('fr-FR')}</dd></div>
+        <div><dt>${escapeHtml(t('hub.playtime'))}</dt><dd>${formatPlayed(r.total)}</dd></div>
+        <div><dt>${escapeHtml(t('nav.games'))}</dt><dd>${r.top.length}</dd></div>
+        <div><dt>${escapeHtml(t('year.card_sessions'))}</dt><dd>${r.count.toLocaleString(intl)}</dd></div>
+        <div><dt>${escapeHtml(t('hub.achievements'))}</dt><dd>${r.trophies.toLocaleString(intl)}</dd></div>
       </dl>
       <div class="year-covers">${r.top.slice(0, 5).map(coverHtml).join('')}</div>
       <div class="year-actions">
-        <button type="button" class="year-export-btn" id="btnYearExport" data-year-export>Enregistrer en image (PNG)</button>
+        <button type="button" class="year-export-btn" id="btnYearExport" data-year-export>${escapeHtml(t('year.export_png'))}</button>
       </div>
     </div>`
   });
@@ -262,7 +269,7 @@ export async function exportYearReviewPng(review) {
     ctx = null;
   }
   if (!ctx) {
-    showToast('Impossible de créer l’image du bilan.', true);
+    showToast(t('year.export_canvas_error'), true);
     return null;
   }
 
@@ -322,7 +329,7 @@ export async function exportYearReviewPng(review) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.stroke();
 
-    const playerName = (state.profile.name || 'Joueur').trim() || 'Joueur';
+    const playerName = (state.profile.name || t('profile.default_name')).trim() || t('profile.default_name');
     const initial = playerName.charAt(0).toUpperCase();
     ctx.fillStyle = '#0b0d11';
     ctx.font = `800 40px ${fontSans}`;
@@ -340,7 +347,7 @@ export async function exportYearReviewPng(review) {
 
     ctx.fillStyle = 'rgba(220, 230, 248, 0.72)';
     ctx.font = `500 24px ${fontSans}`;
-    ctx.fillText(`Bilan ${review.year}`, badgeCx + badgeR + 28, badgeCy + 34);
+    ctx.fillText(t('profile.year_review', { year: review.year }), badgeCx + badgeR + 28, badgeCy + 34);
 
     // Wordmark VESPER à droite
     ctx.textAlign = 'right';
@@ -356,11 +363,12 @@ export async function exportYearReviewPng(review) {
     ctx.fillRect(padX, 194, W - padX * 2, 1);
 
     // 3. 4 tuiles KPI
+    const intl = getIntlLocale();
     const kpis = [
-      { label: 'TEMPS DE JEU', value: formatPlayed(review.total) },
-      { label: 'JEUX', value: review.top.length.toLocaleString('fr-FR') },
-      { label: 'PARTIES', value: review.count.toLocaleString('fr-FR') },
-      { label: 'SUCCÈS', value: (review.trophies || 0).toLocaleString('fr-FR') }
+      { label: t('year.kpi_playtime'), value: formatPlayed(review.total) },
+      { label: t('year.kpi_games'), value: review.top.length.toLocaleString(intl) },
+      { label: t('year.kpi_sessions'), value: review.count.toLocaleString(intl) },
+      { label: t('year.kpi_achievements'), value: (review.trophies || 0).toLocaleString(intl) }
     ];
     const kpiGap = 24;
     const kpiW = (W - padX * 2 - kpiGap * 3) / 4;
@@ -407,7 +415,7 @@ export async function exportYearReviewPng(review) {
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(210, 222, 245, 0.72)';
     ctx.font = `600 18px ${fontSans}`;
-    ctx.fillText('LES PLUS JOUÉS', padX, 450);
+    ctx.fillText(t('year.most_played'), padX, 450);
     ctx.restore();
 
     const loadedImages = await Promise.all(
@@ -510,33 +518,34 @@ export async function exportYearReviewPng(review) {
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = 'rgba(200, 214, 240, 0.54)';
     ctx.font = `500 18px ${fontSans}`;
-    ctx.fillText(`Généré localement par Vesper · ${review.year}`, W / 2, H - 56);
+    ctx.fillText(t('year.generated_by', { year: review.year }), W / 2, H - 56);
     ctx.restore();
 
     let dataUrl;
     try {
       dataUrl = canvas.toDataURL('image/png');
     } catch (err) {
-      showToast(`Impossible d’exporter l’image du bilan : ${err}`, true);
+      showToast(t('year.export_error', { error: err }), true);
       return null;
     }
 
     if (hasTauri) {
       const savedPath = await invokeBackend('save_year_review_png', { year: review.year, dataUrl });
-      showToast(`Bilan ${review.year} enregistré : ${savedPath}`, false, { kind: 'success' });
+      showToast(t('year.export_saved', { year: review.year, path: savedPath }), false, { kind: 'success' });
       return savedPath;
     }
 
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `Vesper-Bilan-${review.year}.png`;
+    const file = `Vesper-Bilan-${review.year}.png`;
+    link.download = file;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    showToast(`Bilan ${review.year} téléchargé (Vesper-Bilan-${review.year}.png)`, false, { kind: 'success' });
+    showToast(t('year.export_downloaded', { year: review.year, file }), false, { kind: 'success' });
     return dataUrl;
   } catch (err) {
-    showToast(`Impossible d’enregistrer le bilan : ${err}`, true);
+    showToast(t('year.export_save_error', { error: err }), true);
     return null;
   } finally {
     exportingYearPng = false;
@@ -561,13 +570,13 @@ function renderYear() {
   const page = pages[index];
   const el = document.getElementById('yearReview');
   el.classList.add('open');
-  const hints = [['confirm', index === pages.length - 1 ? 'Terminer' : 'Continuer']];
-  if (page.isCard) hints.push(['west', 'Enregistrer en PNG']);
-  hints.push(['cancel', 'Fermer']);
+  const hints = [['confirm', index === pages.length - 1 ? t('year.finish') : t('year.continue')]];
+  if (page.isCard) hints.push(['west', t('year.export_png_short')]);
+  hints.push(['cancel', t('common.close')]);
   el.innerHTML = `
     ${page.image ? `<img class="year-back" src="${escapeHtml(page.image)}" alt="" />` : ''}
     <div class="year-bars">${pages.map((_, i) => `<i class="${i <= index ? 'done' : ''}"></i>`).join('')}</div>
-    <button type="button" class="year-close-btn" id="btnYearClose" aria-label="Fermer le bilan">×</button>
+    <button type="button" class="year-close-btn" id="btnYearClose" aria-label="${escapeHtml(t('year.close_aria'))}">×</button>
     <div class="year-page">${page.html}</div>
     <footer>${padHintsHtml(hints)}</footer>`;
   const closeBtn = document.getElementById('btnYearClose');

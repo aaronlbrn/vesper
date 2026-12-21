@@ -857,9 +857,10 @@ fn read_steam_game(appid: &str, schema: &[u8], progress: &[u8]) -> Option<SteamG
 }
 
 fn localized(value: &Kv) -> Option<String> {
+    let steam_lang = crate::official::locale_api_params().0;
     let text = match value {
         Kv::Text(s) => s.as_str(),
-        _ => ["french", "english"]
+        _ => [steam_lang, "english", "french"]
             .iter()
             .find_map(|lang| value.get(lang)?.text().filter(|s| !s.is_empty()))?,
     };
@@ -948,10 +949,11 @@ fn refresh_steam_names(cache: &mut Cache, games: &[SteamGame]) -> bool {
         .collect();
     let agent = agent();
     let mut changed = false;
+    let (steam_lang, steam_cc, _, _) = crate::official::locale_api_params();
     for ids in missing.chunks(50) {
         let list: Vec<String> = ids.iter().map(|id| format!(r#"{{"appid":{id}}}"#)).collect();
         let request = format!(
-            r#"{{"ids":[{}],"context":{{"language":"french","country_code":"FR"}},"data_request":{{"include_assets":true}}}}"#,
+            r#"{{"ids":[{}],"context":{{"language":"{steam_lang}","country_code":"{steam_cc}"}},"data_request":{{"include_assets":true}}}}"#,
             list.join(",")
         );
         let url = format!(
@@ -1435,25 +1437,29 @@ impl GalaxyDb {
         Some(out)
     }
 
-    fn language_priority(&self) -> (Vec<i64>, Vec<i64>) {
+    fn language_priority(&self) -> (Vec<i64>, Vec<i64>, Vec<i64>) {
         let Some(db) = &self.db else {
-            return (Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new(), Vec::new());
         };
-        let mut fr = Vec::new();
+        let active = crate::official::current_language();
+        let mut primary = Vec::new();
         let mut en = Vec::new();
+        let mut fr = Vec::new();
         if let Ok(mut stmt) = db.prepare("SELECT id, code FROM Languages") {
             if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {
                 for (id, code) in rows.flatten() {
                     let low = code.to_ascii_lowercase();
-                    if low.starts_with("fr") {
-                        fr.push(id);
+                    if low.starts_with(active) {
+                        primary.push(id);
                     } else if low.starts_with("en") {
                         en.push(id);
+                    } else if low.starts_with("fr") {
+                        fr.push(id);
                     }
                 }
             }
         }
-        (fr, en)
+        (primary, en, fr)
     }
 
     fn load_titles_and_images(&self) -> (HashMap<String, String>, HashMap<String, String>) {
@@ -1611,7 +1617,7 @@ impl GalaxyDb {
         let Some(db) = &self.db else {
             return Vec::new();
         };
-        let (fr_ids, en_ids) = self.language_priority();
+        let (primary_ids, en_ids, fr_ids) = self.language_priority();
         let Ok(mut stmt) = db.prepare(
             "SELECT ua.gameReleaseKey, ua.apikey, COALESCE(ua.unlockTime, ''),
                     a.imageUnlockedUrl, a.rarity, a.isVisible
@@ -1646,7 +1652,8 @@ impl GalaxyDb {
             if unlocked_at == 0 {
                 continue;
             }
-            let (title, description) = self.localized_text(&release_key, &apikey, &fr_ids, &en_ids);
+            let (title, description) =
+                self.localized_text(&release_key, &apikey, &primary_ids, &en_ids, &fr_ids);
             out.push(RecentUnlock {
                 game_key: game_key.clone(),
                 game_title: game_title.clone(),
@@ -1673,8 +1680,9 @@ impl GalaxyDb {
         &self,
         release_key: &str,
         apikey: &str,
-        fr_ids: &[i64],
+        primary_ids: &[i64],
         en_ids: &[i64],
+        fr_ids: &[i64],
     ) -> (String, String) {
         let Some(db) = &self.db else {
             return (String::new(), String::new());
@@ -1702,12 +1710,14 @@ impl GalaxyDb {
             if name.is_empty() && desc.is_empty() {
                 continue;
             }
-            let rank = if fr_ids.contains(&lang_id) {
+            let rank = if primary_ids.contains(&lang_id) {
                 0
             } else if en_ids.contains(&lang_id) {
                 1
-            } else {
+            } else if fr_ids.contains(&lang_id) {
                 2
+            } else {
+                3
             };
             if best.as_ref().is_none_or(|(r, _, _)| rank < *r) {
                 best = Some((rank, name, desc));
@@ -1723,7 +1733,7 @@ impl GalaxyDb {
         let Some(db) = &self.db else {
             return Vec::new();
         };
-        let (fr_ids, en_ids) = self.language_priority();
+        let (primary_ids, en_ids, fr_ids) = self.language_priority();
 
         // Bulk-load localized strings for this game to avoid N+1 queries
         let mut texts: HashMap<String, (u8, String, String)> = HashMap::new();
@@ -1746,12 +1756,14 @@ impl GalaxyDb {
                     if name.is_empty() && desc.is_empty() {
                         continue;
                     }
-                    let rank = if fr_ids.contains(&lang_id) {
+                    let rank = if primary_ids.contains(&lang_id) {
                         0
                     } else if en_ids.contains(&lang_id) {
                         1
-                    } else {
+                    } else if fr_ids.contains(&lang_id) {
                         2
+                    } else {
+                        3
                     };
                     if texts.get(&apikey).is_none_or(|(r, _, _)| rank < *r) {
                         texts.insert(apikey, (rank, name, desc));
@@ -1819,11 +1831,12 @@ fn galaxy_provider_label(provider: &str) -> String {
 
 fn xbl_get_json(agent: &ureq::Agent, api_key: &str, path: &str) -> Result<Value, FetchError> {
     let url = format!("{XBL_API}{path}");
+    let (_, _, _, ms_lang) = crate::official::locale_api_params();
     let mut resp = agent
         .get(&url)
         .header("X-Authorization", api_key)
         .header("Accept", "application/json")
-        .header("Accept-Language", "fr-FR")
+        .header("Accept-Language", ms_lang)
         .call()
         .map_err(|e| match e {
             ureq::Error::StatusCode(401 | 403 | 404 | 422) => FetchError::Refused,
@@ -2112,10 +2125,11 @@ fn fetch_epic(account: &EpicAccount, library: &[DetectedGame]) -> Result<EpicDat
     let mut by_sandbox = BTreeMap::new();
     let mut any_ok = false;
 
+    let epic_locale = crate::official::current_language();
     for (sandbox_id, lib_id, title) in sandboxes {
         let def_payload = serde_json::json!({
             "query": EPIC_GAME_QUERY,
-            "variables": { "sandboxId": sandbox_id, "locale": "fr" }
+            "variables": { "sandboxId": sandbox_id, "locale": epic_locale }
         });
         let Ok(def_json) = epic_graphql(&agent, &def_payload) else {
             continue;
@@ -2249,7 +2263,7 @@ fn fetch_epic_game(account: &EpicAccount, sandbox_id: &str) -> Result<Vec<Achiev
         &agent,
         &serde_json::json!({
             "query": EPIC_GAME_QUERY,
-            "variables": { "sandboxId": sandbox_id, "locale": "fr" }
+            "variables": { "sandboxId": sandbox_id, "locale": crate::official::current_language() }
         }),
     )
     .map_err(|_| "Impossible de lire les succès Epic de ce jeu.".to_string())?;

@@ -5,12 +5,58 @@ use crate::stores::DetectedGame;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 const STEAM_ASSETS: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const MS_CATALOG: &str = "https://displaycatalog.mp.microsoft.com/v7.0";
 const MAX_DESCRIPTION_CHARS: usize = 260;
+
+/// Supported app locales mapped to `(code, steam_lang, steam_cc, ms_market, ms_lang)`.
+const LOCALES: [(&str, &str, &str, &str, &str); 9] = [
+    ("fr", "french", "FR", "FR", "fr-FR"),
+    ("en", "english", "US", "US", "en-US"),
+    ("es", "spanish", "ES", "ES", "es-ES"),
+    ("de", "german", "DE", "DE", "de-DE"),
+    ("it", "italian", "IT", "IT", "it-IT"),
+    ("pt", "brazilian", "BR", "BR", "pt-BR"),
+    ("ru", "russian", "RU", "RU", "ru-RU"),
+    ("ja", "japanese", "JP", "JP", "ja-JP"),
+    ("zh", "schinese", "CN", "CN", "zh-CN"),
+];
+
+static ACTIVE_LOCALE: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the active backend locale used for Steam, Microsoft Store and achievement API requests.
+/// Accepts short codes (`"en"`, `"de"`, …) or regional tags (`"en-US"`, `"pt_BR"`, …).
+/// Unknown codes fall back to `"fr"`.
+pub fn set_language(code: &str) {
+    let base = code
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let idx = LOCALES
+        .iter()
+        .position(|(c, _, _, _, _)| *c == base)
+        .unwrap_or(0) as u8;
+    ACTIVE_LOCALE.store(idx, Ordering::Relaxed);
+}
+
+/// Returns the active 2-letter locale code (default `"fr"`).
+pub fn current_language() -> &'static str {
+    let idx = ACTIVE_LOCALE.load(Ordering::Relaxed) as usize;
+    LOCALES.get(idx).map_or("fr", |(c, _, _, _, _)| *c)
+}
+
+/// Returns `(steam_lang, steam_cc, ms_market, ms_lang)` for the active locale.
+pub fn locale_api_params() -> (&'static str, &'static str, &'static str, &'static str) {
+    let idx = ACTIVE_LOCALE.load(Ordering::Relaxed) as usize;
+    let (_, steam_lang, steam_cc, ms_market, ms_lang) = LOCALES.get(idx).copied().unwrap_or(LOCALES[0]);
+    (steam_lang, steam_cc, ms_market, ms_lang)
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -164,8 +210,9 @@ fn from_steam(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, (
             None => return Ok(OfficialArt::default()),
         },
     };
+    let (steam_lang, steam_cc, _, _) = locale_api_params();
     let request = format!(
-        r#"{{"ids":[{{"appid":{appid}}}],"context":{{"language":"french","country_code":"FR"}},"data_request":{{"include_assets":true}}}}"#
+        r#"{{"ids":[{{"appid":{appid}}}],"context":{{"language":"{steam_lang}","country_code":"{steam_cc}"}},"data_request":{{"include_assets":true}}}}"#
     );
     let store = get_json(
         agent,
@@ -180,7 +227,7 @@ fn from_steam(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, (
     let logo = steam_logo(agent, &appid)?;
     let page = get_json(
         agent,
-        &format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=french&cc=FR"),
+        &format!("https://store.steampowered.com/api/appdetails?appids={appid}&l={steam_lang}&cc={steam_cc}"),
     )?;
     let mut details = steam_details(&page[&appid]["data"]);
     // Best effort: the reviews are a bonus, a slow answer must not lose the rest
@@ -217,8 +264,15 @@ fn parse_steam_reviews(json: &Value) -> Option<(u8, Option<String>)> {
     let score = ((positive * 100 + total / 2) / total).min(100) as u8;
     let desc = summary["review_score_desc"]
         .as_str()
-        .and_then(french_review_desc)
-        .map(str::to_string);
+        .and_then(|raw| {
+            let trimmed = raw.trim();
+            let fr = french_review_desc(trimmed)?;
+            Some(if current_language() == "fr" {
+                fr.to_string()
+            } else {
+                trimmed.to_string()
+            })
+        });
     Some((score, desc))
 }
 
@@ -417,10 +471,11 @@ pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
             .flatten()
             .map(|id| id.to_string()),
     };
+    let (steam_lang, steam_cc, _, _) = locale_api_params();
     let url = appid.and_then(|id| {
         let page = get_json(
             &agent,
-            &format!("https://store.steampowered.com/api/appdetails?appids={id}&filters=movies&l=french&cc=FR"),
+            &format!("https://store.steampowered.com/api/appdetails?appids={id}&filters=movies&l={steam_lang}&cc={steam_cc}"),
         )
         .ok()?;
         parse_steam_trailer_url(&page[&id]["data"])
@@ -465,10 +520,11 @@ pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
         Err(()) => return GameMedia::default(),
         Ok(None) => GameMedia::default(),
         Ok(Some(id)) => {
+            let (steam_lang, steam_cc, _, _) = locale_api_params();
             let Ok(page) = get_json(
                 &agent,
                 &format!(
-                    "https://store.steampowered.com/api/appdetails?appids={id}&filters=movies,screenshots&l=french&cc=FR"
+                    "https://store.steampowered.com/api/appdetails?appids={id}&filters=movies,screenshots&l={steam_lang}&cc={steam_cc}"
                 ),
             ) else {
                 return GameMedia::default();
@@ -498,12 +554,13 @@ pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
 /* ---------- Microsoft Store ---------- */
 
 fn from_microsoft(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
+    let (_, _, ms_market, ms_lang) = locale_api_params();
     let title = crate::covers::humanize_compact_title(&game.title);
     // Searched in English, the language of the titles written by most launchers
     let found = get_json(
         agent,
         &format!(
-            "{MS_CATALOG}/productFamilies/autosuggest?market=FR&languages=en-US&productFamilyNames=Games&query={}",
+            "{MS_CATALOG}/productFamilies/autosuggest?market={ms_market}&languages=en-US&productFamilyNames=Games&query={}",
             crate::covers::url_encode(&title)
         ),
     )?;
@@ -512,7 +569,7 @@ fn from_microsoft(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialAr
     };
     let page = get_json(
         agent,
-        &format!("{MS_CATALOG}/products?market=FR&languages=fr-FR&bigIds={id}"),
+        &format!("{MS_CATALOG}/products?market={ms_market}&languages={ms_lang}&bigIds={id}"),
     )?;
     Ok(parse_ms_product(&page["Products"][0]))
 }
@@ -567,11 +624,15 @@ fn parse_ms_product(product: &Value) -> OfficialArt {
     };
 
     let mut genres: Vec<String> = Vec::new();
+    let is_fr = current_language() == "fr";
     let categories = product["Properties"]["Categories"].as_array();
     for raw in categories.into_iter().flatten() {
-        if let Some(name) = raw.as_str().and_then(french_genre) {
-            if genres.len() < 2 && !genres.iter().any(|g| g == name) {
-                genres.push(name.to_string());
+        if let Some(cat) = raw.as_str() {
+            if let Some(fr_name) = french_genre(cat) {
+                let name = if is_fr { fr_name } else { cat };
+                if genres.len() < 2 && !genres.iter().any(|g| g == name) {
+                    genres.push(name.to_string());
+                }
             }
         }
     }
@@ -831,5 +892,57 @@ mod tests {
         // Details saved by an older version still load
         let old: GameDetails = serde_json::from_str(r#"{"pegi":"12","genres":["Action"]}"#).unwrap();
         assert!(old.screenshots.is_empty() && old.controller_support.is_none());
+    }
+
+    #[test]
+    fn maps_all_nine_locales_and_resets_to_french() {
+        struct ResetLocale;
+        impl Drop for ResetLocale {
+            fn drop(&mut self) {
+                set_language("fr");
+            }
+        }
+        let _reset = ResetLocale;
+
+        let expected = [
+            ("fr", ("french", "FR", "FR", "fr-FR")),
+            ("en", ("english", "US", "US", "en-US")),
+            ("es", ("spanish", "ES", "ES", "es-ES")),
+            ("de", ("german", "DE", "DE", "de-DE")),
+            ("it", ("italian", "IT", "IT", "it-IT")),
+            ("pt", ("brazilian", "BR", "BR", "pt-BR")),
+            ("ru", ("russian", "RU", "RU", "ru-RU")),
+            ("ja", ("japanese", "JP", "JP", "ja-JP")),
+            ("zh", ("schinese", "CN", "CN", "zh-CN")),
+        ];
+        for (code, params) in expected {
+            set_language(code);
+            assert_eq!(current_language(), code);
+            assert_eq!(locale_api_params(), params);
+        }
+
+        // Regional tag & uppercase normalization + unknown fallback
+        set_language("DE-de");
+        assert_eq!(current_language(), "de");
+        assert_eq!(locale_api_params(), ("german", "DE", "DE", "de-DE"));
+
+        set_language("pt_BR");
+        assert_eq!(current_language(), "pt");
+
+        set_language("unknown");
+        assert_eq!(current_language(), "fr");
+        assert_eq!(locale_api_params(), ("french", "FR", "FR", "fr-FR"));
+
+        // Non-French review summary keeps English wording
+        set_language("en");
+        let answer = json!({"success": 1, "query_summary": {
+            "review_score_desc": "Very Positive", "total_positive": 905, "total_negative": 95, "total_reviews": 1000}});
+        assert_eq!(
+            parse_steam_reviews(&answer),
+            Some((91, Some("Very Positive".to_string())))
+        );
+
+        set_language("fr");
+        assert_eq!(current_language(), "fr");
     }
 }

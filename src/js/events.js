@@ -17,6 +17,8 @@ import {
   toggleSelectedFavorite
 } from './game-hub.js';
 import { clearLibraryFilters, clearSearch, getVisibleItems, setSearchQuery } from './games.js';
+import { renderHeader } from './header.js';
+import { applyDocumentLocale } from './i18n.js';
 import {
   chooseHomeRow,
   closeFilterDrawer,
@@ -635,6 +637,15 @@ export function bindEvents() {
   });
 
   // Écoute des événements natifs envoyés par Rust (manettes & jaquettes téléchargées en tâche de fond)
+  window.addEventListener('vesper:locale-changed', () => {
+    applyDocumentLocale();
+    renderHeader();
+    renderStage();
+    if (state.settings.mode) renderSettings();
+    if (state.gameHub.open) renderGameHub();
+    if (state.quickMenu.open) renderQuickMenu();
+  });
+
   if (hasTauri && window.__TAURI__.event) {
     window.__TAURI__.event.listen('vesper://pad', (ev) => {
       if (ev && ev.payload) {

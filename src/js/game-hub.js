@@ -21,6 +21,7 @@ import {
 import { getGameRating, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
+import { t } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
 import { setGameFavorite } from './library.js';
 import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
@@ -43,7 +44,7 @@ export function cycleGameStatus(gameId) {
   const current = getGameStatus(gameId);
   const next = GAME_STATUSES[(GAME_STATUSES.findIndex((s) => s.id === current.id) + 1) % GAME_STATUSES.length];
   saveGameMeta(gameId, { status: next.id });
-  showToast(next.id ? `Statut : ${next.label}` : 'Statut effacé.');
+  showToast(next.id ? t('hub.status_toast', { label: next.label }) : t('hub.status_cleared'));
   if (state.gameHub.open && state.gameHub.gameId === gameId) renderGameHub();
 }
 
@@ -53,7 +54,7 @@ export function saveGameNote(gameId, rawNote) {
   saveGameMeta(gameId, { note });
   state.gameHub.editingNote = false;
   closeKeyboard();
-  showToast(note ? 'Note personnelle enregistrée.' : 'Note effacée.');
+  showToast(note ? t('hub.note_saved') : t('hub.note_cleared'));
   if (state.gameHub.open && state.gameHub.gameId === gameId) renderGameHub();
 }
 
@@ -70,7 +71,7 @@ export function saveGameDuration(gameId, kind, rawValue) {
   }
   state.gameHub.editingDuration = null;
   closeKeyboard();
-  showToast(clean ? 'Durée enregistrée.' : 'Durée personnelle effacée.');
+  showToast(clean ? t('hub.duration_saved') : t('hub.duration_cleared'));
   if (state.gameHub.open && state.gameHub.gameId === gameId) renderGameHub();
 }
 
@@ -403,15 +404,15 @@ function durationCardHtml(game, times, played) {
     const left = goal - played;
     const you =
       played < 60
-        ? 'Vous n’avez pas encore commencé.'
+        ? t('hub.dur_not_started')
         : left > 0
-          ? `Vous y avez joué ${formatPlayed(played)}. Encore ${formatPlayed(left)} environ${times.main ? ' pour finir l’histoire' : ''}.`
-          : `Vous y avez joué ${formatPlayed(played)}, plus que la durée habituelle${times.main ? ' de l’histoire' : ''}.`;
+          ? t(times.main ? 'hub.dur_left_main' : 'hub.dur_left', { played: formatPlayed(played), left: formatPlayed(left) })
+          : t(times.main ? 'hub.dur_over_main' : 'hub.dur_over', { played: formatPlayed(played) });
     summaryHtml = `<div class="time-lines">${lines}</div><p class="hub-muted">${escapeHtml(you)}</p>`;
   } else {
     const why = igdbReady()
-      ? 'Aucune durée fiable, comme souvent pour les jeux en ligne. Vous pouvez l’écrire ci-dessous.'
-      : 'Pas encore connue. Vous pouvez l’ajouter ci-dessous ou connecter IGDB.';
+      ? t('hub.dur_none_igdb')
+      : t('hub.dur_none');
     summaryHtml = `<p class="hub-muted">${escapeHtml(why)}</p>`;
   }
 
@@ -419,28 +420,28 @@ function durationCardHtml(game, times, played) {
     if (state.gameHub.editingDuration === id) {
       const current = own[id] ? formatPlayed(own[id]) : '';
       return `<div class="hub-duration-editor">
-        <label class="hub-duration-edit-label" for="hubDurationInput">${escapeHtml(label)} (en heures, ex. 12 ou 12h30)</label>
-        <input type="text" id="hubDurationInput" data-edit="${escapeHtml(game.id)}|${id}" class="hub-note-input mono" maxlength="10" value="${escapeHtml(current)}" placeholder="Ex. 12 ou 12h30 (vide pour effacer)" autocomplete="off" />
+        <label class="hub-duration-edit-label" for="hubDurationInput">${escapeHtml(t('hub.dur_edit_label', { label }))}</label>
+        <input type="text" id="hubDurationInput" data-edit="${escapeHtml(game.id)}|${id}" class="hub-note-input mono" maxlength="10" value="${escapeHtml(current)}" placeholder="${escapeHtml(t('hub.dur_edit_placeholder'))}" autocomplete="off" />
         <div class="hub-note-actions">
-          <button type="button" class="btn-play btn-compact" data-hub-action="save-duration" data-duration-kind="${id}">Enregistrer</button>
-          <button type="button" class="btn-secondary btn-compact" data-hub-action="cancel-duration">Annuler</button>
+          <button type="button" class="btn-play btn-compact" data-hub-action="save-duration" data-duration-kind="${id}">${escapeHtml(t('common.save'))}</button>
+          <button type="button" class="btn-secondary btn-compact" data-hub-action="cancel-duration">${escapeHtml(t('common.cancel'))}</button>
         </div>
       </div>`;
     }
-    const val = known[id] ? formatPlayed(known[id]) : 'Définir';
+    const val = known[id] ? formatPlayed(known[id]) : t('hub.dur_define');
     return `<button type="button" class="hub-duration-row" data-hub-focus data-hub-action="edit-duration" data-duration-kind="${id}">
-      <span>${escapeHtml(label)}${own[id] ? ' <small class="hub-duration-own">(saisie)</small>' : ''}</span>
+      <span>${escapeHtml(label)}${own[id] ? ` <small class="hub-duration-own">${escapeHtml(t('hub.dur_own_tag'))}</small>` : ''}</span>
       <strong class="mono">${escapeHtml(val)}</strong>
     </button>`;
   }).join('');
 
   const actionsHtml = `<div class="hub-duration-actions">
     <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="hltb">HowLongToBeat</button>
-    ${!igdbReady() ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="igdb-settings">Remplir via IGDB</button>' : ''}
+    ${!igdbReady() ? `<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="igdb-settings">${escapeHtml(t('hub.dur_fill_igdb'))}</button>` : ''}
   </div>`;
 
   return `<section class="hub-card">
-    <h3>Durée du jeu</h3>
+    <h3>${escapeHtml(t('hub.duration'))}</h3>
     ${summaryHtml}
     <div class="hub-duration-list">${rowsHtml}</div>
     ${actionsHtml}
@@ -473,9 +474,9 @@ export function renderGameHub() {
   const starting = Boolean(state.launching && state.launching.id === game.id);
 
   const pegi = PEGI_LOGOS[details.pegi]
-    ? `<img class="hub-pegi" src="assets/pegi/${PEGI_LOGOS[details.pegi]}" alt="${
-        details.pegi === '!' ? 'PEGI, accord parental recommandé' : `PEGI ${details.pegi}`
-      }" />`
+    ? `<img class="hub-pegi" src="assets/pegi/${PEGI_LOGOS[details.pegi]}" alt="${escapeHtml(
+        details.pegi === '!' ? t('hub.pegi_parental') : t('hub.pegi_age', { age: details.pegi })
+      )}" />`
     : '';
 
   const rating = getGameRating(game.id);
@@ -489,11 +490,11 @@ export function renderGameHub() {
     `<span class="hub-pill">${escapeHtml(game.store_name)}</span>`,
     status.id ? `<span class="hub-pill hub-pill-status status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>` : '',
     details.controller_support === 'full'
-      ? '<span class="hub-pill hub-pill-accent">Manette complète</span>'
+      ? `<span class="hub-pill hub-pill-accent">${escapeHtml(t('hub.tag_pad_full'))}</span>`
       : details.controller_support === 'partial'
-        ? '<span class="hub-pill">Manette partielle</span>'
+        ? `<span class="hub-pill">${escapeHtml(t('hub.tag_pad_partial'))}</span>`
         : '',
-    details.local_coop ? '<span class="hub-pill hub-pill-coop">Coop locale</span>' : '',
+    details.local_coop ? `<span class="hub-pill hub-pill-coop">${escapeHtml(t('hub.tag_local_coop'))}</span>` : '',
     details.metacritic
       ? `<span class="hub-pill hub-pill-mc mono ${details.metacritic >= 75 ? 'is-good' : ''}">Metacritic ${details.metacritic}</span>`
       : '',
@@ -501,7 +502,7 @@ export function renderGameHub() {
       ? `<span class="hub-pill">${escapeHtml(details.steam_review_desc)} · ${details.steam_review_score} %</span>`
       : '',
     diskBytes > 0 ? `<span class="hub-pill mono">${escapeHtml(formatBytes(diskBytes))}</span>` : '',
-    preset.hasCustom ? '<span class="hub-pill hub-pill-accent">Profil télé personnalisé</span>' : '',
+    preset.hasCustom ? `<span class="hub-pill hub-pill-accent">${escapeHtml(t('hub.tag_custom_tv'))}</span>` : '',
     update ? `<span class="hub-pill hub-pill-accent">${escapeHtml(updateText(update))}</span>` : ''
   ]
     .filter(Boolean)
@@ -512,15 +513,15 @@ export function renderGameHub() {
     .join(' · ');
 
   const notices = [
-    details.online_interactions && 'Interactions en ligne',
-    details.in_game_purchases && 'Achats intégrés'
+    details.online_interactions && t('hub.notice_online'),
+    details.in_game_purchases && t('hub.notice_purchases')
   ].filter(Boolean);
 
   const lastPlayedLabel = sessions.length
-    ? `Dernière partie : ${formatMoment(sessions[0].start)}`
+    ? t('hub.last_played', { moment: formatMoment(sessions[0].start) })
     : lastPlayed(game) > 0
-      ? `Dernière partie : ${formatMoment(lastPlayed(game))}`
-      : 'Aucune session enregistrée';
+      ? t('hub.last_played', { moment: formatMoment(lastPlayed(game)) })
+      : t('hub.no_sessions');
 
   const recentAchievements =
     progress && state.achievements && Array.isArray(state.achievements.recent)
@@ -538,7 +539,7 @@ export function renderGameHub() {
           <span class="hub-clip-thumb">
             ${clip.thumb ? `<img src="${escapeHtml(clip.thumb)}" alt="" loading="lazy" />` : '<span class="hub-clip-empty"></span>'}
             <span class="hub-clip-badge mono">${
-              clip.kind === 'video' ? formatClipLength((clip.duration_ms || 0) / 1000) : 'Capture'
+              clip.kind === 'video' ? formatClipLength((clip.duration_ms || 0) / 1000) : escapeHtml(t('hub.clip_screenshot'))
             }</span>
           </span>
           <span class="hub-clip-date">${escapeHtml(formatMoment(clip.created))}</span>
@@ -546,51 +547,51 @@ export function renderGameHub() {
         )
         .join('')}</div>
       <div class="hub-card-foot">
-        <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="all-clips">Voir tous mes clips</button>
+        <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="all-clips">${escapeHtml(t('hub.clips_all'))}</button>
       </div>`
     : `<div class="hub-empty">
         <p ${state.globalProfile.clips_enabled ? 'data-device-clip-hint' : ''}>${
           state.globalProfile.clips_enabled
             ? state.usingPad
-              ? `Aucun clip ni capture pour ce jeu. En partie, maintenez ${escapeHtml(padLabels().create)} ou ouvrez le Centre de contrôle.`
-              : 'Aucun clip ni capture pour ce jeu. En partie, ouvrez le Centre de contrôle.'
-            : 'Aucun clip pour ce jeu. Activez les clips dans Réglages pour enregistrer vos meilleurs moments.'
+              ? escapeHtml(t('hub.clips_empty_pad', { button: padLabels().create }))
+              : escapeHtml(t('hub.clips_empty_kb'))
+            : escapeHtml(t('hub.clips_disabled'))
         }</p>
         ${
           state.globalProfile.clips_enabled
-            ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="all-clips">Voir tous mes clips</button>'
-            : '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="clips-settings">Activer les clips</button>'
+            ? `<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="all-clips">${escapeHtml(t('hub.clips_all'))}</button>`
+            : `<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="clips-settings">${escapeHtml(t('hub.clips_enable'))}</button>`
         }
       </div>`;
 
   const noteHtml = state.gameHub.editingNote
     ? `<div class="hub-note-editor">
-        <input type="text" id="hubNoteInput" data-edit="${escapeHtml(game.id)}|note" class="hub-note-input" maxlength="240" value="${escapeHtml(meta.note || '')}" placeholder="Ex. Chapitre 4, battre le boss de feu…" autocomplete="off" />
+        <input type="text" id="hubNoteInput" data-edit="${escapeHtml(game.id)}|note" class="hub-note-input" maxlength="240" value="${escapeHtml(meta.note || '')}" placeholder="${escapeHtml(t('hub.note_placeholder'))}" autocomplete="off" />
         <div class="hub-note-actions">
-          <button type="button" class="btn-play btn-compact" data-hub-action="save-note">Enregistrer</button>
-          <button type="button" class="btn-secondary btn-compact" data-hub-action="cancel-note">Annuler</button>
+          <button type="button" class="btn-play btn-compact" data-hub-action="save-note">${escapeHtml(t('common.save'))}</button>
+          <button type="button" class="btn-secondary btn-compact" data-hub-action="cancel-note">${escapeHtml(t('common.cancel'))}</button>
         </div>
       </div>`
     : `<button type="button" class="hub-note-box" data-hub-focus data-hub-action="edit-note">
         <span class="hub-note-text ${meta.note ? '' : 'is-placeholder'}">${escapeHtml(
-          meta.note || 'Ajouter une note personnelle (objectif, build, chapitre en cours…)'
+          meta.note || t('hub.note_empty')
         )}</span>
-        <span class="hub-note-cta">${meta.note ? 'Modifier' : 'Écrire'}</span>
+        <span class="hub-note-cta">${escapeHtml(meta.note ? t('hub.note_edit') : t('hub.note_write'))}</span>
       </button>`;
 
   const ratingSectionHtml = `<section class="hub-card">
     <div class="hub-card-head">
-      <h3>Ma note</h3>
-      ${rating ? `<span class="hub-muted mono">${rating} / 5</span>` : '<span class="hub-muted">Non noté</span>'}
+      <h3>${escapeHtml(t('hub.rating'))}</h3>
+      ${rating ? `<span class="hub-muted mono">${rating} / 5</span>` : `<span class="hub-muted">${escapeHtml(t('hub.rating_none'))}</span>`}
     </div>
-    <div class="hub-stars" role="group" aria-label="Note personnelle sur 5 étoiles">
+    <div class="hub-stars" role="group" aria-label="${escapeHtml(t('hub.rating_aria'))}">
       ${[1, 2, 3, 4, 5]
         .map(
           (n) =>
-            `<button type="button" class="hub-star-btn ${n <= rating ? 'is-on' : ''}" data-hub-focus data-hub-action="rate" data-rate="${n}" aria-label="${n} étoile${n > 1 ? 's' : ''}" aria-pressed="${n === rating}">★</button>`
+            `<button type="button" class="hub-star-btn ${n <= rating ? 'is-on' : ''}" data-hub-focus data-hub-action="rate" data-rate="${n}" aria-label="${escapeHtml(t(n > 1 ? 'hub.rating_star_other' : 'hub.rating_star_one', { count: n }))}" aria-pressed="${n === rating}">★</button>`
         )
         .join('')}
-      ${rating ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="rate" data-rate="0">Effacer</button>' : ''}
+      ${rating ? `<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="rate" data-rate="0">${escapeHtml(t('hub.rating_clear'))}</button>` : ''}
     </div>
   </section>`;
 
@@ -598,10 +599,10 @@ export function renderGameHub() {
     screenshots.length || trailerUrl
       ? `<section class="hub-card">
           <div class="hub-card-head">
-            <h3>Médias officiels</h3>
+            <h3>${escapeHtml(t('hub.media'))}</h3>
             ${
               trailerUrl
-                ? '<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="trailer">Bande-annonce</button>'
+                ? `<button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="trailer">${escapeHtml(t('hub.media_trailer'))}</button>`
                 : ''
             }
           </div>
@@ -611,7 +612,7 @@ export function renderGameHub() {
                   .slice(0, 6)
                   .map(
                     (url, idx) =>
-                      `<button type="button" class="hub-shot-card" data-hub-focus data-hub-action="screenshot" data-shot-idx="${idx}" aria-label="Voir la capture ${idx + 1}"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></button>`
+                      `<button type="button" class="hub-shot-card" data-hub-focus data-hub-action="screenshot" data-shot-idx="${idx}" aria-label="${escapeHtml(t('hub.media_screenshot_aria', { index: idx + 1 }))}"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></button>`
                   )
                   .join('')}</div>`
               : ''
@@ -621,7 +622,7 @@ export function renderGameHub() {
 
   const sessionsHtml = sessions.length
     ? `<section class="hub-card">
-        <h3>Dernières sessions</h3>
+        <h3>${escapeHtml(t('hub.sessions'))}</h3>
         <ul class="hub-sessions">
           ${sessions
             .map(
@@ -635,8 +636,8 @@ export function renderGameHub() {
   const achievementsSectionHtml = progress
     ? `<section class="hub-card">
         <div class="hub-card-head">
-          <h3>Succès</h3>
-          <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="achievements">Tout voir</button>
+          <h3>${escapeHtml(t('hub.achievements'))}</h3>
+          <button type="button" class="btn-secondary btn-compact" data-hub-focus data-hub-action="achievements">${escapeHtml(t('hub.ach_see_all'))}</button>
         </div>
         <div class="hub-ach-summary">
           ${progressHtml(progress)}
@@ -654,7 +655,7 @@ export function renderGameHub() {
               </li>`
                 )
                 .join('')}</ul>`
-            : `<p class="hub-muted">${progress.unlocked} succès débloqués sur ${progress.total}.</p>`
+            : `<p class="hub-muted">${escapeHtml(t('hub.ach_summary', { unlocked: progress.unlocked, total: progress.total }))}</p>`
         }
       </section>`
     : '';
@@ -688,23 +689,23 @@ export function renderGameHub() {
           <div class="hub-actions">
             <button type="button" class="btn-play" data-hub-focus data-hub-action="play">
               <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-              <span>${starting ? 'Démarrage…' : isRunning(game) ? 'Reprendre' : 'Jouer'}</span>
+              <span>${escapeHtml(starting ? t('hub.starting') : isRunning(game) ? t('hub.resume') : t('hero.play'))}</span>
             </button>
             <button type="button" class="btn-secondary btn-fav ${fav ? 'is-fav' : ''}" data-hub-focus data-hub-action="favorite" aria-pressed="${fav}">
               <span class="pad-glyph" data-pad-btn="west"></span>
               <svg class="btn-fav-star" viewBox="0 0 24 24" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>
-              <span>${fav ? 'Dans les favoris' : 'Ajouter aux favoris'}</span>
+              <span>${escapeHtml(fav ? t('hero.favorite_on') : t('hero.favorite_add'))}</span>
             </button>
             <button type="button" class="btn-secondary" data-hub-focus data-hub-action="status">
-              <span>Statut : ${escapeHtml(status.id ? status.label : 'Aucun')}</span>
+              <span>${escapeHtml(t('hub.status_btn', { label: status.id ? status.label : t('hub.status_none') }))}</span>
             </button>
             <button type="button" class="btn-secondary" data-hub-focus data-hub-action="options">
               <span class="pad-glyph" data-pad-btn="north"></span>
-              <span>Options</span>
+              <span>${escapeHtml(t('hero.options'))}</span>
             </button>
             <button type="button" class="btn-secondary" data-hub-focus data-hub-action="close">
               <span class="pad-glyph" data-pad-btn="cancel"></span>
-              <span>Retour</span>
+              <span>${escapeHtml(t('settings.back'))}</span>
             </button>
           </div>
         </div>
@@ -712,46 +713,46 @@ export function renderGameHub() {
 
       <div class="hub-kpis">
         <div class="hub-kpi">
-          <span class="hub-kpi-label">Temps de jeu</span>
+          <span class="hub-kpi-label">${escapeHtml(t('hub.playtime'))}</span>
           <strong class="hub-kpi-value mono">${
-            played >= 60 ? escapeHtml(formatPlayed(played)) : lastPlayed(game) > 0 ? 'Non mesuré' : 'Jamais joué'
+            played >= 60 ? escapeHtml(formatPlayed(played)) : escapeHtml(lastPlayed(game) > 0 ? t('hub.playtime_unmeasured') : t('hub.playtime_never'))
           }</strong>
           <span class="hub-kpi-sub">${escapeHtml(lastPlayedLabel)}</span>
         </div>
         <button type="button" class="hub-kpi hub-kpi-btn" data-hub-focus data-hub-action="options">
-          <span class="hub-kpi-label">Profil Télé (${preset.hasCustom ? 'personnalisé' : 'global'})</span>
+          <span class="hub-kpi-label">${escapeHtml(preset.hasCustom ? t('hub.tv_profile_custom') : t('hub.tv_profile_global'))}</span>
           <strong class="hub-kpi-value">${escapeHtml(`${formatRes(preset.resolution)} · ${formatHz(preset.refresh_hz)}`)}</strong>
           <span class="hub-kpi-sub">${escapeHtml(`${formatHdr(preset.hdr_mode)} · ${audioName}`)}</span>
         </button>
         <div class="hub-kpi">
-          <span class="hub-kpi-label">Succès</span>
+          <span class="hub-kpi-label">${escapeHtml(t('hub.achievements'))}</span>
           <strong class="hub-kpi-value mono">${progress ? `${progress.unlocked} / ${progress.total}` : '—'}</strong>
-          <span class="hub-kpi-sub">${
+          <span class="hub-kpi-sub">${escapeHtml(
             progress && progress.total
-              ? `${Math.round((progress.unlocked * 100) / progress.total)} % complétés`
-              : 'Aucun suivi disponible'
-          }</span>
+              ? t('hub.ach_percent', { pct: Math.round((progress.unlocked * 100) / progress.total) })
+              : t('hub.ach_unavailable')
+          )}</span>
         </div>
         <div class="hub-kpi">
-          <span class="hub-kpi-label">Durée du jeu</span>
+          <span class="hub-kpi-label">${escapeHtml(t('hub.duration'))}</span>
           <strong class="hub-kpi-value mono">${times ? formatPlayed(times.main || times.extra || times.full) : '—'}</strong>
-          <span class="hub-kpi-sub">${
-            times ? (times.full ? `${formatPlayed(times.full)} pour tout faire` : times.main ? 'Pour finir l’histoire' : 'Avec les extras') : 'À renseigner ci-dessous'
-          }</span>
+          <span class="hub-kpi-sub">${escapeHtml(
+            times ? (times.full ? t('hub.dur_full_sub', { time: formatPlayed(times.full) }) : times.main ? t('hub.dur_main_sub') : t('hub.dur_extra_sub')) : t('hub.dur_fill_below')
+          )}</span>
         </div>
       </div>
 
       <div class="hub-grid">
         <div class="hub-col">
           <section class="hub-card">
-            <h3>À propos</h3>
+            <h3>${escapeHtml(t('hub.about'))}</h3>
             <p class="hub-description">${escapeHtml(
-              details.description || 'Aucune description disponible pour ce jeu.'
+              details.description || t('hub.no_description')
             )}</p>
             ${notices.length ? `<p class="hub-muted">${escapeHtml(notices.join(' · '))}</p>` : ''}
           </section>
           <section class="hub-card">
-            <h3>Note personnelle</h3>
+            <h3>${escapeHtml(t('hub.note'))}</h3>
             ${noteHtml}
           </section>
           ${durationCardHtml(game, times, played)}
@@ -761,19 +762,19 @@ export function renderGameHub() {
         <div class="hub-col">
           ${mediaSectionHtml}
           <section class="hub-card">
-            <h3>Clips et captures (${clips.length})</h3>
+            <h3>${escapeHtml(t('hub.clips_count', { count: clips.length }))}</h3>
             ${clipsSectionHtml}
           </section>
-          ${achievementsSectionHtml || '<section class="hub-card"><h3>Succès</h3><p class="hub-muted">Aucun succès suivi pour ce jeu.</p></section>'}
+          ${achievementsSectionHtml || `<section class="hub-card"><h3>${escapeHtml(t('hub.achievements'))}</h3><p class="hub-muted">${escapeHtml(t('hub.ach_none'))}</p></section>`}
         </div>
       </div>
 
       <footer class="hub-foot">
         ${padHintsHtml([
-          ['confirm', 'Choisir'],
-          ['west', fav ? 'Retirer des favoris' : 'Favori'],
-          ['north', 'Options'],
-          ['cancel', 'Retour']
+          ['confirm', t('settings.choose')],
+          ['west', fav ? t('hub.favorite_remove') : t('hero.favorite')],
+          ['north', t('hero.options')],
+          ['cancel', t('settings.back')]
         ])}
       </footer>
     </div>
@@ -841,7 +842,7 @@ export function handleGameHubClick(e) {
     const value = Number(btn.getAttribute('data-rate'));
     const next = value === getGameRating(game.id) ? 0 : value;
     setGameRating(game.id, next);
-    showToast(next ? `Note enregistrée : ${next} / 5 ★` : 'Note effacée.');
+    showToast(next ? t('hub.rating_saved', { rating: next }) : t('hub.note_cleared'));
     renderGameHub();
     renderHeroDetails();
   } else if (action === 'trailer') {

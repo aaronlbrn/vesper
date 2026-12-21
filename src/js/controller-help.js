@@ -1,6 +1,7 @@
 /* Batterie, aide des boutons et clavier à l’écran */
 import { invokeBackend } from './backend.js';
 import { refreshGlyphs, showToast } from './feedback.js';
+import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
 
 // Batterie de la manette, quand elle la donne
@@ -14,10 +15,10 @@ export async function refreshBattery() {
   } catch (_) {}
   const isLow = (b) => Boolean(b && !b.charging && b.percent <= LOW_BATTERY);
   if (isLow(battery) && !isLow(state.padBattery)) {
-    showToast(`Batterie de la manette faible (${battery.percent} %) : branchez-la.`, true, {
+    showToast(t('padhelp.battery_low_toast', { percent: battery.percent }), true, {
       kind: 'battery',
-      title: 'Batterie de la manette faible',
-      body: `${battery.percent} % restants · Branchez la manette`
+      title: t('padhelp.battery_low_title'),
+      body: t('padhelp.battery_low_body', { percent: battery.percent })
     });
   }
   state.padBattery = battery;
@@ -30,7 +31,7 @@ export async function refreshBattery() {
 }
 
 export function batteryText(battery) {
-  return `${battery.percent} %${battery.charging ? ', en charge' : ''}`;
+  return battery.charging ? t('padhelp.battery_charging', { percent: battery.percent }) : `${battery.percent} %`;
 }
 
 export async function checkPadConflicts(announce = false) {
@@ -45,7 +46,7 @@ export async function checkPadConflicts(announce = false) {
       const first = conflicts[0];
       showToast(first.advice, false, {
         kind: 'pad',
-        title: `Conflit manette possible : ${first.app_name}`,
+        title: t('padhelp.conflict_title', { app: first.app_name }),
         body: first.advice
       });
     }
@@ -65,39 +66,39 @@ export function padFamily() {
 export function padLabels(forcePad = false) {
   if (!forcePad && !state.usingPad) {
     return {
-      guide: 'Centre de contrôle',
+      guide: t('quick.title'),
       create: 'I',
       menu: 'M',
-      confirm: 'Entrée',
-      cancel: 'Échap',
+      confirm: t('padhelp.key.enter'),
+      cancel: t('padhelp.key.escape'),
       west: 'F',
       north: 'Y',
       lb: 'Q',
       rb: 'E',
-      lt: 'Page préc.',
-      rt: 'Page suiv.',
+      lt: t('padhelp.key.pgup'),
+      rt: t('padhelp.key.pgdn'),
       tvCombo: 'Ctrl + Alt + T'
     };
   }
   if (padFamily() === 'playstation') {
     return {
-      guide: 'bouton PS',
+      guide: t('padhelp.ps.guide'),
       create: 'Create',
       menu: 'Options',
-      confirm: 'Croix',
-      cancel: 'Rond',
-      west: 'Carré',
-      north: 'Triangle',
+      confirm: t('padhelp.ps.confirm'),
+      cancel: t('padhelp.ps.cancel'),
+      west: t('padhelp.ps.west'),
+      north: t('padhelp.ps.north'),
       lb: 'L1',
       rb: 'R1',
       lt: 'L2',
       rt: 'R2',
-      tvCombo: 'Options + Rond'
+      tvCombo: t('padhelp.ps.tv_combo')
     };
   }
   return {
-    guide: 'bouton Xbox',
-    create: 'Affichage (View)',
+    guide: t('padhelp.xbox.guide'),
+    create: t('padhelp.xbox.create'),
     menu: 'Menu',
     confirm: 'A',
     cancel: 'B',
@@ -107,7 +108,7 @@ export function padLabels(forcePad = false) {
     rb: 'RB',
     lt: 'LT',
     rt: 'RT',
-    tvCombo: 'Menu + B'
+    tvCombo: t('padhelp.xbox.tv_combo')
   };
 }
 

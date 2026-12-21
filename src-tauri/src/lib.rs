@@ -1228,6 +1228,7 @@ pub fn run() {
             commands::system::quit_vesper,
             commands::system::open_logs,
             commands::system::log_frontend_error,
+            commands::system::set_app_locale,
             commands::system::discord_set_screen,
             commands::bluetooth::bluetooth_list,
             commands::bluetooth::bluetooth_scan,

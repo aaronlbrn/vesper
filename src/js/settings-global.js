@@ -18,6 +18,7 @@ import {
 import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
 import { getHiddenGames } from './games.js';
+import { t } from './i18n.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
@@ -29,21 +30,21 @@ import { getThemeRows } from './theme.js';
 import { startTour } from './tour.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
-const AFTER_CLOSE_OPTIONS = [
-  { value: 'vesper_tv', label: 'Revenir à Vesper sur la télé' },
-  { value: 'restore_desktop', label: 'Revenir au Bureau' }
+const afterCloseOptions = () => [
+  { value: 'vesper_tv', label: t('settings.after_close.tv') },
+  { value: 'restore_desktop', label: t('header.switch_desk') }
 ];
 
-const DESKTOP_LAUNCH_OPTIONS = [
-  { value: 'ask', label: 'Demander à chaque fois' },
-  { value: 'tv', label: 'Toujours sur la télé' },
-  { value: 'desktop', label: 'Toujours sur le Bureau' }
+const desktopLaunchOptions = () => [
+  { value: 'ask', label: t('settings.desktop_launch.ask') },
+  { value: 'tv', label: t('settings.desktop_launch.tv') },
+  { value: 'desktop', label: t('settings.desktop_launch.desktop') }
 ];
 
-const DESK_SCREENS_OPTIONS = [
-  { value: 'tv_only', label: 'Éteints', sub: 'Seule la télé reste allumée' },
-  { value: 'tv_primary', label: 'Allumés', sub: 'La télé devient l’écran principal' },
-  { value: 'extend', label: 'Inchangés', sub: 'La télé s’ajoute aux écrans du bureau' }
+const deskScreensOptions = () => [
+  { value: 'tv_only', label: t('settings.desk_screens.off'), sub: t('settings.desk_screens.off_sub') },
+  { value: 'tv_primary', label: t('settings.desk_screens.on'), sub: t('settings.desk_screens.on_sub') },
+  { value: 'extend', label: t('settings.desk_screens.keep'), sub: t('settings.desk_screens.keep_sub') }
 ];
 
 export function getGlobalSettings() {
@@ -84,22 +85,22 @@ export function getGlobalSettings() {
   const usageMode = handheldMode ? 'handheld' : desktopOnly ? 'desktop' : 'tv';
   return [
     {
-      label: handheldMode ? 'Console portable' : desktopOnly ? 'Mode Bureau seul' : 'Télé',
+      label: handheldMode ? t('settings.cat.handheld') : desktopOnly ? t('settings.cat.desktop_only') : t('settings.cat.tv'),
       note: handheldMode
-        ? 'Interface 7–8" adaptée au tactile, batterie PC et luminosité intégrées dans le Centre de contrôle.'
+        ? t('settings.note.handheld')
         : desktopOnly
-          ? 'Vesper fonctionne uniquement comme launcher PC, sans bascule vers une télé.'
-          : 'Utilisé quand Vesper passe sur la télé. Chaque jeu peut avoir ses propres réglages.',
+          ? t('settings.note.desktop_only')
+          : t('settings.note.tv'),
       rows: [
         {
           id: 'usage_mode',
-          label: 'Mode d’utilisation',
-          hint: 'Télé de salon (Steam Machine), Console portable (ROG Ally…) ou PC Bureau seul',
+          label: t('settings.usage_mode'),
+          hint: t('settings.usage_mode_hint'),
           value: usageMode,
           options: [
-            { value: 'tv', label: 'Télé de salon (PC → Télé)', sub: 'Bascule image et son vers votre télé à la manette' },
-            { value: 'handheld', label: 'Console portable (Handheld)', sub: 'ROG Ally, Legion Go, MSI Claw : batterie PC, luminosité et tactile 7–8"' },
-            { value: 'desktop', label: 'Bureau seul (sans télé)', sub: 'Lance toujours vos jeux sur votre écran PC' }
+            { value: 'tv', label: t('settings.usage.tv'), sub: t('settings.usage.tv_sub') },
+            { value: 'handheld', label: t('settings.usage.handheld'), sub: t('settings.usage.handheld_sub') },
+            { value: 'desktop', label: t('settings.usage.desktop'), sub: t('settings.usage.desktop_sub') }
           ],
           set: (mode) => {
             gp.handheld_mode = mode === 'handheld';
@@ -118,7 +119,7 @@ export function getGlobalSettings() {
           : [
               {
                 id: 'display',
-                label: 'Écran de la télé',
+                label: t('settings.tv_display'),
                 value: display && display.id,
                 options: displayOptions(),
                 set: (id) => {
@@ -128,29 +129,29 @@ export function getGlobalSettings() {
                   gp.target_display_name = d.name;
                 }
               },
-              setting('multi_monitor_mode', { label: 'Écrans du bureau pendant le jeu', options: DESK_SCREENS_OPTIONS }),
-              setting('audio_device_id', { id: 'audio', label: 'Sortie du son', options: audioOptions() }),
-              setting('resolution', { id: 'resolution', label: 'Résolution', options: resolutionOptions() }),
+              setting('multi_monitor_mode', { label: t('settings.desk_screens'), options: deskScreensOptions() }),
+              setting('audio_device_id', { id: 'audio', label: t('settings.audio_output'), options: audioOptions() }),
+              setting('resolution', { id: 'resolution', label: t('settings.resolution'), options: resolutionOptions() }),
               setting('refresh_hz', {
-                label: 'Fréquence',
-                options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de la télé' }))
+                label: t('settings.refresh_hz'),
+                options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : t('settings.refresh_tv_default') }))
               }),
-              setting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
+              setting('hdr_mode', { label: t('settings.hdr'), options: HDR_OPTIONS }),
               setting('dpi_scale', {
-                label: 'Taille du texte de Windows',
-                options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : 'Ne pas modifier' }))
+                label: t('settings.dpi_scale'),
+                options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : t('settings.keep_unchanged') }))
               })
             ])
       ]
     },
     {
-      label: 'Streaming (Moonlight)',
-      note: 'Profil dédié à votre écran virtuel. Dans Sunshine : Do = vesper.exe --stream, Undo = vesper.exe --desktop.',
+      label: t('settings.cat.stream'),
+      note: t('settings.stream.note'),
       rows: [
         {
           id: 'stream_display',
-          label: 'Écran virtuel',
-          hint: 'S’allume uniquement en mode Streaming, jamais sur le Bureau',
+          label: t('settings.stream.display'),
+          hint: t('settings.stream.display_hint'),
           value: sp.target_display || '',
           options: streamDisplayOptions(sp),
           set: (id) => {
@@ -160,132 +161,137 @@ export function getGlobalSettings() {
           }
         },
         streamSetting('turn_off_desk_screens', {
-          label: 'Éteindre les écrans du bureau pendant Moonlight',
-          hint: 'Coupe vos écrans physiques tant que la session streaming est active',
+          label: t('settings.stream.off_desk'),
+          hint: t('settings.stream.off_desk_hint'),
           toggle: true
         }),
         streamSetting('exclude_from_desktop', {
-          label: 'Exclure l’écran virtuel du Bureau',
-          hint: 'Garantit qu’au retour Bureau seuls vos écrans physiques sont rallumés',
+          label: t('settings.stream.exclude_desk'),
+          hint: t('settings.stream.exclude_desk_hint'),
           toggle: true
         }),
-        streamSetting('resolution', { label: 'Résolution', options: resolutionOptions() }),
+        streamSetting('resolution', { label: t('settings.resolution'), options: resolutionOptions() }),
         streamSetting('refresh_hz', {
-          label: 'Fréquence',
-          options: streamRefreshRates(sp).map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : 'Celle de l’écran virtuel' }))
+          label: t('settings.refresh_hz'),
+          options: streamRefreshRates(sp).map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : t('settings.stream.refresh_default') }))
         }),
-        streamSetting('hdr_mode', { label: 'HDR', options: HDR_OPTIONS }),
-        streamSetting('audio_device_id', { label: 'Sortie du son', options: audioOptions() }),
+        streamSetting('hdr_mode', { label: t('settings.hdr'), options: HDR_OPTIONS }),
+        streamSetting('audio_device_id', { label: t('settings.audio_output'), options: audioOptions() }),
         {
-          label: 'Passer en mode Streaming maintenant',
-          hint: 'Allume l’écran virtuel et coupe vos écrans du bureau',
+          label: t('settings.stream.activate'),
+          hint: t('settings.stream.activate_hint'),
           run: () => {
             closeSettings();
             activateStreamModeHardware();
           }
         },
         {
-          label: 'Copier les commandes Sunshine (Do / Undo)',
-          hint: 'À coller dans Sunshine > Configuration > Command Preparations',
+          label: t('settings.stream.copy_sunshine'),
+          hint: t('settings.stream.copy_sunshine_hint'),
           run: copySunshineCommands
         }
       ]
     },
-    { label: 'Apparence et ambiance', rows: getThemeRows() },
+    { label: t('settings.cat.appearance'), rows: getThemeRows() },
     {
-      label: 'Manette et raccourcis',
+      label: t('settings.cat.gamepad'),
       rows: [
         setting('button_style', {
           id: 'buttons',
-          label: 'Boutons affichés',
+          label: t('settings.buttons'),
           options: BUTTON_STYLE_MODES.map((v) => ({ value: v, label: BUTTON_STYLE_LABELS[v] }))
         }),
         setting('guide_wake_enabled', {
-          label: 'Ouvrir Vesper avec la manette',
-          hint: `${padLabels(true).guide.replace(/^./, (c) => c.toUpperCase())} pour le menu rapide sur le Bureau, ${padLabels(true).tvCombo} pour passer sur la télé`,
+          label: t('settings.guide_wake'),
+          hint: t('settings.guide_wake_hint', {
+            guide: padLabels(true).guide.replace(/^./, (c) => c.toUpperCase()),
+            tvCombo: padLabels(true).tvCombo
+          }),
           toggle: true
         }),
         setting('menu_vibrations', {
-          label: 'Vibrations dans les menus',
-          hint: 'Seulement dans Vesper : les jeux gardent leurs propres vibrations',
+          label: t('settings.menu_vibrations'),
+          hint: t('settings.menu_vibrations_hint'),
           toggle: true
         }),
         setting('dualsense_effects', {
-          label: 'Barre lumineuse DualSense',
-          hint: 'Couleur adaptée au jeu et alerte batterie faible dans Vesper uniquement',
+          label: t('settings.dualsense'),
+          hint: t('settings.dualsense_hint'),
           toggle: true
         }),
         {
-          label: 'Conflits manette (Steam / DS4Windows)',
+          label: t('settings.pad_conflicts'),
           text:
             state.padConflicts && state.padConflicts.length
               ? state.padConflicts.map((c) => c.app_name).join(', ')
-              : 'Aucun détecté',
+              : t('settings.pad_conflicts_none'),
           hint:
             state.padConflicts && state.padConflicts.length
               ? state.padConflicts[0].advice
-              : `Vérifie DS4Windows, DualSenseX, reWASD et Steam Big Picture. Raccourci alternatif : ${padLabels(true).lb} + ${padLabels(true).rb} + ${padLabels(true).menu}.`,
+              : t('settings.pad_conflicts_hint', {
+                  combo: `${padLabels(true).lb} + ${padLabels(true).rb} + ${padLabels(true).menu}`
+                }),
           run: async () => {
             const list = await checkPadConflicts(false);
             if (list.length) {
-              showToast(`${list[0].app_name} détecté : ${list[0].advice}`, false, {
+              showToast(t('settings.pad_conflicts_found_toast', { app: list[0].app_name, advice: list[0].advice }), false, {
                 kind: 'pad',
-                title: `Conflit manette : ${list[0].app_name}`,
+                title: t('settings.pad_conflicts_found_title', { app: list[0].app_name }),
                 body: list[0].advice
               });
             } else {
-              showToast('Aucun conflit manette détecté (DS4Windows / Steam Big Picture).');
+              showToast(t('settings.pad_conflicts_none_toast'));
             }
           }
         },
         setting('overlay_notifications', {
-          label: 'Notifications sur les jeux',
-          hint: 'Alerte discrète en haut à droite (succès, clips, batterie, son), sans toucher au jeu',
+          label: t('settings.overlay_notifs'),
+          hint: t('settings.overlay_notifs_hint'),
           toggle: true
         }),
         setting('discord_rpc_enabled', {
-          label: 'Discord Rich Presence',
+          label: t('settings.discord_rpc'),
           hint: gp.discord_client_id
-            ? 'Affiche « Console Vesper » et vos jeux émulés/hors-launcher sur Discord'
-            : 'Il manque l’ID d’application Discord, à saisir dans Avancé',
+            ? t('settings.discord_rpc_hint')
+            : t('settings.discord_rpc_missing_hint'),
           toggle: true
         }),
         {
-          label: 'Tester une notification',
-          hint: 'Un exemple de succès débloqué, avec son propre son',
+          label: t('settings.test_notif'),
+          hint: t('settings.test_notif_hint'),
           run: () => {
             invokeBackend('test_overlay_notification').catch(() => {});
           }
         },
         setting('global_hotkeys_enabled', {
-          label: 'Raccourcis clavier',
+          label: t('settings.hotkeys'),
           hint:
             gp.global_hotkeys_enabled && state.hotkeyWarning
               ? state.hotkeyWarning
-              : 'Ctrl + Alt + T pour la télé, Ctrl + Alt + B pour le Bureau',
+              : t('settings.hotkeys_hint'),
           toggle: true
         })
       ]
     },
     {
-      label: 'Lancement',
+      label: t('settings.cat.launch'),
       rows: [
         ...(noTvMode
           ? []
           : [
               setting('desktop_launch_mode', {
-                label: 'Jeu lancé depuis le Bureau',
+                label: t('settings.desktop_launch'),
                 value: gp.desktop_launch_mode || 'ask',
-                options: DESKTOP_LAUNCH_OPTIONS
+                options: desktopLaunchOptions()
               }),
-              setting('after_game_close', { label: 'Quand un jeu se ferme', options: AFTER_CLOSE_OPTIONS })
+              setting('after_game_close', { label: t('settings.after_close'), options: afterCloseOptions() })
             ]),
         {
-          label: 'Démarrer avec Windows',
+          label: t('settings.start_with_windows'),
           hint:
             gp.start_with_windows && gp.start_in_foreground
-              ? 'Vesper s’ouvre directement en plein écran au démarrage du PC'
-              : 'Vesper reste en veille près de l’horloge au démarrage du PC',
+              ? t('settings.start_with_windows_fg_hint')
+              : t('settings.start_with_windows_tray_hint'),
           value: Boolean(gp.start_with_windows),
           toggle: true,
           set: (value) => {
@@ -294,8 +300,8 @@ export function getGlobalSettings() {
           }
         },
         {
-          label: 'Ouvrir au premier plan au démarrage du PC',
-          hint: 'Affiche Vesper directement en plein écran à l’ouverture de Windows (sinon en veille près de l’horloge)',
+          label: t('settings.start_in_foreground'),
+          hint: t('settings.start_in_foreground_hint'),
           value: Boolean(gp.start_with_windows && gp.start_in_foreground),
           toggle: true,
           set: (value) => {
@@ -303,47 +309,47 @@ export function getGlobalSettings() {
             if (value) gp.start_with_windows = true;
           }
         },
-        { label: 'Activer ou quitter le plein écran', hint: 'Aussi avec la touche F11', run: toggleFullscreenWindow },
+        { label: t('settings.toggle_fullscreen'), hint: t('settings.toggle_fullscreen_hint'), run: toggleFullscreenWindow },
         appUpdateSettingsRow(),
         {
-          label: 'Revoir la visite guidée',
-          hint: 'Rappel rapide en 4 étapes sur l’écran d’accueil',
+          label: t('settings.tour'),
+          hint: t('settings.tour_hint'),
           run: () => {
             closeSettings();
             startTour();
           }
         },
         {
-          label: 'Refaire l’assistant de premier démarrage',
-          hint: 'Choisir entre Télé de salon, Console portable ou Bureau seul',
+          label: t('settings.setup_wizard'),
+          hint: t('settings.setup_wizard_hint'),
           run: () => {
             closeSettings();
             openSetupWizard();
           }
         },
         {
-          label: 'Ouvrir les journaux',
-          hint: 'Ce que Vesper a fait, et les erreurs rencontrées',
+          label: t('settings.open_logs'),
+          hint: t('settings.open_logs_hint'),
           run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
         }
       ]
     },
     {
-      label: 'Clips',
+      label: t('settings.cat.clips'),
       note: state.clipStatus && !state.clipStatus.available ? state.clipStatus.message : '',
       rows: [
         setting('clips_enabled', {
           id: 'clips',
-          label: 'Garder les derniers instants de jeu',
-          hint: 'Tout l’écran du jeu, en mémoire : rien n’est écrit tant que vous n’enregistrez pas de clip',
+          label: t('settings.clips.enabled'),
+          hint: t('settings.clips.enabled_hint'),
           toggle: true
         }),
         setting('clips_seconds', {
-          label: 'Durée d’un clip',
+          label: t('settings.clips.duration'),
           options: [30, 60, 120, 300].map((v) => ({ value: v, label: v < 60 ? `${v} s` : `${v / 60} min` }))
         }),
         setting('clips_height', {
-          label: 'Qualité',
+          label: t('settings.clips.quality'),
           options: [
             { value: 1080, label: '1080p' },
             { value: 1440, label: '1440p' },
@@ -351,44 +357,44 @@ export function getGlobalSettings() {
           ]
         }),
         {
-          label: 'Voir mes clips',
+          label: t('settings.clips.view'),
           hint: state.usingPad
-            ? `En jeu : bouton ${padLabels().create} gardé appuyé une seconde, ou ${padLabels().guide} puis Clips`
-            : 'En jeu : ouvrez le Centre de contrôle puis Clips',
+            ? t('settings.clips.view_hint_pad', { create: padLabels().create, guide: padLabels().guide })
+            : t('settings.clips.view_hint_kb'),
           run: openClips
         }
       ]
     },
     {
-      label: 'Émulation',
-      note: 'Vos jeux de consoles, lancés avec les émulateurs de ce PC.',
+      label: t('settings.cat.emulation'),
+      note: t('settings.emulation_note'),
       rows: getEmulationRows()
     },
-    { label: 'Collections', note: 'Vos propres rangées sur l’accueil.', rows: getCollectionRows() },
-    { label: 'Stockage', storage: true, rows: [] },
+    { label: t('settings.cat.collections'), note: t('settings.collections_note'), rows: getCollectionRows() },
+    { label: t('settings.cat.storage'), storage: true, rows: [] },
     {
-      label: 'Bibliothèque',
+      label: t('settings.cat.library'),
       rows: [
         {
-          label: 'Actualiser les jeux et les images',
+          label: t('settings.lib.rescan'),
           run: () => {
             closeSettings();
             rescanAllStores();
           }
         },
         {
-          label: 'Ajouter des jeux',
+          label: t('settings.lib.add'),
           hint: found
-            ? `${found} trouvé${found > 1 ? 's' : ''} dans vos dossiers surveillés`
-            : 'Un jeu sans launcher, ou tout un dossier',
+            ? t(found > 1 ? 'settings.lib.add_found_many' : 'settings.lib.add_found_one', { count: found })
+            : t('settings.lib.add_hint'),
           run: () => {
             closeSettings();
             openAddGame();
           }
         },
         {
-          label: 'Jeux masqués',
-          text: hidden ? String(hidden) : 'Aucun',
+          label: t('settings.lib.hidden'),
+          text: hidden ? String(hidden) : t('settings.none'),
           run: () => {
             closeSettings();
             openLibraryModal('hidden', null);
@@ -396,14 +402,14 @@ export function getGlobalSettings() {
         },
         {
           id: 'sgdb',
-          label: 'Clé SteamGridDB',
-          hint: 'Pour les titres dessinés, les jaquettes manquantes et le choix des images',
-          text: gp.steamgriddb_api_key ? 'Enregistrée' : 'Aucune',
+          label: t('settings.lib.sgdb'),
+          hint: t('settings.lib.sgdb_hint'),
+          text: gp.steamgriddb_api_key ? t('settings.saved_fem') : t('settings.none_fem'),
           input: {
             secret: true,
             hasSaved: Boolean(gp.steamgriddb_api_key),
             current: '',
-            note: 'Clé gratuite sur steamgriddb.com, dans Preferences puis API. Chiffrée sur ce PC. Laissez vide pour l’effacer.',
+            note: t('settings.lib.sgdb_note'),
             save: saveSgdbKey
           }
         },
@@ -411,17 +417,17 @@ export function getGlobalSettings() {
       ]
     },
     {
-      label: 'Avancé',
+      label: t('settings.cat.advanced'),
       rows: [
         {
           id: 'discord_client_id',
-          label: 'ID d’application Discord',
-          hint: 'Requis pour Discord Rich Presence : créez une app « Vesper » sur discord.com/developers/applications',
-          text: gp.discord_client_id ? gp.discord_client_id : 'Non défini',
+          label: t('settings.adv.discord_id'),
+          hint: t('settings.adv.discord_id_hint'),
+          text: gp.discord_client_id ? gp.discord_client_id : t('settings.unset'),
           input: {
             current: gp.discord_client_id || '',
             maxLength: 24,
-            note: 'Collez l’Application ID numérique (17-20 chiffres) depuis discord.com/developers/applications.',
+            note: t('settings.adv.discord_id_note'),
             save: saveDiscordClientId
           }
         }
@@ -433,17 +439,17 @@ export function getGlobalSettings() {
 async function saveSgdbKey(key) {
   await invokeBackend('save_steamgriddb_key', { apiKey: key });
   state.globalProfile.steamgriddb_api_key = key || null;
-  showToast(key ? 'Clé enregistrée. Recherche des titres et des images…' : 'Clé effacée.');
+  showToast(key ? t('settings.lib.sgdb_saved') : t('settings.lib.sgdb_cleared'));
 }
 
 async function saveDiscordClientId(raw) {
   const clean = (raw || '').trim();
   if (clean && !/^\d{15,24}$/.test(clean)) {
-    throw new Error('L’ID d’application Discord doit contenir uniquement des chiffres (15 à 24).');
+    throw new Error(t('settings.adv.discord_id_invalid'));
   }
   state.globalProfile.discord_client_id = clean || null;
   await invokeBackend('save_global_profile', { profile: state.globalProfile });
-  showToast(clean ? 'ID Discord enregistré.' : 'ID Discord effacé.');
+  showToast(clean ? t('settings.adv.discord_id_saved') : t('settings.adv.discord_id_cleared'));
 }
 
 async function copySunshineCommands() {
@@ -452,7 +458,7 @@ async function copySunshineCommands() {
     const text = `Do : ${cmds.do_command}\nUndo : ${cmds.undo_command}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
-      showToast('Commandes Sunshine copiées dans le presse-papiers.');
+      showToast(t('settings.stream.sunshine_copied'));
     } else {
       showToast(text);
     }

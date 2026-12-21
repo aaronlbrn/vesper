@@ -574,11 +574,7 @@ fn is_always_skipped_dir(lower_name: &str) -> bool {
             | "gog"
             | "ea"
             | "xbox"
-            | "overwatch"
-            | "imazing.backups"
             | "google photos"
-            | "immich"
-            | "medal"
             | "clips"
             | "spotify"
             | "photo"
@@ -633,10 +629,7 @@ fn is_console_system_dir(lower_name: &str) -> bool {
             | "save"
             | "savestates"
             | "backup save"
-            | "saves intéressantes"
-            | "saves interessantes"
             | "nintendo"
-            | "nintendo 2"
     ) || lower_name.starts_with("atmosphere-")
         || lower_name.starts_with("luma3ds")
         || lower_name.starts_with("boot9strap")
@@ -679,7 +672,7 @@ fn is_appdata_emulator_dir(lower_name: &str) -> bool {
 fn should_skip_dir_for_emulators(path: &Path, lower_name: &str) -> bool {
     if is_always_skipped_dir(lower_name)
         || is_console_system_dir(lower_name)
-        || lower_name == "modding consoles"
+        || lower_name.contains("modding")
         || lower_name == "archives"
         || lower_name == "roms"
         || lower_name == "sauvegardes"
@@ -1923,18 +1916,7 @@ fn is_metadata_paren(inner: &str) -> bool {
         "unl",
         "virtual",
         "console",
-        "trashman",
-        "supremacy",
-        "venom",
-        "xenophobia",
-        "bahamut",
-        "suxxors",
-        "duplex",
-        "legacy",
-        "ind",
-        "proper",
         "clean",
-        "repack",
         "rev",
         "enhanced",
         "ndsi",
@@ -2366,8 +2348,6 @@ fn is_low_priority_folder_path(path: &Path) -> bool {
         "telechargements",
         "temp",
         "dump",
-        "apps utiles",
-        "crack",
     ];
     for comp in path.components() {
         let lower = comp.as_os_str().to_string_lossy().to_ascii_lowercase();
@@ -2388,7 +2368,7 @@ fn is_non_collapsible_container(path: &Path, roots: &HashSet<String>) -> bool {
     let lower = name.to_ascii_lowercase();
     matches!(
         lower.as_str(),
-        "users" | "program files" | "program files (x86)" | "modding consoles"
+        "users" | "program files" | "program files (x86)"
     ) || lower.contains("modding")
         || lower.starts_with("backup")
         || lower.starts_with("homebrew")

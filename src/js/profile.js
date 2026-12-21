@@ -2,11 +2,12 @@
 import { invokeBackend } from './backend.js';
 import { PROFILE_COLORS } from './constants.js';
 import { showToast } from './feedback.js';
-import { escapeHtml, formatPlayed, formatUnlockDate, plural, safeColor } from './format.js';
+import { escapeHtml, formatPlayed, formatUnlockDate, safeColor } from './format.js';
 import { openGameHub, renderGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText } from './game-meta.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
+import { getIntlLocale, t } from './i18n.js';
 import { getPlayTimeRows, playedSeconds, playedThisWeek } from './play-time.js';
 import { getPlayerRows } from './players.js';
 import { closeSettings, refreshSettings, renderSettings } from './settings.js';
@@ -64,34 +65,35 @@ function getCompletedWallCategory() {
     const played = playedSeconds(game.id);
     items.push({ game, isPlatinum, rating, completedAt, played });
   }
+  const intl = getIntlLocale();
   items.sort(
     (a, b) =>
       Number(b.isPlatinum) - Number(a.isPlatinum) ||
       b.rating - a.rating ||
       b.completedAt - a.completedAt ||
       b.played - a.played ||
-      a.game.title.localeCompare(b.game.title, 'fr')
+      a.game.title.localeCompare(b.game.title, intl)
   );
 
-  let note = 'Marquez vos jeux comme « Terminé » ou « 100 % » depuis leur Fiche pour construire votre mur.';
+  let note = t('profile.wall_empty');
   if (items.length) {
     const totalCount = items.length;
     const platCount = items.filter((e) => e.isPlatinum).length;
     const rated = items.filter((e) => e.rating > 0);
-    const parts = [`${totalCount.toLocaleString('fr-FR')} jeu${totalCount > 1 ? 'x terminés' : ' terminé'}`];
-    if (platCount) parts.push(`${platCount.toLocaleString('fr-FR')} à 100 %`);
+    const parts = [t(totalCount > 1 ? 'profile.completed_other' : 'profile.completed_one', { count: totalCount.toLocaleString(intl) })];
+    if (platCount) parts.push(t('profile.wall_platinum_count', { count: platCount.toLocaleString(intl) }));
     if (rated.length) {
       const avg = rated.reduce((sum, e) => sum + e.rating, 0) / rated.length;
-      parts.push(`Note moyenne ${avg.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })} ★`);
+      parts.push(t('profile.wall_avg_rating', { avg: avg.toLocaleString(intl, { minimumFractionDigits: 0, maximumFractionDigits: 1 }) }));
     }
     note = parts.join(' · ');
   }
 
   return {
-    label: 'Mur des jeux finis',
+    label: t('profile.completed_wall'),
     note,
     rows: items.map(({ game, isPlatinum, rating, played }) => {
-      const badge = isPlatinum ? '100 %' : 'Terminé';
+      const badge = isPlatinum ? t('profile.badge_100') : t('profile.badge_completed');
       const stars = renderStarsText(rating);
       return {
         label: game.title,
@@ -110,18 +112,18 @@ function getCompletedWallCategory() {
 export function getProfileSettings() {
   const data = state.achievements;
   const games = data ? data.games : [];
-  const loading = data ? '' : 'Recherche des succès…';
+  const loading = data ? '' : t('profile.ach_loading');
   const year = new Date().getFullYear();
   return [
     {
-      label: `Bilan ${year}`,
-      note: 'Votre année en quelques pages : jeux les plus joués, habitudes et succès.',
-      rows: [{ id: 'year', label: `Voir mon bilan ${year}`, hint: 'Tout est calculé sur ce PC, rien n’est envoyé', run: () => openYear(year) }]
+      label: t('profile.year_review', { year }),
+      note: t('profile.year_note'),
+      rows: [{ id: 'year', label: t('profile.year_open', { year }), hint: t('profile.year_open_hint'), run: () => openYear(year) }]
     },
     getCompletedWallCategory(),
     {
-      label: 'Derniers succès',
-      note: loading || (data.recent.length ? '' : 'Vos prochains succès apparaîtront ici.'),
+      label: t('profile.recent_achievements'),
+      note: loading || (data.recent.length ? '' : t('profile.recent_ach_empty')),
       rows: (data ? data.recent : []).map((a) => ({
         label: a.title,
         hint: [a.game_title, a.description].filter(Boolean).join(' · '),
@@ -134,27 +136,27 @@ export function getProfileSettings() {
       }))
     },
     {
-      label: 'Succès par jeu',
-      note: loading || (games.length ? '' : 'Aucun succès trouvé. Les comptes pris en charge sont dans Comptes.'),
+      label: t('profile.achievements_by_game'),
+      note: loading || (games.length ? '' : t('profile.ach_by_game_empty')),
       rows: games.map(achievementGameRow)
     },
     {
-      label: 'Temps de jeu',
+      label: t('profile.playtime'),
       note: getPlayTimeRows().length
-        ? 'Jeux lancés depuis Vesper et totaux récupérés sur vos launchers (Steam, GOG Galaxy, Xbox, Playnite, émulateurs).'
-        : 'Le temps passé dans les jeux lancés depuis Vesper ou vos launchers apparaîtra ici.',
+        ? t('profile.playtime_note')
+        : t('profile.playtime_empty'),
       rows: getPlayTimeRows()
     },
-    { label: 'Joueurs', note: 'Chacun a ses favoris, ses collections, son temps de jeu, son bilan et son thème.', rows: getPlayerRows() },
-    { label: 'Comptes', rows: getAccountRows() },
+    { label: t('profile.players'), note: t('profile.players_note'), rows: getPlayerRows() },
+    { label: t('profile.accounts'), rows: getAccountRows() },
     {
-      label: 'Image et nom',
-      note: 'Ce profil reste sur ce PC.',
+      label: t('profile.identity'),
+      note: t('profile.identity_note'),
       rows: [
         {
           id: 'avatar',
-          label: 'Image de profil',
-          hint: 'Un dessin ou la jaquette d’un de vos jeux',
+          label: t('profile.avatar'),
+          hint: t('profile.avatar_hint'),
           artwork: 'avatar',
           images: avatarChoices,
           choose: (image) => {
@@ -165,21 +167,21 @@ export function getProfileSettings() {
           }
         },
         {
-          label: 'Nom',
+          label: t('profile.name'),
           text: state.profile.name,
           input: {
             current: state.profile.name,
             maxLength: 24,
-            note: '24 caractères au plus.',
+            note: t('profile.name_note'),
             save: (name) => {
-              state.profile.name = name || 'Joueur';
+              state.profile.name = name || t('profile.default_name');
               saveProfile();
             }
           }
         },
         {
-          label: 'Couleur',
-          hint: 'Derrière l’initiale de votre nom',
+          label: t('profile.color'),
+          hint: t('profile.color_hint'),
           value: state.profile.color,
           options: PROFILE_COLORS.map((c) => ({ value: c.value, label: c.name, color: c.value })),
           set: (value) => {
@@ -197,96 +199,96 @@ function getAccountRows() {
   const rows = [
     {
       label: 'RetroAchievements',
-      hint: data.retro_error || 'Succès des jeux rétro joués dans un émulateur compatible',
-      text: user || 'Ajouter un nom',
+      hint: data.retro_error || t('profile.retro_hint'),
+      text: user || t('profile.retro_add_user'),
       input: {
         current: user,
-        note: 'Votre nom sur retroachievements.org.',
+        note: t('profile.retro_user_note'),
         save: (value) => saveRetroAccount(value, key)
       }
     },
     {
-      label: 'Clé RetroAchievements',
-      hint: 'Sur retroachievements.org, dans les réglages du compte, partie Keys',
-      text: key ? 'Enregistrée' : 'Aucune',
+      label: t('profile.retro_key'),
+      hint: t('profile.retro_key_hint'),
+      text: key ? t('profile.key_saved') : t('profile.key_none'),
       input: {
         secret: true,
         hasSaved: Boolean(key),
         current: '',
-        note: 'Clé « Web API ». Elle permet seulement de lire vos succès et reste chiffrée sur ce PC. Laissez vide pour l’effacer.',
+        note: t('profile.retro_key_note'),
         save: (value) => saveRetroAccount(user, value)
       }
     }
   ];
   if (user || key) {
-    rows.push({ label: 'Déconnecter RetroAchievements', danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) });
+    rows.push({ label: t('profile.retro_disconnect'), danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) });
   }
   rows.push({
     label: 'Steam',
-    hint: 'Lu directement dans les fichiers de Steam',
-    text: data.steam_found ? 'Connecté' : 'Non trouvé'
+    hint: t('profile.steam_hint'),
+    text: data.steam_found ? t('profile.connected') : t('profile.not_found')
   });
   rows.push({
     label: 'GOG Galaxy',
-    hint: 'Lit directement la base locale de GOG Galaxy (GOG, Xbox, Epic, EA…)',
-    text: data.galaxy_found ? 'Connecté' : 'Non trouvé'
+    hint: t('profile.galaxy_hint'),
+    text: data.galaxy_found ? t('profile.connected') : t('profile.not_found')
   });
   const xboxKey = (state.xboxAccount && state.xboxAccount.api_key) || '';
   rows.push({
     label: 'Xbox (OpenXBL)',
-    hint: data.xbox_error || 'Clé API gratuite sur xbl.io pour lire vos succès Xbox Live en direct',
-    text: data.xbox_gamertag || (xboxKey ? 'Enregistrée' : 'Non connecté'),
+    hint: data.xbox_error || t('profile.xbox_hint'),
+    text: data.xbox_gamertag || (xboxKey ? t('profile.key_saved') : t('profile.not_connected')),
     input: {
       secret: true,
       hasSaved: Boolean(xboxKey),
       current: '',
-      note: 'Clé API générée sur xbl.io (Profil → API Key). Chiffrée sur ce PC. Laissez vide pour déconnecter.',
+      note: t('profile.xbox_key_note'),
       save: (value) => saveXboxAccount(value)
     }
   });
   const epicId = (state.epicAccount && state.epicAccount.account_id) || '';
   rows.push({
     label: 'Epic Games',
-    hint: data.epic_error || 'ID de compte Epic (profil public requis) pour vos jeux Epic installés',
-    text: epicId ? `${epicId.slice(0, 8)}…` : 'Non connecté',
+    hint: data.epic_error || t('profile.epic_hint'),
+    text: epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected'),
     input: {
       current: epicId,
       maxLength: 32,
-      note: 'ID de compte à 32 caractères (epicgames.com/account/personal). Laissez vide pour déconnecter.',
+      note: t('profile.epic_note'),
       save: (value) => saveEpicAccount(value)
     }
   });
   if (state.playniteInstalled || data.playnite_found) {
     rows.push({
       label: 'Playnite Achievements',
-      hint: 'Repris de l’extension Playnite Achievements, après son actualisation dans Playnite',
-      text: data.playnite_found ? 'Connecté' : 'Extension non trouvée'
+      hint: t('profile.playnite_hint'),
+      text: data.playnite_found ? t('profile.connected') : t('profile.playnite_not_found')
     });
   }
   return rows;
 }
 
 async function saveRetroAccount(user, apiKey) {
-  if (user && apiKey) showToast('Vérification auprès de RetroAchievements…');
+  if (user && apiKey) showToast(t('profile.retro_checking'));
   const account = await invokeBackend('save_retro_account', { user, apiKey });
   state.retroAccount = account || { user, api_key: apiKey };
-  if (user && apiKey) showToast('RetroAchievements est connecté.');
-  else if (user || apiKey) showToast(user ? 'Nom enregistré. Ajoutez maintenant la clé.' : 'Clé enregistrée. Ajoutez maintenant le nom.');
+  if (user && apiKey) showToast(t('profile.retro_connected'));
+  else if (user || apiKey) showToast(user ? t('profile.retro_user_saved') : t('profile.retro_key_saved'));
   loadAchievements();
 }
 
 async function saveXboxAccount(apiKey) {
-  if (apiKey) showToast('Vérification de la clé Xbox (OpenXBL)…');
+  if (apiKey) showToast(t('profile.xbox_checking'));
   const account = await invokeBackend('save_xbox_account', { apiKey });
   state.xboxAccount = account || { api_key: apiKey };
-  showToast(apiKey ? 'Compte Xbox connecté.' : 'Compte Xbox déconnecté.');
+  showToast(apiKey ? t('profile.xbox_connected') : t('profile.xbox_disconnected'));
   loadAchievements();
 }
 
 async function saveEpicAccount(accountId) {
   const account = await invokeBackend('save_epic_account', { accountId });
   state.epicAccount = account || { account_id: accountId };
-  showToast(accountId ? 'Compte Epic Games enregistré.' : 'Compte Epic Games déconnecté.');
+  showToast(accountId ? t('profile.epic_saved') : t('profile.epic_disconnected'));
   loadAchievements();
 }
 
@@ -315,11 +317,15 @@ export async function openAchievements(progress) {
 }
 
 function achievementRow(a) {
+  const intl = getIntlLocale();
   const secret = a.hidden && !a.unlocked;
-  const rarity = a.rarity ? `${a.rarity.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % des joueurs` : '';
+  const rarity = a.rarity ? t('profile.ach_rarity', { pct: a.rarity.toLocaleString(intl, { maximumFractionDigits: 1 }) }) : '';
   return {
-    label: secret ? 'Succès caché' : a.title,
-    hint: [secret ? 'Continuez à jouer pour le découvrir' : a.description, a.points && plural(a.points, 'point')]
+    label: secret ? t('profile.ach_hidden') : a.title,
+    hint: [
+      secret ? t('profile.ach_hidden_hint') : a.description,
+      a.points && t(a.points > 1 ? 'profile.points_other' : 'profile.points_one', { count: a.points.toLocaleString(intl) })
+    ]
       .filter(Boolean)
       .join(' · '),
     icon: a.icon || '',
@@ -329,13 +335,13 @@ function achievementRow(a) {
 
 export function getAchievementCategories() {
   const { list, error } = state.settings;
-  if (!list) return [{ label: 'Succès', note: 'Recherche des succès…', rows: [] }];
+  if (!list) return [{ label: t('hub.achievements'), note: t('profile.ach_loading'), rows: [] }];
   const part = (label, unlocked) => {
     const found = list.filter((a) => a.unlocked === unlocked);
     return { label: `${label} (${found.length})`, rows: found.map(achievementRow) };
   };
-  const parts = [part('Débloqués', true), part('À débloquer', false)].filter((c) => c.rows.length);
-  return parts.length ? parts : [{ label: 'Succès', note: error || 'Aucun succès pour ce jeu.', rows: [] }];
+  const parts = [part(t('profile.ach_unlocked'), true), part(t('profile.ach_locked'), false)].filter((c) => c.rows.length);
+  return parts.length ? parts : [{ label: t('hub.achievements'), note: error || t('profile.ach_none'), rows: [] }];
 }
 
 export function gameTitleHtml(title, logo) {
@@ -344,6 +350,7 @@ export function gameTitleHtml(title, logo) {
 }
 
 export function profileHeadHtml() {
+  const intl = getIntlLocale();
   const { name, color } = state.profile;
   const data = state.achievements;
   let lines = '';
@@ -351,19 +358,21 @@ export function profileHeadHtml() {
     const unlocked = data.games.reduce((sum, g) => sum + g.unlocked, 0);
     const complete = data.games.filter((g) => g.total && g.unlocked >= g.total).length;
     const played = data.games.filter((g) => g.unlocked).length;
-    lines = `<p>${unlocked.toLocaleString('fr-FR')} succès dans ${played} jeu${played > 1 ? 'x' : ''}</p>`;
-    if (complete) lines += `<p>${complete} jeu${complete > 1 ? 'x terminés' : ' terminé'} à 100 %</p>`;
-    if (data.retro_user) lines += `<p>${plural(data.retro_points, 'point')} RetroAchievements</p>`;
-    if (data.xbox_gamerscore) lines += `<p>${data.xbox_gamerscore.toLocaleString('fr-FR')} G (Xbox)</p>`;
+    lines = `<p>${escapeHtml(t(played > 1 ? 'profile.head_ach_other' : 'profile.head_ach_one', { unlocked: unlocked.toLocaleString(intl), games: played }))}</p>`;
+    if (complete) lines += `<p>${escapeHtml(t(complete > 1 ? 'profile.head_complete_other' : 'profile.head_complete_one', { count: complete }))}</p>`;
+    if (data.retro_user) {
+      lines += `<p>${escapeHtml(t(data.retro_points > 1 ? 'profile.head_retro_other' : 'profile.head_retro_one', { count: data.retro_points.toLocaleString(intl) }))}</p>`;
+    }
+    if (data.xbox_gamerscore) lines += `<p>${data.xbox_gamerscore.toLocaleString(intl)} G (Xbox)</p>`;
   }
   const completedMeta = Object.values(state.gameMeta || {}).filter(
     (m) => m && (m.status === 'completed' || m.status === 'platinum')
   ).length;
   if (completedMeta > 0) {
-    lines += `<p>${completedMeta.toLocaleString('fr-FR')} jeu${completedMeta > 1 ? 'x terminés' : ' terminé'}</p>`;
+    lines += `<p>${escapeHtml(t(completedMeta > 1 ? 'profile.completed_other' : 'profile.completed_one', { count: completedMeta.toLocaleString(intl) }))}</p>`;
   }
   const week = playedThisWeek();
-  if (week >= 60) lines += `<p>${formatPlayed(week)} de jeu ces 7 derniers jours</p>`;
+  if (week >= 60) lines += `<p>${escapeHtml(t('profile.head_week', { time: formatPlayed(week) }))}</p>`;
   return `
     <span class="settings-avatar" style="background:${safeColor(color)}">${avatarHtml()}</span>
     <h2>${escapeHtml(name)}</h2>

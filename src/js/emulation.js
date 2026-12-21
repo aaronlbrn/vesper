@@ -1,10 +1,13 @@
 /* Réglages des émulateurs */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { plural } from './format.js';
+import { getIntlLocale, t } from './i18n.js';
 import { applyLibrarySettingsUpdate } from './library.js';
 import { refreshSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
+
+const formatCount = (n, oneKey, manyKey) =>
+  t(n > 1 ? manyKey : oneKey, { count: n.toLocaleString(getIntlLocale()) });
 
 export async function saveEmulation(change) {
   const { emulation } = state;
@@ -24,7 +27,12 @@ async function searchEmulation() {
     const update = await invokeBackend('emulation_search');
     applyLibrarySettingsUpdate(update);
     const { emulators, folders } = emulation.found;
-    showToast(`${plural(emulators.length, 'émulateur')} et ${plural(folders.length, 'dossier')} de jeux trouvés.`);
+    showToast(
+      t('emu.found_toast', {
+        emulators: formatCount(emulators.length, 'emu.emulator_one', 'emu.emulator_many'),
+        folders: formatCount(folders.length, 'emu.folder_one', 'emu.folder_many')
+      })
+    );
   } catch (err) {
     showToast(String(err), true);
   } finally {
@@ -39,8 +47,8 @@ export function getEmulationRows() {
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
   const rows = [
     {
-      label: searching ? 'Recherche en cours…' : 'Chercher mes émulateurs et mes jeux',
-      hint: 'Parcourt les disques de ce PC, sans rien modifier',
+      label: searching ? t('emu.searching') : t('emu.search'),
+      hint: t('emu.search_hint'),
       run: searchEmulation
     }
   ];
@@ -56,14 +64,14 @@ export function getEmulationRows() {
     rows.push({
       label: name,
       hint: !choices.length
-        ? 'Des jeux sont là, mais aucun émulateur n’a été trouvé'
+        ? t('emu.no_emulator_found')
         : count && count.count
-          ? plural(count.count, 'jeu').replace(/jeus$/, 'jeux')
-          : 'Aucun jeu pour le moment',
+          ? formatCount(count.count, 'collections.game_count_one', 'collections.game_count_many')
+          : t('emu.no_games_yet'),
       value: chosen,
       options: [
         ...choices.map((e) => ({ value: e.path, label: e.name, sub: e.path })),
-        { value: '', label: 'Aucun', sub: 'Ne pas afficher ces jeux' }
+        { value: '', label: t('settings.none'), sub: t('emu.hide_system_games') }
       ],
       choose: (path) =>
         saveEmulation((s) => {
@@ -81,8 +89,8 @@ export function getEmulationRows() {
     rows.push({
       label: folder.path,
       hint: folder.count
-        ? `${plural(folder.count, 'fichier')}, ${folder.systems.map(nameOf).join(', ')}`
-        : 'Dossier ajouté à la main',
+        ? `${formatCount(folder.count, 'emu.file_one', 'emu.file_many')}, ${folder.systems.map(nameOf).join(', ')}`
+        : t('emu.manual_folder'),
       toggle: true,
       value: on,
       run: () =>
@@ -94,14 +102,14 @@ export function getEmulationRows() {
   });
   rows.push(
     {
-      label: 'Ajouter un dossier de jeux…',
+      label: t('emu.add_folder'),
       run: async () => {
         const path = await invokeBackend('pick_watched_folder');
         if (path) await saveEmulation((s) => s.folders.push(path));
       }
     },
     {
-      label: 'Ajouter un émulateur…',
+      label: t('emu.add_emulator'),
       run: async () => {
         const emulator = await invokeBackend('pick_emulator');
         if (!emulator) return;

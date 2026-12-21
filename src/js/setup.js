@@ -12,6 +12,7 @@ import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatHdr, formatHz, formatRes } from './format.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
+import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
@@ -59,9 +60,9 @@ export function getSetupStepChoices() {
   if (state.setupStep === 0) {
     return [
       {
-        title: 'Télé de salon (PC → Télé)',
-        sub: 'Transformez votre PC en console de salon : bascule image, son et manette vers votre télé',
-        badge: 'Console TV',
+        title: t('setup.mode.tv_title'),
+        sub: t('setup.mode.tv_sub'),
+        badge: t('setup.mode.tv_badge'),
         badgeOk: true,
         apply: () => {
           gp.desktop_only = false;
@@ -71,30 +72,30 @@ export function getSetupStepChoices() {
         }
       },
       {
-        title: 'Console portable (Handheld)',
-        sub: 'Pour ROG Ally, Legion Go, MSI Claw… Interface 7–8", batterie PC et luminosité intégrées',
-        badge: 'Portable',
+        title: t('setup.mode.handheld_title'),
+        sub: t('setup.mode.handheld_sub'),
+        badge: t('setup.mode.handheld_badge'),
         badgeOk: true,
         apply: async () => {
           gp.desktop_only = false;
           gp.handheld_mode = true;
           gp.desktop_launch_mode = 'desktop';
           await finishSetup({
-            toast: 'Mode Console portable activé. Modifiable dans Réglages.'
+            toast: t('setup.mode.handheld_toast')
           });
         }
       },
       {
-        title: 'PC Bureau uniquement (sans télé)',
-        sub: 'Lance vos jeux directement sur votre écran PC sans jamais basculer d’écran',
-        badge: 'Bureau',
+        title: t('setup.mode.desktop_title'),
+        sub: t('setup.mode.desktop_sub'),
+        badge: t('setup.mode.desktop_badge'),
         badgeOk: false,
         apply: async () => {
           gp.desktop_only = true;
           gp.handheld_mode = false;
           gp.desktop_launch_mode = 'desktop';
           await finishSetup({
-            toast: 'Mode Bureau seul activé. Modifiable dans Réglages.'
+            toast: t('setup.mode.desktop_toast')
           });
         }
       }
@@ -106,7 +107,7 @@ export function getSetupStepChoices() {
     const displays = state.hardware.displays.map((d) => ({
       title: d.label,
       sub: `${d.current_width}×${d.current_height} · ${d.current_hz} Hz`,
-      badge: d.is_active ? (d.is_primary ? 'Principal' : 'Actif') : 'Veille / Déconnecté',
+      badge: d.is_active ? (d.is_primary ? t('setup.display.primary') : t('setup.display.active')) : t('setup.display.standby'),
       badgeOk: d.is_active && !d.is_primary,
       apply: () => {
         gp.desktop_only = false;
@@ -126,13 +127,13 @@ export function getSetupStepChoices() {
       title: formatRes(r),
       sub:
         r === 'native'
-          ? 'Recommandé : laisse Windows utiliser la résolution native de votre télé'
+          ? t('setup.res.native_sub')
           : r === '3840x2160'
-            ? '4K Ultra HD'
+            ? t('setup.res.4k_sub')
             : r === '2560x1440'
-              ? 'QHD 1440p'
-              : 'Full HD 1080p',
-      badge: gp.resolution === r ? 'Sélectionné' : r === 'native' ? 'Sûr' : '',
+              ? t('setup.res.qhd_sub')
+              : t('setup.res.fhd_sub'),
+      badge: gp.resolution === r ? t('setup.badge.selected') : r === 'native' ? t('setup.badge.safe') : '',
       badgeOk: gp.resolution === r || r === 'native',
       apply: () => {
         gp.resolution = r;
@@ -145,16 +146,16 @@ export function getSetupStepChoices() {
   // Étape 3 : Fréquence (Hz)
   if (state.setupStep === 3) {
     return availableRefreshRates().map((hz) => ({
-      title: hz === 0 ? 'Fréquence native de la télé' : `${hz} Hz`,
+      title: hz === 0 ? t('setup.hz.native_title') : `${hz} Hz`,
       sub:
         hz === 0
-          ? 'Recommandé : utilise la fréquence par défaut de la télé'
+          ? t('setup.hz.native_sub')
           : hz >= 120
-            ? 'Très fluide (HDMI 2.1 / Écran rapide)'
+            ? t('setup.hz.fast_sub')
             : hz === 60
-              ? 'Standard téléviseur'
-              : 'Fréquence supportée',
-      badge: gp.refresh_hz === hz ? 'Sélectionné' : '',
+              ? t('setup.hz.standard_sub')
+              : t('setup.hz.supported_sub'),
+      badge: gp.refresh_hz === hz ? t('setup.badge.selected') : '',
       badgeOk: gp.refresh_hz === hz,
       apply: () => {
         gp.refresh_hz = hz;
@@ -168,9 +169,9 @@ export function getSetupStepChoices() {
   if (state.setupStep === 4) {
     return [
       {
-        title: 'Ne pas modifier (recommandé)',
-        sub: 'Garde le réglage HDR actuel de Windows sans risque de décalage de couleurs',
-        badge: gp.hdr_mode === 'keep' ? 'Sélectionné' : 'Sûr',
+        title: t('setup.hdr.keep_title'),
+        sub: t('setup.hdr.keep_sub'),
+        badge: gp.hdr_mode === 'keep' ? t('setup.badge.selected') : t('setup.badge.safe'),
         badgeOk: true,
         apply: () => {
           gp.hdr_mode = 'keep';
@@ -179,9 +180,9 @@ export function getSetupStepChoices() {
         }
       },
       {
-        title: 'Oui — Activer le HDR sur la télé',
-        sub: 'Active automatiquement HDR10 sur la télé compatible et le recoupe au retour bureau',
-        badge: gp.hdr_mode === 'on' ? 'Sélectionné' : 'TV HDR / OLED',
+        title: t('setup.hdr.on_title'),
+        sub: t('setup.hdr.on_sub'),
+        badge: gp.hdr_mode === 'on' ? t('setup.badge.selected') : t('setup.hdr.on_badge'),
         badgeOk: gp.hdr_mode === 'on',
         apply: () => {
           gp.hdr_mode = 'on';
@@ -190,9 +191,9 @@ export function getSetupStepChoices() {
         }
       },
       {
-        title: 'Non — Rester en SDR',
-        sub: 'Force le mode SDR standard sur la télé',
-        badge: gp.hdr_mode === 'off' ? 'Sélectionné' : '',
+        title: t('setup.hdr.off_title'),
+        sub: t('setup.hdr.off_sub'),
+        badge: gp.hdr_mode === 'off' ? t('setup.badge.selected') : '',
         badgeOk: gp.hdr_mode === 'off',
         apply: () => {
           gp.hdr_mode = 'off';
@@ -207,8 +208,8 @@ export function getSetupStepChoices() {
   if (state.setupStep === 5) {
     const audioChoices = state.hardware.audio_outputs.map((a) => ({
       title: a.name,
-      sub: a.is_default ? 'Sortie Windows actuelle par défaut' : 'Sortie audio détectée sur ce PC',
-      badge: gp.audio_device_id === a.id ? 'Sélectionné' : a.is_default ? 'Actuel' : '',
+      sub: a.is_default ? t('setup.audio.default_sub') : t('setup.audio.detected_sub'),
+      badge: gp.audio_device_id === a.id ? t('setup.badge.selected') : a.is_default ? t('setup.audio.current_badge') : '',
       badgeOk: gp.audio_device_id === a.id,
       apply: () => {
         gp.audio_device_id = a.id;
@@ -217,9 +218,9 @@ export function getSetupStepChoices() {
       }
     }));
     audioChoices.unshift({
-      title: 'Son de la télé (automatique)',
-      sub: 'Vesper trouve la sortie HDMI de votre télé dès qu’elle s’allume',
-      badge: gp.audio_device_id === 'tv_auto' ? 'Sélectionné' : 'Recommandé',
+      title: t('setup.audio.auto_title'),
+      sub: t('setup.audio.auto_sub'),
+      badge: gp.audio_device_id === 'tv_auto' ? t('setup.badge.selected') : t('setup.badge.recommended'),
       badgeOk: true,
       apply: () => {
         gp.audio_device_id = 'tv_auto';
@@ -228,9 +229,9 @@ export function getSetupStepChoices() {
       }
     });
     audioChoices.push({
-      title: 'Ne pas changer le son',
-      sub: 'Garde la sortie audio actuelle de Windows',
-      badge: gp.audio_device_id === 'keep' ? 'Sélectionné' : '',
+      title: t('setup.audio.keep_title'),
+      sub: t('setup.audio.keep_sub'),
+      badge: gp.audio_device_id === 'keep' ? t('setup.badge.selected') : '',
       badgeOk: gp.audio_device_id === 'keep',
       apply: () => {
         gp.audio_device_id = 'keep';
@@ -244,20 +245,20 @@ export function getSetupStepChoices() {
   // Étape 6 : Prêt (action par défaut sûre : enregistrer et lancer la visite guidée)
   return [
     {
-      title: 'Enregistrer et découvrir Vesper',
-      sub: 'Reste sur cet écran et lance la visite guidée rapide (vous passerez sur la télé quand vous voudrez)',
-      badge: 'Recommandé',
+      title: t('setup.done.discover_title'),
+      sub: t('setup.done.discover_sub'),
+      badge: t('setup.badge.recommended'),
       badgeOk: true,
       apply: async () => {
         await finishSetup({
-          toast: 'Télé configurée. Tout reste modifiable dans Réglages.'
+          toast: t('setup.done.discover_toast')
         });
       }
     },
     {
-      title: 'Passer sur la Télé maintenant',
-      sub: 'Enregistre ces choix et bascule immédiatement l’affichage sur votre Télé',
-      badge: 'Bascule immédiate',
+      title: t('setup.done.switch_title'),
+      sub: t('setup.done.switch_sub'),
+      badge: t('setup.done.switch_badge'),
       badgeOk: false,
       apply: async () => {
         await finishSetup({ switchNow: true });
@@ -275,20 +276,22 @@ export function renderSetupWizard() {
 
   const gameCount = (state.games || []).filter((g) => !g.hidden).length;
   const welcomeSub = gameCount
-    ? `${gameCount} jeu${gameCount > 1 ? 'x' : ''} déjà détecté${gameCount > 1 ? 's' : ''} sur ce PC. Choisissez votre façon de jouer — tout est modifiable ensuite.`
-    : 'Choisissez votre façon de jouer. Tout est modifiable à tout moment dans Réglages.';
+    ? gameCount > 1
+      ? t('setup.welcome.sub_games_plural', { count: gameCount })
+      : t('setup.welcome.sub_games_one', { count: gameCount })
+    : t('setup.welcome.sub_empty');
 
   const titles = [
-    ['Bienvenue sur Vesper', 'Comment allez-vous jouer ?', welcomeSub],
-    ['Configuration Télé · 1 / 5', 'Quel est l’écran de votre Télé ?', 'Tous vos écrans Windows apparaissent ici, y compris ceux actuellement en veille.'],
-    ['Configuration Télé · 2 / 5', 'Quelle résolution sur la Télé ?', 'Appliquée automatiquement à chaque passage Bureau → Télé.'],
-    ['Configuration Télé · 3 / 5', 'Quelle fréquence (Hz) ?', 'Choisissez le taux de rafraîchissement souhaité sur votre Télé.'],
-    ['Configuration Télé · 4 / 5', 'Réglage HDR sur la Télé', 'Ajustable aussi jeu par jeu plus tard si besoin.'],
-    ['Configuration Télé · 5 / 5', 'Quelle sortie audio pour la Télé ?', 'Vesper bascule le son sur cette sortie puis remet votre casque ou vos enceintes au retour bureau.'],
+    [t('setup.step0.prog'), t('setup.step0.heading'), welcomeSub],
+    [t('setup.step1.prog'), t('setup.step1.heading'), t('setup.step1.sub')],
+    [t('setup.step2.prog'), t('setup.step2.heading'), t('setup.step2.sub')],
+    [t('setup.step3.prog'), t('setup.step3.heading'), t('setup.step3.sub')],
+    [t('setup.step4.prog'), t('setup.step4.heading'), t('setup.step4.sub')],
+    [t('setup.step5.prog'), t('setup.step5.heading'), t('setup.step5.sub')],
     [
-      'Configuration terminée',
-      'Votre profil Télé est prêt',
-      `${(findDisplay(state.globalProfile.target_display) || {}).label || 'Télé'} · ${formatRes(state.globalProfile.resolution)} · ${formatHz(state.globalProfile.refresh_hz)} · ${formatHdr(state.globalProfile.hdr_mode)} · ${findAudioName(state.globalProfile.audio_device_id)}`
+      t('setup.step6.prog'),
+      t('setup.step6.heading'),
+      `${(findDisplay(state.globalProfile.target_display) || {}).label || t('settings.cat.tv')} · ${formatRes(state.globalProfile.resolution)} · ${formatHz(state.globalProfile.refresh_hz)} · ${formatHdr(state.globalProfile.hdr_mode)} · ${findAudioName(state.globalProfile.audio_device_id)}`
     ]
   ];
   const [prog, heading, sub] = titles[state.setupStep] || titles[0];
@@ -316,14 +319,14 @@ export function renderSetupWizard() {
 
   html += `</div><div class="setup-footer">`;
   if (state.setupStep > 0) {
-    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupPrev"><span class="pad-glyph" data-pad-btn="cancel"></span>Retour</button>`;
+    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupPrev"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t('settings.back'))}</button>`;
   } else if (state.globalProfile.setup_completed) {
-    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupClose"><span class="pad-glyph" data-pad-btn="cancel"></span>Fermer</button>`;
+    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupClose"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t('common.close'))}</button>`;
   }
   if (state.setupStep === 1) {
-    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>Actualiser les écrans</button>`;
+    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>${escapeHtml(t('setup.refresh_displays'))}</button>`;
   }
-  html += `${padHintsHtml([['confirm', 'Valider']])}</div>`;
+  html += `${padHintsHtml([['confirm', t('setup.validate')]])}</div>`;
 
   body.innerHTML = html;
   refreshGlyphs();
@@ -355,7 +358,7 @@ export function renderSetupWizard() {
   if (refBtn) {
     refBtn.onclick = async () => {
       await refreshHardware();
-      showToast('Écrans et sorties audio actualisés.');
+      showToast(t('setup.refresh_toast'));
     };
   }
 }

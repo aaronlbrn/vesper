@@ -1,6 +1,7 @@
 /* Bluetooth dans le Centre de contrôle : casques, enceintes et manettes sans ouvrir Windows */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
+import { t } from './i18n.js';
 import { loadSound } from './sound.js';
 import { hasTauri, state } from './state.js';
 
@@ -17,10 +18,10 @@ const BT_ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0 2 5.3"/><path d="M20 4v7h-7"/></svg>'
 };
 
-const KIND_LABELS = {
-  audio: 'Audio',
-  gamepad: 'Manette',
-  other: 'Appareil'
+const KIND_LABEL_KEYS = {
+  audio: 'bt.kind.audio',
+  gamepad: 'quick.pad',
+  other: 'bt.kind.other'
 };
 
 function ensureBtState() {
@@ -74,7 +75,7 @@ export async function scanBluetooth(render) {
   if (render) render();
   if (!hasTauri) {
     bt.scanning = false;
-    bt.nearby = [{ address: '11:22:33:44:55:77', name: 'Casque en mode appairage', kind: 'audio', connected: false, paired: false }];
+    bt.nearby = [{ address: '11:22:33:44:55:77', name: t('bt.demo_pairing_headset'), kind: 'audio', connected: false, paired: false }];
     if (render) render();
     return;
   }
@@ -83,7 +84,7 @@ export async function scanBluetooth(render) {
     bt.available = Boolean(snap && snap.available);
     bt.nearby = Array.isArray(snap && snap.devices) ? snap.devices : [];
     if (!bt.nearby.length) {
-      showToast('Aucun nouvel appareil détecté. Mettez le casque ou la manette en mode appairage.');
+      showToast(t('bt.no_new_device'));
     }
   } catch (err) {
     showToast(String(err), true);
@@ -101,7 +102,7 @@ async function toggleDeviceConnection(dev, render) {
   try {
     if (!hasTauri) {
       dev.connected = !dev.connected;
-      showToast(dev.connected ? `${dev.name} connecté.` : `${dev.name} déconnecté.`);
+      showToast(dev.connected ? t('bt.connected_toast', { name: dev.name }) : t('bt.disconnected_toast', { name: dev.name }));
       return;
     }
     const msg = dev.connected
@@ -130,7 +131,7 @@ async function pairNearbyDevice(dev, render) {
     if (!hasTauri) {
       bt.nearby = bt.nearby.filter((d) => d.address !== dev.address);
       bt.devices.unshift({ ...dev, paired: true, connected: true });
-      showToast(`${dev.name} appairé et connecté.`);
+      showToast(t('bt.paired_toast', { name: dev.name }));
       return;
     }
     const msg = await invokeBackend('bluetooth_pair', { address: dev.address });
@@ -150,24 +151,28 @@ async function pairNearbyDevice(dev, render) {
 
 export function bluetoothSummary() {
   const bt = ensureBtState();
-  if (!bt.loaded) return 'Casques et manettes';
-  if (!bt.available) return 'Indisponible';
+  if (!bt.loaded) return t('bt.summary_default');
+  if (!bt.available) return t('sound.unavailable');
   const connected = bt.devices.filter((d) => d.connected);
   if (connected.length === 1) return connected[0].name;
-  if (connected.length > 1) return `${connected.length} connectés`;
-  return bt.devices.length ? `${bt.devices.length} appairé${bt.devices.length > 1 ? 's' : ''}` : 'Aucun appareil';
+  if (connected.length > 1) return t('bt.connected_count', { count: connected.length });
+  return bt.devices.length
+    ? bt.devices.length > 1
+      ? t('bt.paired_many', { count: bt.devices.length })
+      : t('bt.paired_one', { count: bt.devices.length })
+    : t('bt.no_device');
 }
 
 export function getBluetoothItems(render) {
   const bt = ensureBtState();
   if (bt.loading && !bt.loaded) {
-    return [{ label: 'Chargement Bluetooth…', sub: 'Lecture des appareils Windows', keepOpen: true, run: () => {} }];
+    return [{ label: t('bt.loading'), sub: t('bt.loading_sub'), keepOpen: true, run: () => {} }];
   }
   if (!bt.available) {
     return [
       {
-        label: 'Bluetooth inactif ou absent',
-        sub: 'Activez l’adaptateur Bluetooth de ce PC',
+        label: t('bt.unavailable'),
+        sub: t('bt.unavailable_sub'),
         icon: BT_ICONS.other,
         keepOpen: true,
         run: () => loadBluetooth(render)
@@ -178,28 +183,28 @@ export function getBluetoothItems(render) {
   const items = [];
   for (const dev of bt.devices) {
     const busy = bt.busyAddress === dev.address;
-    const kindLabel = KIND_LABELS[dev.kind] || 'Appareil';
+    const kindLabel = t(KIND_LABEL_KEYS[dev.kind] || 'bt.kind.other');
     items.push({
       label: dev.name,
       sub: busy
         ? dev.connected
-          ? 'Déconnexion…'
-          : 'Connexion…'
+          ? t('bt.disconnecting')
+          : t('bt.connecting')
         : dev.connected
-          ? `Connecté · ${kindLabel}`
-          : `Appairé · ${kindLabel}`,
+          ? t('bt.status_connected', { kind: kindLabel })
+          : t('bt.status_paired', { kind: kindLabel }),
       icon: BT_ICONS[dev.kind] || BT_ICONS.other,
-      confirmLabel: dev.connected ? 'Déconnecter' : 'Connecter',
+      confirmLabel: dev.connected ? t('bt.disconnect') : t('bt.connect'),
       keepOpen: true,
       run: () => toggleDeviceConnection(dev, render)
     });
   }
 
   items.push({
-    label: bt.scanning ? 'Recherche en cours…' : 'Appairer un nouvel appareil',
-    sub: bt.scanning ? 'Mettez votre casque ou manette en mode appairage' : 'Rechercher un casque ou une manette à proximité',
+    label: bt.scanning ? t('bt.scanning') : t('bt.pair_new'),
+    sub: bt.scanning ? t('bt.scanning_sub') : t('bt.pair_new_sub'),
     icon: BT_ICONS.scan,
-    confirmLabel: 'Rechercher',
+    confirmLabel: t('header.search'),
     keepOpen: true,
     run: () => scanBluetooth(render)
   });
@@ -208,17 +213,17 @@ export function getBluetoothItems(render) {
     const busy = bt.busyAddress === dev.address;
     items.push({
       label: dev.name,
-      sub: busy ? 'Appairage en cours…' : `Nouveau · ${KIND_LABELS[dev.kind] || 'Appareil'}`,
+      sub: busy ? t('bt.pairing') : t('bt.status_new', { kind: t(KIND_LABEL_KEYS[dev.kind] || 'bt.kind.other') }),
       icon: BT_ICONS[dev.kind] || BT_ICONS.other,
-      confirmLabel: 'Appairer',
+      confirmLabel: t('bt.pair'),
       keepOpen: true,
       run: () => pairNearbyDevice(dev, render)
     });
   }
 
   items.push({
-    label: 'Actualiser la liste',
-    sub: `${bt.devices.length} appareil${bt.devices.length > 1 ? 's' : ''} enregistré${bt.devices.length > 1 ? 's' : ''}`,
+    label: t('bt.refresh'),
+    sub: bt.devices.length > 1 ? t('bt.saved_many', { count: bt.devices.length }) : t('bt.saved_one', { count: bt.devices.length }),
     icon: BT_ICONS.refresh,
     keepOpen: true,
     run: () => loadBluetooth(render)

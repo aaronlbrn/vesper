@@ -1,8 +1,9 @@
 /* Écran Musique : Spotify, lecteur et paroles */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { escapeHtml, formatTrackTime, plural } from './format.js';
+import { escapeHtml, formatTrackTime } from './format.js';
 import { renderHeader } from './header.js';
+import { getIntlLocale, t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { openSettings, refreshSettings, renderSettings, settingsHeadHtml } from './settings.js';
 import { VOLUME_STEP } from './sound.js';
@@ -52,14 +53,14 @@ function currentLyricsKey(now) {
 
 function lyricsBodyHtml() {
   const { music } = state;
-  if (!music.now) return '<div class="lyrics-msg">Rien en lecture</div>';
-  if (music.lyricsLoading) return '<div class="lyrics-msg">Recherche des paroles…</div>';
+  if (!music.now) return `<div class="lyrics-msg">${escapeHtml(t('music.nothing_playing'))}</div>`;
+  if (music.lyricsLoading) return `<div class="lyrics-msg">${escapeHtml(t('music.lyrics_searching'))}</div>`;
   const data = music.lyricsData;
   if (!data || !data.found) {
-    return '<div class="lyrics-msg">Paroles introuvables<small>Aucune parole synchronisée pour ce titre.</small></div>';
+    return `<div class="lyrics-msg">${escapeHtml(t('music.lyrics_not_found'))}<small>${escapeHtml(t('music.lyrics_not_found_sub'))}</small></div>`;
   }
   if (data.instrumental) {
-    return '<div class="lyrics-msg">Morceau instrumental</div>';
+    return `<div class="lyrics-msg">${escapeHtml(t('music.instrumental'))}</div>`;
   }
   if (Array.isArray(data.lines) && data.lines.length) {
     const pos = currentMusicPositionMs();
@@ -82,7 +83,7 @@ function lyricsBodyHtml() {
   if (data.plain) {
     return `<div class="lyrics-plain">${escapeHtml(data.plain)}</div>`;
   }
-  return '<div class="lyrics-msg">Paroles introuvables</div>';
+  return `<div class="lyrics-msg">${escapeHtml(t('music.lyrics_not_found'))}</div>`;
 }
 
 function renderLyricsPanel() {
@@ -280,7 +281,7 @@ export function nowPlayingHtml() {
     <div class="now-playing ${now.playing ? '' : 'is-paused'}">
       <span class="now-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : MUSIC_ICONS.note}</span>
       <div class="now-text">
-        <strong>${escapeHtml(now.title || 'Sans titre')}</strong>
+        <strong>${escapeHtml(now.title || t('music.untitled'))}</strong>
         <span>${escapeHtml([now.artist, now.album].filter(Boolean).join(' · '))}</span>
         <div class="apple-progress compact">
           <div class="apple-bar"><i data-music-fill style="width:${share}%"></i></div>
@@ -298,20 +299,20 @@ export function applePlayerHtml() {
       <div class="apple-player empty">
         <div class="apple-art">${MUSIC_ICONS.note}</div>
         <div class="apple-info">
-          <span class="apple-source">Lecteur audio</span>
-          <h3 class="apple-title">Rien en lecture</h3>
-          <p class="apple-artist">Lancez votre lecteur audio (Spotify, Apple Music, TIDAL, Deezer, VLC…) ou choisissez une playlist.</p>
+          <span class="apple-source">${escapeHtml(t('music.player_fallback'))}</span>
+          <h3 class="apple-title">${escapeHtml(t('music.nothing_playing'))}</h3>
+          <p class="apple-artist">${escapeHtml(t('music.empty_desc'))}</p>
           ${
             hasSpotify || state.music.installed
               ? `<div class="apple-empty-actions">
-                  <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">Ouvrir Spotify</button>
+                  <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">${escapeHtml(t('music.open_spotify'))}</button>
                 </div>`
               : ''
           }
         </div>
       </div>`;
   }
-  const sourceName = now.app_name || 'Musique';
+  const sourceName = now.app_name || t('quick.music');
   const pos = currentMusicPositionMs();
   const dur = now.duration_ms || 0;
   const share = dur > 0 ? Math.min(100, (pos * 100) / dur) : 0;
@@ -319,7 +320,7 @@ export function applePlayerHtml() {
     volume == null
       ? ''
       : `
-      <div class="apple-volume ${focus === 'volume' ? 'focused-row' : ''}" data-player-action="volume" role="slider" aria-label="Volume ${escapeHtml(sourceName)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${volume}">
+      <div class="apple-volume ${focus === 'volume' ? 'focused-row' : ''}" data-player-action="volume" role="slider" aria-label="${escapeHtml(t('music.volume_aria', { source: sourceName }))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${volume}">
         <span class="apple-vol-icon">${MUSIC_ICONS.volLow}</span>
         <div class="apple-bar"><i style="width:${volume}%"></i></div>
         <span class="apple-vol-icon">${MUSIC_ICONS.volHigh}</span>
@@ -332,7 +333,7 @@ export function applePlayerHtml() {
         <div class="apple-art">${now.art ? `<img src="${escapeHtml(now.art)}" alt="" />` : MUSIC_ICONS.note}</div>
         <div class="apple-info">
           <span class="apple-source">${escapeHtml(sourceName)}</span>
-          <h3 class="apple-title">${escapeHtml(now.title || 'Sans titre')}</h3>
+          <h3 class="apple-title">${escapeHtml(now.title || t('music.untitled'))}</h3>
           <p class="apple-artist">${escapeHtml(now.artist || '')}</p>
           ${now.album ? `<p class="apple-album">${escapeHtml(now.album)}</p>` : ''}
           <div class="apple-progress">
@@ -340,10 +341,10 @@ export function applePlayerHtml() {
             <div class="apple-times"><span data-music-pos>${formatTrackTime(pos)}</span><span data-music-dur>${dur > 0 ? formatTrackTime(dur) : '--:--'}</span></div>
           </div>
           <div class="apple-controls">
-            <button type="button" class="apple-btn ${focus === 'previous' ? 'focused-row' : ''}" data-player-action="previous" aria-label="Piste précédente">${MUSIC_ICONS.prev}</button>
-            <button type="button" class="apple-btn primary ${focus === 'toggle' ? 'focused-row' : ''}" data-player-action="toggle" aria-label="${now.playing ? 'Pause' : 'Lecture'}">${now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play}</button>
-            <button type="button" class="apple-btn ${focus === 'next' ? 'focused-row' : ''}" data-player-action="next" aria-label="Piste suivante">${MUSIC_ICONS.next}</button>
-            <button type="button" class="apple-btn pill ${showLyrics ? 'active-toggle' : ''} ${focus === 'lyrics' ? 'focused-row' : ''}" data-player-action="lyrics" aria-label="Paroles" aria-pressed="${showLyrics}">${MUSIC_ICONS.lyrics}<span>Paroles</span></button>
+            <button type="button" class="apple-btn ${focus === 'previous' ? 'focused-row' : ''}" data-player-action="previous" aria-label="${escapeHtml(t('music.prev_track'))}">${MUSIC_ICONS.prev}</button>
+            <button type="button" class="apple-btn primary ${focus === 'toggle' ? 'focused-row' : ''}" data-player-action="toggle" aria-label="${escapeHtml(now.playing ? t('music.pause') : t('music.play'))}">${now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play}</button>
+            <button type="button" class="apple-btn ${focus === 'next' ? 'focused-row' : ''}" data-player-action="next" aria-label="${escapeHtml(t('music.next_track'))}">${MUSIC_ICONS.next}</button>
+            <button type="button" class="apple-btn pill ${showLyrics ? 'active-toggle' : ''} ${focus === 'lyrics' ? 'focused-row' : ''}" data-player-action="lyrics" aria-label="${escapeHtml(t('music.lyrics'))}" aria-pressed="${showLyrics}">${MUSIC_ICONS.lyrics}<span>${escapeHtml(t('music.lyrics'))}</span></button>
           </div>
           ${volHtml}
         </div>
@@ -354,7 +355,7 @@ export function applePlayerHtml() {
 
 export function runApplePlayerAction(action) {
   if (action === 'open') {
-    showToast('Ouverture de Spotify…');
+    showToast(t('music.opening_spotify'));
     musicCommand('music_open');
   } else if (action === 'lyrics') {
     toggleLyricsView();
@@ -420,14 +421,14 @@ export function handleApplePlayerNav(action) {
 export function getMusicItems() {
   const { now, volume, spotify_installed: hasSpotify } = state.music;
   const openFullPlayer = {
-    label: 'Lecteur et paroles',
-    sub: now ? `${now.app_name || 'Musique'} · Paroles synchronisées` : 'Lecteur & playlists',
+    label: t('music.player_and_lyrics'),
+    sub: now ? t('music.synced_lyrics_sub', { source: now.app_name || t('quick.music') }) : t('music.player_and_playlists'),
     icon: MUSIC_ICONS.lyrics,
     run: () => openSettings('music', null, 0)
   };
   const playlists = {
-    label: 'Playlists Spotify',
-    sub: 'Bibliothèque Spotify',
+    label: t('music.spotify_playlists'),
+    sub: t('music.spotify_library'),
     icon: MUSIC_ICONS.playlists,
     run: () => openSettings('music', null, 1)
   };
@@ -436,12 +437,12 @@ export function getMusicItems() {
       ...(hasSpotify || state.music.installed
         ? [
             {
-              label: 'Ouvrir Spotify',
-              sub: 'En arrière-plan',
+              label: t('music.open_spotify'),
+              sub: t('music.in_background'),
               icon: MUSIC_ICONS.play,
               keepOpen: true,
               run: () => {
-                showToast('Ouverture de Spotify…');
+                showToast(t('music.opening_spotify'));
                 musicCommand('music_open');
               }
             }
@@ -450,20 +451,20 @@ export function getMusicItems() {
       playlists
     ];
   }
-  const sourceName = now.app_name || 'Musique';
+  const sourceName = now.app_name || t('quick.music');
   const control = (action) => () => musicCommand('music_control', { action });
   return [
     {
-      label: 'Précédent',
-      sub: 'Morceau d’avant',
+      label: t('music.previous'),
+      sub: t('music.previous_sub'),
       icon: MUSIC_ICONS.prev,
       transport: true,
       keepOpen: true,
       run: control('previous')
     },
     {
-      label: now.playing ? 'Pause' : 'Lecture',
-      sub: now.playing ? `En cours · ${sourceName}` : `En pause · ${sourceName}`,
+      label: now.playing ? t('music.pause') : t('music.play'),
+      sub: now.playing ? t('music.playing_sub', { source: sourceName }) : t('music.paused_sub', { source: sourceName }),
       icon: now.playing ? MUSIC_ICONS.pause : MUSIC_ICONS.play,
       transport: true,
       primary: true,
@@ -471,8 +472,8 @@ export function getMusicItems() {
       run: control('toggle')
     },
     {
-      label: 'Suivant',
-      sub: 'Morceau d’après',
+      label: t('music.next'),
+      sub: t('music.next_sub'),
       icon: MUSIC_ICONS.next,
       transport: true,
       keepOpen: true,
@@ -482,7 +483,7 @@ export function getMusicItems() {
       ? []
       : [
           {
-            label: `Volume (${sourceName})`,
+            label: t('music.volume_source', { source: sourceName }),
             sub: `${volume} %`,
             icon: MUSIC_ICONS.volHigh,
             level: volume,
@@ -533,10 +534,10 @@ async function connectSpotify() {
   }
   music.connecting = true;
   refreshMusicSettings();
-  showToast('Terminez la connexion dans le navigateur.');
+  showToast(t('music.connect_browser'));
   try {
     music.account = await invokeBackend('spotify_connect');
-    showToast('Spotify est connecté.');
+    showToast(t('music.spotify_connected'));
   } catch (err) {
     showToast(String(err), true);
   } finally {
@@ -547,7 +548,7 @@ async function connectSpotify() {
 }
 
 async function playPlaylist(playlist) {
-  showToast(`Lecture de ${playlist.name}…`);
+  showToast(t('music.playing_playlist', { name: playlist.name }));
   await musicCommand('spotify_play', { uri: playlist.uri });
   if (Array.isArray(state.music.playlists)) {
     state.music.playlists = [
@@ -562,19 +563,17 @@ export function getMusicSettings() {
   const { account, playlists, loading, connecting } = state.music;
   const connected = Boolean(account && account.connected);
   const note = !connected
-    ? 'Connectez Spotify dans Compte pour vos playlists. Sans compte, Vesper pilote déjà Spotify, Apple Music, TIDAL, Deezer, VLC… (hors navigateurs) avec paroles synchronisées.'
-    : account.error || (loading && !playlists ? 'Recherche de vos playlists…' : playlists && !playlists.length ? 'Aucune playlist.' : '');
+    ? t('music.connect_note')
+    : account.error || (loading && !playlists ? t('music.playlists_searching') : playlists && !playlists.length ? t('music.playlists_empty') : '');
   const accountRows = [
     {
-      label: 'Client ID Spotify',
-      hint: 'À créer sur developer.spotify.com avec votre compte Premium',
-      text: account && account.client_id ? 'Enregistré' : 'Aucun',
+      label: t('music.client_id'),
+      hint: t('music.client_id_hint'),
+      text: account && account.client_id ? t('music.saved') : t('music.none'),
       input: {
         current: (account && account.client_id) || '',
         maxLength: 32,
-        note: `32 caractères. Dans l’application créée sur developer.spotify.com, déclarez l’adresse de retour ${
-          (account && account.redirect_uri) || ''
-        }`,
+        note: t('music.client_id_note', { uri: (account && account.redirect_uri) || '' }),
         save: async (value) => {
           state.music.account = await invokeBackend('spotify_set_client_id', { id: value });
           state.music.playlists = null;
@@ -584,15 +583,15 @@ export function getMusicSettings() {
   ];
   if (account && account.client_id && !connected) {
     accountRows.push({
-      label: connecting ? 'Annuler la connexion' : 'Se connecter',
-      hint: connecting ? 'En attente du navigateur…' : 'Ouvre la page de Spotify dans votre navigateur',
+      label: connecting ? t('music.cancel_connect') : t('music.connect'),
+      hint: connecting ? t('music.waiting_browser') : t('music.connect_hint'),
       run: connectSpotify
     });
   }
   if (connected) {
     accountRows.push({
-      label: 'Se déconnecter',
-      hint: account.name ? `Connecté avec ${account.name}` : 'Connecté',
+      label: t('music.disconnect'),
+      hint: account.name ? t('music.connected_as', { name: account.name }) : t('music.connected'),
       danger: true,
       run: async () => {
         state.music.account = await invokeBackend('spotify_disconnect');
@@ -602,17 +601,24 @@ export function getMusicSettings() {
     });
   }
   return [
-    { label: 'Lecteur', player: true, rows: [] },
+    { label: t('music.cat.player'), player: true, rows: [] },
     {
-      label: 'Playlists',
+      label: t('music.cat.playlists'),
       note,
       rows: ((connected && playlists) || []).map((p) => ({
         label: p.name,
-        hint: [p.owner, p.tracks ? plural(p.tracks, 'titre') : ''].filter(Boolean).join(' · '),
+        hint: [
+          p.owner,
+          p.tracks
+            ? (p.tracks > 1 ? t('music.tracks_many', { count: p.tracks.toLocaleString(getIntlLocale()) }) : t('music.tracks_one', { count: p.tracks.toLocaleString(getIntlLocale()) }))
+            : ''
+        ]
+          .filter(Boolean)
+          .join(' · '),
         cover: p.image || '',
         run: () => playPlaylist(p)
       }))
     },
-    { label: 'Compte', rows: accountRows }
+    { label: t('music.cat.account'), rows: accountRows }
   ];
 }

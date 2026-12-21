@@ -3,7 +3,18 @@ import { invokeBackend } from './backend.js';
 import { padHintsHtml, padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor } from './format.js';
+import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
+
+const MEDIA_TAGLINE_KEYS = {
+  youtube_tv: 'media.tagline.youtube_tv',
+  stremio: 'media.tagline.stremio',
+  plex: 'media.tagline.plex',
+  jellyfin: 'media.tagline.jellyfin',
+  twitch: 'media.tagline.twitch',
+  netflix: 'media.tagline.netflix',
+  crunchyroll: 'media.tagline.crunchyroll'
+};
 
 const DEFAULT_MEDIA_APPS = [
   { id: 'youtube_tv', name: 'YouTube TV', tagline: 'Interface TV 10-foot navigable à la manette', accent: '#ff3b30', url: 'https://www.youtube.com/tv', default_url: 'https://www.youtube.com/tv', configurable_url: false, installed: false, launch_kind: 'web' },
@@ -69,48 +80,49 @@ export function renderMediaStage() {
   state.mediaApps.index = Math.max(0, Math.min(state.mediaApps.index || 0, apps.length - 1));
   const current = apps[state.mediaApps.index];
   const inCards = state.zone === 'cards';
+  const currentTagline = MEDIA_TAGLINE_KEYS[current.id] ? t(MEDIA_TAGLINE_KEYS[current.id]) : current.tagline || '';
 
   stage.innerHTML = `
     <div class="media-hero" style="--media-accent:${escapeHtml(safeColor(current.accent))}">
       <div class="media-hero-icon">${MEDIA_LOGOS[current.id] || ''}</div>
       <div class="media-hero-copy">
-        <span class="media-hero-eyebrow">${current.installed ? 'APPLICATION INSTALLÉE' : 'MODE TV PLEIN ÉCRAN'}</span>
+        <span class="media-hero-eyebrow">${escapeHtml(current.installed ? t('media.eyebrow_installed') : t('media.eyebrow_web'))}</span>
         <h1 class="media-hero-title">${escapeHtml(current.name)}</h1>
-        <p class="media-hero-tagline">${escapeHtml(current.tagline)}</p>
+        <p class="media-hero-tagline">${escapeHtml(currentTagline)}</p>
         <div class="media-hero-actions">
           <button type="button" class="btn-play" id="btnLaunchMediaApp">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-            <span>Ouvrir ${escapeHtml(current.name)}</span>
+            <span>${escapeHtml(t('media.open_app', { name: current.name }))}</span>
           </button>
           ${
             current.configurable_url
               ? `<button type="button" class="btn-secondary" id="btnConfigMediaUrl">
                    <span class="pad-glyph" data-pad-btn="north"></span>
-                   <span>Adresse du serveur</span>
+                   <span>${escapeHtml(t('media.server_url'))}</span>
                  </button>`
               : ''
           }
         </div>
       </div>
     </div>
-    <div class="media-grid" role="listbox" aria-label="Applications multimédia">
+    <div class="media-grid" role="listbox" aria-label="${escapeHtml(t('media.grid_aria'))}">
       ${apps
         .map((app, idx) => {
           const selected = inCards && idx === state.mediaApps.index;
           return `<button type="button" class="media-card ${selected ? 'selected' : ''}" data-media-idx="${idx}" role="option" aria-selected="${selected}" style="--media-accent:${escapeHtml(safeColor(app.accent))}">
-            <span class="media-card-badge">${app.installed ? 'App' : 'TV'}</span>
+            <span class="media-card-badge">${escapeHtml(app.installed ? t('media.badge_app') : t('media.badge_tv'))}</span>
             <span class="media-card-logo">${MEDIA_LOGOS[app.id] || ''}</span>
             <strong class="media-card-name">${escapeHtml(app.name)}</strong>
-            <small class="media-card-sub">${escapeHtml(app.installed ? 'Installée sur ce PC' : 'Plein écran sans bordure')}</small>
+            <small class="media-card-sub">${escapeHtml(app.installed ? t('media.sub_installed') : t('media.sub_web'))}</small>
           </button>`;
         })
         .join('')}
     </div>
     <div class="media-hints">${padHintsHtml([
-      ['confirm', 'Ouvrir'],
-      ...(current.configurable_url ? [['north', 'Adresse serveur']] : []),
-      ['guide', 'Centre de contrôle'],
-      ['cancel', 'Jeux']
+      ['confirm', t('quick.card.open')],
+      ...(current.configurable_url ? [['north', t('media.server_url_short')]] : []),
+      ['guide', t('quick.title')],
+      ['cancel', t('nav.games')]
     ])}</div>
   `;
 
@@ -156,15 +168,15 @@ export async function launchSelectedMediaApp() {
   const app = apps[state.mediaApps.index || 0];
   if (!app) return;
   if (!hasTauri) {
-    showToast(`Aperçu navigateur : ouverture de ${app.name} en plein écran.`);
+    showToast(t('media.preview_open', { name: app.name }));
     return;
   }
   try {
     const name = await invokeBackend('launch_media_app', { appId: app.id });
     showToast(
       state.usingPad
-        ? `${name} ouvert — ${padLabels().guide} pour le Centre de contrôle.`
-        : `${name} ouvert.`
+        ? t('media.opened_pad', { name, guide: padLabels().guide })
+        : t('media.opened', { name })
     );
   } catch (err) {
     showToast(String(err), true);
@@ -176,18 +188,18 @@ export async function configureSelectedMediaUrl() {
   const app = apps[state.mediaApps.index || 0];
   if (!app || !app.configurable_url) return;
   const current = app.url || app.default_url;
-  const input = window.prompt(`Adresse du serveur ${app.name} (laisser vide pour ${app.default_url}) :`, current);
+  const input = window.prompt(t('media.prompt_url', { name: app.name, defaultUrl: app.default_url }), current);
   if (input === null) return;
   if (!hasTauri) {
     app.url = input.trim() || app.default_url;
-    showToast(`Adresse ${app.name} mise à jour.`);
+    showToast(t('media.url_updated', { name: app.name }));
     renderMediaStage();
     return;
   }
   try {
     const list = await invokeBackend('save_media_app_url', { appId: app.id, url: input.trim() });
     if (Array.isArray(list)) state.mediaApps.list = list;
-    showToast(`Adresse ${app.name} enregistrée.`);
+    showToast(t('media.url_saved', { name: app.name }));
     renderMediaStage();
   } catch (err) {
     showToast(String(err), true);

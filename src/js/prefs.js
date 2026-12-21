@@ -1,6 +1,7 @@
 /* Goûts de ce PC, gardés par la page : ambiance, démarrage, écran de veille, sons, fond, densité, Ambilight */
 const KEY = 'vesper.prefs';
 const DEFAULTS = {
+  locale: 'auto',
   ambience: true,
   boot: true,
   saver: 'images',

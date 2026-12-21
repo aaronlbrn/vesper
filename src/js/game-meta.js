@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { GAME_HUB_META_KEY, GAME_STATUSES } from './constants.js';
 import { showToast } from './feedback.js';
+import { t } from './i18n.js';
 import { OWNER, hasTauri, state } from './state.js';
 
 // Avant, ils étaient dans le cache de la page, qui peut être vidé
@@ -103,7 +104,7 @@ export async function saveGameMeta(gameId, changes) {
     if (hasTauri) await invokeBackend('save_game_meta', { playerId: state.profile.id, gameId, meta: entry });
     else localStorage.setItem(localKey(state.profile.id), JSON.stringify(state.gameMeta));
   } catch (err) {
-    showToast(`Rien n’a été enregistré : ${err}`, true);
+    showToast(t('meta.save_error', { error: err }), true);
   }
 }
 

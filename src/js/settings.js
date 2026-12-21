@@ -5,6 +5,7 @@ import { openKeyboardFor } from './controller-help.js';
 import { refreshHardware } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor, safeCssUrl } from './format.js';
+import { t } from './i18n.js';
 import { renderGameHub } from './game-hub.js';
 import { getVisibleItems } from './games.js';
 import { renderHeader } from './header.js';
@@ -123,11 +124,14 @@ export function leaveSettings() {
 
 export function settingsHeadHtml() {
   const { mode, progress } = state.settings;
-  if (mode === 'global') return '<h2>Réglages</h2>';
-  if (mode === 'updates') return '<h2>Mises à jour</h2>';
-  if (mode === 'clips') return '<h2>Clips</h2>';
+  if (mode === 'global') return `<h2>${escapeHtml(t('settings.title'))}</h2>`;
+  if (mode === 'updates') return `<h2>${escapeHtml(t('settings.updates'))}</h2>`;
+  if (mode === 'clips') return `<h2>${escapeHtml(t('quick.clips'))}</h2>`;
   if (mode === 'profile') return profileHeadHtml();
-  if (mode === 'music') return isMusicPlayerCategory() ? '<h2>Musique</h2>' : `<h2>Musique</h2>${nowPlayingHtml()}`;
+  if (mode === 'music')
+    return isMusicPlayerCategory()
+      ? `<h2>${escapeHtml(t('quick.music'))}</h2>`
+      : `<h2>${escapeHtml(t('quick.music'))}</h2>${nowPlayingHtml()}`;
   const game = mode === 'game' ? settingsGame() : state.games.find((g) => g.id === progress.library_id);
   const title = gameTitleHtml(game ? game.title : progress.title, game && game.logo_data_url);
   return mode === 'game' ? title : `${title}<p>${escapeHtml(progress.source)}</p><p>${progressHtml(progress)}</p>`;
@@ -143,7 +147,7 @@ function settingsRowHtml(row, idx) {
     end = progressHtml({ unlocked: row.share * 100, total: 100, text: `${Math.floor(row.share * 100)} %` });
   } else {
     const option = row.options && row.options.find((o) => o.value === row.value);
-    const text = row.options ? (option ? option.label : 'Non défini') : row.text;
+    const text = row.options ? (option ? option.label : t('settings.unset')) : row.text;
     if (text) end = `<span class="set-value">${escapeHtml(text)}</span>`;
   }
   const shape = row.wide != null ? 'wide' : row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
@@ -335,19 +339,19 @@ function pickerBodyHtml(row, picker) {
   if (picker.kind === 'input') {
     const { secret, hasSaved, current, maxLength, note } = row.input;
     const placeholder =
-      secret && hasSaved ? 'Enregistrée — saisissez une nouvelle clé pour remplacer, ou vide pour effacer' : '';
+      secret && hasSaved ? t('settings.secret_placeholder') : '';
     return `
       <input id="settingsInput" class="set-input" type="${secret ? 'password' : 'text'}" aria-label="${escapeHtml(row.label)}"
         autocomplete="off" spellcheck="false" ${maxLength ? `maxlength="${maxLength}"` : ''} ${
           placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''
         } value="${escapeHtml(current)}" />
       <p class="set-note">${escapeHtml(note)}</p>
-      <button type="button" class="btn-play" data-pick="0">Enregistrer</button>
+      <button type="button" class="btn-play" data-pick="0">${escapeHtml(t('common.save'))}</button>
     `;
   }
   if (picker.kind === 'artwork') {
-    if (!picker.images) return '<p class="set-note">Recherche des images…</p>';
-    if (!picker.images.length) return '<p class="set-note">Aucune image trouvée sur SteamGridDB pour ce jeu.</p>';
+    if (!picker.images) return `<p class="set-note">${escapeHtml(t('settings.artwork_searching'))}</p>`;
+    if (!picker.images.length) return `<p class="set-note">${escapeHtml(t('settings.artwork_none'))}</p>`;
     const checkBadge =
       '<i class="pick-current-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5 10 17l8.5-9.5"/></svg></i>';
     return `<div class="pick-images" data-kind="${picker.artwork}">${picker.images
@@ -357,7 +361,7 @@ function pickerBodyHtml(row, picker) {
             ? img.value === state.profile.avatar
             : Boolean(picker.currentUrl && img.url === picker.currentUrl);
         return `<button type="button" class="pick-image ${isCurrent ? 'is-current' : ''}" data-pick="${idx}" aria-pressed="${isCurrent}" aria-label="${escapeHtml(
-          img.label || `Image ${idx + 1}`
+          img.label || t('settings.image_n', { n: idx + 1 })
         )}">${
           img.thumb
             ? `<img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />`
@@ -453,14 +457,14 @@ export async function confirmSettingsPicker(index) {
     row.choose(image);
     return;
   }
-  showToast('Téléchargement de l’image…');
+  showToast(t('settings.artwork_downloading'));
   try {
     await invokeBackend('apply_sgdb_artwork', { gameId, kind: picker.artwork, url: image.url });
     const spec = ARTWORK_KINDS[picker.artwork];
     if (state.settings.artworks && spec && spec.currentKey) {
       state.settings.artworks[spec.currentKey] = image.url;
     }
-    showToast('Image enregistrée. Elle ne changera plus toute seule.');
+    showToast(t('settings.artwork_saved'));
   } catch (err) {
     showToast(String(err), true);
   }

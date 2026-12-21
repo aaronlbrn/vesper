@@ -4,6 +4,7 @@ import { openConfirmModal } from './confirm.js';
 import { padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes, formatClipLength, formatMoment } from './format.js';
+import { t } from './i18n.js';
 import { openSettings, refreshSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
 
@@ -11,26 +12,30 @@ import { state } from './state.js';
 
 export function clipLength() {
   const seconds = state.globalProfile.clips_seconds || 60;
-  return seconds < 60 ? `${seconds} dernières secondes` : seconds === 60 ? '60 dernières secondes' : `${seconds / 60} dernières minutes`;
+  return seconds < 60
+    ? t('clips.last_seconds', { count: seconds })
+    : seconds === 60
+      ? t('clips.last_60_seconds')
+      : t('clips.last_minutes', { count: seconds / 60 });
 }
 
 export function getClipItems() {
   const { clips_enabled: enabled } = state.globalProfile;
   return [
     enabled
-      ? { label: 'Enregistrer le clip', sub: `Les ${clipLength()}`, keepOpen: true, run: saveClip }
+      ? { label: t('clips.save'), sub: t('clips.save_sub', { length: clipLength() }), keepOpen: true, run: saveClip }
       : {
-          label: 'Activer les clips',
-          sub: 'Pour garder les meilleurs moments',
+          label: t('clips.enable'),
+          sub: t('clips.enable_sub'),
           run: () => openSettings('global', 'clips')
         },
-    { label: 'Prendre une capture', sub: 'Revient au jeu, puis prend l’image', toGame: true, run: takeScreenshot },
-    { label: 'Voir mes clips', sub: 'Vidéos et captures', run: openClips }
+    { label: t('clips.take_screenshot'), sub: t('clips.take_screenshot_sub'), toGame: true, run: takeScreenshot },
+    { label: t('clips.view_all'), sub: t('quick.clips_sub'), run: openClips }
   ];
 }
 
 async function saveClip() {
-  showToast('Enregistrement du clip…');
+  showToast(t('clips.saving'));
   try {
     clipSaved(await invokeBackend('clip_save'));
   } catch (err) {
@@ -51,11 +56,11 @@ export function clipSaved(clip) {
   if (state.clips) state.clips = [clip, ...state.clips.filter((c) => c.id !== clip.id)];
   if (state.settings.mode === 'clips') renderSettings();
   showToast(
-    clip.kind === 'video' ? `Clip enregistré : ${formatClipLength(clip.duration_ms / 1000)}.` : 'Capture enregistrée.',
+    clip.kind === 'video' ? t('clips.saved_video_toast', { duration: formatClipLength(clip.duration_ms / 1000) }) : t('clips.saved_image_toast'),
     false,
     {
       kind: 'clip',
-      title: clip.kind === 'video' ? 'Clip enregistré' : 'Capture enregistrée',
+      title: clip.kind === 'video' ? t('clips.saved_video_title') : t('clips.saved_image_title'),
       body: clip.kind === 'video' ? `${clip.game} · ${formatClipLength(clip.duration_ms / 1000)}` : clip.game,
       thumb: clip.thumb || null
     }
@@ -85,21 +90,21 @@ export function getClipSettings() {
       run: () => openViewer(clip.id)
     }))
   });
-  if (!clips) return [{ label: 'Clips', note: 'Recherche des clips…', rows: [] }];
+  if (!clips) return [{ label: t('quick.clips'), note: t('clips.searching'), rows: [] }];
   const parts = [
-    part('Vidéos', clips.filter((c) => c.kind === 'video')),
-    part('Captures', clips.filter((c) => c.kind === 'image'))
+    part(t('clips.videos'), clips.filter((c) => c.kind === 'video')),
+    part(t('clips.screenshots'), clips.filter((c) => c.kind === 'image'))
   ].filter((p) => p.rows.length);
   if (parts.length) return parts;
   return [
     {
-      label: 'Clips',
+      label: t('quick.clips'),
       note: state.globalProfile.clips_enabled
         ? state.usingPad
-          ? `Aucun clip pour le moment. En jeu, gardez le bouton ${padLabels().create} appuyé une seconde, ou passez par le ${padLabels().guide}.`
-          : 'Aucun clip pour le moment. En jeu, passez par le Centre de contrôle.'
-        : 'Aucun clip pour le moment. L’enregistrement est désactivé.',
-      rows: [{ label: 'Réglages des clips', run: () => openSettings('global', 'clips') }]
+          ? t('clips.empty_pad', { create: padLabels().create, guide: padLabels().guide })
+          : t('clips.empty_kb')
+        : t('clips.empty_disabled'),
+      rows: [{ label: t('clips.settings'), run: () => openSettings('global', 'clips') }]
     }
   ];
 }
@@ -145,19 +150,19 @@ function renderExternalViewer() {
         : `<img src="${escapeHtml(v.src)}" alt="${escapeHtml(v.title)}" />`
     }
     <div class="clip-bar">
-      <div class="clip-title"><strong>${escapeHtml(v.title)}</strong><span>${
-        isVideo ? 'Bande-annonce' : gallery.length > 1 ? `Capture ${at + 1} / ${gallery.length}` : 'Capture officielle'
-      }</span></div>
+      <div class="clip-title"><strong>${escapeHtml(v.title)}</strong><span>${escapeHtml(
+        isVideo ? t('clips.trailer') : gallery.length > 1 ? t('clips.capture_counter', { current: at + 1, total: gallery.length }) : t('clips.official_capture')
+      )}</span></div>
       ${isVideo ? '<div class="clip-progress"><span class="set-bar"><span></span></span><span class="clip-time"></span></div>' : ''}
       <div class="clip-actions">
         ${[
-          ...(isVideo ? [['confirm', 'Lecture, pause']] : []),
-          ...(gallery.length > 1 ? [['lb', 'Précédent', at <= 0], ['rb', 'Suivant', at >= gallery.length - 1]] : []),
-          ['cancel', 'Retour']
+          ...(isVideo ? [['confirm', t('clips.play_pause')]] : []),
+          ...(gallery.length > 1 ? [['lb', t('music.previous'), at <= 0], ['rb', t('music.next'), at >= gallery.length - 1]] : []),
+          ['cancel', t('settings.back')]
         ]
           .map(
             ([action, label, off]) =>
-              `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${off ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${label}</button>`
+              `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${off ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${escapeHtml(label)}</button>`
           )
           .join('')}
       </div>
@@ -178,7 +183,7 @@ function renderExternalViewer() {
     };
     video.ontimeupdate = show;
     video.onloadedmetadata = show;
-    video.onerror = () => showToast('Impossible de lire la bande-annonce.', true);
+    video.onerror = () => showToast(t('clips.trailer_error'), true);
     const bar = () => el.classList.toggle('playing', !video.paused);
     video.onplay = bar;
     video.onpause = bar;
@@ -212,23 +217,23 @@ function renderViewer() {
     ${
       isVideo
         ? `<video src="${escapeHtml(clip.path)}" poster="${escapeHtml(clip.thumb || '')}" autoplay></video>`
-        : `<img src="${escapeHtml(clip.path)}" alt="Capture de ${escapeHtml(clip.game)}" />`
+        : `<img src="${escapeHtml(clip.path)}" alt="${escapeHtml(t('clips.capture_alt', { game: clip.game }))}" />`
     }
     <div class="clip-bar">
       <div class="clip-title"><strong>${escapeHtml(clip.game)}</strong><span>${formatMoment(clip.created)}</span></div>
       ${isVideo ? '<div class="clip-progress"><span class="set-bar"><span></span></span><span class="clip-time"></span></div>' : ''}
       <div class="clip-actions">
         ${[
-          ...(isVideo ? [['confirm', 'Lecture, pause']] : []),
-          ['lb', 'Précédent', at <= 0],
-          ['rb', 'Suivant', at >= list.length - 1],
-          ['north', 'Ouvrir le dossier'],
-          ['west', 'Supprimer'],
-          ['cancel', 'Retour']
+          ...(isVideo ? [['confirm', t('clips.play_pause')]] : []),
+          ['lb', t('music.previous'), at <= 0],
+          ['rb', t('music.next'), at >= list.length - 1],
+          ['north', t('common.open_folder')],
+          ['west', t('common.delete')],
+          ['cancel', t('settings.back')]
         ]
           .map(
             ([action, label, off]) =>
-              `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${off ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${label}</button>`
+              `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${off ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${escapeHtml(label)}</button>`
           )
           .join('')}
       </div>
@@ -247,7 +252,7 @@ function renderViewer() {
     };
     video.ontimeupdate = show;
     video.onloadedmetadata = show;
-    video.onerror = () => showToast('Cette vidéo ne peut pas être lue ici. Elle reste dans le dossier Vidéos, Vesper.', true);
+    video.onerror = () => showToast(t('clips.video_error'), true);
     const bar = () => el.classList.toggle('playing', !video.paused);
     video.onplay = bar;
     video.onpause = bar;
@@ -306,9 +311,9 @@ export function viewerAction(action) {
   } else if (action === 'west') {
     if (video) video.pause();
     openConfirmModal({
-      title: clip.kind === 'video' ? 'Supprimer ce clip ?' : 'Supprimer cette capture ?',
-      message: 'Le fichier va dans la corbeille de Windows.',
-      confirmLabel: 'Supprimer',
+      title: clip.kind === 'video' ? t('clips.delete_video_title') : t('clips.delete_image_title'),
+      message: t('clips.delete_msg'),
+      confirmLabel: t('common.delete'),
       onConfirm: () => deleteClip(clip)
     });
   }

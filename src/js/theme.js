@@ -1,31 +1,32 @@
 /* Thèmes : couleurs, fond de l'accueil et timbre des sons */
 import { checkAmbience } from './ambience.js';
 import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
+import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
 import { prefs, setPref } from './prefs.js';
 import { saveProfile, state } from './state.js';
 
 export const THEMES = [
-  { id: 'nuit', name: 'Nuit', bg: '#0b0d11', surface: '#141820', accent: '#7db4ff', sounds: 'verre' },
-  { id: 'crepuscule', name: 'Crépuscule', bg: '#170d13', surface: '#291820', accent: '#ffa27c', sounds: 'velours' },
-  { id: 'foret', name: 'Forêt', bg: '#09130f', surface: '#13231c', accent: '#85d7a8', sounds: 'bois' },
-  { id: 'abysses', name: 'Abysses', bg: '#06111a', surface: '#0e2130', accent: '#62cbe8', sounds: 'verre' },
-  { id: 'prune', name: 'Prune', bg: '#130d1e', surface: '#221834', accent: '#c1a3ff', sounds: 'velours' },
-  { id: 'noir', name: 'Noir OLED', bg: '#000000', surface: '#111214', accent: '#e8eaee', sounds: 'bois' }
+  { id: 'nuit', get name() { return t('theme.name.nuit'); }, bg: '#0b0d11', surface: '#141820', accent: '#7db4ff', sounds: 'verre' },
+  { id: 'crepuscule', get name() { return t('theme.name.crepuscule'); }, bg: '#170d13', surface: '#291820', accent: '#ffa27c', sounds: 'velours' },
+  { id: 'foret', get name() { return t('theme.name.foret'); }, bg: '#09130f', surface: '#13231c', accent: '#85d7a8', sounds: 'bois' },
+  { id: 'abysses', get name() { return t('theme.name.abysses'); }, bg: '#06111a', surface: '#0e2130', accent: '#62cbe8', sounds: 'verre' },
+  { id: 'prune', get name() { return t('theme.name.prune'); }, bg: '#130d1e', surface: '#221834', accent: '#c1a3ff', sounds: 'velours' },
+  { id: 'noir', get name() { return t('theme.name.noir'); }, bg: '#000000', surface: '#111214', accent: '#e8eaee', sounds: 'bois' }
 ];
 
-const BACKDROPS = [
-  { value: 'game', label: 'Image du jeu' },
-  { value: 'soft', label: 'Image du jeu adoucie' },
-  { value: 'color', label: 'Couleurs du thème' }
+const getBackdrops = () => [
+  { value: 'game', label: t('theme.backdrop.game') },
+  { value: 'soft', label: t('theme.backdrop.soft') },
+  { value: 'color', label: t('theme.backdrop.color') }
 ];
 
-const SOUND_PACKS = [
-  { value: 'auto', label: 'Assortis au thème' },
-  { value: 'verre', label: 'Verre', sub: 'Clairs et fins' },
-  { value: 'velours', label: 'Velours', sub: 'Graves et feutrés' },
-  { value: 'bois', label: 'Bois', sub: 'Courts et naturels' },
-  { value: 'retro', label: 'Rétro', sub: 'Vieille console' },
-  { value: 'none', label: 'Aucun (muet)', sub: 'Coupe tous les sons de Vesper' }
+const getSoundPacks = () => [
+  { value: 'auto', label: t('theme.sounds.auto') },
+  { value: 'verre', label: t('theme.sounds.verre'), sub: t('theme.sounds.verre_sub') },
+  { value: 'velours', label: t('theme.sounds.velours'), sub: t('theme.sounds.velours_sub') },
+  { value: 'bois', label: t('theme.sounds.bois'), sub: t('theme.sounds.bois_sub') },
+  { value: 'retro', label: t('theme.sounds.retro'), sub: t('theme.sounds.retro_sub') },
+  { value: 'none', label: t('theme.sounds.none'), sub: t('theme.sounds.none_sub') }
 ];
 
 const currentTheme = () => THEMES.find((t) => t.id === state.profile.theme) || THEMES[0];
@@ -73,54 +74,67 @@ const choice = (key, rest) => ({
 export function getThemeRows() {
   return [
     {
+      id: 'language',
+      label: t('settings.language'),
+      hint: t('settings.language_hint'),
+      value: getLocalePref(),
+      options: getLocaleOptions(),
+      set: (value) => {
+        setLocale(value);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('vesper:locale-changed'));
+        }
+      }
+    },
+    {
       id: 'theme',
-      label: 'Thème',
-      hint: 'Chaque joueur garde le sien',
+      label: t('settings.theme'),
+      hint: t('settings.theme_hint'),
       value: currentTheme().id,
-      options: THEMES.map((t) => ({ value: t.id, label: t.name, color: t.accent })),
+      options: THEMES.map((th) => ({ value: th.id, label: th.name, color: th.accent })),
       set: (value) => {
         state.profile.theme = value;
         saveProfile();
         applyTheme();
       }
     },
-    choice('backdrop', { label: 'Fond de l’accueil', options: BACKDROPS }),
+    choice('backdrop', { label: t('settings.backdrop'), options: getBackdrops() }),
     choice('ambilight', {
-      label: 'Couleur d’accent adaptée au jeu',
-      hint: 'Teinte subtilement le halo et la barre lumineuse DualSense selon la jaquette',
+      label: t('settings.ambilight'),
+      hint: t('settings.ambilight_hint'),
       toggle: true
     }),
     choice('poster_badges', {
-      label: 'Badges discrets sur les jaquettes',
-      hint: 'Affiche le statut (En cours, 100 % doré) et le temps restant estimé',
+      label: t('settings.poster_badges'),
+      hint: t('settings.poster_badges_hint'),
       toggle: true
     }),
     choice('video_preview', {
-      label: 'Aperçu vidéo sur l’accueil',
-      hint: 'Lance un aperçu (votre clip ou la bande-annonce officielle) après 1,5 s sur un jeu',
+      label: t('settings.video_preview'),
+      hint: t('settings.video_preview_hint'),
       toggle: true
     }),
     choice('game_audio', {
-      label: 'Ambiance sonore par jeu',
-      hint: 'Baisse doucement la musique de l’accueil pendant l’aperçu ou joue un thème local (theme.mp3/.ogg)',
+      label: t('settings.game_audio'),
+      hint: t('settings.game_audio_hint'),
       options: [
-        { value: 'off', label: 'Désactivée (aperçu muet)' },
-        { value: 'preview', label: 'Son de l’aperçu vidéo (fondu doux)' },
-        { value: 'theme', label: 'Thème musical du jeu (ou aperçu)' }
+        { value: 'off', label: t('theme.game_audio.off') },
+        { value: 'preview', label: t('theme.game_audio.preview') },
+        { value: 'theme', label: t('theme.game_audio.theme') }
       ]
     }),
     choice('density', {
-      label: 'Taille d’interface',
-      hint: 'Adapte la densité entre un moniteur de bureau et un salon 10-foot',
+      label: t('settings.density'),
+      hint: t('settings.density_hint'),
       options: [
-        { value: 'compact', label: 'Compact Bureau', sub: 'Plus de jaquettes visibles à l’écran' },
-        { value: 'standard', label: 'Standard', sub: 'Équilibré Bureau et Télé' },
-        { value: 'tv', label: 'Salon (10-foot)', sub: 'Textes et cartes plus grands à distance' }
+        { value: 'compact', label: t('theme.density.compact'), sub: t('theme.density.compact_sub') },
+        { value: 'standard', label: t('theme.density.standard'), sub: t('theme.density.standard_sub') },
+        { value: 'tv', label: t('theme.density.tv'), sub: t('theme.density.tv_sub') }
       ]
     }),
     {
-      label: 'Sons de Vesper',
-      hint: 'Menus, démarrage, succès et musique d’ambiance',
+      label: t('settings.sounds'),
+      hint: t('settings.sounds_hint'),
       toggle: true,
       value: !areVesperSoundsMuted(),
       set: (on) => {
@@ -129,19 +143,19 @@ export function getThemeRows() {
         applyTheme();
       }
     },
-    choice('sounds', { label: 'Famille de sons', options: SOUND_PACKS }),
+    choice('sounds', { label: t('settings.sound_pack'), options: getSoundPacks() }),
     choice('ambience', {
-      label: 'Musique d’ambiance',
-      hint: 'Très douce, sur l’accueil. Elle s’arrête pour un jeu, Spotify ou le mode nuit',
+      label: t('settings.ambience'),
+      hint: t('settings.ambience_hint'),
       toggle: true
     }),
-    choice('boot', { label: 'Animation de démarrage', toggle: true }),
+    choice('boot', { label: t('settings.boot'), toggle: true }),
     choice('saver', {
-      label: 'Écran de veille',
-      hint: 'Après 5 minutes sans bouger, sur la télé',
+      label: t('settings.saver'),
+      hint: t('settings.saver_hint'),
       options: [
-        { value: 'images', label: 'Mes images', sub: 'Captures et images de vos jeux' },
-        { value: 'black', label: 'Presque noir', sub: 'Seulement l’heure' }
+        { value: 'images', label: t('theme.saver.images'), sub: t('theme.saver.images_sub') },
+        { value: 'black', label: t('theme.saver.black'), sub: t('theme.saver.black_sub') }
       ]
     })
   ];

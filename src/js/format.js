@@ -1,4 +1,5 @@
 /* Mise en forme des textes, durées et tailles */
+import { getIntlLocale, t } from './i18n.js';
 
 // Minuscules sans accents, pour que « pokemon » trouve « Pokémon »
 export function normalizeText(text) {
@@ -10,19 +11,19 @@ export function normalizeText(text) {
 }
 
 export function formatRes(res) {
-  if (!res || res === 'native') return 'Résolution native';
+  if (!res || res === 'native') return t('format.res_native');
   return res.replace('x', '×');
 }
 
 export function formatHz(hz) {
-  if (!hz || hz === 0) return 'Hz natifs';
+  if (!hz || hz === 0) return t('format.hz_native');
   return `${hz} Hz`;
 }
 
 export function formatHdr(hdr) {
-  if (hdr === 'on') return 'HDR Oui';
-  if (hdr === 'off') return 'HDR Non (SDR)';
-  return 'HDR Inchangé';
+  if (hdr === 'on') return t('format.hdr_on');
+  if (hdr === 'off') return t('format.hdr_off');
+  return t('format.hdr_keep');
 }
 
 export function formatTrackTime(ms) {
@@ -40,7 +41,7 @@ export function formatClipLength(seconds) {
 }
 
 export function formatMoment(unix) {
-  return new Date(unix * 1000).toLocaleString('fr-FR', {
+  return new Date(unix * 1000).toLocaleString(getIntlLocale(), {
     day: 'numeric',
     month: 'long',
     hour: '2-digit',
@@ -50,27 +51,38 @@ export function formatMoment(unix) {
 
 export function formatPlayed(seconds) {
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return t('format.minutes', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  return hours < 10 && minutes % 60 ? `${hours} h ${String(minutes % 60).padStart(2, '0')}` : `${hours.toLocaleString('fr-FR')} h`;
+  return hours < 10 && minutes % 60
+    ? t('format.hours_minutes', { hours, minutes: String(minutes % 60).padStart(2, '0') })
+    : t('format.hours', { hours: hours.toLocaleString(getIntlLocale()) });
 }
 
 export function formatBytes(bytes) {
-  const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+  const units = [
+    t('format.unit_b'),
+    t('format.unit_kb'),
+    t('format.unit_mb'),
+    t('format.unit_gb'),
+    t('format.unit_tb')
+  ];
   let value = bytes;
   let unit = 0;
   while (value >= 1000 && unit < units.length - 1) {
     value /= 1000;
     unit += 1;
   }
-  return `${value.toLocaleString('fr-FR', { maximumFractionDigits: value < 10 && unit > 1 ? 1 : 0 })} ${units[unit]}`;
+  return `${value.toLocaleString(getIntlLocale(), { maximumFractionDigits: value < 10 && unit > 1 ? 1 : 0 })} ${units[unit]}`;
 }
 
 export function remainingTime({ downloaded, total, speed }) {
   if (!speed || !total || downloaded == null || downloaded >= total) return '';
   const minutes = Math.ceil((total - downloaded) / speed / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+  if (minutes < 60) return t('format.minutes', { count: minutes });
+  return t('format.hours_minutes', {
+    hours: Math.floor(minutes / 60),
+    minutes: String(minutes % 60).padStart(2, '0')
+  });
 }
 
 export function escapeHtml(str) {
@@ -98,15 +110,20 @@ export function safeColor(color, fallback = '#7db4ff') {
 
 /* Profil et succès */
 
-export const plural = (n, word) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
+export const plural = (n, word) => `${n.toLocaleString(getIntlLocale())} ${word}${n > 1 ? 's' : ''}`;
 
 export function formatUnlockDate(unix) {
-  if (!unix) return 'Débloqué';
-  return new Date(unix * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (!unix) return t('format.unlocked');
+  return new Date(unix * 1000).toLocaleDateString(getIntlLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function formatSizeMb(bytes) {
-  if (!bytes || bytes < 1024) return '< 0,1 Mo';
+  if (!bytes || bytes < 1024) return t('format.size_mb_lt_01');
   const mb = bytes / (1024 * 1024);
-  return `${mb.toFixed(mb >= 10 ? 0 : 1).replace('.', ',')} Mo`;
+  const loc = getIntlLocale();
+  const num =
+    loc === 'fr-FR'
+      ? mb.toFixed(mb >= 10 ? 0 : 1).replace('.', ',')
+      : mb.toLocaleString(loc, { minimumFractionDigits: mb >= 10 ? 0 : 1, maximumFractionDigits: mb >= 10 ? 0 : 1 });
+  return `${num} ${t('format.unit_mb')}`;
 }

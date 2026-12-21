@@ -4,15 +4,16 @@ import { STANDARD_RESOLUTIONS } from './constants.js';
 import { showToast } from './feedback.js';
 import { formatHdr, formatHz, formatRes } from './format.js';
 import { renderHeader } from './header.js';
+import { t } from './i18n.js';
 import { refreshSettings } from './settings.js';
 import { getSetupStepChoices, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
 
 export function findAudioName(id) {
-  if (!id || id === 'keep') return 'Son actuel conservé';
-  if (id === 'tv_auto') return 'Son de la télé (automatique)';
+  if (!id || id === 'keep') return t('displays.audio_keep');
+  if (id === 'tv_auto') return t('displays.audio_tv_auto');
   const found = state.hardware.audio_outputs.find((a) => a.id === id);
-  return found ? found.name : 'Sortie audio personnalisée';
+  return found ? found.name : t('displays.audio_custom');
 }
 
 export function findDisplay(id) {
@@ -22,7 +23,7 @@ export function findDisplay(id) {
     // Ne jamais afficher un autre écran à la place d'une télé débranchée
     return {
       id,
-      label: `${state.globalProfile.target_display_name || 'Télé'} (non détectée)`,
+      label: t('displays.tv_missing', { name: state.globalProfile.target_display_name || t('settings.cat.tv') }),
       is_missing: true,
       resolutions: [],
       refresh_rates: []
@@ -71,7 +72,7 @@ export function effectivePresetForGame(gameId) {
     refresh_hz: hz,
     hdr_mode: hdr,
     audio_device_id: audio,
-    shortHz: hz === 0 ? 'Auto Hz' : `${hz} Hz`,
+    shortHz: hz === 0 ? t('displays.auto_hz') : `${hz} Hz`,
     hasCustom
   };
 }
@@ -139,11 +140,11 @@ export function streamDisplayOptions(sp) {
   const target = (sp && sp.target_display) || '';
   const list = state.hardware.displays.slice();
   const hasSaved = !target || list.some((d) => d.id === target);
-  const options = [{ value: '', label: 'Aucun (non configuré)' }];
+  const options = [{ value: '', label: t('displays.stream_none') }];
   if (!hasSaved) {
     options.push({
       value: target,
-      label: `${(sp && sp.target_display_name) || 'Écran virtuel'} (non détecté)`
+      label: t('displays.stream_missing', { name: (sp && sp.target_display_name) || t('settings.stream.display') })
     });
   }
   for (const d of list) {

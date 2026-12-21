@@ -5,13 +5,14 @@ import { renderGameHub } from './game-hub.js';
 import { saveGameMeta } from './game-meta.js';
 import { getVisibleGames } from './games.js';
 import { renderDetailsPeek } from './home.js';
+import { t } from './i18n.js';
 import { refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 
 export const DURATION_KINDS = [
-  { id: 'main', label: 'Histoire', hint: 'Aller au bout, sans s’attarder' },
-  { id: 'extra', label: 'Histoire et extras', hint: 'Avec les quêtes et missions en plus' },
-  { id: 'full', label: 'Tout à 100 %', hint: 'Absolument tout voir et tout faire' }
+  { id: 'main', get label() { return t('dur.kind.main'); }, get hint() { return t('dur.kind.main_hint'); } },
+  { id: 'extra', get label() { return t('dur.kind.extra'); }, get hint() { return t('dur.kind.extra_hint'); } },
+  { id: 'full', get label() { return t('dur.kind.full'); }, get hint() { return t('dur.kind.full_hint'); } }
 ];
 
 export const igdbReady = () => Boolean(state.igdb.client_id && state.igdb.client_secret);
@@ -40,7 +41,7 @@ export function parseHours(text) {
 
 export function saveOwnTime(game, kind, text) {
   const seconds = text ? parseHours(text) : 0;
-  if (seconds == null) throw new Error('Écrivez un nombre d’heures, par exemple 12 ou 12h30.');
+  if (seconds == null) throw new Error(t('dur.invalid_hours'));
   saveGameMeta(game.id, { times: { ...(state.gameMeta[game.id] || {}).times, [kind]: seconds } });
   renderDetailsPeek();
   if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
@@ -51,24 +52,24 @@ export function getIgdbRows() {
   return [
     {
       id: 'igdb',
-      label: 'ID client IGDB',
-      hint: 'Pour afficher la durée des jeux. Gratuit, avec un compte Twitch',
-      text: id ? 'Enregistré' : 'Aucun',
+      label: t('dur.igdb_client_id'),
+      hint: t('dur.igdb_client_id_hint'),
+      text: id ? t('dur.saved') : t('dur.none'),
       input: {
         current: id,
-        note: 'Sur dev.twitch.tv/console, créez une application puis copiez son « ID client ».',
+        note: t('dur.igdb_client_id_note'),
         save: (value) => saveIgdb(value, secret)
       }
     },
     {
-      label: 'Secret IGDB',
-      hint: 'Sur la même page, bouton « Nouveau secret »',
-      text: secret ? 'Enregistré' : 'Aucun',
+      label: t('dur.igdb_secret'),
+      hint: t('dur.igdb_secret_hint'),
+      text: secret ? t('dur.saved') : t('dur.none'),
       input: {
         secret: true,
         hasSaved: Boolean(secret),
         current: '',
-        note: 'Il est chiffré et reste sur ce PC. Laissez vide pour l’effacer.',
+        note: t('dur.igdb_secret_note'),
         save: (value) => saveIgdb(id, value)
       }
     }
@@ -76,15 +77,15 @@ export function getIgdbRows() {
 }
 
 async function saveIgdb(clientId, clientSecret) {
-  if (clientId && clientSecret) showToast('Vérification auprès d’IGDB…');
+  if (clientId && clientSecret) showToast(t('dur.igdb_checking'));
   state.igdb = (await invokeBackend('save_igdb_account', { clientId, clientSecret })) || {
     client_id: clientId,
     client_secret: clientSecret
   };
   if (igdbReady()) {
-    showToast('IGDB est connecté. Recherche des durées…');
+    showToast(t('dur.igdb_connected'));
     fillDurations();
-  } else if (clientId || clientSecret) showToast(clientId ? 'ID enregistré. Ajoutez maintenant le secret.' : 'Secret enregistré. Ajoutez maintenant l’ID.');
+  } else if (clientId || clientSecret) showToast(clientId ? t('dur.igdb_id_saved') : t('dur.igdb_secret_saved'));
 }
 
 let filling = false;

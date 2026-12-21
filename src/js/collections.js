@@ -1,9 +1,14 @@
 /* Collections : rangées de l'accueil composées par l'utilisateur */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { plural } from './format.js';
 import { renderStage } from './home.js';
+import { getIntlLocale, t } from './i18n.js';
 import { state } from './state.js';
+
+const formatGameCount = (n) =>
+  t(n > 1 ? 'collections.game_count_many' : 'collections.game_count_one', {
+    count: n.toLocaleString(getIntlLocale())
+  });
 
 async function save(collections) {
   const saved = await invokeBackend('save_collections', { collections });
@@ -18,9 +23,9 @@ const NAME_INPUT = { maxLength: 40 };
 async function createCollection(name, gameIds) {
   if (!name) return;
   const same = state.collections.find((c) => c.name.toLowerCase() === name.toLowerCase());
-  if (same) throw new Error(`La collection « ${same.name} » existe déjà.`);
+  if (same) throw new Error(t('collections.exists', { name: same.name }));
   await save([...copy(), { id: `col-${Date.now().toString(36)}`, name, game_ids: gameIds }]);
-  showToast(gameIds.length ? `Ajouté à « ${name} ».` : `Collection « ${name} » créée. Ajoutez-y des jeux depuis leurs Options.`);
+  showToast(gameIds.length ? t('collections.added', { name }) : t('collections.created', { name }));
 }
 
 async function renameCollection(id, name) {
@@ -30,13 +35,13 @@ async function renameCollection(id, name) {
   if (!name) {
     const removed = { ...target, game_ids: [...target.game_ids] };
     await save(list.filter((c) => c.id !== id));
-    showToast(`Collection « ${removed.name} » supprimée. Vos jeux sont toujours là.`, false, {
-      actionLabel: 'Annuler',
+    showToast(t('collections.deleted', { name: removed.name }), false, {
+      actionLabel: t('common.cancel'),
       onAction: async () => {
         const current = copy();
         if (!current.some((c) => c.id === removed.id)) {
           await save([...current, removed]);
-          showToast(`Collection « ${removed.name} » restaurée.`);
+          showToast(t('collections.restored', { name: removed.name }));
         }
       }
     });
@@ -58,24 +63,24 @@ async function toggleInCollection(id, gameId) {
 /** Options d'un jeu : dans quelles collections il est */
 export function getGameCollectionSettings(game, refresh) {
   return {
-    label: 'Collections',
-    note: 'Chaque collection devient une rangée de l’accueil.',
+    label: t('settings.cat.collections'),
+    note: t('collections.note'),
     rows: [
       ...state.collections.map((c) => ({
         label: c.name,
-        hint: plural(c.game_ids.length, 'jeu').replace('jeus', 'jeux'),
+        hint: formatGameCount(c.game_ids.length),
         toggle: true,
         value: c.game_ids.includes(game.id),
         run: () => toggleInCollection(c.id, game.id).then(refresh)
       })),
       {
         id: 'new-collection',
-        label: 'Nouvelle collection',
-        hint: 'Ce jeu y sera ajouté',
+        label: t('collections.new'),
+        hint: t('collections.new_game_hint'),
         input: {
           ...NAME_INPUT,
           current: '',
-          note: 'Par exemple « Pokémon », « À deux » ou « À finir ».',
+          note: t('collections.new_game_note'),
           save: (name) => createCollection(name, [game.id])
         }
       }
@@ -88,19 +93,19 @@ export function getCollectionRows() {
   return [
     ...state.collections.map((c) => ({
       label: c.name,
-      hint: 'Renommer ou supprimer',
-      text: plural(c.game_ids.length, 'jeu').replace('jeus', 'jeux'),
+      hint: t('collections.rename_or_delete'),
+      text: formatGameCount(c.game_ids.length),
       input: {
         ...NAME_INPUT,
         current: c.name,
-        note: 'Laissez vide pour supprimer la collection. Les jeux restent dans Vesper.',
+        note: t('collections.delete_note'),
         save: (name) => renameCollection(c.id, name)
       }
     })),
     {
-      label: 'Nouvelle collection',
-      hint: 'Les jeux s’y ajoutent depuis leurs Options',
-      input: { ...NAME_INPUT, current: '', note: 'Par exemple « Pokémon » ou « À deux ».', save: (name) => createCollection(name, []) }
+      label: t('collections.new'),
+      hint: t('collections.new_global_hint'),
+      input: { ...NAME_INPUT, current: '', note: t('collections.new_global_note'), save: (name) => createCollection(name, []) }
     }
   ];
 }

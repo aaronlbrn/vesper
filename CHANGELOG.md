@@ -2,6 +2,19 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.9.0] — Internationalisation (9 langues), nouvelles boutiques PC & allègement
+
+### Nouveautés
+- **Traduction complète en 9 langues** : Français, English, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文 (1 267 clés vérifiées, changement en direct dans *Réglages → Apparence et ambiance*, installateur NSIS multilingue).
+- **Clavier virtuel multi-dispositions** : AZERTY, QWERTY, QWERTZ et Cyrillique avec libellés traduits.
+- **i18n backend** : synchronisation de la langue active (`set_app_locale`) pour les métadonnées et succès Steam, Microsoft Store, GOG Galaxy, Xbox et Epic.
+- **5 nouvelles boutiques PC + raccourcis non-Steam** : **itch.io**, **Amazon Games**, **Heroic**, **HoYoPlay**, **Prism Launcher / MultiMC** et lecture binaire de `shortcuts.vdf` (Steam).
+- **Auto-updater GitHub Releases** : pipeline de signature minisign configuré pour les mises à jour automatiques.
+
+### Nettoyage & allègement
+- Suppression des 6 images AAA de démo (~4 Mo retirés de l'installateur, remplacées par des couvertures SVG générées).
+- Nettoyage de `emulation.rs` (retrait des dossiers personnels et tokens de scène) et ajout du `README.md`.
+
 ## [0.8.0] — Immersion console, stockage, temps de jeu multi-launchers & plein écran auto
 
 ### Nouveautés

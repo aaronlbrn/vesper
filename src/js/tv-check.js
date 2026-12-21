@@ -1,13 +1,15 @@
 /* « Garder cette image ? » : sans réponse, le Bureau revient tout seul (le compte à rebours est tenu par tv_check.rs) */
 import { invokeBackend } from './backend.js';
 import { refreshGlyphs, showToast } from './feedback.js';
+import { escapeHtml } from './format.js';
+import { t } from './i18n.js';
 import { state } from './state.js';
 
 let ticking = null;
 
 const CHOICES = [
-  { label: 'Revenir au Bureau', run: refuse },
-  { label: 'Oui, garder cette image', run: keep }
+  { get label() { return t('header.switch_desk'); }, run: refuse },
+  { get label() { return t('tvcheck.keep'); }, run: keep }
 ];
 
 /** seconds à 0 : la question ne se pose plus */
@@ -65,16 +67,20 @@ function render() {
     el.innerHTML = '';
     return;
   }
+  const checkTextHtml = escapeHtml(t('tvcheck.text', { seconds: '__SEC__' })).replace(
+    '__SEC__',
+    '<strong id="tvCheckSeconds" class="mono"></strong>'
+  );
   el.innerHTML = `
     <div class="setup-panel confirm-panel">
       <div>
-        <h2 class="setup-title" id="tvCheckTitle">Voyez-vous bien cette image ?</h2>
-        <p class="setup-sub" id="tvCheckText">C’est la première fois que Vesper utilise ces réglages sur cette télé. Sans réponse, le Bureau revient dans <strong id="tvCheckSeconds" class="mono"></strong> s.</p>
+        <h2 class="setup-title" id="tvCheckTitle">${escapeHtml(t('tvcheck.title'))}</h2>
+        <p class="setup-sub" id="tvCheckText">${checkTextHtml}</p>
       </div>
       <div class="tv-check-actions">
         ${CHOICES.map(
           ({ label }, i) =>
-            `<button type="button" class="btn-secondary ${i === check.focus ? 'focused-row' : ''}" data-tv-check="${i}">${label}</button>`
+            `<button type="button" class="btn-secondary ${i === check.focus ? 'focused-row' : ''}" data-tv-check="${i}">${escapeHtml(label)}</button>`
         ).join('')}
       </div>
     </div>`;

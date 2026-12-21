@@ -28,33 +28,33 @@
   <!-- Écran principal : Jeux (une ligne de jaquettes) ou Bibliothèque (grille) -->
   <div class="tv-stage">
     <header class="tv-header" id="tvHeader">
-      <nav class="screen-tabs" aria-label="Écrans">
+      <nav class="screen-tabs" aria-label="Écrans" data-i18n-aria="nav.screens">
         <span class="bumper-hint home-only" data-pad-btn="lb"></span>
-        <button type="button" class="screen-tab" data-nav data-screen="home">Jeux</button>
-        <button type="button" class="screen-tab" data-nav data-screen="library">Bibliothèque</button>
+        <button type="button" class="screen-tab" data-nav data-screen="home" data-i18n="nav.games">Jeux</button>
+        <button type="button" class="screen-tab" data-nav data-screen="library" data-i18n="nav.library">Bibliothèque</button>
         <span class="bumper-hint home-only" data-pad-btn="rb"></span>
       </nav>
       <div class="tv-header-right">
-        <button type="button" class="header-btn tv-switch-btn" data-nav id="btnToggleTvMode" title="Basculer l’image et le son entre le Bureau et la Télé">
+        <button type="button" class="header-btn tv-switch-btn" data-nav id="btnToggleTvMode" title="Basculer l’image et le son entre le Bureau et la Télé" data-i18n="header.switch_tv" data-i18n-title="header.switch_tv_title">
           Passer sur la Télé
         </button>
-        <button type="button" class="header-btn" data-nav id="btnFilters" title="Filtres, tri et sélection par lot" hidden>Filtres</button>
-        <button type="button" class="header-btn" data-nav id="btnSearch" title="Rechercher un jeu ( / )">Rechercher</button>
+        <button type="button" class="header-btn" data-nav id="btnFilters" title="Filtres, tri et sélection par lot" data-i18n="header.filters" data-i18n-title="header.filters_title" hidden>Filtres</button>
+        <button type="button" class="header-btn" data-nav id="btnSearch" title="Rechercher un jeu ( / )" data-i18n="header.search" data-i18n-title="header.search_title">Rechercher</button>
         <button type="button" class="header-btn" data-nav id="btnAddGame">
-          Ajouter
+          <span data-i18n="header.add">Ajouter</span>
           <span id="addGameBadge" class="count-badge mono" hidden></span>
         </button>
         <button type="button" class="header-btn" data-nav id="btnUpdates" hidden></button>
-        <button type="button" class="header-btn" data-nav id="btnMusic" hidden>Musique</button>
-        <button type="button" class="header-btn" data-nav id="btnOpenSettings" title="Télé, son, manette et images">Réglages</button>
-        <button type="button" class="header-btn header-icon-btn" data-nav id="btnQuickMenu" title="Ouvrir le Centre de contrôle" aria-label="Centre de contrôle">
+        <button type="button" class="header-btn" data-nav id="btnMusic" data-i18n="header.music" hidden>Musique</button>
+        <button type="button" class="header-btn" data-nav id="btnOpenSettings" title="Télé, son, manette et images" data-i18n="header.settings" data-i18n-title="header.settings_title">Réglages</button>
+        <button type="button" class="header-btn header-icon-btn" data-nav id="btnQuickMenu" title="Ouvrir le Centre de contrôle" aria-label="Centre de contrôle" data-i18n-title="header.quick_menu_title" data-i18n-aria="header.quick_menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 14.5h10M7.5 10h2.5M12 10h2.5"/></svg>
         </button>
         <button type="button" class="avatar-btn" data-nav id="btnProfile"></button>
-        <span id="pcBattery" class="pad-battery pc-battery" title="Batterie du PC" hidden>
+        <span id="pcBattery" class="pad-battery pc-battery" title="Batterie du PC" data-i18n-title="header.pc_battery" hidden>
           <b aria-hidden="true"><i></i></b><span></span>
         </span>
-        <span id="padBattery" class="pad-battery" title="Batterie de la manette" hidden>
+        <span id="padBattery" class="pad-battery" title="Batterie de la manette" data-i18n-title="header.pad_battery" hidden>
           <b aria-hidden="true"><i></i></b><span></span>
         </span>
         <span id="clock" class="clock mono">16:08</span>
@@ -63,20 +63,20 @@
 
     <!-- Bandeau de récupération automatique si un plantage précédent a laissé snapshot_desktop.json -->
     <div id="recoveryBanner" class="recovery-banner" role="alert">
-      <span>Une session précédente s’est fermée brutalement. Votre état de bureau sauvegardé est prêt à être restauré.</span>
-      <button type="button" class="btn-secondary btn-compact" data-nav id="btnRecoverDesktop">Restaurer le Bureau</button>
+      <span data-i18n="recovery.banner">Une session précédente s’est fermée brutalement. Votre état de bureau sauvegardé est prêt à être restauré.</span>
+      <button type="button" class="btn-secondary btn-compact" data-nav id="btnRecoverDesktop" data-i18n="recovery.restore">Restaurer le Bureau</button>
     </div>
 
     <!-- Bibliothèque seulement -->
     <div class="library-bar">
       <div class="library-bar-top">
-        <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique">
+        <div class="store-tabs" id="storeTabs" role="tablist" aria-label="Filtrer par boutique" data-i18n-aria="library.filter_store">
           <span class="bumper-hint" data-pad-btn="lb"></span>
           <!-- Onglets créés par app.js : seules les boutiques qui ont des jeux apparaissent -->
           <div id="storeTabList" class="store-tab-list"></div>
           <span class="bumper-hint" data-pad-btn="rb"></span>
         </div>
-        <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" autocomplete="off" spellcheck="false" />
+        <input type="text" id="librarySearch" class="library-search" placeholder="Rechercher ( / )" aria-label="Rechercher un jeu ou une boutique" data-i18n-placeholder="library.search_placeholder" data-i18n-aria="library.search_aria" autocomplete="off" spellcheck="false" />
       </div>
       <div id="libraryTools" class="library-tools" hidden></div>
     </div>
@@ -84,47 +84,47 @@
     <!-- Accueil : rangée affichée -->
     <div id="rowName" class="row-name" hidden>
       <span class="bumper-hint" data-pad-btn="lt"></span>
-      <div id="rowTabs" class="row-tabs" role="tablist" aria-label="Rangées de l’accueil"></div>
+      <div id="rowTabs" class="row-tabs" role="tablist" aria-label="Rangées de l’accueil" data-i18n-aria="home.rows_label"></div>
       <span class="bumper-hint" data-pad-btn="rt"></span>
     </div>
 
     <div class="stage-rail-wrap">
-      <div id="gameRail" class="game-rail" role="listbox" aria-label="Sélectionner un jeu"></div>
-      <div id="libraryAzBar" class="library-az" role="navigation" aria-label="Saut alphabétique" hidden></div>
+      <div id="gameRail" class="game-rail" role="listbox" aria-label="Sélectionner un jeu" data-i18n-aria="home.select_game"></div>
+      <div id="libraryAzBar" class="library-az" role="navigation" aria-label="Saut alphabétique" data-i18n-aria="library.az_aria" hidden></div>
     </div>
 
     <main class="hero">
       <div class="hero-main">
         <h1 class="hero-title">
           <img id="heroLogo" class="hero-logo" alt="" hidden />
-          <span id="heroTitle">Chargement…</span>
+          <span id="heroTitle" data-i18n="hero.loading">Chargement…</span>
         </h1>
         <p class="hero-meta">
           <span id="heroStore"></span>
           <span id="heroUpdate" class="hero-update" hidden></span>
-          <span id="heroOverrideTag" class="override-indicator" hidden>Réglages télé personnalisés</span>
+          <span id="heroOverrideTag" class="override-indicator" data-i18n="hero.custom_tv" hidden>Réglages télé personnalisés</span>
         </p>
         <div class="hero-actions">
           <button type="button" class="btn-play" id="btnPlay">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-            <span id="btnPlayLabel">Jouer</span>
+            <span id="btnPlayLabel" data-i18n="hero.play">Jouer</span>
           </button>
-          <button type="button" class="btn-secondary btn-fav" id="btnGameFavorite" aria-pressed="false" title="Ajouter ou retirer des favoris (F)">
+          <button type="button" class="btn-secondary btn-fav" id="btnGameFavorite" aria-pressed="false" title="Ajouter ou retirer des favoris (F)" data-i18n-title="hero.favorite_title">
             <span class="pad-glyph" data-pad-btn="west"></span>
             <svg class="btn-fav-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>
-            <span id="btnGameFavoriteLabel">Favori</span>
+            <span id="btnGameFavoriteLabel" data-i18n="hero.favorite">Favori</span>
           </button>
-          <button type="button" class="btn-secondary" id="btnGameHub" title="Ouvrir la fiche complète du jeu (I)">
+          <button type="button" class="btn-secondary" id="btnGameHub" title="Ouvrir la fiche complète du jeu (I)" data-i18n-title="hero.hub_title">
             <span class="pad-glyph" data-pad-btn="view"></span>
-            <span>Fiche</span>
+            <span data-i18n="hero.hub">Fiche</span>
           </button>
           <button type="button" class="btn-secondary" id="btnGameOptions">
             <span class="pad-glyph" data-pad-btn="north"></span>
-            <span>Options</span>
+            <span data-i18n="hero.options">Options</span>
           </button>
         </div>
       </div>
-      <aside id="heroDetails" class="hero-details" aria-label="Détails du jeu"></aside>
+      <aside id="heroDetails" class="hero-details" aria-label="Détails du jeu" data-i18n-aria="hero.details"></aside>
     </main>
 
     <!-- Accueil, vers le bas : accès rapide à la Fiche du jeu choisi -->
@@ -166,10 +166,10 @@
       <span id="settingsBumpers">
         <span class="bumper-hint" data-pad-btn="lb"></span>
         <span class="bumper-hint" data-pad-btn="rb"></span>
-        Catégorie
+        <span data-i18n="settings.category_hint">Catégorie</span>
       </span>
-      <span><span class="pad-glyph" data-pad-btn="confirm"></span>Choisir</span>
-      <button type="button" id="btnSettingsBack"><span class="pad-glyph" data-pad-btn="cancel"></span>Retour</button>
+      <span><span class="pad-glyph" data-pad-btn="confirm"></span><span data-i18n="settings.choose">Choisir</span></span>
+      <button type="button" id="btnSettingsBack"><span class="pad-glyph" data-pad-btn="cancel"></span><span data-i18n="settings.back">Retour</span></button>
     </footer>
     <div id="settingsPicker" class="settings-picker">
       <div class="settings-picker-panel">

@@ -16,6 +16,7 @@ import { fillDurations } from './durations.js';
 import { loadNight } from './night.js';
 import { startAmbience } from './ambience.js';
 import { afterBoot, bootReady, startBoot } from './boot.js';
+import { applyDocumentLocale } from './i18n.js';
 import { loadPlayTime } from './play-time.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
@@ -170,6 +171,7 @@ async function init() {
   bindEvents();
   initModalA11y();
   loadNight();
+  applyDocumentLocale();
   applyTheme();
   applyHandheldMode();
   startBoot();

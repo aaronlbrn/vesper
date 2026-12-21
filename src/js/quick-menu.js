@@ -11,6 +11,7 @@ import { escapeHtml, formatHz, formatPlayed, formatRes, safeColor, safeCssUrl } 
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
 import { renderStage, showScreen } from './home.js';
+import { t } from './i18n.js';
 import { closeLaunchScreen } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
 import { playedSeconds, playedThisWeek } from './play-time.js';
@@ -44,15 +45,15 @@ const PS_ICONS = {
 };
 
 const POPOVER_META = {
-  game: { title: 'Sélecteur', icon: PS_ICONS.switcher },
-  sound: { title: 'Son', icon: PS_ICONS.sound },
-  output: { title: 'Sortie audio', icon: PS_ICONS.sound },
-  brightness: { title: 'Luminosité', icon: PS_ICONS.display },
-  music: { title: 'Musique', icon: PS_ICONS.music },
-  clips: { title: 'Captures et clips', icon: PS_ICONS.clips },
-  pad: { title: 'Accessoires', icon: PS_ICONS.pad },
-  bluetooth: { title: 'Bluetooth', icon: PS_ICONS.bluetooth },
-  power: { title: 'Alimentation', icon: PS_ICONS.power }
+  game: { titleKey: 'quick.switcher', icon: PS_ICONS.switcher },
+  sound: { titleKey: 'quick.sound', icon: PS_ICONS.sound },
+  output: { titleKey: 'quick.output', icon: PS_ICONS.sound },
+  brightness: { titleKey: 'quick.brightness', icon: PS_ICONS.display },
+  music: { titleKey: 'quick.music', icon: PS_ICONS.music },
+  clips: { titleKey: 'quick.clips_captures', icon: PS_ICONS.clips },
+  pad: { titleKey: 'quick.accessories', icon: PS_ICONS.pad },
+  bluetooth: { titleKey: 'quick.bluetooth', icon: PS_ICONS.bluetooth },
+  power: { titleKey: 'quick.power', icon: PS_ICONS.power }
 };
 
 function findGameByTitle(title) {
@@ -71,7 +72,7 @@ function getDockItems() {
     items.push({
       id: 'game',
       pageId: 'game',
-      label: 'Sélecteur',
+      label: t('quick.switcher'),
       sub: resumeTitle,
       icon: PS_ICONS.switcher,
       activeDot: true,
@@ -85,8 +86,8 @@ function getDockItems() {
   items.push(
     {
       id: 'home',
-      label: 'Accueil',
-      sub: 'Retour aux jeux',
+      label: t('quick.home'),
+      sub: t('quick.home_sub'),
       icon: PS_ICONS.home,
       run: () => showScreen('home')
     },
@@ -96,16 +97,16 @@ function getDockItems() {
           isTv
             ? {
                 id: 'tv',
-                label: 'Bureau',
-                sub: 'Rallumer les écrans',
+                label: t('quick.desk'),
+                sub: t('quick.desk_sub'),
                 icon: PS_ICONS.desk,
                 activeDot: true,
                 run: toggleTvModeHardware
               }
             : {
                 id: 'tv',
-                label: 'Télé',
-                sub: 'Image et son sur la télé',
+                label: t('quick.tv'),
+                sub: t('quick.tv_sub'),
                 icon: PS_ICONS.tv,
                 run: toggleTvModeHardware
               }
@@ -113,8 +114,8 @@ function getDockItems() {
     {
       id: 'sound',
       pageId: 'sound',
-      label: 'Son',
-      sub: !volume ? 'Volumes et sortie' : volume.muted ? 'Son coupé' : `${volume.percent} %`,
+      label: t('quick.sound'),
+      sub: !volume ? t('quick.sound_sub') : volume.muted ? t('sound.muted') : `${volume.percent} %`,
       icon: volume && volume.muted ? PS_ICONS.muted : PS_ICONS.sound,
       keepOpen: true,
       run: () => showQuickPage('sound')
@@ -125,8 +126,8 @@ function getDockItems() {
     items.push({
       id: 'brightness',
       pageId: 'brightness',
-      label: 'Luminosité',
-      sub: state.brightness && state.brightness.supported ? `${state.brightness.percent} %` : 'Écran',
+      label: t('quick.brightness'),
+      sub: state.brightness && state.brightness.supported ? `${state.brightness.percent} %` : t('quick.screen'),
       icon: PS_ICONS.display,
       keepOpen: true,
       run: () => showQuickPage('brightness')
@@ -137,8 +138,8 @@ function getDockItems() {
     items.push({
       id: 'music',
       pageId: 'music',
-      label: 'Musique',
-      sub: state.music.now ? state.music.now.title || state.music.now.app_name || 'Musique' : 'Lecteur audio',
+      label: t('quick.music'),
+      sub: state.music.now ? state.music.now.title || state.music.now.app_name || t('quick.music') : t('music.player_fallback'),
       icon: PS_ICONS.music,
       activeDot: Boolean(state.music.now && state.music.now.playing),
       keepOpen: true,
@@ -150,8 +151,8 @@ function getDockItems() {
     items.push({
       id: 'clips',
       pageId: 'clips',
-      label: 'Clips',
-      sub: resumeTitle && gp.clips_enabled ? `Garder les ${clipLength()}` : 'Vidéos et captures',
+      label: t('quick.clips'),
+      sub: resumeTitle && gp.clips_enabled ? t('quick.clips_keep', { length: clipLength() }) : t('quick.clips_sub'),
       icon: PS_ICONS.clips,
       keepOpen: Boolean(resumeTitle),
       run: () => (resumeTitle ? showQuickPage('clips') : openClips())
@@ -161,7 +162,7 @@ function getDockItems() {
   if (state.updates.length) {
     items.push({
       id: 'updates',
-      label: state.updates.some(isUpdating) ? 'Téléchargements' : 'Mises à jour',
+      label: state.updates.some(isUpdating) ? t('quick.downloads') : t('quick.updates'),
       sub: updatesSummary(),
       icon: PS_ICONS.updates,
       badge: state.updates.length > 9 ? '9+' : String(state.updates.length),
@@ -172,7 +173,7 @@ function getDockItems() {
   if (!resumeTitle && !noTvMode) {
     items.push({
       id: 'image',
-      label: 'Image',
+      label: t('quick.image'),
       sub: `${formatRes(gp.resolution)} · ${formatHz(gp.refresh_hz)}`,
       icon: PS_ICONS.display,
       run: () => openSettings('global', 'resolution')
@@ -183,7 +184,7 @@ function getDockItems() {
     {
       id: 'bluetooth',
       pageId: 'bluetooth',
-      label: 'Bluetooth',
+      label: t('quick.bluetooth'),
       sub: bluetoothSummary(),
       icon: PS_ICONS.bluetooth,
       activeDot: Boolean(state.bluetooth && state.bluetooth.devices && state.bluetooth.devices.some((d) => d.connected)),
@@ -193,10 +194,10 @@ function getDockItems() {
     {
       id: 'pad',
       pageId: 'pad',
-      label: 'Manette',
+      label: t('quick.pad'),
       sub: state.padBattery
-        ? `Batterie ${batteryText(state.padBattery)}`
-        : BUTTON_STYLE_LABELS[gp.button_style] || 'Auto',
+        ? t('quick.battery', { value: batteryText(state.padBattery) })
+        : BUTTON_STYLE_LABELS[gp.button_style] || t('quick.auto'),
       icon: PS_ICONS.pad,
       battery: state.padBattery,
       keepOpen: true,
@@ -204,8 +205,8 @@ function getDockItems() {
     },
     {
       id: 'night',
-      label: 'Mode nuit',
-      sub: state.night ? 'Activé' : 'Volume réduit, menus muets',
+      label: t('quick.night'),
+      sub: state.night ? t('quick.enabled') : t('quick.night_sub'),
       icon: PS_ICONS.night,
       activeDot: Boolean(state.night),
       keepOpen: true,
@@ -213,16 +214,16 @@ function getDockItems() {
     },
     {
       id: 'profile',
-      label: state.profile.name || 'Profil',
-      sub: 'Profil et succès',
+      label: state.profile.name || t('quick.profile'),
+      sub: t('quick.profile_sub'),
       avatar: true,
       run: () => openSettings('profile')
     },
     {
       id: 'power',
       pageId: 'power',
-      label: 'Alimentation',
-      sub: 'Veille, arrêt, quitter',
+      label: t('quick.power'),
+      sub: t('quick.power_sub'),
       icon: PS_ICONS.power,
       keepOpen: true,
       run: () => showQuickPage('power')
@@ -241,11 +242,11 @@ function getActivityCards() {
   if (state.tvStatus && state.tvStatus.pending_crash_recovery) {
     cards.push({
       id: 'recovery',
-      eyebrow: 'RÉCUPÉRATION',
-      title: 'Restaurer le Bureau',
-      sub: 'La session précédente s’est fermée brutalement',
+      eyebrow: t('quick.card.recovery_eyebrow'),
+      title: t('recovery.restore'),
+      sub: t('quick.card.recovery_sub'),
       tone: 'warn',
-      confirmLabel: 'Restaurer',
+      confirmLabel: t('quick.card.restore'),
       run: recoverDesktop
     });
   }
@@ -263,28 +264,28 @@ function getActivityCards() {
       (document.getElementById('clock') && document.getElementById('clock').textContent) ||
       `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
     const meta = [
-      played >= 60 ? `${formatPlayed(played)} au total` : null,
-      progress ? `${progress.unlocked}/${progress.total} succès` : null
+      played >= 60 ? t('quick.card.played_total', { time: formatPlayed(played) }) : null,
+      progress ? t('quick.card.achievements_progress', { unlocked: progress.unlocked, total: progress.total }) : null
     ]
       .filter(Boolean)
       .join(' · ');
     cards.push({
       id: 'resume',
-      eyebrow: 'EN COURS',
+      eyebrow: t('quick.card.running_eyebrow'),
       title: resumeTitle,
-      sub: meta || 'Appuyez pour reprendre la partie',
+      sub: meta || t('quick.card.resume_sub'),
       art: (game && (game.hero_data_url || game.cover_data_url)) || null,
       progress: progress && progress.total > 0 ? Math.round((progress.unlocked * 100) / progress.total) : null,
-      confirmLabel: 'Reprendre',
+      confirmLabel: t('quick.card.resume'),
       toGame: true,
       run: resumeGame
     });
     cards.push({
       id: 'session',
-      eyebrow: `SESSION EN COURS · ${clockText}`,
-      title: sessionElapsed >= 60 ? `En jeu depuis ${formatPlayed(sessionElapsed)}` : 'Partie démarrée',
-      sub: `${resumeTitle} · Appuyez pour reprendre`,
-      confirmLabel: 'Reprendre',
+      eyebrow: t('quick.card.session_eyebrow', { clock: clockText }),
+      title: sessionElapsed >= 60 ? t('quick.card.in_game_since', { time: formatPlayed(sessionElapsed) }) : t('quick.card.game_started'),
+      sub: t('quick.card.session_sub', { title: resumeTitle }),
+      confirmLabel: t('quick.card.resume'),
       toGame: true,
       run: resumeGame
     });
@@ -299,14 +300,14 @@ function getActivityCards() {
               .slice(0, 3)
               .map((a) => (a.rarity ? `${a.title} (${Math.round(a.rarity)} %)` : a.title))
               .join(' · ')
-          : `${progress.total - progress.unlocked} succès restants sur ${progress.total}`;
+          : t('quick.card.achievements_remaining', { remaining: progress.total - progress.unlocked, total: progress.total });
       cards.push({
         id: 'next-achievements',
-        eyebrow: `PROCHAINS SUCCÈS · ${progress.unlocked}/${progress.total}`,
-        title: nextList && nextList.length ? nextList[0].title : 'Succès à débloquer',
+        eyebrow: t('quick.card.next_achievements_eyebrow', { unlocked: progress.unlocked, total: progress.total }),
+        title: nextList && nextList.length ? nextList[0].title : t('quick.card.achievements_to_unlock'),
         sub: nextList && nextList.length > 1 ? topNext : nextList && nextList.length ? nextList[0].description || topNext : topNext,
         progress: Math.round((progress.unlocked * 100) / progress.total),
-        confirmLabel: 'Voir les succès',
+        confirmLabel: t('quick.card.see_achievements'),
         run: () => {
           document.body.classList.add('settings-open');
           openAchievements(progress);
@@ -319,28 +320,30 @@ function getActivityCards() {
   if (state.appUpdate && state.appUpdate.state === 'ready') {
     cards.push({
       id: 'app-update',
-      eyebrow: 'MISE À JOUR VESPER',
-      title: `Vesper ${state.appUpdate.version || ''} prête`.trim(),
-      sub: 'Téléchargée en arrière-plan · Redémarrer pour installer',
-      confirmLabel: 'Redémarrer',
+      eyebrow: t('quick.card.app_update_eyebrow'),
+      title: t('quick.card.app_update_title', { version: state.appUpdate.version || '' }).trim(),
+      sub: t('quick.card.app_update_sub'),
+      confirmLabel: t('quick.card.restart'),
       run: installAppUpdate
     });
   }
 
   if (state.music.now) {
     const { now } = state.music;
-    const sourceName = now.app_name || 'Musique';
+    const sourceName = now.app_name || t('quick.music');
     const dur = now.duration_ms || 0;
     const pct = dur > 0 ? Math.min(100, Math.round(((now.position_ms || 0) * 100) / dur)) : null;
     cards.push({
       id: 'music',
-      eyebrow: now.playing ? `EN LECTURE · ${sourceName.toUpperCase()}` : `EN PAUSE · ${sourceName.toUpperCase()}`,
+      eyebrow: now.playing
+        ? t('quick.card.music_playing_eyebrow', { source: sourceName.toUpperCase() })
+        : t('quick.card.music_paused_eyebrow', { source: sourceName.toUpperCase() }),
       title: now.title || sourceName,
       sub: [now.artist, now.album].filter(Boolean).join(' · ') || sourceName,
       art: now.art || null,
       musicProgress: pct,
       keepOpen: true,
-      confirmLabel: 'Ouvrir le lecteur',
+      confirmLabel: t('quick.card.open_player'),
       run: () => showQuickPage('music')
     });
   }
@@ -349,11 +352,11 @@ function getActivityCards() {
     const first = state.updates[0];
     cards.push({
       id: 'updates',
-      eyebrow: state.updates.some(isUpdating) ? 'TÉLÉCHARGEMENTS' : 'MISES À JOUR',
+      eyebrow: state.updates.some(isUpdating) ? t('quick.card.downloads_eyebrow') : t('quick.card.updates_eyebrow'),
       title: updatesSummary(),
-      sub: first ? first.title : 'Voir la file',
+      sub: first ? first.title : t('quick.card.see_queue'),
       progress: first && first.progress != null ? Math.round(first.progress * 100) : null,
-      confirmLabel: 'Voir',
+      confirmLabel: t('quick.card.see'),
       run: () => openSettings('updates')
     });
   }
@@ -361,10 +364,10 @@ function getActivityCards() {
   if (cards.length < 2 && (!isNoTvMode() || isTv)) {
     cards.push({
       id: 'display',
-      eyebrow: isTv ? 'MODE TÉLÉ ACTIF' : 'MODE BUREAU',
-      title: isTv ? 'Rendre au Bureau' : 'Passer sur la Télé',
+      eyebrow: isTv ? t('quick.card.tv_active_eyebrow') : t('quick.card.desk_mode_eyebrow'),
+      title: isTv ? t('quick.card.return_desk') : t('header.switch_tv'),
       sub: `${formatRes(gp.resolution)} · ${formatHz(gp.refresh_hz)}`,
-      confirmLabel: isTv ? 'Bureau' : 'Télé',
+      confirmLabel: isTv ? t('quick.desk') : t('quick.tv'),
       run: toggleTvModeHardware
     });
   }
@@ -374,14 +377,16 @@ function getActivityCards() {
     const gamesCount = (state.achievements && state.achievements.games && state.achievements.games.length) || 0;
     cards.push({
       id: 'profile',
-      eyebrow: 'PROFIL',
-      title: state.profile.name || 'Joueur',
+      eyebrow: t('quick.card.profile_eyebrow'),
+      title: state.profile.name || t('quick.card.player_fallback'),
       sub: week >= 60
-        ? `${formatPlayed(week)} cette semaine`
+        ? t('quick.card.played_week', { time: formatPlayed(week) })
         : gamesCount
-          ? `${gamesCount} jeu${gamesCount > 1 ? 'x' : ''} avec succès`
-          : 'Succès et temps de jeu',
-      confirmLabel: 'Ouvrir',
+          ? gamesCount > 1
+            ? t('quick.card.games_with_achievements_many', { count: gamesCount })
+            : t('quick.card.games_with_achievements_one', { count: gamesCount })
+          : t('quick.card.profile_sub'),
+      confirmLabel: t('quick.card.open'),
       run: () => openSettings('profile')
     });
   }
@@ -394,19 +399,19 @@ function getGameSwitcherItems() {
   if (!title) return [];
   return [
     {
-      label: 'Reprendre la partie',
+      label: t('quick.resume_game'),
       sub: title,
       icon: PS_ICONS.play,
-      confirmLabel: 'Reprendre',
+      confirmLabel: t('quick.card.resume'),
       toGame: true,
       run: resumeGame
     },
     {
-      label: 'Fermer le jeu',
+      label: t('quick.close_game'),
       sub: title,
       icon: PS_ICONS.close,
       danger: true,
-      confirmLabel: 'Fermer',
+      confirmLabel: t('common.close'),
       run: () => confirmCloseGame(title)
     }
   ];
@@ -435,16 +440,16 @@ function getActiveList() {
 function getPadItems() {
   return [
     {
-      label: state.pointer ? 'Arrêter la souris' : 'Souris à la manette',
-      sub: 'Pour les fenêtres des boutiques',
+      label: state.pointer ? t('quick.pad.stop_mouse') : t('quick.pad.start_mouse'),
+      sub: t('quick.pad.mouse_sub'),
       run: () => setPointer(!state.pointer)
     },
     {
-      label: 'Éteindre la manette',
-      sub: `Pour économiser la batterie. ${padLabels(true).guide.replace(/^./, (c) => c.toUpperCase())} pour la rallumer`,
+      label: t('quick.pad.turn_off'),
+      sub: t('quick.pad.turn_off_sub', { guide: padLabels(true).guide.replace(/^./, (c) => c.toUpperCase()) }),
       run: turnPadOff
     },
-    { label: 'Réglages de la manette', sub: 'Boutons, vibrations, raccourcis', run: () => openSettings('global', 'buttons') }
+    { label: t('quick.pad.settings'), sub: t('quick.pad.settings_sub'), run: () => openSettings('global', 'buttons') }
   ];
 }
 
@@ -458,7 +463,7 @@ async function turnPadOff() {
 
 export function pointerHelpText() {
   const b = padLabels(true);
-  return `Stick gauche : souris. ${b.confirm} : clic. Stick droit : défiler. ${b.guide.replace(/^./, (c) => c.toUpperCase())} : revenir à Vesper.`;
+  return t('quick.pointer_help', { confirm: b.confirm, guide: b.guide.replace(/^./, (c) => c.toUpperCase()) });
 }
 
 // Jamais dans un jeu : le mode s'arrête de lui-même quand un jeu ou Vesper passe devant
@@ -473,49 +478,49 @@ async function setPointer(on) {
 }
 
 function getPowerItems(isTv) {
-  const screens = isTv ? 'Vos écrans de bureau seront d’abord rallumés. ' : '';
+  const screens = isTv ? t('quick.power.screens_on_prefix') : '';
   const game = state.quickMenu.resumeTitle
-    ? `${state.quickMenu.resumeTitle} est encore ouvert : enregistrez votre partie avant. `
+    ? t('quick.power.game_open_prefix', { title: state.quickMenu.resumeTitle })
     : '';
   const power = (action, title, confirmLabel) => () =>
     confirmFromMenu({
       title,
-      message: `${game}${screens}`.trim() || 'Vous pourrez annuler en restant sur cette page.',
+      message: `${game}${screens}`.trim() || t('quick.power.cancel_hint'),
       confirmLabel,
       onConfirm: () => runPowerAction(action)
     });
   return [
     ...(state.players.length > 1
-      ? [{ label: 'Changer de joueur', sub: `${state.profile.name} joue en ce moment`, run: openWho }]
+      ? [{ label: t('quick.power.switch_player'), sub: t('quick.power.playing_now', { name: state.profile.name }), run: openWho }]
       : []),
     {
-      label: 'Mettre en veille',
-      sub: 'Le PC se met en veille',
-      run: power('sleep', 'Mettre le PC en veille ?', 'Mettre en veille')
+      label: t('quick.power.sleep'),
+      sub: t('quick.power.sleep_sub'),
+      run: power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'))
     },
     {
-      label: 'Éteindre le PC',
-      sub: 'Arrêt de Windows',
-      run: power('shut_down', 'Éteindre le PC ?', 'Éteindre')
+      label: t('quick.power.shutdown'),
+      sub: t('quick.power.shutdown_sub'),
+      run: power('shut_down', t('quick.power.shutdown_title'), t('quick.power.shutdown_confirm'))
     },
     {
-      label: 'Réduire Vesper',
-      sub: 'Vesper attend la manette',
+      label: t('quick.power.minimize'),
+      sub: t('quick.power.minimize_sub'),
       run: minimizeToDesktop
     },
     {
-      label: 'Quitter Vesper',
-      sub: 'Fermer l’application',
+      label: t('quick.power.quit'),
+      sub: t('quick.power.quit_sub'),
       danger: true,
       run: () =>
         confirmFromMenu({
-          title: 'Quitter Vesper ?',
+          title: t('quick.power.quit_title'),
           message: isTv
-            ? 'Vos écrans de bureau seront rallumés avant la fermeture.'
+            ? t('quick.power.quit_tv_msg')
             : state.usingPad
-              ? `Le ${padLabels().guide} ne pourra plus ouvrir Vesper tant qu’il sera fermé.`
-              : 'Vesper ne restera plus en arrière-plan tant qu’il sera fermé.',
-          confirmLabel: 'Quitter',
+              ? t('quick.power.quit_pad_msg', { guide: padLabels().guide })
+              : t('quick.power.quit_bg_msg'),
+          confirmLabel: t('quick.power.quit_confirm'),
           onConfirm: quitVesper
         })
     }
@@ -548,10 +553,10 @@ export function showQuickPage(page) {
 
 async function runPowerAction(action) {
   if (!hasTauri) {
-    showToast('Action simulée (aperçu)');
+    showToast(t('quick.power.simulated'));
     return;
   }
-  setBusy(action === 'sleep' ? 'Mise en veille…' : 'Arrêt du PC…');
+  setBusy(action === 'sleep' ? t('quick.power.sleeping') : t('quick.power.shutting_down'));
   try {
     await invokeBackend('power_action', { action });
   } catch (err) {
@@ -583,17 +588,17 @@ function confirmFromMenu(options) {
 
 function confirmCloseGame(title, force) {
   confirmFromMenu({
-    title: force ? `${title} est toujours ouvert` : `Fermer ${title} ?`,
+    title: force ? t('quick.close.still_open', { title }) : t('quick.close.title', { title }),
     message: force
-      ? 'Il attend peut-être une réponse de votre part : annulez puis choisissez Reprendre pour le voir. Forcer la fermeture fait perdre ce qui n’est pas enregistré.'
-      : 'Enregistrez votre partie avant : ce qui ne l’est pas peut être perdu.',
-    confirmLabel: force ? 'Forcer la fermeture' : 'Fermer le jeu',
+      ? t('quick.close.force_msg')
+      : t('quick.close.normal_msg'),
+    confirmLabel: force ? t('quick.close.force_btn') : t('quick.close_game'),
     onConfirm: async () => {
       if (!hasTauri) {
-        showToast('Fermeture simulée (aperçu)');
+        showToast(t('quick.close.simulated'));
         return;
       }
-      setBusy(`Fermeture de ${title}…`);
+      setBusy(t('quick.close.closing', { title }));
       let closed = true;
       let failed = false;
       try {
@@ -607,7 +612,7 @@ function confirmCloseGame(title, force) {
       if (!failed && closed) {
         state.quickMenu.resumeTitle = null;
         if (!(state.tvStatus && state.tvStatus.tv_mode_active)) {
-          showToast(`${title} fermé.`);
+          showToast(t('quick.close.closed', { title }));
         }
       } else if (!failed && !closed) {
         confirmCloseGame(title, true);
@@ -618,12 +623,12 @@ function confirmCloseGame(title, force) {
 
 export async function recoverDesktop() {
   if (!hasTauri || state.busyMessage) return;
-  setBusy('Retour au Bureau…');
+  setBusy(t('quick.recover.busy'));
   try {
     state.tvStatus = await invokeBackend('restore_desktop_now');
     state.zone = 'cards';
     renderStage();
-    showToast('État du bureau restauré.');
+    showToast(t('quick.recover.done'));
   } catch (err) {
     showToast(String(err), true);
   } finally {
@@ -705,7 +710,7 @@ export async function openQuickMenu(title = null) {
   });
   fill('game_screen_rate', (hz) => {
     showToast(
-      `Ce jeu a fait passer la télé à ${hz} Hz : vérifiez la fréquence dans ses réglages vidéo.`,
+      t('quick.game_screen_rate', { hz }),
       true
     );
   });
@@ -747,7 +752,7 @@ function statusPillHtml() {
   const time =
     (clockEl && clockEl.textContent) ||
     `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const modeLabel = isTv ? 'Mode Télé' : handheldMode ? 'Console portable' : 'Bureau';
+  const modeLabel = isTv ? t('quick.status.tv') : handheldMode ? t('quick.status.handheld') : t('quick.desk');
   const pcBatHtml =
     pcBat && pcBat.present
       ? `<span class="quick-status-bat ${!pcBat.charging && !pcBat.plugged_in && pcBat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${pcBat.percent}%"></i></b><span>PC ${escapeHtml(systemBatteryText(pcBat))}</span></span>`
@@ -756,7 +761,7 @@ function statusPillHtml() {
     ? `<span class="quick-status-bat ${!bat.charging && bat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${bat.percent}%"></i></b><span>${escapeHtml(batteryText(bat))}</span></span>`
     : '';
   return `
-    <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${modeLabel}${state.night ? ' · Nuit' : ''}</span>
+    <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${escapeHtml(modeLabel)}${state.night ? escapeHtml(t('quick.status.night_suffix')) : ''}</span>
     ${pcBatHtml}
     ${batHtml}
     <span class="quick-status-time mono">${escapeHtml(time)}</span>
@@ -768,14 +773,14 @@ function popoverSubtitle(page) {
   if (page === 'game') return resumeTitle || '';
   if (page === 'sound') {
     const current = sound && sound.outputs && sound.outputs.find((o) => o.current);
-    return current ? current.name : 'Volumes et sortie';
+    return current ? current.name : t('quick.sound_sub');
   }
-  if (page === 'output') return 'Choisissez où envoyer le son';
-  if (page === 'brightness') return state.brightness && state.brightness.supported ? `Luminosité actuelle : ${state.brightness.percent} %` : 'Écran';
-  if (page === 'pad') return state.padBattery ? `Batterie ${batteryText(state.padBattery)}` : 'Manette et souris';
+  if (page === 'output') return t('quick.output_sub');
+  if (page === 'brightness') return state.brightness && state.brightness.supported ? t('quick.brightness_current', { percent: state.brightness.percent }) : t('quick.screen');
+  if (page === 'pad') return state.padBattery ? t('quick.battery', { value: batteryText(state.padBattery) }) : t('quick.pad_sub');
   if (page === 'bluetooth') return bluetoothSummary();
-  if (page === 'clips') return state.globalProfile.clips_enabled ? `Mémoire active (${clipLength()})` : 'Vidéos et captures';
-  if (page === 'power') return 'Options d’alimentation';
+  if (page === 'clips') return state.globalProfile.clips_enabled ? t('quick.clips_memory', { length: clipLength() }) : t('quick.clips_sub');
+  if (page === 'power') return t('quick.power_options');
   return '';
 }
 
@@ -873,13 +878,13 @@ export function renderQuickMenu() {
       })
       .join('');
   } else {
-    const meta = POPOVER_META[qm.page] || { title: 'Menu', icon: '' };
+    const meta = POPOVER_META[qm.page] || { titleKey: 'quick.menu', icon: '' };
     const sub = popoverSubtitle(qm.page);
     topEl.innerHTML = `
       <div class="quick-pop-head">
         <span class="quick-pop-icon">${meta.icon}</span>
         <div>
-          <strong class="quick-pop-title">${escapeHtml(meta.title)}</strong>
+          <strong class="quick-pop-title">${escapeHtml(t(meta.titleKey))}</strong>
           ${sub ? `<span class="quick-pop-sub">${escapeHtml(sub)}</span>` : ''}
         </div>
       </div>
@@ -959,13 +964,13 @@ export function renderQuickMenu() {
 
   const current = activeList[qm.index];
   const hints = [];
-  if (current && current.adjust) hints.push('<span>Gauche et droite pour régler</span>');
-  else if (isMain && qm.zone === 'dock' && cards.length) hints.push('<span>Haut pour les cartes</span>');
-  else if (isMain && qm.zone === 'cards') hints.push('<span>Bas pour la barre</span>');
+  if (current && current.adjust) hints.push(`<span>${escapeHtml(t('quick.hint.adjust'))}</span>`);
+  else if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
+  else if (isMain && qm.zone === 'cards') hints.push(`<span>${escapeHtml(t('quick.hint.down_dock'))}</span>`);
   document.getElementById('quickMenuHints').innerHTML = `${hints.join('')}${padHintsHtml([
-    ...(!isMain ? [['lb', 'Tiroir préc.'], ['rb', 'Tiroir suiv.']] : []),
-    ['confirm', (current && current.confirmLabel) || 'Choisir'],
-    ['cancel', !isMain ? 'Retour' : leadsToGame() ? 'Retour au jeu' : 'Fermer']
+    ...(!isMain ? [['lb', t('quick.hint.prev_drawer')], ['rb', t('quick.hint.next_drawer')]] : []),
+    ['confirm', (current && current.confirmLabel) || t('settings.choose')],
+    ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
   ])}`;
 
   refreshGlyphs();
@@ -995,14 +1000,14 @@ function updateQuickMenuMeta(dock, cards, activeList) {
 
   const current = activeList[qm.index];
   const hints = [];
-  if (current && current.adjust) hints.push('<span>Gauche et droite pour régler</span>');
-  else if (isMain && qm.zone === 'dock' && cards.length) hints.push('<span>Haut pour les cartes</span>');
-  else if (isMain && qm.zone === 'cards') hints.push('<span>Bas pour la barre</span>');
+  if (current && current.adjust) hints.push(`<span>${escapeHtml(t('quick.hint.adjust'))}</span>`);
+  else if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
+  else if (isMain && qm.zone === 'cards') hints.push(`<span>${escapeHtml(t('quick.hint.down_dock'))}</span>`);
   const hintsEl = document.getElementById('quickMenuHints');
   const hintsHtml = `${hints.join('')}${padHintsHtml([
-    ...(!isMain ? [['lb', 'Tiroir préc.'], ['rb', 'Tiroir suiv.']] : []),
-    ['confirm', (current && current.confirmLabel) || 'Choisir'],
-    ['cancel', !isMain ? 'Retour' : leadsToGame() ? 'Retour au jeu' : 'Fermer']
+    ...(!isMain ? [['lb', t('quick.hint.prev_drawer')], ['rb', t('quick.hint.next_drawer')]] : []),
+    ['confirm', (current && current.confirmLabel) || t('settings.choose')],
+    ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
   ])}`;
   if (hintsEl && hintsEl.dataset.shown !== hintsHtml) {
     hintsEl.dataset.shown = hintsHtml;
@@ -1330,7 +1335,7 @@ async function resumeGame() {
 
 async function quitVesper() {
   if (!hasTauri) {
-    showToast('Fermeture simulée (aperçu)');
+    showToast(t('quick.close.simulated'));
     return;
   }
   try {

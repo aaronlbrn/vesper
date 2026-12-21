@@ -4,6 +4,7 @@ import { padHintsHtml, padLabels } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { showScreen } from './home.js';
+import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
 
 function getTourSteps() {
@@ -14,47 +15,47 @@ function getTourSteps() {
   const step4 = isHandheld
     ? {
         target: '#btnPlay',
-        title: 'Prêt pour le mode portable',
-        body: 'Lancez vos jeux directement en plein écran. La batterie du PC est toujours visible en haut à droite, et la luminosité est dans le Centre de contrôle.'
+        title: t('tour.step4.handheld_title'),
+        body: t('tour.step4.handheld_body')
       }
     : isDesktop
       ? {
           target: '#btnPlay',
-          title: 'Prêt à jouer sur le Bureau',
-          body: 'Cliquez ou appuyez sur Jouer pour lancer directement vos jeux. Vous pouvez activer le mode Télé ou Console portable à tout moment dans Réglages.'
+          title: t('tour.step4.desktop_title'),
+          body: t('tour.step4.desktop_body')
         }
       : {
           target: '#btnToggleTvMode',
-          title: 'Passez sur la Télé en un geste',
+          title: t('tour.step4.tv_title'),
           body: state.usingPad
-            ? `Cliquez ici pour basculer image et son vers votre télé, ou utilisez ${padLabels().tvCombo} (Ctrl + Alt + T) depuis Windows. Vesper remettra votre bureau automatiquement en quittant.`
-            : 'Cliquez ici pour basculer image et son vers votre télé, ou utilisez Ctrl + Alt + T depuis Windows. Vesper remettra votre bureau automatiquement en quittant.'
+            ? t('tour.step4.tv_body_pad', { combo: padLabels().tvCombo })
+            : t('tour.step4.tv_body_kb')
         };
 
   const b = padLabels();
   return [
     {
       target: '#gameRail',
-      title: 'Vos jeux réunis au même endroit',
+      title: t('tour.step1.title'),
       body: state.usingPad
-        ? `Parcourez vos jeux avec le stick, les flèches ou la souris. Utilisez ${b.lt} / ${b.rt} pour changer de rangée (Récents, Favoris, Collections) et ${b.lb} / ${b.rb} pour ouvrir toute la Bibliothèque.`
-        : 'Parcourez vos jeux avec les flèches ou la souris. Utilisez Page préc. / Page suiv. pour changer de rangée (Récents, Favoris, Collections) et cliquez sur Bibliothèque pour voir tous vos jeux.'
+        ? t('tour.step1.body_pad', { lt: b.lt, rt: b.rt, lb: b.lb, rb: b.rb })
+        : t('tour.step1.body_kb')
     },
     {
       target: '#heroDetails',
-      title: 'Durée, succès et clips vers le bas',
-      body: 'Allez vers le bas (ou cliquez sur Fiche) pour ouvrir la fiche complète : durée du jeu, succès, clips enregistrés et description.'
+      title: t('tour.step2.title'),
+      body: t('tour.step2.body')
     },
     {
       target: '#btnQuickMenu',
-      title: 'Le Centre de contrôle toujours à portée',
+      title: t('tour.step3.title'),
       body: isHandheld
         ? state.usingPad
-          ? `Appuyez sur le ${b.guide} ou cliquez sur cette icône pour régler le volume, la luminosité, la musique (tous lecteurs hors navigateurs), les clips ou le mode nuit.`
-          : 'Cliquez sur cette icône pour régler le volume, la luminosité, la musique (tous lecteurs hors navigateurs), les clips ou le mode nuit.'
+          ? t('tour.step3.body_handheld_pad', { guide: b.guide })
+          : t('tour.step3.body_handheld_kb')
         : state.usingPad
-          ? `Appuyez sur le ${b.guide} (même en plein jeu ou sur le Bureau) ou cliquez sur cette icône pour le mixeur audio, la musique avec paroles, les clips et le mode nuit.`
-          : 'Cliquez sur cette icône pour ouvrir le Centre de contrôle : mixeur audio, musique avec paroles, clips et mode nuit.'
+          ? t('tour.step3.body_tv_pad', { guide: b.guide })
+          : t('tour.step3.body_tv_kb')
     },
     step4
   ];
@@ -122,13 +123,14 @@ export function renderTour() {
     spotStyle = `left:${Math.max(4, rect.left - pad)}px;top:${Math.max(4, rect.top - pad)}px;width:${rect.width + pad * 2}px;height:${rect.height + pad * 2}px;`;
   }
 
+  const nextLabel = isLast ? t('tour.start') : t('tour.next');
   overlay.classList.add('open');
   overlay.setAttribute('aria-hidden', 'false');
   overlay.innerHTML = `
     <div class="tour-spotlight" style="${spotStyle}" aria-hidden="true"></div>
-    <div class="tour-card" role="dialog" aria-modal="true" aria-label="Visite guidée">
+    <div class="tour-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('tour.aria'))}">
       <div class="tour-head">
-        <span class="tour-step mono">Visite guidée · ${idx + 1} / ${steps.length}</span>
+        <span class="tour-step mono">${escapeHtml(t('tour.step_counter', { current: idx + 1, total: steps.length }))}</span>
         <div class="tour-dots" aria-hidden="true">
           ${steps.map((_, i) => `<i class="${i === idx ? 'active' : i < idx ? 'done' : ''}"></i>`).join('')}
         </div>
@@ -136,15 +138,15 @@ export function renderTour() {
       <h3 class="tour-title">${escapeHtml(step.title)}</h3>
       <p class="tour-body">${escapeHtml(step.body)}</p>
       <div class="tour-actions">
-        <button type="button" class="btn-secondary btn-compact" id="btnTourSkip">Passer</button>
+        <button type="button" class="btn-secondary btn-compact" id="btnTourSkip">${escapeHtml(t('tour.skip'))}</button>
         <div class="tour-nav">
-          ${idx > 0 ? '<button type="button" class="btn-secondary btn-compact" id="btnTourPrev">Précédent</button>' : ''}
-          <button type="button" class="btn-play btn-compact" id="btnTourNext">${isLast ? 'Commencer' : 'Suivant'}</button>
+          ${idx > 0 ? `<button type="button" class="btn-secondary btn-compact" id="btnTourPrev">${escapeHtml(t('tour.prev'))}</button>` : ''}
+          <button type="button" class="btn-play btn-compact" id="btnTourNext">${escapeHtml(nextLabel)}</button>
         </div>
       </div>
       <div class="tour-hints">${padHintsHtml([
-        ['confirm', isLast ? 'Commencer' : 'Suivant'],
-        ['cancel', 'Passer']
+        ['confirm', nextLabel],
+        ['cancel', t('tour.skip')]
       ])}</div>
     </div>
   `;

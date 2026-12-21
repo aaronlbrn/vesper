@@ -4,6 +4,7 @@ import { escapeHtml, safeColor } from './format.js';
 import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
+import { t } from './i18n.js';
 import { state } from './state.js';
 
 export function renderHeader() {
@@ -29,8 +30,8 @@ export function renderHeader() {
   document.getElementById('btnMusic').hidden = !(state.music.installed || state.music.now);
   const updatesBtn = document.getElementById('btnUpdates');
   updatesBtn.hidden = !state.updates.length;
-  updatesBtn.textContent = `Mises à jour (${state.updates.length})`;
-  avatar.title = `Profil de ${state.profile.name}`;
+  updatesBtn.textContent = t('header.updates_count', { count: state.updates.length });
+  avatar.title = t('header.profile_of', { name: state.profile.name });
   avatar.setAttribute('aria-label', avatar.title);
 
   const searchBtn = document.getElementById('btnSearch');
@@ -42,10 +43,10 @@ export function renderHeader() {
     const f = state.libraryFilters || {};
     const activeCount = [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed].filter(Boolean).length;
     filtersBtn.textContent = state.batchMode
-      ? `Sélection (${state.batchSelectedIds.size})`
+      ? t('header.selection_count', { count: state.batchSelectedIds.size })
       : activeCount > 0
-        ? `Filtres (${activeCount})`
-        : 'Filtres';
+        ? t('header.filters_count', { count: activeCount })
+        : t('header.filters');
     filtersBtn.classList.toggle('is-active', activeCount > 0 || state.batchMode);
   }
 
@@ -58,7 +59,7 @@ export function renderHeader() {
   const switchBtn = document.getElementById('btnToggleTvMode');
   switchBtn.hidden = noTvMode && !isTv;
   switchBtn.textContent =
-    state.busyMessage || (isStream ? 'Quitter Streaming' : isTv ? 'Rendre au Bureau' : 'Passer sur la Télé');
+    state.busyMessage || (isStream ? t('header.quit_stream') : isTv ? t('header.return_desk') : t('header.switch_tv'));
   switchBtn.classList.toggle('active-tv', isTv);
   switchBtn.disabled = Boolean(state.busyMessage);
   renderSystemBatteryHeader();
@@ -96,5 +97,5 @@ export function avatarChoices() {
     .filter((g) => g.cover_data_url)
     .slice(0, 24)
     .map((g) => ({ value: `game:${g.id}`, thumb: g.cover_data_url, label: g.title }));
-  return [{ value: null, label: 'Initiale du nom' }, ...drawn, ...games];
+  return [{ value: null, label: t('header.avatar_initial') }, ...drawn, ...games];
 }

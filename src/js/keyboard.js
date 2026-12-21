@@ -43,6 +43,35 @@
     }));
   }
 
+  const LOCALE_LABELS = {
+    fr: { dialog: 'Clavier à l’écran', shift: 'Maj', shiftAria: 'Majuscules', symbols: 'Symboles', letters: 'Lettres', space: 'Espace', back: 'Effacer', confirm: 'Valider', close: 'Fermer', closeAria: 'Fermer le clavier' },
+    en: { dialog: 'On-screen keyboard', shift: 'Shift', shiftAria: 'Shift', symbols: 'Symbols', letters: 'Letters', space: 'Space', back: 'Delete', confirm: 'Done', close: 'Close', closeAria: 'Close keyboard' },
+    es: { dialog: 'Teclado en pantalla', shift: 'Mayús', shiftAria: 'Mayúsculas', symbols: 'Símbolos', letters: 'Letras', space: 'Espacio', back: 'Borrar', confirm: 'Aceptar', close: 'Cerrar', closeAria: 'Cerrar teclado' },
+    de: { dialog: 'Bildschirmtastatur', shift: 'Umsch', shiftAria: 'Großbuchstaben', symbols: 'Symbole', letters: 'Buchstaben', space: 'Leer', back: 'Löschen', confirm: 'Fertig', close: 'Schließen', closeAria: 'Tastatur schließen' },
+    it: { dialog: 'Tastiera su schermo', shift: 'Maiusc', shiftAria: 'Maiuscole', symbols: 'Simboli', letters: 'Lettere', space: 'Spazio', back: 'Cancella', confirm: 'Conferma', close: 'Chiudi', closeAria: 'Chiudi tastiera' },
+    pt: { dialog: 'Teclado na tela', shift: 'Shift', shiftAria: 'Maiúsculas', symbols: 'Símbolos', letters: 'Letras', space: 'Espaço', back: 'Apagar', confirm: 'Confirmar', close: 'Fechar', closeAria: 'Fechar teclado' },
+    ru: { dialog: 'Экранная клавиатура', shift: 'Shift', shiftAria: 'Заглавные', symbols: 'Символы', letters: 'Буквы', space: 'Пробел', back: 'Удалить', confirm: 'Готово', close: 'Закрыть', closeAria: 'Закрыть клавиатуру' },
+    ja: { dialog: 'オンスクリーンキーボード', shift: 'Shift', shiftAria: '大文字', symbols: '記号', letters: '文字', space: 'スペース', back: '削除', confirm: '決定', close: '閉じる', closeAria: 'キーボードを閉じる' },
+    zh: { dialog: '屏幕键盘', shift: '大写', shiftAria: '切换大小写', symbols: '符号', letters: '字母', space: '空格', back: '删除', confirm: '确定', close: '关闭', closeAria: '关闭键盘' }
+  };
+
+  function currentLang() {
+    const raw = (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) || 'fr';
+    const base = raw.toLowerCase().split(/[-_]/)[0];
+    return LOCALE_LABELS[base] ? base : 'fr';
+  }
+
+  function labels() {
+    return LOCALE_LABELS[currentLang()] || LOCALE_LABELS.fr;
+  }
+
+  function layoutForLang(lang) {
+    if (lang === 'fr') return 'azerty';
+    if (lang === 'de') return 'qwertz';
+    if (lang === 'ru') return 'cyrillic';
+    return 'qwerty';
+  }
+
   const ACTION_ROW = [
     { type: 'shift', label: 'Maj', ariaLabel: 'Majuscules', span: 6, cls: 'vk-key-maj' },
     {
@@ -73,21 +102,78 @@
     });
   }
 
-  const PAGES = {
-    letters: withGeometry([
-      charRow(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']),
-      charRow(['a', 'z', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p']),
-      charRow(['q', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'm']),
-      charRow(['w', 'x', 'c', 'v', 'b', 'n']),
-      ACTION_ROW
-    ]),
-    symbols: withGeometry([
-      charRow(['\u00e9', '\u00e8', '\u00ea', '\u00eb', '\u00e0', '\u00e2', '\u00e7', '\u00f9', '\u00f4', '\u00ee']),
-      charRow(['-', '_', '\'', '.', ',', ':', ';', '!', '?', '@']),
-      charRow(['&', '/', '\\', '(', ')', '+', '=', '*', '#', '%']),
-      charRow(['"', '$', '[', ']', '~', '^']),
-      ACTION_ROW
-    ])
+  const NUMBER_ROW = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+  const COMMON_SYM_ROWS = [
+    ['-', '_', '\'', '.', ',', ':', ';', '!', '?', '@'],
+    ['&', '/', '\\', '(', ')', '+', '=', '*', '#', '%'],
+    ['"', '$', '[', ']', '~', '^']
+  ];
+
+  const LAYOUTS = {
+    azerty: {
+      letters: withGeometry([
+        charRow(NUMBER_ROW),
+        charRow(['a', 'z', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p']),
+        charRow(['q', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'm']),
+        charRow(['w', 'x', 'c', 'v', 'b', 'n']),
+        ACTION_ROW
+      ]),
+      symbols: withGeometry([
+        charRow(['\u00e9', '\u00e8', '\u00ea', '\u00eb', '\u00e0', '\u00e2', '\u00e7', '\u00f9', '\u00f4', '\u00ee']),
+        charRow(COMMON_SYM_ROWS[0]),
+        charRow(COMMON_SYM_ROWS[1]),
+        charRow(COMMON_SYM_ROWS[2]),
+        ACTION_ROW
+      ])
+    },
+    qwerty: {
+      letters: withGeometry([
+        charRow(NUMBER_ROW),
+        charRow(['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p']),
+        charRow(['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l']),
+        charRow(['z', 'x', 'c', 'v', 'b', 'n', 'm']),
+        ACTION_ROW
+      ]),
+      symbols: withGeometry([
+        charRow(['\u00e1', '\u00e9', '\u00ed', '\u00f3', '\u00fa', '\u00f1', '\u00e7', '\u00fc', '\u00e0', '\u00e8']),
+        charRow(COMMON_SYM_ROWS[0]),
+        charRow(COMMON_SYM_ROWS[1]),
+        charRow(COMMON_SYM_ROWS[2]),
+        ACTION_ROW
+      ])
+    },
+    qwertz: {
+      letters: withGeometry([
+        charRow(NUMBER_ROW),
+        charRow(['q', 'w', 'e', 'r', 't', 'z', 'u', 'i', 'o', 'p']),
+        charRow(['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l']),
+        charRow(['y', 'x', 'c', 'v', 'b', 'n', 'm']),
+        ACTION_ROW
+      ]),
+      symbols: withGeometry([
+        charRow(['\u00e4', '\u00f6', '\u00fc', '\u00df', '\u00e9', '\u00e8', '\u00e0', '\u00e7', '\u00f1', '\u20ac']),
+        charRow(COMMON_SYM_ROWS[0]),
+        charRow(COMMON_SYM_ROWS[1]),
+        charRow(COMMON_SYM_ROWS[2]),
+        ACTION_ROW
+      ])
+    },
+    cyrillic: {
+      letters: withGeometry([
+        charRow(NUMBER_ROW),
+        charRow(['\u0439', '\u0446', '\u0443', '\u043a', '\u0435', '\u043d', '\u0433', '\u0448', '\u0449', '\u0437']),
+        charRow(['\u0444', '\u044b', '\u0432', '\u0430', '\u043f', '\u0440', '\u043e', '\u043b', '\u0434', '\u0436']),
+        charRow(['\u044f', '\u0447', '\u0441', '\u043c', '\u0438', '\u0442', '\u044c', '\u0431', '\u044e', '\u0451']),
+        ACTION_ROW
+      ]),
+      symbols: withGeometry([
+        charRow(['\u0445', '\u044a', '\u044d', 'a', 'e', 'o', 'p', 'c', 'x', 'y']),
+        charRow(COMMON_SYM_ROWS[0]),
+        charRow(COMMON_SYM_ROWS[1]),
+        charRow(COMMON_SYM_ROWS[2]),
+        ACTION_ROW
+      ])
+    }
   };
 
   const state = {
@@ -95,11 +181,12 @@
     value: '',
     maxLength: null,
     secret: false,
+    layout: 'azerty',
     page: 'letters',
     uppercase: false,
     row: 1,
     col: 0,
-    anchorX: PAGES.letters[1][0].center,
+    anchorX: LAYOUTS.azerty.letters[1][0].center,
     onInput: null,
     onConfirm: null,
     onClose: null
@@ -107,11 +194,18 @@
 
   let rootEl = null;
   let keysEl = null;
+  let lbLabelEl = null;
   let rbLabelEl = null;
+  let westLabelEl = null;
+  let northLabelEl = null;
+  let menuLabelEl = null;
+  let cancelLabelEl = null;
+  let cancelBtnEl = null;
   let keyButtons = [];
 
   function currentRows() {
-    return PAGES[state.page];
+    const pages = LAYOUTS[state.layout] || LAYOUTS.azerty;
+    return pages[state.page];
   }
 
   function charForKey(key) {
@@ -167,7 +261,13 @@
     const menuHint = createHint('menu', 'Valider', false);
     const cancelHint = createHint('cancel', 'Fermer', true);
 
+    lbLabelEl = lbHint.text;
     rbLabelEl = rbHint.text;
+    westLabelEl = westHint.text;
+    northLabelEl = northHint.text;
+    menuLabelEl = menuHint.text;
+    cancelLabelEl = cancelHint.text;
+    cancelBtnEl = cancelHint.el;
 
     foot.appendChild(lbHint.el);
     foot.appendChild(rbHint.el);
@@ -236,20 +336,30 @@
         if (key.type !== 'char') classes.push('vk-key-action');
         if (key.cls) classes.push(key.cls);
 
+        const l = labels();
         if (key.type === 'char') {
           btn.textContent = charForKey(key);
           if (key.ariaLabel) btn.setAttribute('aria-label', key.ariaLabel);
         } else if (key.type === 'shift') {
-          btn.textContent = key.label;
-          btn.setAttribute('aria-label', key.ariaLabel);
+          btn.textContent = l.shift;
+          btn.setAttribute('aria-label', l.shiftAria);
           btn.setAttribute('aria-pressed', state.uppercase ? 'true' : 'false');
           if (state.uppercase) classes.push('is-active');
         } else if (key.type === 'page') {
           const onSymbols = state.page === 'symbols';
           btn.textContent = onSymbols ? key.altLabel : key.label;
-          btn.setAttribute('aria-label', onSymbols ? key.altAriaLabel : key.ariaLabel);
+          btn.setAttribute('aria-label', onSymbols ? l.letters : l.symbols);
           btn.setAttribute('aria-pressed', onSymbols ? 'true' : 'false');
           if (onSymbols) classes.push('is-active');
+        } else if (key.type === 'space') {
+          btn.textContent = l.space;
+          btn.setAttribute('aria-label', l.space);
+        } else if (key.type === 'backspace') {
+          btn.textContent = l.back;
+          btn.setAttribute('aria-label', l.back);
+        } else if (key.type === 'confirm') {
+          btn.textContent = l.confirm;
+          btn.setAttribute('aria-label', l.confirm);
         } else {
           btn.textContent = key.label;
           btn.setAttribute('aria-label', key.ariaLabel);
@@ -268,9 +378,15 @@
       keyButtons.push(btnRow);
     });
 
-    if (rbLabelEl) {
-      rbLabelEl.textContent = state.page === 'symbols' ? 'Lettres' : 'Symboles';
-    }
+    const l = labels();
+    if (rootEl) rootEl.setAttribute('aria-label', l.dialog);
+    if (lbLabelEl) lbLabelEl.textContent = l.shift;
+    if (rbLabelEl) rbLabelEl.textContent = state.page === 'symbols' ? l.letters : l.symbols;
+    if (westLabelEl) westLabelEl.textContent = l.back;
+    if (northLabelEl) northLabelEl.textContent = l.space;
+    if (menuLabelEl) menuLabelEl.textContent = l.confirm;
+    if (cancelLabelEl) cancelLabelEl.textContent = l.close;
+    if (cancelBtnEl) cancelBtnEl.setAttribute('aria-label', l.closeAria);
   }
 
   function updateFocus() {
@@ -397,11 +513,12 @@
     state.onInput = typeof opts.onInput === 'function' ? opts.onInput : null;
     state.onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
     state.onClose = typeof opts.onClose === 'function' ? opts.onClose : null;
+    state.layout = layoutForLang(currentLang());
     state.page = 'letters';
     state.uppercase = false;
     state.row = 1;
     state.col = 0;
-    state.anchorX = PAGES.letters[1][0].center;
+    state.anchorX = currentRows()[1][0].center;
 
     renderKeys();
     rootEl.setAttribute('aria-hidden', 'false');

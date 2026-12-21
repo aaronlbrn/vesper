@@ -8,7 +8,7 @@ import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame } from './displays.js';
 import { durationsOf } from './durations.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml, formatPlayed, normalizeText, plural } from './format.js';
+import { escapeHtml, formatPlayed, normalizeText } from './format.js';
 import { gameClipsFor, getGameStatus, openGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText } from './game-meta.js';
 import {
@@ -23,6 +23,7 @@ import {
   isFavorite
 } from './games.js';
 import { getHeaderButtons, renderHeader } from './header.js';
+import { getIntlLocale, t } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
 import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite } from './library.js';
 import { nextCardIndex } from './navigation.js';
@@ -276,8 +277,8 @@ export function getStoreFilters() {
   const visible = getVisibleGames();
   const favorites = visible.filter((g) => isFavorite(g.id)).length;
   return [
-    { id: 'all', label: `Tous (${visible.length})` },
-    { id: 'favorites', label: `Favoris (${favorites})` },
+    { id: 'all', label: t('home.filter_all_count', { count: visible.length }) },
+    { id: 'favorites', label: t('home.filter_favorites_count', { count: favorites }) },
     ...state.stores
       .filter((s) => s.count > 0 || s.id === state.activeFilter)
       .map((s) => ({ id: s.id, label: `${s.name} (${s.count})` }))
@@ -309,8 +310,8 @@ export function renderAddGameBadge() {
   badge.hidden = count === 0;
   badge.textContent = count > 99 ? '99+' : String(count);
   document.getElementById('btnAddGame').title = count
-    ? `${count} nouveau(x) jeu(x) trouvé(s) dans vos dossiers surveillés`
-    : 'Ajouter un jeu sans lanceur, analyser un dossier ou gérer les jeux masqués';
+    ? t('home.watched_found_title', { count })
+    : t('home.add_game_title');
 }
 
 export function showScreen(screen) {
@@ -485,36 +486,42 @@ export function renderStage() {
 
 // Rien à afficher : on cherche encore, la recherche a échoué, ou il n'y a vraiment rien
 function emptyState() {
-  if (state.loading === 'loading') return { title: 'Recherche de vos jeux…', loading: true, actions: [] };
+  if (state.loading === 'loading') return { title: t('home.empty.loading'), loading: true, actions: [] };
   if (state.loading === 'error') {
     return {
-      title: 'Vos jeux n’ont pas pu être chargés',
-      text: `Ils sont toujours sur ce PC. Détail : ${state.loadError}`,
+      title: t('home.empty.error_title'),
+      text: t('home.empty.error_text', { error: state.loadError }),
       error: true,
-      actions: [{ label: 'Réessayer', run: startLibrary }]
+      actions: [{ label: t('home.empty.retry'), run: startLibrary }]
     };
   }
   if (state.searchQuery) {
-    return { title: `Aucun jeu ne correspond à « ${state.searchQuery} »`, actions: [{ label: 'Effacer la recherche', run: clearSearch }] };
+    return {
+      title: t('home.empty.search_title', { query: state.searchQuery }),
+      actions: [{ label: t('home.empty.clear_search'), run: clearSearch }]
+    };
   }
   if (state.screen === 'library' && hasActiveLibraryFilters()) {
-    return { title: 'Aucun jeu ne correspond à ces filtres', actions: [{ label: 'Effacer les filtres', run: clearLibraryFilters }] };
+    return {
+      title: t('home.empty.filters_title'),
+      actions: [{ label: t('home.empty.clear_filters'), run: clearLibraryFilters }]
+    };
   }
-  const add = { label: 'Ajouter un jeu', run: openAddGame };
+  const add = { label: t('home.empty.add_game'), run: openAddGame };
   if (state.screen === 'library' && state.activeFilter === 'favorites') {
     return {
-      title: 'Aucun favori pour le moment',
-      text: 'Choisissez un jeu, puis « Favori » : il apparaîtra ici.',
-      actions: [{ label: 'Voir tous les jeux', run: showAllGames }]
+      title: t('home.empty.favorites_title'),
+      text: t('home.empty.favorites_text'),
+      actions: [{ label: t('home.empty.see_all_games'), run: showAllGames }]
     };
   }
   if (state.screen === 'library' && state.activeFilter === 'manual') {
-    return { title: 'Aucun jeu ajouté pour le moment', actions: [add] };
+    return { title: t('home.empty.manual_title'), actions: [add] };
   }
   return {
-    title: 'Aucun jeu installé trouvé sur ce PC',
-    text: 'Installez un jeu depuis Steam, Epic, GOG ou Xbox, puis relancez la recherche.',
-    actions: [{ label: 'Chercher à nouveau', run: rescanAllStores }, add]
+    title: t('home.empty.no_games_title'),
+    text: t('home.empty.no_games_text'),
+    actions: [{ label: t('home.empty.rescan'), run: rescanAllStores }, add]
   };
 }
 
@@ -557,10 +564,10 @@ function renderHero(current) {
     logo.hidden = true;
     logo.removeAttribute('src');
     title.hidden = false;
-    title.textContent = `Voir les ${current.count} jeux`;
-    store.textContent = 'Ouvrir dans la Bibliothèque';
+    title.textContent = t('home.see_all_title', { count: current.count });
+    store.textContent = t('home.see_all_sub');
     document.getElementById('heroOverrideTag').hidden = true;
-    document.getElementById('btnPlayLabel').textContent = 'Tout voir';
+    document.getElementById('btnPlayLabel').textContent = t('home.see_all_btn');
     document.getElementById('btnPlay').classList.remove('starting');
     document.getElementById('btnGameOptions').style.display = 'none';
     const favBtn = document.getElementById('btnGameFavorite');
@@ -594,10 +601,10 @@ function renderHero(current) {
   document.getElementById('heroOverrideTag').hidden = !effectivePresetForGame(current.game.id).hasCustom;
   const starting = state.launching && state.launching.id === current.game.id;
   document.getElementById('btnPlayLabel').textContent = starting
-    ? 'Démarrage…'
+    ? t('home.play_starting')
     : isRunning(current.game)
-      ? 'Reprendre'
-      : 'Jouer';
+      ? t('home.play_resume')
+      : t('hero.play');
   document.getElementById('btnPlay').classList.toggle('starting', Boolean(starting));
   const favBtn = document.getElementById('btnGameFavorite');
   if (favBtn) {
@@ -607,7 +614,7 @@ function renderHero(current) {
     const star = favBtn.querySelector('.btn-fav-star');
     if (star) star.setAttribute('fill', fav ? 'currentColor' : 'none');
     const lbl = document.getElementById('btnGameFavoriteLabel');
-    if (lbl) lbl.textContent = 'Favori';
+    if (lbl) lbl.textContent = t('hero.favorite');
   }
   document.getElementById('btnGameOptions').style.display = '';
   const heroMain = document.querySelector('.hero-main');
@@ -630,17 +637,17 @@ function renderStageHints() {
   const library = state.screen === 'library';
   const hints = library
     ? [
-        ['confirm', state.batchMode ? 'Sélectionner' : 'Jouer'],
-        ['lb', 'Boutiques'],
-        ...(state.librarySort === 'name' ? [['lt', 'Saut A–Z']] : []),
-        ['view', 'Fiche'],
-        ['menu', 'Réglages']
+        ['confirm', state.batchMode ? t('home.hint.select') : t('hero.play')],
+        ['lb', t('home.hint.stores')],
+        ...(state.librarySort === 'name' ? [['lt', t('home.hint.az_jump')]] : []),
+        ['view', t('hero.hub')],
+        ['menu', t('header.settings')]
       ]
     : [
-        ...(getHomeRows().length > 1 ? [['lt', 'Rangées']] : []),
-        ['rb', 'Bibliothèque'],
-        ['view', 'Fiche'],
-        ['menu', 'Réglages']
+        ...(getHomeRows().length > 1 ? [['lt', t('home.hint.rows')]] : []),
+        ['rb', t('nav.library')],
+        ['view', t('hero.hub')],
+        ['menu', t('header.settings')]
       ];
   const html = padHintsHtml(hints);
   if (el.dataset.shown !== html) {
@@ -661,9 +668,13 @@ export function renderDetailsPeek() {
   const progress = achievementsOfGame(game.id);
   const clips = gameClipsFor(game).length;
   const parts = [
-    times ? `Histoire : ${formatPlayed(times.main || times.extra || times.full)}` : 'Durée du jeu',
-    progress ? `${progress.unlocked} succès sur ${progress.total}` : 'Temps de jeu',
-    clips ? plural(clips, 'clip') : 'Clips et captures'
+    times ? t('home.peek.story', { time: formatPlayed(times.main || times.extra || times.full) }) : t('hub.duration'),
+    progress ? t('home.achievements_of', { unlocked: progress.unlocked, total: progress.total }) : t('hub.playtime'),
+    clips
+      ? clips > 1
+        ? t('home.peek.clips_plural', { count: clips.toLocaleString(getIntlLocale()) })
+        : t('home.peek.clips_one', { count: clips.toLocaleString(getIntlLocale()) })
+      : t('hub.clips')
   ];
   const html = `<span class="peek-down-hint"><span class="pad-glyph" data-pad-btn="dpad_down"></span></span>${parts
     .map((text) => `<span>${escapeHtml(text)}</span>`)
@@ -691,9 +702,9 @@ function durationGaugeHtml(game, played) {
   const label =
     played >= 60
       ? done
-        ? `${formatPlayed(played)} / ~${formatPlayed(goal)} · Histoire dépassée`
-        : `${formatPlayed(played)} / ~${formatPlayed(goal)} · ~${formatPlayed(left)} rest.`
-      : `Durée estimée : ~${formatPlayed(goal)}`;
+        ? t('home.duration.done', { played: formatPlayed(played), goal: formatPlayed(goal) })
+        : t('home.duration.remaining', { played: formatPlayed(played), goal: formatPlayed(goal), left: formatPlayed(left) })
+      : t('home.duration.estimated', { goal: formatPlayed(goal) });
   return `<div class="hero-duration-gauge ${done ? 'is-done' : ''}">
     <div class="hero-duration-head"><span>${escapeHtml(label)}</span>${played >= 60 ? `<span class="mono">${pct} %</span>` : ''}</div>
     <span class="hero-duration-track"><i style="width:${pct}%"></i></span>
@@ -712,15 +723,15 @@ function detailsHtml(game) {
     pills.push(`<span class="hero-status-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`);
   }
   if (rating > 0) {
-    pills.push(`<span class="hero-meta-pill is-stars" aria-label="${rating} étoiles sur 5">${renderStarsText(rating)}</span>`);
+    pills.push(`<span class="hero-meta-pill is-stars" aria-label="${escapeHtml(t('home.rating_aria', { rating }))}">${renderStarsText(rating)}</span>`);
   }
   if (d.controller_support === 'full') {
-    pills.push('<span class="hero-meta-pill is-pad">Manette complète</span>');
+    pills.push(`<span class="hero-meta-pill is-pad">${escapeHtml(t('home.controller_full'))}</span>`);
   } else if (d.controller_support === 'partial') {
-    pills.push('<span class="hero-meta-pill">Manette partielle</span>');
+    pills.push(`<span class="hero-meta-pill">${escapeHtml(t('home.controller_partial'))}</span>`);
   }
   if (d.local_coop) {
-    pills.push('<span class="hero-meta-pill is-coop">Coop locale</span>');
+    pills.push(`<span class="hero-meta-pill is-coop">${escapeHtml(t('home.local_coop'))}</span>`);
   }
   if (d.metacritic) {
     const mcClass = d.metacritic >= 75 ? 'is-good' : d.metacritic >= 50 ? 'is-mid' : 'is-low';
@@ -732,22 +743,22 @@ function detailsHtml(game) {
   const pillsHtml = pills.length ? `<div class="hero-badges-row">${pills.join('')}</div>` : '';
   const gaugeHtml = durationGaugeHtml(game, played);
   const achievements = [
-    played >= 60 && !gaugeHtml && `${formatPlayed(played)} de jeu`,
-    progress && `${progress.unlocked} succès sur ${progress.total}`
+    played >= 60 && !gaugeHtml && t('home.played_time', { time: formatPlayed(played) }),
+    progress && t('home.achievements_of', { unlocked: progress.unlocked, total: progress.total })
   ]
     .filter(Boolean)
-    .map((text) => `<p class="details-sub">${text}</p>`)
+    .map((text) => `<p class="details-sub">${escapeHtml(text)}</p>`)
     .join('');
   if (!game.details) return `${pillsHtml}${gaugeHtml}${achievements}`;
   const line = [...(d.genres || []), d.year].filter(Boolean).join(' · ');
   const notices = [
-    d.online_interactions && 'Interactions en ligne',
-    d.in_game_purchases && 'Achats intégrés'
+    d.online_interactions && t('home.notice.online'),
+    d.in_game_purchases && t('home.notice.purchases')
   ].filter(Boolean);
   const pegi = PEGI_LOGOS[d.pegi]
-    ? `<img class="pegi" src="assets/pegi/${PEGI_LOGOS[d.pegi]}" alt="${
-        d.pegi === '!' ? 'PEGI, accord parental recommandé' : `PEGI ${d.pegi}`
-      }" />`
+    ? `<img class="pegi" src="assets/pegi/${PEGI_LOGOS[d.pegi]}" alt="${escapeHtml(
+        d.pegi === '!' ? t('home.pegi_parental') : `PEGI ${d.pegi}`
+      )}" />`
     : '';
   return `
     ${pillsHtml}
@@ -871,11 +882,11 @@ function posterBadgesHtml(game) {
   const is100 = status.id === 'platinum' || Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
   let topBadge = '';
   if (is100) {
-    topBadge = '<span class="poster-badge is-gold mono" aria-label="Terminé à 100 %">100 %</span>';
+    topBadge = `<span class="poster-badge is-gold mono" aria-label="${escapeHtml(t('home.badge.completed_100_aria'))}">100 %</span>`;
   } else if (status.id === 'playing') {
-    topBadge = '<span class="poster-badge is-playing">En cours</span>';
+    topBadge = `<span class="poster-badge is-playing">${escapeHtml(t('home.badge.playing'))}</span>`;
   } else if (status.id === 'completed') {
-    topBadge = '<span class="poster-badge is-done">Terminé</span>';
+    topBadge = `<span class="poster-badge is-done">${escapeHtml(t('home.badge.completed'))}</span>`;
   }
   const played = playedSeconds(game.id);
   const times = durationsOf(game);
@@ -890,14 +901,14 @@ function posterBadgesHtml(game) {
 
 function cardHtml(item, idx) {
   if (item.kind === 'see-all') {
-    return `<button type="button" class="poster poster-see-all" data-idx="${idx}" data-see-all="${escapeHtml(item.rowId)}" role="option" aria-selected="false" tabindex="-1" aria-label="Voir tous les jeux (${item.count})"><span class="see-all-count mono">+${item.count}</span><span class="see-all-label">Tout voir</span></button>`;
+    return `<button type="button" class="poster poster-see-all" data-idx="${idx}" data-see-all="${escapeHtml(item.rowId)}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('home.see_all_aria', { count: item.count }))}"><span class="see-all-count mono">+${item.count}</span><span class="see-all-label">${escapeHtml(t('home.see_all_btn'))}</span></button>`;
   }
   const name = item.game.title;
   const picture = item.cover
     ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
     : `<span class="poster-name">${escapeHtml(name)}</span>`;
   const star = isFavorite(item.game.id)
-    ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Favori"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
+    ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
     : '';
   const badges = posterBadgesHtml(item.game);
   const checked = state.batchMode && state.batchSelectedIds.has(item.game.id);
@@ -924,17 +935,21 @@ export function openSeeAll(item) {
   showScreen('library');
 }
 
-const DURATION_FILTER_LABELS = {
-  short: 'Court (< 5 h)',
-  medium: 'Moyen (5–20 h)',
-  long: 'Long (20+ h)'
-};
+function durationFilterLabels() {
+  return {
+    short: t('home.duration_filter.short'),
+    medium: t('home.duration_filter.medium'),
+    long: t('home.duration_filter.long')
+  };
+}
 
-const CONTROLLER_FILTER_LABELS = {
-  full: 'Manette complète',
-  any: 'Compatible manette',
-  coop: 'Coop locale'
-};
+function controllerFilterLabels() {
+  return {
+    full: t('home.controller_full'),
+    any: t('home.controller_filter.any'),
+    coop: t('home.local_coop')
+  };
+}
 
 function renderLibraryTools() {
   const el = document.getElementById('libraryTools');
@@ -944,19 +959,21 @@ function renderLibraryTools() {
     return;
   }
   const f = state.libraryFilters || {};
+  const durLabels = durationFilterLabels();
+  const ctrlLabels = controllerFilterLabels();
   const chips = [];
   if (f.status) {
     const st = GAME_STATUSES.find((s) => s.id === f.status);
-    chips.push({ key: 'status', label: `Statut : ${st ? st.label : f.status}` });
+    chips.push({ key: 'status', label: t('home.chip.status', { value: st ? st.label : f.status }) });
   }
   if (f.collection) {
     const col = state.collections.find((c) => c.id === f.collection);
-    chips.push({ key: 'collection', label: `Collection : ${col ? col.name : f.collection}` });
+    chips.push({ key: 'collection', label: t('home.chip.collection', { value: col ? col.name : f.collection }) });
   }
-  if (f.genre) chips.push({ key: 'genre', label: `Genre : ${f.genre}` });
-  if (f.duration) chips.push({ key: 'duration', label: `Durée : ${DURATION_FILTER_LABELS[f.duration] || f.duration}` });
-  if (f.controller) chips.push({ key: 'controller', label: CONTROLLER_FILTER_LABELS[f.controller] || f.controller });
-  if (f.unplayed) chips.push({ key: 'unplayed', label: 'Jamais joué' });
+  if (f.genre) chips.push({ key: 'genre', label: t('home.chip.genre', { value: f.genre }) });
+  if (f.duration) chips.push({ key: 'duration', label: t('home.chip.duration', { value: durLabels[f.duration] || f.duration }) });
+  if (f.controller) chips.push({ key: 'controller', label: ctrlLabels[f.controller] || f.controller });
+  if (f.unplayed) chips.push({ key: 'unplayed', label: t('home.chip.unplayed') });
 
   if (!chips.length && !state.batchMode) {
     el.hidden = true;
@@ -972,18 +989,18 @@ function renderLibraryTools() {
         ${chips
           .map(
             (c) =>
-              `<button type="button" class="lib-chip active" data-remove-filter="${escapeHtml(c.key)}" aria-label="Retirer le filtre ${escapeHtml(c.label)}">${escapeHtml(c.label)} <span aria-hidden="true">×</span></button>`
+              `<button type="button" class="lib-chip active" data-remove-filter="${escapeHtml(c.key)}" aria-label="${escapeHtml(t('home.chip.remove_aria', { label: c.label }))}">${escapeHtml(c.label)} <span aria-hidden="true">×</span></button>`
           )
           .join('')}
-        ${chips.length > 1 ? '<button type="button" class="lib-chip" data-lib-reset>Tout effacer</button>' : ''}
+        ${chips.length > 1 ? `<button type="button" class="lib-chip" data-lib-reset>${escapeHtml(t('home.chip.clear_all'))}</button>` : ''}
       </div>`
     : '';
   const batchHtml = state.batchMode
     ? `<div class="lib-batch-bar">
-        <span class="lib-batch-count mono">${selCount} sélectionné${selCount > 1 ? 's' : ''}</span>
-        <button type="button" class="lib-chip" data-batch-action="favorite" ${selCount ? '' : 'disabled'}>Favori</button>
-        <button type="button" class="lib-chip is-danger" data-batch-action="hide" ${selCount ? '' : 'disabled'}>Masquer</button>
-        <button type="button" class="lib-chip" data-batch-action="cancel">Terminer</button>
+        <span class="lib-batch-count mono">${escapeHtml(selCount > 1 ? t('home.batch.selected_plural', { count: selCount }) : t('home.batch.selected_one', { count: selCount }))}</span>
+        <button type="button" class="lib-chip" data-batch-action="favorite" ${selCount ? '' : 'disabled'}>${escapeHtml(t('hero.favorite'))}</button>
+        <button type="button" class="lib-chip is-danger" data-batch-action="hide" ${selCount ? '' : 'disabled'}>${escapeHtml(t('home.batch.hide'))}</button>
+        <button type="button" class="lib-chip" data-batch-action="cancel">${escapeHtml(t('home.batch.done'))}</button>
       </div>`
     : '';
 
@@ -1024,7 +1041,7 @@ function renderLibraryAzBar(items) {
   const html = letters
     .map(
       (letter) =>
-        `<button type="button" class="az-btn ${letter === curLetter ? 'active' : ''}" data-az="${letter}" aria-label="Aller à la lettre ${letter}">${letter}</button>`
+        `<button type="button" class="az-btn ${letter === curLetter ? 'active' : ''}" data-az="${letter}" aria-label="${escapeHtml(t('home.az_aria_letter', { letter }))}">${letter}</button>`
     )
     .join('');
   if (el.dataset.shown !== html) {
@@ -1083,7 +1100,7 @@ function getFilterDrawerRows() {
   const rows = [
     {
       id: 'sort',
-      label: 'Trier par',
+      label: t('home.drawer.sort_by'),
       options: LIBRARY_SORTS.map((s) => ({ value: s.id, label: s.label })),
       value: state.librarySort,
       set: (value) => {
@@ -1093,34 +1110,34 @@ function getFilterDrawerRows() {
         } catch (_) {}
       }
     },
-    filter('status', 'Statut', [
-      { value: '', label: 'Tous' },
+    filter('status', t('home.drawer.status'), [
+      { value: '', label: t('library.all') },
       ...GAME_STATUSES.filter((s) => s.id).map((s) => ({ value: s.id, label: s.label }))
     ])
   ];
   if (state.collections.length) {
     rows.push(
-      filter('collection', 'Collection', [
-        { value: '', label: 'Toutes' },
+      filter('collection', t('home.drawer.collection'), [
+        { value: '', label: t('home.drawer.all_fem') },
         ...state.collections.map((c) => ({ value: c.id, label: c.name }))
       ])
     );
   }
   if (genres.length) {
-    rows.push(filter('genre', 'Genre', [{ value: '', label: 'Tous' }, ...genres.map((g) => ({ value: g, label: g }))]));
+    rows.push(filter('genre', t('home.drawer.genre'), [{ value: '', label: t('library.all') }, ...genres.map((g) => ({ value: g, label: g }))]));
   }
   rows.push(
-    filter('duration', 'Durée', [
-      { value: '', label: 'Toutes' },
-      ...Object.entries(DURATION_FILTER_LABELS).map(([value, label]) => ({ value, label }))
+    filter('duration', t('home.drawer.duration'), [
+      { value: '', label: t('home.drawer.all_fem') },
+      ...Object.entries(durationFilterLabels()).map(([value, label]) => ({ value, label }))
     ]),
-    filter('controller', 'Manette et coop', [
-      { value: '', label: 'Tous' },
-      ...Object.entries(CONTROLLER_FILTER_LABELS).map(([value, label]) => ({ value, label }))
+    filter('controller', t('home.drawer.controller'), [
+      { value: '', label: t('library.all') },
+      ...Object.entries(controllerFilterLabels()).map(([value, label]) => ({ value, label }))
     ]),
     {
       id: 'unplayed',
-      label: 'Jamais joué uniquement',
+      label: t('home.drawer.unplayed_only'),
       toggle: true,
       value: Boolean(f.unplayed),
       set: (value) => {
@@ -1129,8 +1146,8 @@ function getFilterDrawerRows() {
     },
     {
       id: 'batch',
-      label: state.batchMode ? 'Quitter la sélection par lot' : 'Sélection par lot (Favori / Masquer)',
-      text: state.batchMode ? `${state.batchSelectedIds.size} choisi(s)` : 'Activer',
+      label: state.batchMode ? t('home.drawer.batch_exit') : t('home.drawer.batch_start'),
+      text: state.batchMode ? t('home.drawer.batch_chosen', { count: state.batchSelectedIds.size }) : t('home.drawer.enable'),
       run: () => {
         runBatchAction(state.batchMode ? 'cancel' : 'start');
         closeFilterDrawer();
@@ -1138,8 +1155,8 @@ function getFilterDrawerRows() {
     },
     {
       id: 'search',
-      label: 'Rechercher un jeu',
-      text: state.searchQuery || 'Clavier',
+      label: t('home.drawer.search_game'),
+      text: state.searchQuery || t('home.drawer.keyboard'),
       run: () => {
         closeFilterDrawer();
         openSearch();
@@ -1147,7 +1164,7 @@ function getFilterDrawerRows() {
     }
   );
   if (hasActiveLibraryFilters()) {
-    rows.push({ id: 'reset', label: 'Réinitialiser tous les filtres', text: 'Effacer', run: clearLibraryFilters });
+    rows.push({ id: 'reset', label: t('home.drawer.reset_all'), text: t('home.drawer.clear'), run: clearLibraryFilters });
   }
   return rows;
 }
@@ -1197,7 +1214,7 @@ export function renderFilterDrawer() {
   const total = getVisibleItems().length;
   const rowText = (r) => {
     if (r.options) return `‹ ${(r.options.find((o) => o.value === r.value) || r.options[0]).label} ›`;
-    if (r.toggle) return r.value ? 'Oui' : 'Non';
+    if (r.toggle) return r.value ? t('common.yes') : t('common.no');
     return r.text;
   };
   const check =
@@ -1214,13 +1231,13 @@ export function renderFilterDrawer() {
           </button>`;
   const hints = picked
     ? [
-        ['confirm', 'Choisir'],
-        ['cancel', 'Retour']
+        ['confirm', t('settings.choose')],
+        ['cancel', t('settings.back')]
       ]
     : [
-        ['dpad', 'Choisir / Changer'],
-        ['confirm', rows[drawer.focusIndex].options ? 'Voir la liste' : 'Valider'],
-        ['cancel', 'Fermer']
+        ['dpad', t('home.drawer.hint_choose_change')],
+        ['confirm', rows[drawer.focusIndex].options ? t('home.drawer.hint_see_list') : t('home.drawer.hint_validate')],
+        ['cancel', t('common.close')]
       ];
   // Même liste redessinée : elle garde sa position
   const view = picked ? picked.id : 'rows';
@@ -1232,10 +1249,10 @@ export function renderFilterDrawer() {
     <div class="filter-drawer-panel">
       <div class="filter-drawer-head">
         <div>
-          <h3>${picked ? escapeHtml(picked.label) : 'Filtres, tri et sélection'}</h3>
-          <p class="filter-drawer-sub">${total} jeu${total > 1 ? 'x' : ''} affiché${total > 1 ? 's' : ''}</p>
+          <h3>${escapeHtml(picked ? picked.label : t('home.drawer.title'))}</h3>
+          <p class="filter-drawer-sub">${escapeHtml(total > 1 ? t('home.drawer.shown_plural', { count: total }) : t('home.drawer.shown_one', { count: total }))}</p>
         </div>
-        <button type="button" class="btn-secondary btn-compact" ${picked ? 'data-filter-back' : 'data-filter-close'}>${picked ? 'Retour' : 'Fermer'}</button>
+        <button type="button" class="btn-secondary btn-compact" ${picked ? 'data-filter-back' : 'data-filter-close'}>${escapeHtml(picked ? t('settings.back') : t('common.close'))}</button>
       </div>
       <div class="filter-drawer-list" data-view="${view}" ${picked ? `role="listbox" aria-label="${escapeHtml(picked.label)}"` : ''}>
         ${(picked ? picked.options.map(optionHtml) : rows.map(rowHtml)).join('')}
@@ -1318,7 +1335,7 @@ export async function runBatchAction(action) {
         }
       }
       renderStage();
-      showToast(`${targets.length} jeu(x) réaffiché(s).`);
+      showToast(t('home.batch.unhidden_toast', { count: targets.length }));
     };
     for (const game of targets) {
       if (!hasTauri) game.hidden = true;
@@ -1331,7 +1348,7 @@ export async function runBatchAction(action) {
     state.batchMode = false;
     state.batchSelectedIds.clear();
     renderStage();
-    showToast(`${targets.length} jeu(x) masqué(s).`, false, { actionLabel: 'Annuler', onAction: undoAll });
+    showToast(t('home.batch.hidden_toast', { count: targets.length }), false, { actionLabel: t('common.cancel'), onAction: undoAll });
   }
 }
 

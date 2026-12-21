@@ -2,8 +2,9 @@
 import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml, formatBytes, plural } from './format.js';
+import { escapeHtml, formatBytes } from './format.js';
 import { openGameHub } from './game-hub.js';
+import { getIntlLocale, t } from './i18n.js';
 import { getGlobalSettings } from './settings-global.js';
 import { closeSettings, refreshSettings, renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
@@ -70,9 +71,9 @@ function buildDemoStorageOverview() {
     const slug = String(g.title || `Game${idx}`).replace(/[^a-zA-Z0-9 _-]/g, '').trim() || `Game${idx}`;
     return {
       game_id: g.id,
-      title: g.title || 'Jeu sans titre',
+      title: g.title || t('storage.untitled_game'),
       store_id: g.store_id || '',
-      store_name: g.store_name || g.store_id || 'Jeu',
+      store_name: g.store_name || g.store_id || t('storage.game_fallback'),
       size_bytes: Math.round(sizeBytes),
       drive: 'C:\\',
       install_dir: `C:\\Games\\${slug}`,
@@ -89,7 +90,7 @@ function buildDemoStorageOverview() {
     drives: [
       {
         mount: 'C:\\',
-        label: 'Système & Jeux',
+        label: t('storage.demo_drive_label'),
         total_bytes: totalBytes,
         free_bytes: freeBytes,
         used_bytes: usedBytes,
@@ -114,9 +115,9 @@ function normalizeOverview(raw) {
       const drive = normalizeDriveKey(entry.drive || installDir);
       return {
         game_id: gameId,
-        title: entry.title || (lib && lib.title) || 'Jeu sans titre',
+        title: entry.title || (lib && lib.title) || t('storage.untitled_game'),
         store_id: entry.store_id || (lib && lib.store_id) || '',
-        store_name: entry.store_name || (lib && lib.store_name) || entry.store_id || 'Jeu',
+        store_name: entry.store_name || (lib && lib.store_name) || entry.store_id || t('storage.game_fallback'),
         size_bytes: Math.max(0, Number(entry.size_bytes ?? entry.bytes ?? 0) || 0),
         drive,
         install_dir: installDir,
@@ -213,13 +214,13 @@ function getStorageViewModel() {
       }
     : drives.reduce(
         (acc, d) => ({
-          label: drives.length > 1 ? `${drives.length} disques` : (d.label ? `${d.mount} (${d.label})` : d.mount || 'Disques'),
+          label: drives.length > 1 ? t('storage.drives_count', { count: drives.length }) : (d.label ? `${d.mount} (${d.label})` : d.mount || t('storage.drives')),
           total: acc.total + d.total_bytes,
           used: acc.used + d.used_bytes,
           free: acc.free + d.free_bytes,
           games: gamesTotal
         }),
-        { label: 'Disques', total: 0, used: 0, free: 0, games: gamesTotal }
+        { label: t('storage.drives'), total: 0, used: 0, free: 0, games: gamesTotal }
       );
 
   // Construction des parts du graphique en anneau
@@ -245,7 +246,7 @@ function getStorageViewModel() {
       slices.push({
         key: 'other',
         gameId: null,
-        label: `Autres jeux (${restGames.length})`,
+        label: t('storage.other_games', { count: restGames.length }),
         bytes: restBytes,
         color: OTHER_GAMES_COLOR,
         kind: 'other'
@@ -259,7 +260,7 @@ function getStorageViewModel() {
       slices.push({
         key: 'system',
         gameId: null,
-        label: 'Système & autres',
+        label: t('storage.system_and_other'),
         bytes: systemBytes,
         color: SYSTEM_COLOR,
         kind: 'system'
@@ -269,7 +270,7 @@ function getStorageViewModel() {
       slices.push({
         key: 'free',
         gameId: null,
-        label: 'Espace libre',
+        label: t('storage.free_space'),
         bytes: selectedDrive.free_bytes,
         color: FREE_COLOR,
         kind: 'free'
@@ -305,29 +306,30 @@ function formatShare(bytes, total) {
   if (!total || bytes <= 0) return '0 %';
   const pct = (bytes * 100) / total;
   if (pct < 1) return '< 1 %';
-  return `${pct.toLocaleString('fr-FR', { maximumFractionDigits: pct < 10 ? 1 : 0 })} %`;
+  return `${pct.toLocaleString(getIntlLocale(), { maximumFractionDigits: pct < 10 ? 1 : 0 })} %`;
 }
 
 function centerCopy(vm) {
   if (vm.focusedGame) {
     return {
       val: formatBytes(vm.focusedGame.size_bytes),
-      sub: `${formatShare(vm.focusedGame.size_bytes, vm.chartTotal)} ${vm.effectiveMode === 'disk' ? 'du disque' : 'des jeux'}`,
+      sub: `${formatShare(vm.focusedGame.size_bytes, vm.chartTotal)} ${vm.effectiveMode === 'disk' ? t('storage.of_disk') : t('storage.of_games')}`,
       name: vm.focusedGame.title
     };
   }
-  const countLabel = plural(vm.games.length, 'jeu');
+  const countStr = vm.games.length.toLocaleString(getIntlLocale());
+  const countLabel = vm.games.length > 1 ? t('storage.games_count', { count: countStr }) : t('updates.game_one', { count: countStr });
   if (vm.effectiveMode === 'disk' && vm.selectedDrive) {
     return {
       val: formatBytes(vm.selectedDrive.used_bytes),
-      sub: `sur ${formatBytes(vm.selectedDrive.total_bytes)}`,
+      sub: t('storage.of_total', { total: formatBytes(vm.selectedDrive.total_bytes) }),
       name: `${formatBytes(vm.gamesTotal)} · ${countLabel}`
     };
   }
   return {
     val: formatBytes(vm.gamesTotal),
     sub: countLabel,
-    name: vm.selectedDrive ? vm.selectedDrive.mount : 'Tous les disques'
+    name: vm.selectedDrive ? vm.selectedDrive.mount : t('storage.all_drives')
   };
 }
 
@@ -370,7 +372,7 @@ function donutSvgHtml(vm) {
 
   return `
     <div class="storage-donut-wrap">
-      <svg class="storage-donut" viewBox="0 0 240 240" role="img" aria-label="Répartition de l’espace disque">
+      <svg class="storage-donut" viewBox="0 0 240 240" role="img" aria-label="${escapeHtml(t('storage.chart_aria'))}">
         <circle class="storage-ring-bg" cx="120" cy="120" r="${DONUT_RADIUS}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="28" />
         <g transform="rotate(-90 120 120)">${arcs}</g>
       </svg>
@@ -412,15 +414,15 @@ function driveSpaceBarHtml(vm) {
     <div class="storage-drive-bar">
       <div class="storage-drive-bar-head">
         <strong>${escapeHtml(capacity.label)}</strong>
-        <span class="mono">${escapeHtml(formatBytes(capacity.free))} libres sur ${escapeHtml(formatBytes(capacity.total))}</span>
+        <span class="mono">${escapeHtml(t('storage.free_of_total', { free: formatBytes(capacity.free), total: formatBytes(capacity.total) }))}</span>
       </div>
       <div class="storage-drive-track" aria-hidden="true">
         <i class="seg-games" style="width:${gamesPct.toFixed(1)}%"></i>
         <i class="seg-sys" style="width:${sysPct.toFixed(1)}%"></i>
       </div>
       <div class="storage-drive-bar-meta">
-        <span>Jeux : <strong class="mono">${escapeHtml(formatBytes(capacity.games))}</strong></span>
-        <span>Système & autres : <strong class="mono">${escapeHtml(formatBytes(sysBytes))}</strong></span>
+        <span>${escapeHtml(t('storage.games_label'))} <strong class="mono">${escapeHtml(formatBytes(capacity.games))}</strong></span>
+        <span>${escapeHtml(t('storage.system_label'))} <strong class="mono">${escapeHtml(formatBytes(sysBytes))}</strong></span>
       </div>
     </div>`;
 }
@@ -433,21 +435,21 @@ export function storagePanelHtml() {
   if (st.loading && !st.data) {
     return `
       <div class="storage-panel is-loading">
-        <p class="set-note">Analyse de l’espace disque et des dossiers de jeux en cours…</p>
+        <p class="set-note">${escapeHtml(t('storage.analyzing'))}</p>
       </div>`;
   }
   if (st.error && !st.data) {
     return `
       <div class="storage-panel is-error">
         <p class="set-note">${escapeHtml(st.error)}</p>
-        <button type="button" class="btn-secondary btn-compact" data-storage-refresh="1">Réessayer</button>
+        <button type="button" class="btn-secondary btn-compact" data-storage-refresh="1">${escapeHtml(t('storage.retry'))}</button>
       </div>`;
   }
 
   const vm = getStorageViewModel();
 
   const drivePillsHtml = [
-    `<button type="button" class="storage-pill ${st.drive === 'all' ? 'active' : ''}" data-storage-drive="all" aria-pressed="${st.drive === 'all'}">Tous les disques</button>`,
+    `<button type="button" class="storage-pill ${st.drive === 'all' ? 'active' : ''}" data-storage-drive="all" aria-pressed="${st.drive === 'all'}">${escapeHtml(t('storage.all_drives'))}</button>`,
     ...vm.drives.map((d) => {
       const active = st.drive === d.mount;
       const caption = d.label ? `${d.mount} ${d.label}` : d.mount;
@@ -456,9 +458,9 @@ export function storagePanelHtml() {
   ].join('');
 
   const modeToggleHtml = vm.selectedDrive
-    ? `<div class="storage-mode-toggle" role="group" aria-label="Affichage du graphique">
-        <button type="button" class="storage-mode-btn ${vm.effectiveMode === 'games' ? 'active' : ''}" data-storage-mode="games" aria-pressed="${vm.effectiveMode === 'games'}">Jeux uniquement</button>
-        <button type="button" class="storage-mode-btn ${vm.effectiveMode === 'disk' ? 'active' : ''}" data-storage-mode="disk" aria-pressed="${vm.effectiveMode === 'disk'}">Disque complet</button>
+    ? `<div class="storage-mode-toggle" role="group" aria-label="${escapeHtml(t('storage.chart_mode_aria'))}">
+        <button type="button" class="storage-mode-btn ${vm.effectiveMode === 'games' ? 'active' : ''}" data-storage-mode="games" aria-pressed="${vm.effectiveMode === 'games'}">${escapeHtml(t('storage.mode_games'))}</button>
+        <button type="button" class="storage-mode-btn ${vm.effectiveMode === 'disk' ? 'active' : ''}" data-storage-mode="disk" aria-pressed="${vm.effectiveMode === 'disk'}">${escapeHtml(t('storage.mode_disk'))}</button>
       </div>`
     : '';
 
@@ -482,24 +484,24 @@ export function storagePanelHtml() {
               <span class="storage-meta">
                 <span class="storage-title">${escapeHtml(game.title)}</span>
                 <span class="storage-badges">
-                  <span class="storage-badge">${escapeHtml(game.store_name || game.store_id || 'Jeu')}</span>
+                  <span class="storage-badge">${escapeHtml(game.store_name || game.store_id || t('storage.game_fallback'))}</span>
                   ${game.drive ? `<span class="storage-badge drive mono">${escapeHtml(game.drive)}</span>` : ''}
                 </span>
                 <span class="storage-bar-track"><i style="width:${pct.toFixed(1)}%;background:${color}"></i></span>
               </span>
               <span class="storage-size mono">${escapeHtml(formatBytes(game.size_bytes))}</span>
               <span class="storage-row-actions">
-                <button type="button" class="storage-open-btn" data-storage-open="${escapeHtml(game.game_id)}" tabindex="-1">Fiche</button>
+                <button type="button" class="storage-open-btn" data-storage-open="${escapeHtml(game.game_id)}" tabindex="-1">${escapeHtml(t('hero.hub'))}</button>
                 ${
                   game.install_dir
-                    ? `<button type="button" class="storage-folder-btn" data-storage-folder="${escapeHtml(game.install_dir)}" tabindex="-1">Dossier</button>`
+                    ? `<button type="button" class="storage-folder-btn" data-storage-folder="${escapeHtml(game.install_dir)}" tabindex="-1">${escapeHtml(t('storage.folder'))}</button>`
                     : ''
                 }
               </span>
             </div>`;
         })
         .join('')
-    : '<p class="set-note">Aucun jeu installé détecté sur ce disque.</p>';
+    : `<p class="set-note">${escapeHtml(t('storage.no_games'))}</p>`;
 
   return `
     <div class="storage-panel">
@@ -507,9 +509,9 @@ export function storagePanelHtml() {
         <div class="storage-drives">${drivePillsHtml}</div>
         <div class="storage-topbar-right">
           ${modeToggleHtml}
-          <button type="button" class="storage-refresh-btn" data-storage-refresh="1" ${st.loading ? 'disabled' : ''}>${
-            st.loading ? 'Analyse…' : 'Actualiser'
-          }</button>
+          <button type="button" class="storage-refresh-btn" data-storage-refresh="1" ${st.loading ? 'disabled' : ''}>${escapeHtml(
+            st.loading ? t('storage.analyzing_short') : t('storage.refresh')
+          )}</button>
         </div>
       </div>
 
@@ -526,10 +528,10 @@ export function storagePanelHtml() {
 
       <div class="storage-foot">
         ${padHintsHtml([
-          ['confirm', 'Fiche du jeu'],
-          ['north', 'Ouvrir le dossier'],
-          ['west', 'Changer de disque'],
-          ['cancel', 'Catégories']
+          ['confirm', t('hub.title')],
+          ['north', t('common.open_folder')],
+          ['west', t('storage.switch_drive')],
+          ['cancel', t('settings.categories')]
         ])}
       </div>
     </div>`;
@@ -600,11 +602,11 @@ function cycleDriveFilter(delta = 1) {
 
 async function openInstallFolder(installDir) {
   if (!installDir) {
-    showToast('Dossier d’installation introuvable pour ce jeu.');
+    showToast(t('storage.folder_not_found'));
     return;
   }
   if (!hasTauri) {
-    showToast(`Dossier : ${installDir}`);
+    showToast(t('storage.folder_preview', { dir: installDir }));
     return;
   }
   try {

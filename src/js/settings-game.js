@@ -13,6 +13,7 @@ import { showToast } from './feedback.js';
 import { formatRes } from './format.js';
 import { openGameHub } from './game-hub.js';
 import { invalidateGameThemeCache } from './home.js';
+import { t } from './i18n.js';
 import { isEmulated, isFavorite } from './games.js';
 import {
   applyLibrarySettingsUpdate,
@@ -26,9 +27,9 @@ import { changeSetting, closeSettings, openSettings, renderSettings } from './se
 import { state } from './state.js';
 
 export const HDR_OPTIONS = [
-  { value: 'on', label: 'Activé' },
-  { value: 'off', label: 'Désactivé' },
-  { value: 'keep', label: 'Ne pas modifier' }
+  { value: 'on', get label() { return t('gameopt.hdr.on'); } },
+  { value: 'off', get label() { return t('gameopt.hdr.off'); } },
+  { value: 'keep', get label() { return t('settings.keep_unchanged'); } }
 ];
 
 export const ARTWORK_KINDS = {
@@ -53,28 +54,28 @@ export function getGameSettings(game) {
   const setting = (key, label, options, byDefault) => ({
     label,
     value: ov[key] == null ? null : ov[key],
-    options: [{ value: null, label: 'Comme dans Réglages', sub: byDefault }, ...options],
+    options: [{ value: null, label: t('gameopt.as_in_settings'), sub: byDefault }, ...options],
     set: (value) => {
       state.gameOverrides[game.id] = { ...EMPTY_OVERRIDE, ...ov, [key]: value };
     }
   });
 
   const display = [
-    setting('resolution', 'Résolution', resolutionOptions(), formatRes(gp.resolution)),
+    setting('resolution', t('settings.resolution'), resolutionOptions(), formatRes(gp.resolution)),
     setting(
       'refresh_hz',
-      'Fréquence',
+      t('settings.refresh_hz'),
       availableRefreshRates()
         .filter((hz) => hz > 0)
         .map((hz) => ({ value: hz, label: `${hz} Hz` })),
-      gp.refresh_hz ? `${gp.refresh_hz} Hz` : 'Celle de la télé'
+      gp.refresh_hz ? `${gp.refresh_hz} Hz` : t('settings.refresh_tv_default')
     ),
-    setting('hdr_mode', 'HDR', HDR_OPTIONS, (HDR_OPTIONS.find((o) => o.value === gp.hdr_mode) || HDR_OPTIONS[2]).label),
-    setting('audio_device_id', 'Sortie du son', audioOptions(), findAudioName(gp.audio_device_id))
+    setting('hdr_mode', t('settings.hdr'), HDR_OPTIONS, (HDR_OPTIONS.find((o) => o.value === gp.hdr_mode) || HDR_OPTIONS[2]).label),
+    setting('audio_device_id', t('settings.audio_output'), audioOptions(), findAudioName(gp.audio_device_id))
   ];
   if (effectivePresetForGame(game.id).hasCustom) {
     display.push({
-      label: 'Tout remettre comme dans Réglages',
+      label: t('gameopt.reset_overrides'),
       run: () =>
         changeSetting(() => {
           delete state.gameOverrides[game.id];
@@ -85,22 +86,22 @@ export function getGameSettings(game) {
   const images = gp.steamgriddb_api_key
     ? [
         {
-          label: 'Changer la jaquette',
-          hint: game.cover_data_url ? 'Image actuelle affichée à droite' : 'Aucune jaquette',
+          label: t('gameopt.change_poster'),
+          hint: game.cover_data_url ? t('gameopt.poster_current') : t('gameopt.poster_none'),
           poster: game.cover_data_url || '',
           currentSrc: game.cover_data_url || '',
           artwork: 'poster'
         },
         {
-          label: 'Changer le fond d’écran',
-          hint: game.hero_data_url ? 'Fond actuel affiché à droite' : 'Aucun fond d’écran',
+          label: t('gameopt.change_hero'),
+          hint: game.hero_data_url ? t('gameopt.hero_current') : t('gameopt.hero_none'),
           wide: game.hero_data_url || '',
           currentSrc: game.hero_data_url || '',
           artwork: 'hero'
         },
         {
-          label: 'Changer le titre dessiné',
-          hint: game.logo_data_url ? 'Titre actuel affiché à droite' : 'Aucun titre dessiné',
+          label: t('gameopt.change_logo'),
+          hint: game.logo_data_url ? t('gameopt.logo_current') : t('gameopt.logo_none'),
           wide: game.logo_data_url || '',
           currentSrc: game.logo_data_url || '',
           artwork: 'logo'
@@ -108,54 +109,54 @@ export function getGameSettings(game) {
       ]
     : [
         {
-          label: 'Choisir d’autres images',
-          hint: 'Demande une clé SteamGridDB gratuite',
+          label: t('gameopt.choose_other_images'),
+          hint: t('gameopt.needs_sgdb_key'),
           poster: game.cover_data_url || '',
           run: () => openSettings('global', 'sgdb')
         }
       ];
   images.push(
     {
-      label: 'Importer une jaquette locale',
-      hint: 'PNG, JPG ou WebP depuis ce PC (sans clé SteamGridDB)',
+      label: t('gameopt.import_poster'),
+      hint: t('gameopt.import_poster_hint'),
       poster: game.cover_data_url || '',
       run: () => pickLocalArtwork(game, 'poster')
     },
     {
-      label: 'Importer un fond d’écran local',
-      hint: 'PNG, JPG ou WebP depuis ce PC',
+      label: t('gameopt.import_hero'),
+      hint: t('gameopt.import_hero_hint'),
       wide: game.hero_data_url || '',
       run: () => pickLocalArtwork(game, 'hero')
     },
     {
-      label: 'Importer un logo local',
-      hint: 'PNG ou WebP transparent recommandé',
+      label: t('gameopt.import_logo'),
+      hint: t('gameopt.import_logo_hint'),
       wide: game.logo_data_url || '',
       run: () => pickLocalArtwork(game, 'logo')
     },
     {
-      label: 'Importer un thème musical local',
-      hint: 'MP3, OGG ou WAV joué doucement à la sélection sur l’accueil',
+      label: t('gameopt.import_theme_audio'),
+      hint: t('gameopt.import_theme_audio_hint'),
       run: () => pickGameThemeAudio(game)
     },
     {
-      label: 'Revenir aux images automatiques',
-      hint: 'Images officielles, mises à jour avec les événements du jeu',
+      label: t('gameopt.reset_artwork'),
+      hint: t('gameopt.reset_artwork_hint'),
       run: () => resetArtwork(game)
     }
   );
 
   const library = [
     {
-      label: 'Ouvrir la fiche complète',
-      hint: 'Clips du jeu, sessions, succès et note personnelle',
+      label: t('gameopt.open_hub'),
+      hint: t('gameopt.open_hub_hint'),
       run: () => {
         closeSettings();
         openGameHub(game.id);
       }
     },
     {
-      label: 'Favori',
+      label: t('hero.favorite'),
       toggle: true,
       value: isFavorite(game.id),
       run: () => setGameFavorite(game, !isFavorite(game.id))
@@ -174,9 +175,9 @@ export function getGameSettings(game) {
       '';
     const usualName = (options.find((o) => o.value === usual) || { label: usual.split('\\').pop() }).label;
     library.push({
-      label: 'Émulateur',
+      label: t('gameopt.emulator'),
       value: perGame,
-      options: [{ value: '', label: 'Comme dans Réglages', sub: usualName }, ...options],
+      options: [{ value: '', label: t('gameopt.as_in_settings'), sub: usualName }, ...options],
       choose: (path) =>
         saveEmulation((s) => {
           s.per_game = s.per_game || {};
@@ -187,24 +188,24 @@ export function getGameSettings(game) {
   }
   if (game.store_id !== 'manual') {
     library.push({
-      label: 'Nom affiché',
-      hint: 'Sert aussi à chercher les images',
+      label: t('gameopt.display_name'),
+      hint: t('gameopt.display_name_hint'),
       text: game.title,
       input: {
         current: game.title,
         maxLength: 100,
-        note: 'Laissez vide pour revenir au nom d’origine. Les fichiers du jeu ne changent pas.',
+        note: t('gameopt.display_name_note'),
         save: async (title) => {
           if (title === game.title) return;
           applyLibrarySettingsUpdate(await invokeBackend('set_game_title', { gameId: game.id, title }));
-          showToast(title ? 'Nom enregistré. Recherche des images…' : 'Nom d’origine rétabli.');
+          showToast(title ? t('gameopt.display_name_saved') : t('gameopt.display_name_reset'));
         }
       }
     });
   } else {
     library.push({
-      label: 'Modifier ce jeu',
-      hint: 'Nom, emplacement, arguments ou jaquette',
+      label: t('gameopt.edit_game'),
+      hint: t('gameopt.edit_game_hint'),
       run: () => {
         closeSettings();
         openLibraryModal('form', game.id);
@@ -212,14 +213,14 @@ export function getGameSettings(game) {
     });
   }
   library.push({
-    label: 'Masquer ce jeu',
-    hint: 'Il se retrouve dans Réglages, Bibliothèque, Jeux masqués',
+    label: t('gameopt.hide_game'),
+    hint: t('gameopt.hide_game_hint'),
     run: () => hideGameFromVesper(game)
   });
   if (game.store_id === 'manual') {
     library.push({
-      label: 'Retirer de Vesper',
-      hint: 'Aucun fichier n’est supprimé du disque',
+      label: t('gameopt.remove_from_vesper'),
+      hint: t('gameopt.remove_from_vesper_hint'),
       danger: true,
       run: () => openRemoveManualConfirm(game)
     });
@@ -230,16 +231,16 @@ export function getGameSettings(game) {
       ? []
       : [
           {
-            label: 'Image et son',
-            note: 'Appliqué à Windows avant le lancement de ce jeu. Les réglages du jeu ne changent pas.',
+            label: t('gameopt.cat.av'),
+            note: t('gameopt.cat.av_note'),
             rows: display
           }
         ]),
-    { label: 'Images du jeu', rows: images },
-    { label: 'Bibliothèque', rows: library },
+    { label: t('gameopt.cat.images'), rows: images },
+    { label: t('settings.cat.library'), rows: library },
     getGameCollectionSettings(game, () => state.settings.mode && renderSettings()),
     ...(progress
-      ? [{ label: 'Succès', rows: [{ label: 'Voir les succès', progress, run: () => openAchievements(progress) }] }]
+      ? [{ label: t('hub.achievements'), rows: [{ label: t('gameopt.view_achievements'), progress, run: () => openAchievements(progress) }] }]
       : [])
   ];
 }
@@ -251,7 +252,7 @@ async function pickLocalArtwork(game, kind) {
       if (ev.cover_data_url) game.cover_data_url = ev.cover_data_url;
       if (ev.hero_data_url) game.hero_data_url = ev.hero_data_url;
       if (ev.logo_data_url) game.logo_data_url = ev.logo_data_url;
-      showToast(`Image locale appliquée à ${game.title}.`);
+      showToast(t('gameopt.local_art_applied', { title: game.title }));
       if (state.settings.mode) renderSettings();
     }
   } catch (err) {
@@ -264,7 +265,7 @@ async function pickGameThemeAudio(game) {
     const url = await invokeBackend('pick_game_theme_audio', { gameId: game.id });
     if (url) {
       invalidateGameThemeCache(game.id);
-      showToast(`Thème musical appliqué à ${game.title}.`);
+      showToast(t('gameopt.theme_audio_applied', { title: game.title }));
     }
   } catch (err) {
     showToast(String(err), true);
@@ -274,7 +275,7 @@ async function pickGameThemeAudio(game) {
 async function resetArtwork(game) {
   try {
     await invokeBackend('reset_game_artwork', { gameId: game.id });
-    showToast(`Recherche des images officielles de ${game.title}…`);
+    showToast(t('gameopt.reset_art_toast', { title: game.title }));
   } catch (err) {
     showToast(String(err), true);
   }

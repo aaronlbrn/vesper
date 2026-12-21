@@ -1,6 +1,7 @@
 /* Son : volume général, sortie, puis chaque application */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
+import { t } from './i18n.js';
 import { prefs, setPref } from './prefs.js';
 import { renderQuickMenu, showQuickPage } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
@@ -14,8 +15,8 @@ export function getSoundItems() {
   const vesperMuted = areVesperSoundsMuted();
   return [
     {
-      label: 'Volume général',
-      sub: !volume ? 'Indisponible' : volume.muted ? 'Son coupé' : `${volume.percent} %`,
+      label: t('sound.master'),
+      sub: !volume ? t('sound.unavailable') : volume.muted ? t('sound.muted') : `${volume.percent} %`,
       ...(volume && {
         level: volume.muted ? 0 : volume.percent,
         adjust: (delta) => changeVolume('change_volume', { delta: delta * VOLUME_STEP }),
@@ -24,28 +25,28 @@ export function getSoundItems() {
           const delta = Math.round(pct) - cur;
           if (delta !== 0) changeVolume('change_volume', { delta });
         },
-        confirmLabel: volume.muted ? 'Remettre le son' : 'Couper le son'
+        confirmLabel: volume.muted ? t('sound.unmute') : t('sound.mute')
       }),
       keepOpen: true,
       run: () => changeVolume('toggle_mute')
     },
     {
-      label: 'Sortie',
-      sub: current ? current.name : 'Recherche…',
-      confirmLabel: 'Changer de sortie',
+      label: t('sound.output'),
+      sub: current ? current.name : t('sound.searching'),
+      confirmLabel: t('sound.change_output'),
       keepOpen: true,
       run: () => sound && showQuickPage('output')
     },
     {
-      label: 'Sons de Vesper',
-      sub: vesperMuted ? 'Désactivés' : 'Activés',
-      confirmLabel: vesperMuted ? 'Activer' : 'Couper',
+      label: t('settings.sounds'),
+      sub: vesperMuted ? t('sound.disabled') : t('sound.enabled'),
+      confirmLabel: vesperMuted ? t('sound.enable') : t('sound.cut'),
       keepOpen: true,
       run: toggleVesperSounds
     },
     ...((sound && sound.sessions) || []).map((app) => ({
       label: app.name,
-      sub: app.muted ? 'Son coupé' : `${app.volume} %`,
+      sub: app.muted ? t('sound.muted') : `${app.volume} %`,
       level: app.muted ? 0 : app.volume,
       adjust: (delta) => changeAppSound('sound_app_volume', { id: app.id, delta: delta * VOLUME_STEP }),
       setPercent: (pct) => {
@@ -57,7 +58,7 @@ export function getSoundItems() {
         const delta = Math.round(pct) - cur;
         if (delta !== 0) changeAppSound('sound_app_volume', { id: app.id, delta });
       },
-      confirmLabel: app.muted ? 'Remettre le son' : 'Couper le son',
+      confirmLabel: app.muted ? t('sound.unmute') : t('sound.mute'),
       keepOpen: true,
       run: () => changeAppSound('sound_app_mute', { id: app.id })
     }))
@@ -68,7 +69,7 @@ export function getOutputItems() {
   const { sound } = state.quickMenu;
   return sound.outputs.map((output) => ({
     label: output.name,
-    sub: output.current ? 'Utilisée en ce moment' : 'Envoyer le son ici',
+    sub: output.current ? t('sound.output_current') : t('sound.output_send'),
     keepOpen: true,
     run: () => selectSoundOutput(output)
   }));
@@ -103,7 +104,7 @@ async function changeAppSound(command, args) {
 async function selectSoundOutput(output) {
   try {
     await invokeBackend('sound_select_output', { id: output.id });
-    showToast(`Son envoyé sur ${output.name}.`);
+    showToast(t('sound.output_selected', { name: output.name }));
     if (state.quickMenu.open) showQuickPage('sound');
     const volume = await invokeBackend('get_volume');
     state.quickMenu.volume = volume || state.quickMenu.volume;

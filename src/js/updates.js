@@ -1,9 +1,10 @@
 /* Téléchargements et mises à jour des jeux, suivis en direct */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { escapeHtml, formatBytes, normalizeText, plural, remainingTime } from './format.js';
+import { escapeHtml, formatBytes, normalizeText, remainingTime } from './format.js';
 import { getVisibleItems, isEmulated } from './games.js';
 import { renderHeader } from './header.js';
+import { getIntlLocale, t } from './i18n.js';
 import { applyLibrarySettingsUpdate } from './library.js';
 import { pointerHelpText, renderQuickMenu } from './quick-menu.js';
 import { renderSettings } from './settings.js';
@@ -11,13 +12,14 @@ import { state } from './state.js';
 
 /* Téléchargements et mises à jour des jeux, suivis en direct (updates.rs) */
 
-const UPDATE_LABELS = {
-  queued: 'En attente',
-  downloading: 'Téléchargement',
-  paused: 'En pause',
-  installing: 'Installation',
-  available: 'Mise à jour disponible'
+const UPDATE_LABEL_KEYS = {
+  queued: 'updates.state.queued',
+  downloading: 'updates.state.downloading',
+  paused: 'updates.state.paused',
+  installing: 'updates.state.installing',
+  available: 'updates.state.available'
 };
+const updateStateLabel = (st) => (UPDATE_LABEL_KEYS[st] ? t(UPDATE_LABEL_KEYS[st]) : '');
 export const isUpdating = (update) => update.state === 'downloading' || update.state === 'installing';
 
 // Un même jeu peut être connu par deux boutiques : le nom les rapproche
@@ -38,14 +40,17 @@ export function updateText(update) {
   const percent = update.progress == null ? '' : `${Math.floor(update.progress * 100)} %`;
   const speed = update.state === 'downloading' && update.speed ? `${formatBytes(update.speed)}/s` : '';
   const left = update.state === 'downloading' ? remainingTime(update) : '';
-  return [UPDATE_LABELS[update.state], percent, speed, left && `encore ${left}`].filter(Boolean).join(' · ');
+  return [updateStateLabel(update.state), percent, speed, left && t('updates.remaining', { time: left })].filter(Boolean).join(' · ');
 }
 
 export function updatesSummary() {
   const active = state.updates.filter(isUpdating);
-  if (!active.length) return plural(state.updates.length, 'jeu').replace(/jeus$/, 'jeux');
+  if (!active.length) {
+    const count = state.updates.length.toLocaleString(getIntlLocale());
+    return state.updates.length > 1 ? t('storage.games_count', { count }) : t('updates.game_one', { count });
+  }
   const [first] = active;
-  const percent = first.progress == null ? UPDATE_LABELS[first.state] : `${Math.floor(first.progress * 100)} %`;
+  const percent = first.progress == null ? updateStateLabel(first.state) : `${Math.floor(first.progress * 100)} %`;
   return `${first.title} : ${percent}`;
 }
 
@@ -60,7 +65,7 @@ export function decorateUpdates() {
     const index = game ? items.findIndex((item) => item.game === game) : -1;
     if (index < 0 || !cards[index]) return;
     const share = update.progress == null ? null : Math.floor(update.progress * 100);
-    const word = share != null && update.state !== 'available' ? `${share} %` : update.state === 'available' ? 'Mise à jour' : UPDATE_LABELS[update.state];
+    const word = share != null && update.state !== 'available' ? `${share} %` : update.state === 'available' ? t('updates.badge_available') : updateStateLabel(update.state);
     cards[index].insertAdjacentHTML(
       'beforeend',
       `<span class="poster-update">${escapeHtml(word)}${
@@ -82,7 +87,9 @@ export function applyUpdates(updates) {
   const before = state.updates;
   state.updates = updates || [];
   const done = before.filter((old) => isUpdating(old) && !state.updates.some((u) => u.game_id === old.game_id));
-  done.forEach((old) => showToast(old.new_install ? `${old.title} est installé.` : `${old.title} est à jour.`));
+  done.forEach((old) =>
+    showToast(old.new_install ? t('updates.installed_toast', { title: old.title }) : t('updates.updated_toast', { title: old.title }))
+  );
   renderHeader();
   decorateUpdates();
   renderHeroUpdate();
@@ -104,7 +111,12 @@ async function openStoreDownloads(update) {
   try {
     await invokeBackend('open_store_downloads', { store: update.store });
     if (state.usingPad) await invokeBackend('set_pointer', { on: true });
-    showToast(`Ouverture de ${store ? store.name : 'la boutique'}… ${state.usingPad ? pointerHelpText() : ''}`);
+    showToast(
+      t('updates.opening_store', {
+        store: store ? store.name : t('updates.store_fallback'),
+        help: state.usingPad ? pointerHelpText() : ''
+      })
+    );
   } catch (err) {
     showToast(String(err), true);
   }
@@ -113,10 +125,10 @@ async function openStoreDownloads(update) {
 export function getUpdatesSettings() {
   return [
     {
-      label: 'Mises à jour',
+      label: t('quick.updates'),
       note: state.updates.length
-        ? 'Vesper lit l’avancement des boutiques. Pour lancer ou arrêter un téléchargement, ouvrez la boutique.'
-        : 'Aucun téléchargement en cours. Steam, Epic Games et Riot sont suivis en direct.',
+        ? t('updates.note_active')
+        : t('updates.note_empty'),
       rows: state.updates.map((update) => {
         const game = gameOfUpdate(update);
         const size = update.total ? formatBytes(update.total) : '';

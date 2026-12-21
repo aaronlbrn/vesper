@@ -3,6 +3,7 @@ import { invokeBackend } from './backend.js';
 import { formatMoment, formatPlayed, normalizeText } from './format.js';
 import { renderGameHub } from './game-hub.js';
 import { renderDetailsPeek, renderHeroDetails } from './home.js';
+import { t } from './i18n.js';
 import { refreshSettings } from './settings.js';
 import { OWNER, state } from './state.js';
 
@@ -73,7 +74,7 @@ export function getPlayTimeRows() {
       const session = last.get(game.id);
       return {
         label: game.title,
-        hint: session ? `Dernière partie : ${formatPlayed(session.seconds)}, le ${formatMoment(session.start)}` : '',
+        hint: session ? t('playtime.last_session', { duration: formatPlayed(session.seconds), moment: formatMoment(session.start) }) : '',
         poster: game.cover_data_url || '',
         text: formatPlayed(seconds)
       };

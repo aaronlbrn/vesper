@@ -8,6 +8,7 @@ import { escapeHtml } from './format.js';
 import { applyGameMeta } from './game-meta.js';
 import { avatarHtml } from './header.js';
 import { renderStage } from './home.js';
+import { t } from './i18n.js';
 import { openSettings, renderSettings } from './settings.js';
 import { OWNER, hasTauri, rememberProfile, state } from './state.js';
 import { applyTheme } from './theme.js';
@@ -44,7 +45,8 @@ export function applyPlayers(settings) {
 export async function switchPlayer(id) {
   if (id !== state.profile.id) {
     applyPlayers(await invokeBackend('switch_player', { id }));
-    showToast(`Bonjour ${state.profile.name} !`, false, { kind: 'success', title: `Bonjour ${state.profile.name} !` });
+    const greeting = t('players.hello', { name: state.profile.name });
+    showToast(greeting, false, { kind: 'success', title: greeting });
   }
   renderStage();
 }
@@ -60,9 +62,9 @@ async function addPlayer(name) {
 
 function removePlayer(player) {
   openConfirmModal({
-    title: `Supprimer ${player.name} ?`,
-    message: 'Ses notes et ses statuts seront effacés. Ses favoris, ses collections et son temps de jeu ne seront plus affichés. Les jeux ne changent pas.',
-    confirmLabel: 'Supprimer',
+    title: t('players.remove_title', { name: player.name }),
+    message: t('players.remove_message'),
+    confirmLabel: t('common.delete'),
     onConfirm: async () => {
       try {
         applyPlayers(await invokeBackend('remove_player', { id: player.id }));
@@ -80,7 +82,7 @@ export function getPlayerRows() {
   return [
     ...others.map((p) => ({
       label: p.name,
-      hint: 'Passer à ce joueur',
+      hint: t('players.switch_hint'),
       run: async () => {
         await switchPlayer(p.id);
         if (state.settings.mode) renderSettings();
@@ -88,20 +90,20 @@ export function getPlayerRows() {
     })),
     {
       id: 'add-player',
-      label: 'Ajouter un joueur',
-      hint: 'Avec ses favoris, ses collections, son temps de jeu et son thème',
-      input: { current: '', maxLength: 24, note: 'Son nom, 24 caractères au plus.', save: addPlayer }
+      label: t('players.add'),
+      hint: t('players.add_hint'),
+      input: { current: '', maxLength: 24, note: t('players.add_note'), save: addPlayer }
     },
-    ...(others.length ? [{ label: 'Écran « Qui joue ? »', hint: 'Il s’ouvre aussi au démarrage', run: openWho }] : []),
+    ...(others.length ? [{ label: t('players.who_screen'), hint: t('players.who_screen_hint'), run: openWho }] : []),
     ...(state.profile.id !== OWNER
-      ? [{ label: `Supprimer ${state.profile.name}`, danger: true, run: () => removePlayer(state.profile) }]
+      ? [{ label: t('players.remove_label', { name: state.profile.name }), danger: true, run: () => removePlayer(state.profile) }]
       : [])
   ];
 }
 
 /* « Qui joue ? » */
 
-const choices = () => [...state.players, { id: 'add', name: 'Ajouter' }];
+const choices = () => [...state.players, { id: 'add', name: t('header.add') }];
 
 export function openWho() {
   state.who = { index: Math.max(0, state.players.findIndex((p) => p.id === state.profile.id)) };
@@ -125,11 +127,11 @@ function whoCardHtml(player, index) {
 function renderWho() {
   const el = document.getElementById('whoScreen');
   el.classList.add('open');
-  el.innerHTML = `<h1>Qui joue ?</h1>
+  el.innerHTML = `<h1>${escapeHtml(t('common.who_plays'))}</h1>
     <div class="who-list">${choices().map(whoCardHtml).join('')}</div>
     <footer>${padHintsHtml([
-      ['confirm', 'Choisir'],
-      ['cancel', `Rester ${escapeHtml(state.profile.name)}`]
+      ['confirm', t('settings.choose')],
+      ['cancel', t('players.stay_as', { name: escapeHtml(state.profile.name) })]
     ])}</footer>`;
   refreshGlyphs();
 }

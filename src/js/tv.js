@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { setBusy, showToast, tellUnexpected } from './feedback.js';
 import { renderStage } from './home.js';
+import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
 
 export async function toggleFullscreenWindow() {
@@ -25,11 +26,11 @@ export async function toggleTvModeHardware() {
   if (!hasTauri) {
     state.tvStatus.tv_mode_active = !state.tvStatus.tv_mode_active;
     renderStage();
-    showToast(state.tvStatus.tv_mode_active ? 'Mode Télé activé (aperçu)' : 'Bureau restauré (aperçu)');
+    showToast(state.tvStatus.tv_mode_active ? t('tv.preview_tv_on') : t('tv.preview_desk_restored'));
     return;
   }
   const restoring = Boolean(state.tvStatus.tv_mode_active);
-  setBusy(restoring ? 'Retour au Bureau…' : 'Passage sur la Télé…');
+  setBusy(restoring ? t('tv.busy_returning_desk') : t('busy.switching_tv'));
   try {
     if (restoring) {
       const status = await invokeBackend('restore_desktop_now');
@@ -55,10 +56,10 @@ export async function activateStreamModeHardware() {
     state.tvStatus.tv_mode_active = true;
     state.tvStatus.stream_mode_active = true;
     renderStage();
-    showToast('Mode Streaming (Moonlight) activé (aperçu)');
+    showToast(t('tv.preview_stream_on'));
     return;
   }
-  setBusy('Passage en mode Streaming (Moonlight)…');
+  setBusy(t('tv.busy_switching_stream'));
   try {
     const status = await invokeBackend('activate_stream_mode');
     state.tvStatus = status;
@@ -75,7 +76,7 @@ export async function minimizeToDesktop() {
   if (state.busyMessage) return;
   if (hasTauri) {
     const restoring = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
-    if (restoring) setBusy('Retour au Bureau…');
+    if (restoring) setBusy(t('tv.busy_returning_desk'));
     try {
       await invokeBackend('hide_to_tray');
       return;
@@ -86,5 +87,5 @@ export async function minimizeToDesktop() {
       if (restoring) setBusy(null);
     }
   }
-  showToast('Mis en veille dans la barre des tâches');
+  showToast(t('tv.minimized_tray'));
 }

@@ -1,5 +1,6 @@
 /* Fenêtre de confirmation */
 import { escapeHtml } from './format.js';
+import { t } from './i18n.js';
 import { state } from './state.js';
 
 export function openConfirmModal({ title, message, confirmLabel, onConfirm, onCancel }) {
@@ -7,7 +8,7 @@ export function openConfirmModal({ title, message, confirmLabel, onConfirm, onCa
     open: true,
     title,
     message,
-    confirmLabel: confirmLabel || 'Confirmer',
+    confirmLabel: confirmLabel || t('common.confirm'),
     focusIndex: 0,
     onConfirm,
     onCancel
@@ -35,7 +36,7 @@ export function renderConfirmModal() {
     </div>
     <div class="modal-footer" style="margin-top: 1rem; justify-content: flex-end;">
       <div class="modal-footer-actions">
-        <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel">Annuler</button>
+        <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel">${escapeHtml(t('common.cancel'))}</button>
         <button type="button" class="btn-danger ${cm.focusIndex === 1 ? 'focused-row' : ''}" id="btnConfirmOk">${escapeHtml(cm.confirmLabel)}</button>
       </div>
     </div>

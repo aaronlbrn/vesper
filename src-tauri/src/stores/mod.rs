@@ -1,10 +1,15 @@
+pub mod amazon;
 pub mod battlenet;
 pub mod ea;
 pub mod epic;
 pub(crate) mod epic_launcher;
 pub mod gog;
+pub mod heroic;
+pub mod hoyoplay;
+pub mod itch;
 mod launcher_common;
 pub mod manual;
+pub mod minecraft;
 pub mod playnite;
 pub mod riot;
 pub mod rockstar;
@@ -17,15 +22,65 @@ use crate::emulation::{self, EmulationSettings};
 use crate::settings::ManualGameEntry;
 use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use base64::Engine;
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
+
+/// Temporary copy of a SQLite database (plus optional `-wal` and `-shm` sidecars),
+/// deleted automatically on drop so store connectors never lock live launcher databases.
+pub(crate) struct TempSqliteCopy {
+    db: Option<Connection>,
+    dir: PathBuf,
+}
+
+impl Drop for TempSqliteCopy {
+    fn drop(&mut self) {
+        self.db = None;
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl TempSqliteCopy {
+    pub(crate) fn open(folder: &Path, filename: &str) -> Option<Self> {
+        let src = folder.join(filename);
+        if !src.is_file() {
+            return None;
+        }
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("vesper-store-db-{}-{n}", std::process::id()));
+        fs::create_dir_all(&dir).ok()?;
+        let mut copy = Self { db: None, dir };
+        fs::copy(&src, copy.dir.join(filename)).ok()?;
+        for suffix in ["-wal", "-shm"] {
+            let side = format!("{filename}{suffix}");
+            let side_src = folder.join(&side);
+            if side_src.is_file() {
+                let _ = fs::copy(&side_src, copy.dir.join(&side));
+            }
+        }
+        // Open read-write on our private temp copy so SQLite can cleanly recover a WAL if present.
+        copy.db = Connection::open_with_flags(
+            copy.dir.join(filename),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .ok();
+        copy.db.as_ref()?;
+        Some(copy)
+    }
+
+    pub(crate) fn conn(&self) -> Option<&Connection> {
+        self.db.as_ref()
+    }
+}
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -95,12 +150,17 @@ pub fn registered_connectors() -> Vec<Box<dyn StoreConnector>> {
         Box::new(epic::EpicConnector),
         Box::new(xbox::XboxConnector),
         Box::new(gog::GogConnector),
+        Box::new(amazon::AmazonConnector),
+        Box::new(itch::ItchConnector),
         // After the shops above, which also sell games using these launchers: see `drop_resold_games`.
+        Box::new(heroic::HeroicConnector),
         Box::new(ea::EaConnector),
         Box::new(ubisoft::UbisoftConnector),
         Box::new(battlenet::BattleNetConnector),
         Box::new(riot::RiotConnector),
         Box::new(rockstar::RockstarConnector),
+        Box::new(hoyoplay::HoYoPlayConnector),
+        Box::new(minecraft::PrismConnector),
     ]
 }
 
@@ -519,6 +579,9 @@ fn is_allowed_uri(uri: &str) -> bool {
         || lower.starts_with("shell:appsfolder\\")
         || lower.starts_with("origin2://game/launch?")
         || lower.starts_with("uplay://launch/")
+        || lower.starts_with("itch://caves/")
+        || lower.starts_with("amazon-games://play/")
+        || lower.starts_with("heroic://launch/")
 }
 
 pub fn path_mtime_unix(path: &Path) -> u64 {
@@ -718,12 +781,17 @@ mod tests {
             "steam://rungameid/1",
             "origin2://game/launch?offerIds=16425884",
             "uplay://launch/6100/0",
+            "itch://caves/cave-123/launch",
+            "amazon-games://play/amzn1.adg.product.123",
+            "heroic://launch/legendary/Min",
         ] {
             assert!(is_allowed_uri(uri), "{uri}");
         }
         for uri in [
             "uplay://uninstall/6100",
             "origin2://library/open",
+            "itch://uninstall/1",
+            "heroic://settings",
             "https://x.test",
             "cmd.exe",
         ] {

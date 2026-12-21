@@ -7,6 +7,7 @@ import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatMoment, formatPlayed } from './format.js';
 import { getVisibleItems } from './games.js';
 import { renderStage } from './home.js';
+import { t } from './i18n.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
@@ -29,9 +30,9 @@ async function executeLaunchGame(g, targetMode) {
   const running = g && (await otherRunningGame(g));
   if (!running || running === g.title) return startGame(g, targetMode);
   openConfirmModal({
-    title: `Fermer ${running} ?`,
-    message: `Il est encore ouvert. Enregistrez votre partie avant de lancer ${g.title} : ce qui ne l’est pas peut être perdu.`,
-    confirmLabel: 'Fermer et lancer',
+    title: t('launch.close_other_title', { title: running }),
+    message: t('launch.close_other_message', { title: g.title }),
+    confirmLabel: t('launch.close_other_confirm'),
     onConfirm: () => startGame(g, targetMode, true)
   });
 }
@@ -43,8 +44,8 @@ async function startGame(g, targetMode, closeRunning) {
       state.tvStatus.tv_mode_active = true;
       renderStage();
     }
-    const where = targetMode === 'tv' || state.tvStatus.tv_mode_active ? 'sur la Télé' : 'sur le Bureau';
-    showToast(`Aperçu navigateur : lancement simulé de ${g.title} ${where}`);
+    const where = targetMode === 'tv' || state.tvStatus.tv_mode_active ? t('launch.preview_on_tv') : t('launch.preview_on_desktop');
+    showToast(t('launch.preview_toast', { title: g.title, where }));
     return;
   }
   // Un appui de trop ne relance pas le jeu pendant qu'il démarre
@@ -76,8 +77,8 @@ async function startGame(g, targetMode, closeRunning) {
 /* Écran de lancement : du bouton Jouer jusqu'au jeu affiché */
 
 export const LAUNCH_CHOICES = [
-  { label: 'Afficher ce qui attend', run: showLauncher },
-  { label: 'Revenir à Vesper', run: leaveLaunch }
+  { get label() { return t('launch.choice_show_launcher'); }, run: showLauncher },
+  { get label() { return t('launch.choice_leave'); }, run: leaveLaunch }
 ];
 
 function renderLaunchScreen() {
@@ -93,21 +94,21 @@ function renderLaunchScreen() {
   const last = lastPlayed(game);
   const progress = achievementsOfGame(game.id);
   const recapParts = [
-    played >= 60 ? `${formatPlayed(played)} de jeu` : null,
-    progress && progress.total > 0 ? `${progress.unlocked} / ${progress.total} succès` : null,
-    last > 0 ? `Dernière partie : ${formatMoment(last)}` : null
+    played >= 60 ? t('home.played_time', { time: formatPlayed(played) }) : null,
+    progress && progress.total > 0 ? t('launch.achievements', { unlocked: progress.unlocked, total: progress.total }) : null,
+    last > 0 ? t('launch.last_played', { moment: formatMoment(last) }) : null
   ].filter(Boolean);
   const recapHtml =
     note || recapParts.length
       ? `<div class="launch-recap">
-          ${note ? `<p class="launch-note"><span class="launch-note-label">Rappel</span>${escapeHtml(note)}</p>` : ''}
+          ${note ? `<p class="launch-note"><span class="launch-note-label">${escapeHtml(t('launch.note_label'))}</span>${escapeHtml(note)}</p>` : ''}
           ${recapParts.length ? `<p class="launch-meta">${escapeHtml(recapParts.join(' · '))}</p>` : ''}
         </div>`
       : '';
   const choices = launching.message
     ? `<div class="launch-choices">${LAUNCH_CHOICES.map(
         ({ label }, idx) =>
-          `<button type="button" class="btn-secondary ${idx === launching.focus ? 'focused-row' : ''}" data-launch="${idx}">${label}</button>`
+          `<button type="button" class="btn-secondary ${idx === launching.focus ? 'focused-row' : ''}" data-launch="${idx}">${escapeHtml(label)}</button>`
       ).join('')}</div>`
     : '';
   screen.innerHTML = `
@@ -118,13 +119,15 @@ function renderLaunchScreen() {
           ? `<img class="launch-logo" src="${escapeHtml(game.logo_data_url)}" alt="${escapeHtml(game.title)}" />`
           : `<h2>${escapeHtml(game.title)}</h2>`
       }
-      <p class="launch-state"><span class="busy-spinner" aria-hidden="true"></span>Démarrage…</p>
+      <p class="launch-state"><span class="busy-spinner" aria-hidden="true"></span>${escapeHtml(t('launch.starting'))}</p>
       ${recapHtml}
       ${launching.message ? `<p class="launch-message">${escapeHtml(launching.message)}</p>` : ''}
       ${choices}
     </div>
     <div class="launch-hints">${padHintsHtml(
-      launching.message ? [['confirm', 'Choisir'], ['cancel', 'Revenir à Vesper']] : [['cancel', 'Revenir à Vesper']]
+      launching.message
+        ? [['confirm', t('settings.choose')], ['cancel', t('launch.choice_leave')]]
+        : [['cancel', t('launch.choice_leave')]]
     )}</div>`;
   refreshGlyphs();
 }
@@ -207,9 +210,9 @@ export function renderLaunchModeModal() {
   const lm = state.launchModeModal;
   const gp = state.globalProfile;
   const disp = findDisplay(gp.target_display);
-  const dispName = disp ? disp.label.split(' — ')[0] : 'Télé';
-  const title = `Lancer « ${lm.game ? lm.game.title : ''} »`;
-  const sub = 'Vous êtes actuellement sur le Bureau. Où voulez-vous jouer\u00a0?';
+  const dispName = disp ? disp.label.split(' — ')[0] : t('settings.cat.tv');
+  const title = t('launch.mode.title', { title: lm.game ? lm.game.title : '' });
+  const sub = t('launch.mode.sub');
   const tvDesc = `${dispName} · ${effectivePresetForGame(lm.game.id).text}`;
 
   body.innerHTML = `
@@ -220,23 +223,23 @@ export function renderLaunchModeModal() {
     <div class="setup-options">
       <button type="button" class="setup-choice ${lm.focusIndex === 0 ? 'focused-row' : ''}" id="btnLaunchChoiceTv">
         <div>
-          <div style="font-weight: 600; font-size: 0.96rem;">Lancer sur la Télé</div>
+          <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(t('launch.mode.tv_title'))}</div>
           <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(tvDesc)}</div>
         </div>
-        <span class="setup-badge ok">Télé</span>
+        <span class="setup-badge ok">${escapeHtml(t('settings.cat.tv'))}</span>
       </button>
       <button type="button" class="setup-choice ${lm.focusIndex === 1 ? 'focused-row' : ''}" id="btnLaunchChoiceDesktop">
         <div>
-          <div style="font-weight: 600; font-size: 0.96rem;">Lancer sur le Bureau</div>
-          <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">Conserve vos écrans et votre sortie audio actuels</div>
+          <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(t('launch.mode.desktop_title'))}</div>
+          <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(t('launch.mode.desktop_desc'))}</div>
         </div>
-        <span class="setup-badge">Bureau</span>
+        <span class="setup-badge">${escapeHtml(t('launch.mode.desktop_badge'))}</span>
       </button>
     </div>
     <div class="modal-footer" style="margin-top: 1rem;">
-      ${padHintsHtml([['confirm', 'Valider'], ['cancel', 'Annuler']])}
+      ${padHintsHtml([['confirm', t('launch.mode.validate')], ['cancel', t('common.cancel')]])}
       <div class="modal-footer-actions">
-        <button type="button" class="btn-secondary btn-compact" id="btnLaunchChoiceCancel">Annuler</button>
+        <button type="button" class="btn-secondary btn-compact" id="btnLaunchChoiceCancel">${escapeHtml(t('common.cancel'))}</button>
       </div>
     </div>
   `;
