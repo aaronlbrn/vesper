@@ -111,10 +111,10 @@ pub async fn launch_media_app(
                     format!("Télécommande média active — {}", launched.name),
                 )
                 .body(match profile {
-                    PointerProfile::TvRemote => "Flèches ou stick G : choisir · Croix/A : valider · Rond/B : retour · Carré/X : pause",
+                    PointerProfile::TvRemote => "Flèches ou stick G : choisir · Croix/A : valider · Rond/B : retour · Carré/X : pause · R3 : clavier · L2/R2 : volume",
                     PointerProfile::AppRemote if !crate::playstation::poll_missed_by_browsers().connected => "Cette manette est lue par l’application : activez « prise en charge de la manette de jeu » dans ses réglages",
-                    PointerProfile::AppRemote => "Stick D : curseur · Croix : clic · Stick G : défiler · Rond : retour · Carré : pause · Triangle : plein écran",
-                    _ => "Stick G : curseur · Valider : clic · Carré/X : pause · Triangle/Y : plein écran · Retour : page préc.",
+                    PointerProfile::AppRemote => "Stick D : curseur · Croix : clic · Stick G : défiler · Rond : retour · Carré : pause · Triangle : plein écran · R3 : clavier · L2/R2 : volume",
+                    _ => "Stick G : curseur · Valider : clic · Carré/X : pause · Triangle/Y : plein écran · Retour : page préc. · R3 : clavier · L2/R2 : volume",
                 })
                 .duration_ms(7500),
             );
@@ -131,4 +131,16 @@ pub async fn launch_media_app(
         launched.name, launched.pid, launched.control
     ));
     Ok(launched.name)
+}
+
+/// The page of the keyboard shown over media apps is loaded.
+#[tauri::command]
+pub(crate) fn app_keyboard_ready(app: AppHandle) -> Option<crate::app_keyboard::View> {
+    crate::app_keyboard::ready(&app)
+}
+
+/// What the keyboard shown over a media app types in it.
+#[tauri::command]
+pub(crate) fn app_keyboard_input(input: crate::app_keyboard::Input, app: AppHandle) {
+    crate::app_keyboard::input(&app, input);
 }

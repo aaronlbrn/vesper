@@ -129,7 +129,7 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.10.0', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.10.1', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
@@ -144,7 +144,7 @@ export const state = {
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
   quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null },
   profile: loadProfile(),
-  ownedGames: [], // jeux Steam possédés, installés ou non, voir owned.js
+  ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.js
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
   xboxAccount: { api_key: '' },

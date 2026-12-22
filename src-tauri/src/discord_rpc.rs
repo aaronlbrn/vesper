@@ -9,8 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Default Discord Application ID for Vesper (users can override it in Settings).
-pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1320000000000000000";
+/// Discord Application ID of Vesper (users can override it in Settings). Public by nature.
+pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1584378586062921778";
+
+/// Icon beside the activity. Pinned to a release: the picture behind it never changes.
+const ICON_URL: &str =
+    "https://raw.githubusercontent.com/aaronlbrn/vesper/v0.10.0/src-tauri/icons/128x128%402x.png";
 
 const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
@@ -80,7 +84,8 @@ pub fn build_set_activity_payload(
         Some(a) => {
             let mut obj = json!({
                 "details": a.details,
-                "state": a.state
+                "state": a.state,
+                "assets": { "large_image": ICON_URL, "large_text": "Vesper" }
             });
             if let Some(start) = a.started_at {
                 obj["timestamps"] = json!({ "start": start });
@@ -361,6 +366,23 @@ mod tests {
 
         let cleared = build_set_activity_payload(42, None, "n2");
         assert!(cleared["args"]["activity"].is_null());
+    }
+
+    #[test]
+    fn the_activity_shows_the_icon_of_vesper() {
+        let payload = build_set_activity_payload(42, Some(&activity_for_media("Stremio")), "n1");
+        let assets = &payload["args"]["activity"]["assets"];
+        assert_eq!(assets["large_text"], "Vesper");
+        let icon = assets["large_image"].as_str().unwrap();
+        // An address works with the application ID of any user, an uploaded picture only with ours
+        assert!(icon.starts_with("https://") && icon.ends_with(".png"), "{icon}");
+    }
+
+    #[test]
+    fn works_without_any_id_to_type() {
+        // The placeholder of the first versions, which Discord refused
+        assert_ne!(DEFAULT_DISCORD_CLIENT_ID, "1320000000000000000");
+        assert_eq!(clean_client_id(Some(DEFAULT_DISCORD_CLIENT_ID)), DEFAULT_DISCORD_CLIENT_ID);
     }
 
     #[test]

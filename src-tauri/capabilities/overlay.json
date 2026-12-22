@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlay",
-  "description": "Minimal permissions for Vesper's click-through notification overlay",
-  "windows": ["overlay"],
+  "description": "Minimal permissions for the click-through windows Vesper shows over other apps: notifications and keyboard",
+  "windows": ["overlay", "keyboard"],
   "permissions": [
     "core:default"
   ]

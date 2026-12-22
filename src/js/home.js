@@ -30,7 +30,7 @@ import { activatePrimaryAction, isRunning } from './launch.js';
 import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite, switchStoreFilter } from './library.js';
 import { nextCardIndex } from './navigation.js';
 import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
-import { getMissingGames, onOwnedTab, OWNED_TAB } from './owned.js';
+import { getMissingGames, onOwnedTab, OWNED_TAB, renderOwnedNote } from './owned.js';
 import { playedSeconds } from './play-time.js';
 import { prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
@@ -1012,6 +1012,7 @@ function controllerFilterLabels() {
 }
 
 function renderLibraryTools() {
+  renderOwnedNote();
   const el = document.getElementById('libraryTools');
   if (!el) return;
   if (state.screen !== 'library') {

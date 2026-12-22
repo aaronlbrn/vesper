@@ -1,4 +1,5 @@
 pub mod achievements;
+pub(crate) mod app_keyboard;
 pub mod app_update;
 pub mod artwork_protocol;
 pub mod audio;
@@ -1254,6 +1255,8 @@ pub fn run() {
             commands::media_apps::launch_media_app,
             commands::media_apps::save_media_app_url,
             commands::system::overlay_ready,
+            commands::media_apps::app_keyboard_ready,
+            commands::media_apps::app_keyboard_input,
             commands::system::test_overlay_notification,
             commands::tv::save_game_tv_override,
             commands::tv::activate_tv_mode,
@@ -1304,21 +1307,26 @@ pub fn run() {
     });
 }
 
-/// Security boundary: restricts the click-through `overlay` window so it can only call
-/// its minimal IPC commands (`overlay_ready` and `log_frontend_error`).
+/// Security boundary: the windows shown over other apps can only call their own few commands.
+fn may_call(window: &str, command: &str) -> bool {
+    match window {
+        overlay::OVERLAY_LABEL => matches!(command, "overlay_ready" | "log_frontend_error"),
+        app_keyboard::LABEL => matches!(
+            command,
+            "app_keyboard_ready" | "app_keyboard_input" | "log_frontend_error"
+        ),
+        _ => true,
+    }
+}
+
 fn guard_overlay_ipc<R: tauri::Runtime>(
     handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        if invoke.message.webview().label() == overlay::OVERLAY_LABEL
-            && !matches!(
-                invoke.message.command(),
-                "overlay_ready" | "log_frontend_error"
-            )
-        {
+        if !may_call(invoke.message.webview().label(), invoke.message.command()) {
             invoke
                 .resolver
-                .reject("Commande non autorisée depuis la fenêtre overlay.");
+                .reject("Commande non autorisée depuis cette fenêtre.");
             return true;
         }
         handler(invoke)
@@ -1328,6 +1336,20 @@ fn guard_overlay_ipc<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_over_other_apps_can_only_call_their_own_commands() {
+        assert!(may_call("tv", "launch_installed_game"));
+        assert!(may_call("overlay", "overlay_ready") && may_call("keyboard", "app_keyboard_input"));
+        assert!(may_call("keyboard", "app_keyboard_ready") && may_call("keyboard", "log_frontend_error"));
+        for (window, command) in [
+            ("overlay", "app_keyboard_input"),
+            ("overlay", "launch_installed_game"),
+            ("keyboard", "launch_installed_game"),
+        ] {
+            assert!(!may_call(window, command), "{window} {command}");
+        }
+    }
 
     #[test]
     fn launch_tv_action_respects_tv_state_requested_mode_and_overrides() {

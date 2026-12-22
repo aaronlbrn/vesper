@@ -3,22 +3,22 @@
 use super::system::spawn_watched_candidates_scan;
 use crate::*;
 
-/// Games of the Steam library, installed or not.
+/// Games of the Steam, Epic and GOG libraries, installed or not.
 #[tauri::command]
 pub(crate) async fn owned_games() -> Result<Vec<stores::steam_owned::OwnedGame>, String> {
-    tauri::async_runtime::spawn_blocking(stores::steam_owned::games)
+    tauri::async_runtime::spawn_blocking(stores::owned::games)
         .await
         .map_err(|e| format!("Erreur tâche interne : {e}"))
 }
 
-/// Steam asks where to install: the controller becomes a mouse when it is being used.
+/// The store asks where to install: the controller becomes a mouse when it is being used.
 #[tauri::command(async)]
 pub(crate) fn install_owned_game(
     game_id: String,
     with_pad: bool,
     app: AppHandle,
 ) -> Result<(), String> {
-    let uri = stores::steam_owned::install_uri(&game_id)?;
+    let uri = stores::owned::install_uri(&game_id)?;
     stores::open_uri(&uri)?;
     if with_pad {
         let _ = pointer::set_active(&app, true);

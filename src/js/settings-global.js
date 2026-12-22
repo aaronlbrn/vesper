@@ -251,9 +251,7 @@ export function getGlobalSettings() {
         }),
         setting('discord_rpc_enabled', {
           label: t('settings.discord_rpc'),
-          hint: gp.discord_client_id
-            ? t('settings.discord_rpc_hint')
-            : t('settings.discord_rpc_missing_hint'),
+          hint: t('settings.discord_rpc_hint'),
           toggle: true
         }),
         {
@@ -423,7 +421,7 @@ export function getGlobalSettings() {
           id: 'discord_client_id',
           label: t('settings.adv.discord_id'),
           hint: t('settings.adv.discord_id_hint'),
-          text: gp.discord_client_id ? gp.discord_client_id : t('settings.unset'),
+          text: gp.discord_client_id || t('settings.adv.discord_id_default'),
           input: {
             current: gp.discord_client_id || '',
             maxLength: 24,

@@ -1,0 +1,41 @@
+/* Clavier par-dessus Stremio, Netflix… : la fenêtre (app_keyboard.rs) a la taille du clavier, 1 rem = 1 % de sa largeur */
+:root {
+  --bg: #0b0d11;
+  --surface: #141820;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ink: #f5f6f8;
+  --ink-soft: #c9cfda;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  color-scheme: dark;
+  font-size: 1vw;
+}
+
+body {
+  overflow: hidden;
+  background: transparent;
+  font-family: 'Sora', 'Segoe UI Variable Display', system-ui, -apple-system, sans-serif;
+}
+
+button {
+  border: none;
+  background: none;
+  font-family: inherit;
+}
+
+/* Remplit sa fenêtre, qui peut être collée en haut de l’écran */
+.vesper-keyboard {
+  height: 100vh;
+  max-height: none;
+}

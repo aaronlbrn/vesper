@@ -2,6 +2,14 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.10.1] — Clavier dans les applications, jeux Epic et GOG à installer
+
+- Multimédia : L2 / R2 règlent le volume dans YouTube TV, Stremio et les sites.
+- Clavier à l'écran dans les applications multimédia : R3 l'ouvre par-dessus Netflix, Stremio ou YouTube TV, dans la disposition de votre langue.
+- « À installer » montre aussi vos jeux Epic Games et GOG. Epic est lu dans son lanceur, GOG dans GOG Galaxy, sans compte ni clé à donner.
+- Discord : « Joue à… » fonctionne sans identifiant à saisir, avec l'icône de Vesper.
+- Les messages de Vesper s'affichent de nouveau par-dessus les jeux et les applications.
+
 ## [0.10.0] — Multimédia à la manette, jeux à installer & nouvelle identité
 
 ### Nouveautés

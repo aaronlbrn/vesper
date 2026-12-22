@@ -10,6 +10,7 @@ pub mod itch;
 mod launcher_common;
 pub mod manual;
 pub mod minecraft;
+pub mod owned;
 pub mod playnite;
 pub mod riot;
 pub mod rockstar;

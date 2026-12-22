@@ -137,6 +137,31 @@ test('le téléchargement se suit sur la jaquette, puis le jeu rejoint la biblio
   assert.equal(ownedTab().textContent, 'À installer (2)');
 });
 
+test('Epic et GOG : chaque jeu garde sa boutique, et l’onglet dit quelle liste manque', async () => {
+  const note = () => document.getElementById('ownedNote');
+  replies.owned_games = LIST;
+  await loadOwnedGames();
+  await openOwned();
+  // gog:8 est installé, mais aucun jeu GOG n’est dans la liste
+  assert.equal(note().hidden, false);
+  assert.match(note().textContent, /GOG Galaxy/);
+  assert.doesNotMatch(note().textContent, /Epic/);
+
+  replies.owned_games = [
+    ...LIST,
+    { id: 'epic:Sugar', store_id: 'epic', store_name: 'Epic Games', title: 'Rocket League', cover_data_url: null },
+    { id: 'gog:77', store_id: 'gog', store_name: 'GOG', title: 'Stellaris', cover_data_url: null }
+  ];
+  await loadOwnedGames();
+  await openOwned();
+  assert.equal(note().hidden, true);
+  assert.ok(names().includes('Rocket League, pas installé') && names().includes('Stellaris, pas installé'));
+  tabs()[0].click();
+  assert.equal(note().hidden, true);
+  replies.owned_games = LIST;
+  await loadOwnedGames();
+});
+
 test('changer de langue redemande les noms', async () => {
   const before = called('owned_games').length;
   window.dispatchEvent(new window.CustomEvent('vesper:locale-changed'));

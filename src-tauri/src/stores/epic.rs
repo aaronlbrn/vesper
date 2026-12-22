@@ -152,6 +152,12 @@ pub fn build_epic_launch_uri(namespace: &str, item_id: &str, app_name: &str) -> 
     }
 }
 
+/// Same address as a launch, but the launcher asks where to install the game.
+pub(crate) fn build_epic_install_uri(namespace: &str, item_id: &str, app_name: &str) -> String {
+    build_epic_launch_uri(namespace, item_id, app_name)
+        .replace("?action=launch&silent=true", "?action=install")
+}
+
 pub(crate) fn locate_epic_manifest_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(windows)]

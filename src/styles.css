@@ -5012,6 +5012,12 @@ body.handheld-mode .setup-panel {
   flex-wrap: wrap;
 }
 
+.owned-note {
+  font-size: 1rem;
+  color: var(--ink-muted);
+}
+
+.owned-note[hidden],
 .library-tools[hidden],
 .library-az[hidden] {
   display: none;

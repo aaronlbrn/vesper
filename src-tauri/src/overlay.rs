@@ -70,8 +70,7 @@ static HIDE_GEN: AtomicU64 = AtomicU64::new(0);
 static PENDING: Mutex<Vec<OverlayNotification>> = Mutex::new(Vec::new());
 const MAX_OVERLAY_RETRIES: u8 = 2;
 
-/// Pre-creates the hidden overlay WebView2 window at startup while the desktop is idle,
-/// avoiding `HRESULT 0x8007139F` errors when creating a WebView2 while a D3D game runs.
+/// Pre-creates the hidden overlay window at startup, while the desktop is idle: the first message is not late.
 pub fn prewarm(app: AppHandle) {
     std::thread::spawn(move || {
         for delay_ms in [1200u64, 3000, 6000] {
@@ -159,7 +158,9 @@ fn show_on_overlay_attempt(app: &AppHandle, notif: OverlayNotification, attempt:
 
         #[cfg(windows)]
         if let Ok(hwnd) = win.hwnd() {
-            win32::configure_and_show(hwnd.0 as isize);
+            show_over_front_app(hwnd.0 as isize, |(left, top, right, bottom), _| {
+                overlay_rect_for_monitor(left, top, right, bottom)
+            });
         }
 
         if OVERLAY_READY.load(Ordering::SeqCst) {
@@ -200,12 +201,27 @@ fn ensure_overlay_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String
         return Ok(win);
     }
     OVERLAY_READY.store(false, Ordering::SeqCst);
-    let win = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         OVERLAY_LABEL,
         WebviewUrl::App("overlay.html".into()),
     )
     .title("Vesper — Notifications")
+    .inner_size(440.0, 320.0);
+    build_over_apps(app, builder)
+}
+
+/// Hidden, transparent window that stays over other apps, never takes the focus and lets clicks through.
+pub(crate) fn build_over_apps<'a>(
+    app: &AppHandle,
+    mut builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+) -> Result<tauri::WebviewWindow, String> {
+    // WebView2 refuses (0x8007139F) a second window whose browser options differ from the first one's
+    let main_window = app.config().app.windows.first();
+    if let Some(args) = main_window.and_then(|w| w.additional_browser_args.as_deref()) {
+        builder = builder.additional_browser_args(args);
+    }
+    let win = builder
     .transparent(true)
     .decorations(false)
     .shadow(false)
@@ -214,7 +230,6 @@ fn ensure_overlay_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String
     .resizable(false)
     .focused(false)
     .visible(false)
-    .inner_size(440.0, 320.0)
     .build()
     .map_err(|e| e.to_string())?;
     let _ = win.set_ignore_cursor_events(true);
@@ -223,6 +238,20 @@ fn ensure_overlay_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String
         win32::apply_stealth_styles(hwnd.0 as isize);
     }
     Ok(win)
+}
+
+/// Shows such a window on the screen of the app in front. `place` gets this screen and the cursor.
+#[cfg(windows)]
+pub(crate) fn show_over_front_app(
+    raw_hwnd: isize,
+    place: impl Fn((i32, i32, i32, i32), Option<(i32, i32)>) -> (i32, i32, i32, i32),
+) {
+    win32::configure_and_show(raw_hwnd, place);
+}
+
+#[cfg(windows)]
+pub(crate) fn hide_window(raw_hwnd: isize) {
+    win32::hide(raw_hwnd);
 }
 
 /// Computes the top-right physical rectangle `(x, y, width, height)` for the overlay on a given monitor.
@@ -313,14 +342,13 @@ pub fn start_monitors(app: AppHandle) {
 
 #[cfg(windows)]
 mod win32 {
-    use super::overlay_rect_for_monitor;
     use std::mem::size_of;
-    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
         GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SW_HIDE,
         WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
@@ -344,23 +372,28 @@ mod win32 {
         }
     }
 
-    pub fn configure_and_show(raw_hwnd: isize) {
+    pub fn configure_and_show(
+        raw_hwnd: isize,
+        place: impl Fn((i32, i32, i32, i32), Option<(i32, i32)>) -> (i32, i32, i32, i32),
+    ) {
         apply_stealth_styles(raw_hwnd);
         let hwnd = as_hwnd(raw_hwnd);
         unsafe {
-
             let fg = GetForegroundWindow();
             let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
             let mut info = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as u32,
                 ..Default::default()
             };
-            let (x, y, w, h) = if GetMonitorInfoW(monitor, &mut info).as_bool() {
+            let screen = if GetMonitorInfoW(monitor, &mut info).as_bool() {
                 let r = info.rcMonitor;
-                overlay_rect_for_monitor(r.left, r.top, r.right, r.bottom)
+                (r.left, r.top, r.right, r.bottom)
             } else {
-                overlay_rect_for_monitor(0, 0, 1920, 1080)
+                (0, 0, 1920, 1080)
             };
+            let mut point = POINT::default();
+            let cursor = GetCursorPos(&mut point).is_ok().then_some((point.x, point.y));
+            let (x, y, w, h) = place(screen, cursor);
 
             let _ = SetWindowPos(
                 hwnd,
@@ -419,6 +452,31 @@ mod tests {
         let (xn, yn, wn, _hn) = overlay_rect_for_monitor(-1920, 0, 0, 1080);
         assert!(xn < 0 && xn + wn < 0);
         assert_eq!(yn, 35);
+    }
+
+    /// Opens both windows, hidden: `cargo test -- --ignored the_overlay_opens_next_to`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn the_overlay_opens_next_to_the_main_window() {
+        let mut context = tauri::generate_context!();
+        context.config_mut().identifier = "com.vesper.tv.overlay-test".into();
+        let app = tauri::Builder::<tauri::Wry>::default()
+            .any_thread()
+            .build(context)
+            .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_return(move |app, event| {
+            if let tauri::RunEvent::Ready = event {
+                assert!(app.get_webview_window("tv").is_some());
+                let (tx, app_ui) = (tx.clone(), app.clone());
+                let _ = app.run_on_main_thread(move || {
+                    let _ = tx.send(ensure_overlay_window(&app_ui).map(|_| ()));
+                    app_ui.exit(0);
+                });
+            }
+        });
+        assert_eq!(rx.recv().unwrap(), Ok(()));
     }
 
     #[test]

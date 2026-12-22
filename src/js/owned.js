@@ -28,6 +28,22 @@ export function getMissingGames() {
   return missing.list;
 }
 
+// Le programme qui garde la liste des jeux sur ce PC
+const LIBRARY_OF = { epic: 'Epic Games Launcher', gog: 'GOG Galaxy' };
+
+/** Des jeux de cette boutique sont installés, mais sa liste n'est pas sur ce PC : l'onglet le dit */
+export function renderOwnedNote() {
+  const note = document.getElementById('ownedNote');
+  if (!note) return;
+  const unknown = onOwnedTab()
+    ? Object.keys(LIBRARY_OF).filter(
+        (id) => state.games.some((g) => g.store_id === id) && !state.ownedGames.some((g) => g.store_id === id)
+      )
+    : [];
+  note.hidden = !unknown.length;
+  note.textContent = unknown.map((id) => t('owned.no_list', { launcher: LIBRARY_OF[id] })).join(' ');
+}
+
 let lastLoad = 0;
 
 /** Les noms viennent dans la langue de Vesper : à redemander quand elle change */
@@ -43,7 +59,7 @@ export async function loadOwnedGames() {
   }
 }
 
-/** Steam demande où installer le jeu : sa fenêtre passe devant Vesper */
+/** La boutique demande où installer le jeu : sa fenêtre passe devant Vesper */
 export async function installOwnedGame(game) {
   if (state.batchMode) return;
   const withPad = state.usingPad;

@@ -187,6 +187,7 @@
     row: 1,
     col: 0,
     anchorX: LAYOUTS.azerty.letters[1][0].center,
+    onKey: null, // chaque touche part tout de suite, sans texte gardé ici (app-keyboard.js)
     onInput: null,
     onConfirm: null,
     onClose: null
@@ -440,12 +441,20 @@
   }
 
   function insertChar(ch) {
+    if (state.onKey) {
+      state.onKey({ text: ch });
+      return;
+    }
     if (state.maxLength !== null && state.value.length >= state.maxLength) return;
     state.value += ch;
     if (state.onInput) state.onInput(state.value);
   }
 
   function deleteChar() {
+    if (state.onKey) {
+      state.onKey({ key: 'backspace' });
+      return;
+    }
     if (state.value.length === 0) return;
     state.value = state.value.slice(0, -1);
     if (state.onInput) state.onInput(state.value);
@@ -510,6 +519,7 @@
     state.value = opts.value != null ? String(opts.value) : '';
     state.maxLength = parseMaxLength(opts.maxLength);
     state.secret = Boolean(opts.secret);
+    state.onKey = typeof opts.onKey === 'function' ? opts.onKey : null;
     state.onInput = typeof opts.onInput === 'function' ? opts.onInput : null;
     state.onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
     state.onClose = typeof opts.onClose === 'function' ? opts.onClose : null;
@@ -530,6 +540,7 @@
     state.value = '';
     state.maxLength = null;
     state.secret = false;
+    state.onKey = null;
     state.onInput = null;
     state.onConfirm = null;
     state.onClose = null;

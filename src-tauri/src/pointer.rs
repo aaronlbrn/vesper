@@ -296,6 +296,8 @@ pub(crate) enum PointerButton {
     /// Only tapped, never held
     Backspace,
     F11,
+    VolumeDown,
+    VolumeUp,
 }
 
 const ALL_BUTTONS: [PointerButton; 12] = [
@@ -555,6 +557,125 @@ impl RemoteTaps {
     }
 }
 
+/// Half-way down
+const VOLUME_TRIGGER: f32 = 0.5;
+
+/// L2 / R2 = Windows volume in every media app, which then shows its own gauge.
+#[derive(Debug, Default)]
+struct VolumeTaps {
+    repeat: crate::gamepad::HoldRepeat,
+    ready: bool,
+}
+
+impl VolumeTaps {
+    /// What is held right now will not count.
+    fn reset(&mut self) {
+        self.ready = false;
+    }
+
+    fn update(&mut self, pad: &PadButtons, now: Instant) -> Option<PointerButton> {
+        let asked = match (pad.lt > VOLUME_TRIGGER, pad.rt > VOLUME_TRIGGER) {
+            (true, false) if pad.connected => Some("down"),
+            (false, true) if pad.connected => Some("up"),
+            _ => None,
+        };
+        if !self.ready {
+            self.ready = true;
+            self.repeat.suspend(asked);
+            return None;
+        }
+        self.repeat.update(asked, now).map(|way| match way {
+            "up" => PointerButton::VolumeUp,
+            _ => PointerButton::VolumeDown,
+        })
+    }
+}
+
+/// The controller in the keyboard shown over media apps: R3 opens it, then every button goes to it.
+#[derive(Debug, Default)]
+struct KeyboardTaps {
+    repeat: crate::gamepad::HoldRepeat,
+    /// Buttons down at the last tick
+    was_down: [bool; 7],
+    ready: bool,
+}
+
+impl KeyboardTaps {
+    /// What is held right now will not count.
+    fn reset(&mut self) {
+        self.ready = false;
+    }
+
+    /// Actions of keyboard.js, or "open".
+    fn update(&mut self, pad: &PadButtons, now: Instant, open: bool) -> Vec<&'static str> {
+        let buttons = [
+            (crate::gamepad::stick_click(pad.r3, pad.rx, pad.ry), "cancel"),
+            (pad.confirm, "confirm"),
+            (pad.cancel, "cancel"),
+            (pad.north, "north"),
+            (pad.lb, "lb"),
+            (pad.rb, "rb"),
+            (pad.menu, "menu"),
+        ];
+        let down = buttons.map(|(down, _)| down && pad.connected);
+        let was_down = std::mem::replace(&mut self.was_down, down);
+        let held = remote_direction(pad).or((pad.connected && pad.west).then_some("west"));
+        if !self.ready {
+            self.ready = true;
+            self.repeat.suspend(held);
+            return Vec::new();
+        }
+        if !open {
+            self.repeat.suspend(held);
+            return if down[0] && !was_down[0] { vec!["open"] } else { Vec::new() };
+        }
+        let pressed = (0..buttons.len()).filter(|&i| down[i] && !was_down[i]);
+        let mut actions: Vec<&'static str> = pressed.map(|i| buttons[i].1).collect();
+        actions.extend(self.repeat.update(held, now));
+        actions
+    }
+}
+
+pub(crate) enum KeyboardKey<'a> {
+    Text(&'a str),
+    Backspace,
+    Enter,
+}
+
+/// One character, as the keyboard sends them.
+fn is_typable(text: &str) -> bool {
+    (1..=2).contains(&text.chars().count()) && !text.chars().any(char::is_control)
+}
+
+/// Types in the media app the controller drives, only if it is in front.
+pub(crate) fn type_in_media_app(app: &AppHandle, key: KeyboardKey) {
+    let profile = current_profile();
+    let owner = OWNER.load(Ordering::SeqCst);
+    if !is_active()
+        || !profile.is_media()
+        || native::classify_current_foreground(
+            app,
+            &mut native::PidExeCache::default(),
+            profile,
+            owner,
+        ) != ForegroundKind::Other
+    {
+        return;
+    }
+    let tap = |key| native::send_inputs(0, 0, 0, &[ButtonEvent::Down(key), ButtonEvent::Up(key)]);
+    match key {
+        KeyboardKey::Text(text) if is_typable(text) => native::send_text(text),
+        KeyboardKey::Text(_) => {}
+        KeyboardKey::Backspace => tap(PointerButton::Backspace),
+        // YouTube TV searches as you type, and Enter would press the button chosen behind the keyboard
+        KeyboardKey::Enter if profile == PointerProfile::TvRemote => {}
+        KeyboardKey::Enter => tap(PointerButton::Enter),
+    }
+}
+
+/// Time out of the app before its keyboard closes: Windows may have no window in front for an instant
+const KEYBOARD_GRACE: Duration = Duration::from_millis(400);
+
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PROFILE: AtomicU8 = AtomicU8::new(0);
 /// Process of the media app the controller drives, 0 for none
@@ -647,6 +768,7 @@ pub fn set_active(app: &AppHandle, on: bool) -> Result<(), String> {
 /// The controller drives this media app, and only its windows, until it closes.
 pub fn drive_media(app: &AppHandle, pid: u32, profile: PointerProfile) -> Result<(), String> {
     *LAST_MEDIA.lock().unwrap_or_else(|e| e.into_inner()) = Some((pid, profile));
+    crate::app_keyboard::prepare(app);
     set_active_with_profile(app, true, profile, pid)
 }
 
@@ -768,6 +890,9 @@ fn pointer_loop(
     let mut last_tick = Instant::now();
     let mut last_awake: Option<Instant> = None;
     let mut taps = RemoteTaps::default();
+    let mut volume = VolumeTaps::default();
+    let mut keyboard = KeyboardTaps::default();
+    let mut left_app_at: Option<Instant> = None;
     let mut last_owner_check = Instant::now();
     let mut paused = false;
 
@@ -776,6 +901,7 @@ fn pointer_loop(
         if owner != 0 && last_owner_check.elapsed() >= OWNER_CHECK {
             last_owner_check = Instant::now();
             if !crate::switcher::is_pid_alive(owner) {
+                crate::app_keyboard::discard(&app);
                 break true;
             }
         }
@@ -796,6 +922,13 @@ fn pointer_loop(
                 pixels.reset();
                 scroll.reset();
                 taps.reset();
+                volume.reset();
+                keyboard.reset();
+                if profile.is_media()
+                    && now.saturating_duration_since(*left_app_at.get_or_insert(now)) >= KEYBOARD_GRACE
+                {
+                    crate::app_keyboard::close(&app);
+                }
                 // Back in Vesper with a button still down: let go, and do not count it on return
                 if fg == ForegroundKind::Vesper && !paused {
                     let releases = held.release_all();
@@ -808,14 +941,50 @@ fn pointer_loop(
             }
             PointerDecision::Allow => {
                 paused = false;
+                left_app_at = None;
                 let pad = profile.poll_pad();
                 if !saw_non_vesper {
                     saw_non_vesper = true;
                     held.sync_initial(&pad);
                 }
 
+                if profile.is_media() {
+                    let actions = keyboard.update(&pad, now, crate::app_keyboard::is_open());
+                    for &action in &actions {
+                        if action == "open" {
+                            crate::app_keyboard::open(&app, pad.brand);
+                        } else {
+                            crate::app_keyboard::press(&app, action);
+                        }
+                    }
+                    if crate::app_keyboard::is_open() {
+                        pixels.reset();
+                        scroll.reset();
+                        taps.reset();
+                        let mut events = held.release_all();
+                        if let Some(key) = volume.update(&pad, now) {
+                            events.extend([ButtonEvent::Down(key), ButtonEvent::Up(key)]);
+                        }
+                        if !events.is_empty() {
+                            native::send_inputs(0, 0, 0, &events);
+                        }
+                        if !actions.is_empty()
+                            && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
+                        {
+                            last_awake = Some(now);
+                            crate::gamepad::keep_screen_awake();
+                        }
+                        continue;
+                    }
+                }
+
                 let screen_h = native::cursor_monitor_height();
                 let mut button_events = held.update(&pad);
+                if profile.is_media() {
+                    if let Some(key) = volume.update(&pad, now) {
+                        button_events.extend([ButtonEvent::Down(key), ButtonEvent::Up(key)]);
+                    }
+                }
                 if profile.is_remote() {
                     for key in taps.update(&pad, now, profile) {
                         button_events.extend([ButtonEvent::Down(key), ButtonEvent::Up(key)]);
@@ -853,6 +1022,10 @@ fn pointer_loop(
         }
     };
 
+    if profile.is_media() {
+        crate::app_keyboard::close(&app);
+    }
+
     if release_inputs {
         let releases = held.release_all();
         if !releases.is_empty()
@@ -886,11 +1059,11 @@ mod native {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
+        GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, VkKeyScanExW, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN,
         MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-        MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_DOWN,
-        VK_ESCAPE, VK_F, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
+        MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_CAPITAL, VK_DOWN,
+        VK_ESCAPE, VK_F, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_UP,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
@@ -1062,6 +1235,56 @@ mod native {
         }
     }
 
+    /// Key of the keyboard layout of the app in front that writes this character alone, or with Shift.
+    fn key_for(ch: char) -> Option<(VIRTUAL_KEY, bool)> {
+        let unit = u16::try_from(u32::from(ch)).ok()?;
+        let (scan, caps_lock) = unsafe {
+            let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            (
+                VkKeyScanExW(unit, GetKeyboardLayout(thread)),
+                GetKeyState(i32::from(VK_CAPITAL.0)) & 1 != 0,
+            )
+        };
+        let [key, modifiers] = scan.to_le_bytes();
+        // ^ alone writes nothing: it waits for the next letter
+        let waits = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_CHAR) } & 0x8000_0000 != 0;
+        // -1: no such key; above 1: needs Ctrl or Alt, which the app could take for a shortcut
+        (scan != -1 && modifiers <= 1 && !caps_lock && !waits)
+            .then_some((VIRTUAL_KEY(u16::from(key)), modifiers == 1))
+    }
+
+    /// Real keys whenever there is one: YouTube TV ignores the characters Windows sends without a key.
+    pub(super) fn send_text(text: &str) {
+        let mut batch = Vec::new();
+        for ch in text.chars() {
+            if let Some((key, shift)) = key_for(ch) {
+                if shift {
+                    batch.push(key_input(VK_SHIFT, false, false));
+                }
+                batch.push(key_input(key, false, false));
+                batch.push(key_input(key, false, true));
+                if shift {
+                    batch.push(key_input(VK_SHIFT, false, true));
+                }
+                continue;
+            }
+            let mut units = [0u16; 2];
+            for &unit in ch.encode_utf16(&mut units).iter() {
+                for up in [false, true] {
+                    let mut input = key_input(VIRTUAL_KEY(0), false, up);
+                    unsafe {
+                        input.Anonymous.ki.wScan = unit;
+                        input.Anonymous.ki.dwFlags |= KEYEVENTF_UNICODE;
+                    }
+                    batch.push(input);
+                }
+            }
+        }
+        unsafe {
+            let _ = SendInput(&batch, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
     pub(super) fn send_inputs(dx: i32, dy: i32, wheel: i32, events: &[ButtonEvent]) {
         let mut batch = Vec::with_capacity(events.len() + 2);
         if dx != 0 || dy != 0 {
@@ -1108,6 +1331,8 @@ mod native {
                 PointerButton::KeyF => key_input(VK_F, false, is_up),
                 PointerButton::Backspace => key_input(VK_BACK, false, is_up),
                 PointerButton::F11 => key_input(VK_F11, false, is_up),
+                PointerButton::VolumeDown => key_input(VK_VOLUME_DOWN, true, is_up),
+                PointerButton::VolumeUp => key_input(VK_VOLUME_UP, true, is_up),
             };
             batch.push(input);
         }
@@ -1138,6 +1363,8 @@ mod native {
     pub(super) fn cursor_monitor_height() -> i32 {
         1080
     }
+
+    pub(super) fn send_text(_text: &str) {}
 
     pub(super) fn send_inputs(_dx: i32, _dy: i32, _wheel: i32, _events: &[ButtonEvent]) {}
 }
@@ -1518,6 +1745,76 @@ mod tests {
         ] {
             assert_eq!(PointerProfile::from_u8(profile as u8), profile);
             assert!(profile.is_media());
+        }
+    }
+
+    #[test]
+    fn triggers_change_the_volume_and_repeat_while_held() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut volume = VolumeTaps::default();
+        let louder = PadButtons { rt: 1.0, ..pad() };
+        let quieter = PadButtons { lt: 1.0, ..pad() };
+        assert_eq!(volume.update(&louder, at(0)), None, "held since before: does not count");
+        assert_eq!(volume.update(&pad(), at(8)), None);
+        assert_eq!(volume.update(&louder, at(16)), Some(PointerButton::VolumeUp));
+        assert_eq!(volume.update(&louder, at(100)), None);
+        assert_eq!(volume.update(&louder, at(600)), Some(PointerButton::VolumeUp));
+        assert_eq!(volume.update(&quieter, at(700)), Some(PointerButton::VolumeDown));
+        assert_eq!(volume.update(&PadButtons { lt: 1.0, rt: 1.0, ..pad() }, at(800)), None);
+        assert_eq!(volume.update(&PadButtons { rt: 0.2, ..pad() }, at(900)), None, "barely touched");
+    }
+
+    #[test]
+    fn r3_opens_the_keyboard_then_the_pad_moves_only_in_it() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut keys = KeyboardTaps::default();
+        let r3 = PadButtons { r3: true, ..pad() };
+        let cross = PadButtons { confirm: true, ..pad() };
+        assert!(keys.update(&r3, at(0), false).is_empty(), "held since before: does not count");
+        assert!(keys.update(&pad(), at(8), false).is_empty());
+        assert!(keys.update(&cross, at(16), false).is_empty(), "closed: Cross belongs to the app");
+        assert!(keys.update(&PadButtons { rx: 0.9, ..r3.clone() }, at(24), false).is_empty(), "stick pushed: accident");
+        keys.update(&pad(), at(32), false);
+        assert_eq!(keys.update(&r3, at(40), false), ["open"]);
+        assert!(keys.update(&r3, at(48), true).is_empty());
+        keys.update(&pad(), at(56), true);
+        assert_eq!(keys.update(&cross, at(64), true), ["confirm"]);
+        assert!(keys.update(&cross, at(900), true).is_empty(), "a held Cross types one letter");
+        for (pad, action) in [
+            (PadButtons { cancel: true, ..pad() }, "cancel"),
+            (PadButtons { north: true, ..pad() }, "north"),
+            (PadButtons { lb: true, ..pad() }, "lb"),
+            (PadButtons { rb: true, ..pad() }, "rb"),
+            (PadButtons { menu: true, ..pad() }, "menu"),
+            (r3, "cancel"),
+        ] {
+            keys.update(&PadButtons { connected: true, ..Default::default() }, at(1000), true);
+            assert_eq!(keys.update(&pad, at(1008), true), [action]);
+        }
+    }
+
+    #[test]
+    fn directions_and_erase_repeat_in_the_keyboard() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut keys = KeyboardTaps::default();
+        keys.update(&pad(), at(0), true);
+        let left = PadButtons { lx: -0.9, ..pad() };
+        assert_eq!(keys.update(&left, at(8), true), ["left"]);
+        assert!(keys.update(&left, at(100), true).is_empty());
+        assert_eq!(keys.update(&left, at(600), true), ["left"]);
+        let erase = PadButtons { west: true, ..pad() };
+        assert_eq!(keys.update(&erase, at(608), true), ["west"]);
+        assert_eq!(keys.update(&erase, at(1200), true), ["west"]);
+    }
+
+    #[test]
+    fn only_short_printable_text_is_typed() {
+        assert!(is_typable("a") && is_typable("é") && is_typable(" ") && is_typable("ß"));
+        for bad in ["", "\n", "\u{8}", "rm -rf"] {
+            assert!(!is_typable(bad), "{bad:?}");
         }
     }
 

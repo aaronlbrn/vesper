@@ -273,7 +273,7 @@ impl PadButtons {
 }
 
 /// A stick is often clicked by accident while it is being pushed to browse
-fn stick_click(pressed: bool, x: f32, y: f32) -> bool {
+pub(crate) fn stick_click(pressed: bool, x: f32, y: f32) -> bool {
     pressed && x.abs() < STICK_REST && y.abs() < STICK_REST
 }
 
