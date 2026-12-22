@@ -2,7 +2,7 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
-## [Non publié]
+## [0.12.0] — Feeling console, veille sur la télé & musique du soir
 
 ### Nouveautés
 - **Un seul curseur** : le même cadre dans toute l'interface, qui glisse d'un élément à l'autre.
