@@ -34,7 +34,15 @@ export function normalizeLocaleCode(raw) {
   return SUPPORTED_SET.has(base) ? base : null;
 }
 
+// Demandée à chaque texte et à chaque comparaison du tri : la relire coûtait presque tout le temps d'un déplacement
+let systemLocale = null;
+if (typeof window !== 'undefined') window.addEventListener('languagechange', () => (systemLocale = null));
+
 export function detectSystemLocale() {
+  return (systemLocale ??= readSystemLocale());
+}
+
+function readSystemLocale() {
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) {
     return 'fr';
   }

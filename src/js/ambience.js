@@ -1,4 +1,4 @@
-/* Musique d'ambiance de l'accueil : des accords très lents, jamais deux fois dans le même ordre */
+/* Musique d'ambiance de l'accueil : des accords très lents, jamais deux fois dans le même ordre. Une pour la journée, une pour le soir */
 import { isBooting } from './boot.js';
 import { refreshMusic } from './music.js';
 import { prefs } from './prefs.js';
@@ -6,51 +6,97 @@ import { state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
 
 const CHECK_MS = 1500;
-const CHORD_S = 15;
 const FADE_S = 3;
-const LEVEL = 0.12;
-const DUCK_LEVEL = 0.015;
+const CROSS_S = 6;
+const EVENING_HOUR = 20;
+const MORNING_HOUR = 8;
 const THEME_VOLUME = 0.38;
 const THEME_FADE_IN_MS = 800;
 const THEME_FADE_OUT_MS = 350;
 
 // Ré majeur, comme les sons des menus : rien ne sonne faux par-dessus
-const CHORDS = [
-  [73.42, 146.83, 220, 329.63, 369.99],
-  [61.74, 123.47, 185, 293.66, 440],
-  [98, 146.83, 246.94, 293.66, 440],
-  [110, 164.81, 220, 293.66, 329.63],
-  [82.41, 123.47, 196, 293.66, 369.99]
-];
-const SPARKS = [587.33, 659.25, 880, 987.77, 1174.66];
+const MOODS = {
+  day: {
+    level: 0.12,
+    duck: 0.015,
+    chordS: 15,
+    cutoff: 950,
+    breath: 0.045,
+    depth: 380,
+    detune: 0.0015, // chaque note ondule contre son double
+    room: 4.5,
+    chords: [
+      [73.42, 146.83, 220, 329.63, 369.99],
+      [61.74, 123.47, 185, 293.66, 440],
+      [98, 146.83, 246.94, 293.66, 440],
+      [110, 164.81, 220, 293.66, 329.63],
+      [82.41, 123.47, 196, 293.66, 369.99]
+    ],
+    sparks: [587.33, 659.25, 880, 987.77, 1174.66]
+  },
+  // Plus grave, plus lente et plus sombre. À la place des éclats, trois notes de piano feutré qui descendent
+  evening: {
+    level: 0.075,
+    duck: 0.01,
+    chordS: 21,
+    cutoff: 560,
+    breath: 0.028,
+    depth: 150,
+    detune: 0.0008,
+    room: 6,
+    chords: [
+      [73.42, 110, 185, 220, 329.63],
+      [61.74, 123.47, 185, 220, 293.66],
+      [98, 146.83, 220, 246.94, 293.66],
+      [82.41, 123.47, 196, 246.94, 369.99],
+      [110, 164.81, 220, 246.94, 293.66]
+    ],
+    melodies: [
+      [440, 369.99, 293.66],
+      [493.88, 440, 369.99],
+      [587.33, 493.88, 440],
+      [493.88, 392, 329.63],
+      [440, 329.63, 293.66]
+    ]
+  }
+};
 
 let engine = null;
-let wanted = false;
+let leaving = null;
+let playing = null;
 let ducked = false;
 let lastMusicCheck = 0;
 let gameTheme = null;
 
-export function makeEngine(ctx, level = 0) {
+/** Celle du soir de 20 h à 8 h, sauf si l'une des deux a été choisie */
+export function ambienceMood(now = new Date(Date.now())) {
+  if (MOODS[prefs.ambience_mood]) return prefs.ambience_mood;
+  const hour = now.getHours();
+  return hour >= EVENING_HOUR || hour < MORNING_HOUR ? 'evening' : 'day';
+}
+
+export function makeEngine(ctx, level = 0, name = 'day') {
+  const mood = MOODS[name];
   const master = ctx.createGain();
   master.gain.value = level;
   master.connect(ctx.destination);
   const warm = ctx.createBiquadFilter();
   warm.type = 'lowpass';
-  warm.frequency.value = 950;
+  warm.frequency.value = mood.cutoff;
   warm.Q.value = 0.3;
   // Le filtre s'ouvre et se ferme comme une respiration
   const breath = ctx.createOscillator();
   const depth = ctx.createGain();
-  breath.frequency.value = 0.045;
-  depth.gain.value = 380;
+  breath.frequency.value = mood.breath;
+  depth.gain.value = mood.depth;
   breath.connect(depth).connect(warm.frequency);
   breath.start();
-  const room = window.VesperSounds.makeRoom(ctx, 4.5);
+  const room = window.VesperSounds.makeRoom(ctx, mood.room);
   const wet = ctx.createGain();
   wet.gain.value = 0.9;
   warm.connect(master);
   warm.connect(room).connect(wet).connect(master);
-  return { ctx, master, warm, room, next: 0, chord: 0, timer: null };
+  return { ctx, mood, master, warm, room, next: 0, chord: 0, timer: null };
 }
 
 function note({ ctx }, to, type, frequency, at, rise, length, volume, pan) {
@@ -69,24 +115,53 @@ function note({ ctx }, to, type, frequency, at, rise, length, volume, pan) {
   osc.onended = () => side.disconnect();
 }
 
+/** Une touche à peine enfoncée, qui s'éteint seule */
+function felt({ ctx, warm }, frequency, at) {
+  const pan = Math.random() * 0.6 - 0.3;
+  for (const [harmonic, volume] of [[1, 0.2], [2, 0.03]]) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = frequency * harmonic;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(volume, at + 0.07);
+    gain.gain.setTargetAtTime(0, at + 0.07, 1.4 / harmonic);
+    const side = ctx.createStereoPanner();
+    side.pan.value = pan;
+    osc.connect(gain).connect(side).connect(warm);
+    osc.start(at);
+    osc.stop(at + 9);
+    osc.onended = () => side.disconnect();
+  }
+}
+
 /** Écrit les accords jusqu'à ce moment, en secondes */
 export function compose(e, until) {
+  const { chordS, chords, detune, sparks, melodies } = e.mood;
   while (e.next < until) {
     const at = Math.max(e.next, e.ctx.currentTime + 0.1);
-    CHORDS[e.chord].forEach((f, i) => {
+    chords[e.chord].forEach((f, i) => {
       const volume = [0.3, 0.2, 0.13, 0.08, 0.06][i];
       const pan = [0, -0.35, 0.35, -0.6, 0.6][i];
       // Le tout premier accord arrive plus vite, sinon l'accueil semble muet
       const rise = e.next ? 0.4 : 0.15;
-      note(e, e.warm, 'triangle', f * 0.9985, at, CHORD_S * rise, CHORD_S * 1.35, volume, pan);
-      note(e, e.warm, 'sine', f * 1.0015, at, CHORD_S * (rise + 0.05), CHORD_S * 1.3, volume, -pan);
+      note(e, e.warm, 'triangle', f * (1 - detune), at, chordS * rise, chordS * 1.35, volume, pan);
+      note(e, e.warm, 'sine', f * (1 + detune), at, chordS * (rise + 0.05), chordS * 1.3, volume, -pan);
     });
-    for (let i = 0; i < 2; i++) {
-      const f = SPARKS[Math.floor(Math.random() * SPARKS.length)];
-      note(e, e.room, 'sine', f, at + 2 + Math.random() * (CHORD_S - 4), 0.9, 4, 0.022, Math.random() * 1.4 - 0.7);
+    for (let i = 0; sparks && i < 2; i++) {
+      const f = sparks[Math.floor(Math.random() * sparks.length)];
+      note(e, e.room, 'sine', f, at + 2 + Math.random() * (chordS - 4), 0.9, 4, 0.022, Math.random() * 1.4 - 0.7);
     }
-    e.chord = (e.chord + 1 + Math.floor(Math.random() * (CHORDS.length - 1))) % CHORDS.length;
-    e.next = at + CHORD_S;
+    if (melodies) {
+      let when = at + 5 + Math.random() * 3;
+      for (const f of melodies[e.chord]) {
+        // Une note sur quatre se tait : la phrase ne se répète pas
+        if (Math.random() > 0.25) felt(e, f, when);
+        when += 3.5 + Math.random() * 1.5;
+      }
+    }
+    e.chord = (e.chord + 1 + Math.floor(Math.random() * (chords.length - 1))) % chords.length;
+    e.next = at + chordS;
   }
 }
 
@@ -102,7 +177,7 @@ export function setAmbienceDucked(on) {
   ducked = next;
   if (!engine) return;
   try {
-    fade(engine, next ? DUCK_LEVEL : LEVEL, next ? 0.45 : 0.9);
+    fade(engine, next ? engine.mood.duck : engine.mood.level, next ? 0.45 : 0.9);
   } catch (_) {}
 }
 
@@ -269,6 +344,23 @@ export function ambienceFits() {
   );
 }
 
+function start(mood, seconds) {
+  const mine = makeEngine(new AudioContext({ latencyHint: 'playback' }), 0, mood);
+  engine = mine;
+  const ahead = () => compose(mine, mine.ctx.currentTime + 4);
+  ahead();
+  mine.timer = setInterval(ahead, 2000);
+  fade(mine, ducked ? mine.mood.duck : mine.mood.level, seconds);
+}
+
+// Sans coupure sèche ; la sortie audio est rendue à Windows
+function stop(used, seconds) {
+  if (!used) return;
+  clearInterval(used.timer);
+  fade(used, 0, seconds);
+  setTimeout(() => used.ctx.close().catch(() => {}), seconds * 1000 + 300);
+}
+
 export function checkAmbience() {
   // Spotify peut démarrer ailleurs que dans Vesper
   if (prefs.ambience && !document.hidden && document.hasFocus() && Date.now() - lastMusicCheck > 5000) {
@@ -278,24 +370,22 @@ export function checkAmbience() {
   if (gameTheme && gameThemeBlocked()) {
     stopGameTheme(false);
   }
-  const fits = ambienceFits();
-  if (fits === wanted) return;
-  wanted = fits;
+  const mood = ambienceFits() ? ambienceMood() : null;
+  if (mood === playing) return;
+  playing = mood;
   try {
-    if (fits) {
-      engine = makeEngine(new AudioContext({ latencyHint: 'playback' }));
-      const mine = engine;
-      const ahead = () => compose(mine, mine.ctx.currentTime + 4);
-      ahead();
-      engine.timer = setInterval(ahead, 2000);
-      fade(engine, ducked ? DUCK_LEVEL : LEVEL, FADE_S);
-    } else if (engine) {
-      // Vite pour un jeu ou une musique, sans coupure sèche ; la sortie audio est rendue à Windows
-      const used = engine;
-      engine = null;
-      clearInterval(used.timer);
-      fade(used, 0, 0.6);
-      setTimeout(() => used.ctx.close().catch(() => {}), 900);
+    const used = engine;
+    engine = null;
+    if (mood) {
+      // Le soir venu, l'une s'efface pendant que l'autre arrive
+      stop(used, CROSS_S);
+      leaving = used;
+      start(mood, used ? CROSS_S : FADE_S);
+    } else {
+      // Vite pour un jeu ou une musique
+      stop(used, 0.6);
+      stop(leaving, 0.6);
+      leaving = null;
     }
   } catch (_) {
     // Pas de sortie audio

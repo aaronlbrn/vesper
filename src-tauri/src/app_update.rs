@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/aaronlbrn/vesper/releases/latest/download/latest.json";
@@ -237,15 +238,25 @@ pub fn install_downloaded_and_restart(app: &AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+fn windows_is_shutting_down() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
 /// Silently installs a downloaded update when the user quits Vesper so the next launch is updated.
 pub fn apply_pending_on_exit() {
     let pending = pending_lock().lock().ok().and_then(|mut g| g.take());
     if let Some((update, bytes)) = pending {
+        // Windows would cut the installer short and could leave half of Vesper behind
+        if windows_is_shutting_down() {
+            logs::info("Le PC s’éteint : la mise à jour attendra la prochaine fermeture");
+            return;
+        }
         logs::info(format!(
             "Application de la mise à jour Vesper {} à la fermeture…",
             update.version
         ));
-        if let Err(err) = update.install(bytes) {
+        // The user is leaving: Vesper must not open again by itself. On success this never returns
+        if let Err(err) = update.restart_after_install(false).install(bytes) {
             logs::error(format!("Installation à la fermeture échouée : {err}"));
         }
     }
@@ -266,5 +277,11 @@ mod tests {
         let st = AppUpdateStatus::base("idle");
         assert_eq!(st.current_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(st.state, "idle");
+    }
+
+    // An inverted check would silently stop every update applied on quit.
+    #[test]
+    fn a_normal_session_is_not_taken_for_a_shutdown() {
+        assert!(!windows_is_shutting_down());
     }
 }

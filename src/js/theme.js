@@ -115,6 +115,15 @@ export function getSoundRows() {
       hint: t('settings.ambience_hint'),
       toggle: true
     }),
+    ...(prefs.ambience
+      ? [
+          prefRow('ambience_mood', {
+            label: t('settings.ambience_mood'),
+            hint: t('settings.ambience_mood_hint'),
+            options: ['auto', 'day', 'evening'].map((value) => ({ value, label: t(`settings.ambience_mood.${value}`) }))
+          })
+        ]
+      : []),
     prefRow('game_audio', {
       label: t('settings.game_audio'),
       hint: t('settings.game_audio_hint'),

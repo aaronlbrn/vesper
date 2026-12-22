@@ -22,6 +22,7 @@ import {
   getVisibleItems,
   groupMinecraft,
   hasActiveLibraryFilters,
+  resetLibraryFilters,
   homeRowIndex,
   isFavorite,
   isSortedByName,
@@ -376,6 +377,8 @@ export function showScreen(screen, { fresh = false } = {}) {
 
 export function openSearch() {
   if (state.screen !== 'library') {
+    // Un filtre laissé là la dernière fois cacherait des jeux sans le dire
+    resetLibraryFilters();
     state.activeFilter = 'all';
     showScreen('library');
   }
@@ -577,9 +580,13 @@ function emptyState() {
     };
   }
   if (state.searchQuery) {
+    const narrowed = state.activeFilter !== 'all' || hasActiveLibraryFilters();
     return {
       title: t('home.empty.search_title', { query: state.searchQuery }),
-      actions: [{ label: t('home.empty.clear_search'), run: clearSearch }]
+      actions: [
+        ...(narrowed ? [{ label: t('home.empty.search_all'), run: searchAllGames }] : []),
+        { label: t('home.empty.clear_search'), run: clearSearch }
+      ]
     };
   }
   if (state.screen === 'library' && (onPassTab() || hasActiveLibraryFilters())) {
@@ -604,6 +611,11 @@ function emptyState() {
     text: t('home.empty.no_games_text'),
     actions: [{ label: t('home.empty.rescan'), run: rescanAllStores }, add]
   };
+}
+
+function searchAllGames() {
+  state.activeFilter = 'all';
+  clearLibraryFilters();
 }
 
 function showAllGames() {

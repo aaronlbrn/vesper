@@ -228,6 +228,9 @@ export function renderSettings() {
         (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
         category.rows.map(settingsRowHtml).join('');
   document.getElementById('settingsBumpers').hidden = categories.length < 2;
+  const version = document.getElementById('settingsVersion');
+  version.hidden = st.mode !== 'global';
+  version.textContent = `Vesper ${state.appUpdate.current_version}`;
   markMore();
   focusSettings();
   refreshGlyphs();

@@ -293,6 +293,7 @@ function openLaunchModeModal(kind, game) {
     open: true,
     kind,
     game: game || null,
+    always: false,
     focusIndex: 0
   };
   renderLaunchModeModal();
@@ -307,7 +308,7 @@ export function closeLaunchModeModal() {
 }
 
 // Où lancer le jeu, quelle boutique l'installe, ou quelle version de Minecraft
-function launchChoices({ kind, game }) {
+function launchChoices({ kind, game, always }) {
   if (kind === 'store') return storeCopies(game).map((copy) => ({ title: copy.store_name, run: () => installOwnedGame(copy) }));
   if (kind === 'version') {
     return game.versions.map((g) => {
@@ -341,15 +342,35 @@ function launchChoices({ kind, game }) {
       text: `${dispName} · ${effectivePresetForGame(game.id).text}`,
       badge: t('settings.cat.tv'),
       ok: true,
-      run: () => executeLaunchGame(game, 'tv')
+      run: () => launchThere(game, 'tv', always)
     },
     {
       title: t('launch.mode.desktop_title'),
       text: t('launch.mode.desktop_desc'),
       badge: t('launch.mode.desktop_badge'),
-      run: () => executeLaunchGame(game, 'desktop')
+      run: () => launchThere(game, 'desktop', always)
+    },
+    {
+      title: t('launch.mode.always'),
+      text: t('launch.mode.always_sub', { place: `${t('settings.cat.advanced')} → ${t('settings.cat.launch')}` }),
+      checked: always
     }
   ];
+}
+
+async function launchThere(game, mode, always) {
+  if (always) {
+    const { globalProfile } = state;
+    globalProfile.desktop_launch_mode = mode;
+    try {
+      await invokeBackend('save_global_profile', { profile: globalProfile });
+    } catch (err) {
+      // Le jeu passe d'abord : la question reviendra la prochaine fois
+      globalProfile.desktop_launch_mode = 'ask';
+      showToast(String(err), true);
+    }
+  }
+  await executeLaunchGame(game, mode);
 }
 
 export function moveLaunchChoice(delta) {
@@ -360,7 +381,16 @@ export function moveLaunchChoice(delta) {
 }
 
 export async function confirmLaunchModeChoice(index = state.launchModeModal.focusIndex) {
-  const choice = launchChoices(state.launchModeModal)[index];
+  const lm = state.launchModeModal;
+  // Un deuxième appui arrive quand la fenêtre est déjà fermée
+  if (!lm.open) return;
+  const choice = launchChoices(lm)[index];
+  if (choice.checked !== undefined) {
+    lm.always = !lm.always;
+    lm.focusIndex = index;
+    renderLaunchModeModal();
+    return;
+  }
   closeLaunchModeModal();
   await choice.run();
 }
@@ -382,12 +412,13 @@ export function renderLaunchModeModal() {
     <div class="setup-options">
       ${launchChoices(lm)
         .map(
-          (choice, idx) => `<button type="button" class="setup-choice ${idx === lm.focusIndex ? 'focused-row' : ''}" data-launch-choice="${idx}">
+          (choice, idx) => `<button type="button" class="setup-choice ${choice.checked === undefined ? '' : 'is-check'} ${idx === lm.focusIndex ? 'focused-row' : ''}" data-launch-choice="${idx}"${choice.checked === undefined ? '' : ` role="checkbox" aria-checked="${choice.checked}"`}>
         <div>
           <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(choice.title)}</div>
           ${choice.text ? `<div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(choice.text)}</div>` : ''}
         </div>
         ${choice.badge ? `<span class="setup-badge ${choice.ok ? 'ok' : ''}">${escapeHtml(choice.badge)}</span>` : ''}
+        ${choice.checked === undefined ? '' : '<span class="setup-check" aria-hidden="true"></span>'}
       </button>`
         )
         .join('')}

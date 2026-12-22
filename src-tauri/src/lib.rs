@@ -1383,8 +1383,8 @@ pub fn run() {
                     logs::error(format!("Bureau non rendu en quittant : {e}"));
                 }
             }
-            app_update::apply_pending_on_exit();
             logs::info("Vesper se ferme");
+            app_update::apply_pending_on_exit();
         }
     });
 }

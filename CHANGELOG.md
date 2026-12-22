@@ -26,6 +26,10 @@ Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr
 - **Accessibilité** : très grande taille, contraste renforcé, animations, durée des messages, inversion de Croix et Rond.
 - **Moins de messages** : favori, statut, note ou minuteur se voient déjà à l'écran. Un seul message ordinaire à la fois, au-dessus de l'en-tête.
 - Dates dites simplement : « hier », « il y a 3 jours ».
+- **Musique du soir** : de 20 h à 8 h, l'accueil joue une ambiance plus lente, plus grave et plus discrète, avec quelques notes de piano feutré. En journée, la musique habituelle ne change pas. L'une s'efface pendant que l'autre arrive. Pour garder toujours la même : Réglages → Son → Musique du soir.
+- **« Toujours faire ce choix »** dans la fenêtre « Télé ou Bureau » : la question n'est posée qu'une fois. Se change dans Réglages → Avancé → Démarrage et fin de partie.
+- **Le mode nuit s'arrête tout seul à 8 h** et rend le volume, même si le PC était éteint. Pendant un jeu ou une musique, il attend. Le Centre de contrôle montre jusqu'à quand il dure.
+- **Version de Vesper** écrite discrètement en bas des Réglages.
 
 ### Correctifs
 - PS puis Accueil ferme aussi la Fiche, les filtres, la recherche et la sélection par lot.
@@ -35,6 +39,10 @@ Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr
 - ○ à l'accueil revient au premier jeu, puis à la première rangée, au lieu d'ouvrir le Centre de contrôle.
 - Seules les résolutions et fréquences annoncées par l'écran sont proposées.
 - Les messages ont la même icône dans toutes les langues.
+- Accueil fluide avec beaucoup de jeux : à 1 500 jeux, chaque déplacement prend 10 ms au lieu de 56.
+- Chercher depuis l'accueil trouve tous les jeux, même si un filtre était resté dans la Bibliothèque. Dans la Bibliothèque, une recherche vide propose « Chercher dans tous les jeux ».
+- Quitter Vesper quand une mise à jour est prête l'installe sans fenêtre, et Vesper ne se rouvre plus tout seul. Rien ne s'installe pendant que le PC s'éteint.
+- Appuyer deux fois sur Valider dans la fenêtre « Télé ou Bureau » ne provoque plus d'erreur.
 
 ## [0.11.0] — Lunar Client, une seule jaquette Minecraft & sélecteur de jeux
 

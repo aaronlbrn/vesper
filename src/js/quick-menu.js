@@ -12,7 +12,7 @@ import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
 import { goHome, renderStage } from './home.js';
-import { t } from './i18n.js';
+import { getIntlLocale, t } from './i18n.js';
 import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
 import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
@@ -70,6 +70,15 @@ function findGameByTitle(title) {
   if (!title) return null;
   const low = title.toLowerCase();
   return state.games.find((g) => g.title && g.title.toLowerCase() === low) || null;
+}
+
+// Sans l'heure de fin, on ne sait pas si le mode nuit sera encore là demain
+function nightLine() {
+  const { night } = state;
+  if (!night) return t('quick.night_sub');
+  if (!night.until) return t('quick.enabled');
+  const time = new Date(night.until).toLocaleTimeString(getIntlLocale(), { hour: '2-digit', minute: '2-digit' });
+  return t('quick.night_until', { time });
 }
 
 function getDockItems() {
@@ -216,7 +225,7 @@ function getDockItems() {
     {
       id: 'night',
       label: t('quick.night'),
-      sub: state.night ? t('quick.enabled') : t('quick.night_sub'),
+      sub: nightLine(),
       icon: PS_ICONS.night,
       activeDot: Boolean(state.night),
       keepOpen: true,

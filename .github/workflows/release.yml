@@ -44,6 +44,8 @@ jobs:
               updater = @{
                 endpoints = @("https://github.com/aaronlbrn/vesper/releases/latest/download/latest.json")
                 pubkey = $env:TAURI_SIGNING_PUBLIC_KEY.Trim()
+                # Pas de fenetre d'installation sur la tele
+                windows = @{ installMode = "quiet" }
               }
             }
           } | ConvertTo-Json -Depth 5 | Set-Content -Path src-tauri/tauri.updater.conf.json -Encoding UTF8

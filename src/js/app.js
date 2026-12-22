@@ -15,7 +15,7 @@ import { renderStage, stopBackdropVideo } from './home.js';
 import { loadMoments } from './moments.js';
 import { refreshMusic } from './music.js';
 import { fillDurations } from './durations.js';
-import { loadNight } from './night.js';
+import { checkNight, loadNight } from './night.js';
 import { startAmbience } from './ambience.js';
 import { afterBoot, bootReady, startBoot } from './boot.js';
 import { applyDocumentLocale, t } from './i18n.js';
@@ -184,6 +184,7 @@ async function init() {
   bindEvents();
   initModalA11y();
   loadNight();
+  setInterval(checkNight, 60000);
   loadPowerTimer();
   applyDocumentLocale();
   applyTheme();

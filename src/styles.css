@@ -703,6 +703,41 @@ body:has(#tvCheck.open) .cursor {
   color: var(--ok);
 }
 
+/* Une case à cocher sous les choix : discrète, elle n'est pas une troisième réponse */
+.setup-choice.is-check {
+  margin-top: 0.35rem;
+  background: none;
+  border-color: transparent;
+}
+
+.setup-choice.is-check:hover,
+.setup-choice.is-check.focused-row {
+  background: var(--surface-hover);
+}
+
+.setup-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 2px solid var(--ink-muted);
+  border-radius: 0.35rem;
+  color: var(--bg);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+[aria-checked='true'] > .setup-check {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+[aria-checked='true'] > .setup-check::before {
+  content: '✓';
+}
+
 /* Assistant du premier démarrage : une question à la fois, en plein écran comme « Qui joue ? » */
 .setup-screen {
   position: fixed;
@@ -2597,6 +2632,14 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .settings-foot > [hidden] {
   display: none;
+}
+
+/* Sous les catégories, dans leur alignement : on la trouve quand on la cherche */
+.settings-foot > .settings-version {
+  margin-right: auto;
+  padding-left: 1.45rem;
+  font-size: 0.9em;
+  color: var(--ink-muted);
 }
 
 /* Choix d'une valeur, d'une image ou saisie */

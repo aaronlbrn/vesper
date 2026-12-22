@@ -154,10 +154,14 @@ export function hasActiveLibraryFilters() {
   return Boolean(f.status || f.collection || f.genre || f.duration || f.controller || f.unplayed);
 }
 
-export function clearLibraryFilters() {
+export function resetLibraryFilters() {
   state.libraryFilters = { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false };
   state.passFilters = { show: '', genre: '' };
   state.selectedIndex = 0;
+}
+
+export function clearLibraryFilters() {
+  resetLibraryFilters();
   renderStage();
 }
 
