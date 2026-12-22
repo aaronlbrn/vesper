@@ -123,6 +123,23 @@ pub struct DetectedGame {
     pub hidden: bool,
 }
 
+impl DetectedGame {
+    /// Name to look for online: pictures, details, durations.
+    pub fn search_title(&self) -> &str {
+        search_title(&self.id, &self.title)
+    }
+}
+
+/// Same as `DetectedGame::search_title`, when only the id and the title are at hand.
+/// A Minecraft instance has the name its player gave it ("26.3"), which no shop knows.
+pub fn search_title<'a>(game_id: &str, title: &'a str) -> &'a str {
+    if game_id.starts_with("prism:") {
+        "Minecraft"
+    } else {
+        title
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoreSummary {
     pub id: String,

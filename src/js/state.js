@@ -125,6 +125,7 @@ export const state = {
   brightness: { supported: false, percent: 100 },
   libraryFilters: { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false },
   storage: { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 },
+  ownedStore: '', // boutique affichée dans « À installer », '' : toutes
   filterDrawer: { open: false, focusIndex: 0, picker: null }, // picker : { rowId, index }, liste de choix ouverte
   batchMode: false,
   batchSelectedIds: new Set(),

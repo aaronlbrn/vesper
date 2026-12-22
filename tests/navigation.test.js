@@ -223,6 +223,77 @@ test('fermer le jeu depuis le Sélecteur du menu rapide + cartes d’activité +
   delete replies.active_session_info;
 });
 
+const switcherRows = () => [...document.querySelectorAll('#quickMenuItems [data-quick]')];
+const rowNames = () => switcherRows().map((el) => el.querySelector('.quick-row-label').textContent);
+
+async function openSwitcher(title) {
+  emit('vesper://guide-over-game', { title, over_game: true, desktop_overlay: true });
+  await settle();
+  document.querySelector('#quickMenuDock [aria-label="Sélecteur"]').click();
+  await settle();
+}
+
+test('Sélecteur : les 5 derniers autres jeux, sans ceux jamais lancés ni masqués', async () => {
+  const saved = state.games;
+  state.games = saved.map((g, i) => ({ ...g, last_played_unix: i === 8 ? 0 : 1000 + i, hidden: i === 6 }));
+  await openSwitcher('Jeu 8');
+  assert.deepEqual(rowNames(), ['Reprendre la partie', 'Fermer le jeu', 'Jeu 6', 'Jeu 5', 'Jeu 4', 'Jeu 3', 'Jeu 2']);
+  assert.match(document.getElementById('quickMenuItems').textContent, /Récents/);
+  state.games = saved;
+  await press('cancel', 'cancel');
+});
+
+test('Sélecteur : choisir un jeu demande, puis ferme l’autre et lance celui-ci', async () => {
+  const saved = state.games;
+  const launches = () => calls.filter((c) => c.cmd === 'launch_installed_game').map((c) => c.args);
+  calls.length = 0;
+  await openSwitcher('Hades');
+  assert.deepEqual(rowNames().slice(2), ['Jeu 1']);
+  await press('down', 'down', 'confirm');
+  await settle();
+  assert.equal(state.confirmModal.open, true);
+  const question = document.getElementById('confirmModalBody').textContent;
+  assert.match(question, /Fermer Hades/);
+  assert.match(question, /avant de lancer Jeu 1/);
+  assert.equal(launches().length, 0);
+
+  // Annuler : le menu revient, Hades est toujours là
+  document.getElementById('btnConfirmCancel').click();
+  await settle();
+  assert.equal(state.quickMenu.open, true);
+  assert.equal(state.quickMenu.resumeTitle, 'Hades');
+  assert.equal(launches().length, 0);
+
+  document.querySelector('#quickMenuDock [aria-label="Sélecteur"]').click();
+  await press('down', 'down', 'confirm');
+  document.getElementById('btnConfirmOk').click();
+  await settle();
+  // Le jeu ouvert est sur le bureau : l'autre s'y ouvre aussi, sans question de plus
+  assert.deepEqual(launches(), [{ gameId: 'steam:1', targetMode: 'desktop', closeRunning: true }]);
+  assert.equal(state.launchModeModal.open, false);
+  assert.equal(state.quickMenu.open, false);
+  assert.equal(state.launching.id, 'steam:1');
+  emit('vesper://launch', { game_id: 'steam:1', state: 'front', message: null });
+  assert.equal(state.launching, null);
+  state.games = saved;
+});
+
+test('Sélecteur sur la télé : le jeu suivant y reste', async () => {
+  const before = state.tvStatus;
+  state.tvStatus = { ...before, tv_mode_active: true };
+  calls.length = 0;
+  await openSwitcher('Hades');
+  await press('down', 'down', 'confirm');
+  document.getElementById('btnConfirmOk').click();
+  await settle();
+  assert.deepEqual(
+    calls.filter((c) => c.cmd === 'launch_installed_game').map((c) => c.args),
+    [{ gameId: 'steam:1', targetMode: null, closeRunning: true }]
+  );
+  emit('vesper://launch', { game_id: 'steam:1', state: 'front', message: null });
+  state.tvStatus = before;
+});
+
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));
 
 test('bibliothèque : le bouton des filtres est une icône, avec leur nombre et un nom complet', async () => {

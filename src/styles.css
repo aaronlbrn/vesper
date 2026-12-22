@@ -832,6 +832,20 @@ html[data-brand='logo'] .brand-name {
   display: none;
 }
 
+/* Posé sur l'icône : à côté, il pousserait l'avatar hors de l'en-tête */
+#btnFilters {
+  position: relative;
+}
+
+#btnFilters .count-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.1rem;
+  padding: 0 0.25rem;
+  font-size: 0.78rem;
+}
+
 /* Jaquettes 2:3. Accueil : une ligne, agrandissement GPU sans reflow (transform: scale) + reflet console.
    --card et --card-gap servent aussi au défilement (home.js). */
 .game-rail {
@@ -1614,7 +1628,7 @@ html[data-density='tv'] .library-mode .game-rail {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  max-height: 22rem;
+  max-height: min(32rem, 58vh);
   overflow-y: auto;
 }
 
@@ -1662,6 +1676,22 @@ html[data-density='tv'] .library-mode .game-rail {
 .quick-row-icon svg {
   width: 1.2rem;
   height: 1.2rem;
+}
+
+.quick-row-cover {
+  flex: none;
+  width: 2rem;
+  height: 3rem;
+  margin: -0.35rem 0;
+  border-radius: 0.35rem;
+  object-fit: cover;
+}
+
+.quick-row-section {
+  margin: 0.5rem 0 0 0.2rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: rgba(206, 214, 232, 0.78);
 }
 
 .quick-row-label {

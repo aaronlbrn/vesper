@@ -5,7 +5,7 @@ import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { t } from './i18n.js';
-import { onOwnedTab } from './owned.js';
+import { chosenOwnedStore, onOwnedTab, ownedStores } from './owned.js';
 import { state } from './state.js';
 
 export function renderHeader() {
@@ -44,9 +44,11 @@ export function renderHeader() {
 
   const filtersBtn = document.getElementById('btnFilters');
   if (filtersBtn) {
-    filtersBtn.hidden = state.screen !== 'library' || onOwnedTab();
+    const owned = onOwnedTab();
+    filtersBtn.hidden = state.screen !== 'library' || (owned && ownedStores().length < 2);
     const f = state.libraryFilters || {};
-    const activeCount = [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed].filter(Boolean).length;
+    const active = owned ? [chosenOwnedStore()] : [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed];
+    const activeCount = active.filter(Boolean).length;
     const count = state.batchMode ? state.batchSelectedIds.size : activeCount;
     const key = state.batchMode ? 'header.selection_count' : count ? 'header.filters_count' : 'header.filters';
     filtersBtn.setAttribute('aria-label', t(key, { count }));

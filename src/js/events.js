@@ -47,7 +47,7 @@ import {
   closeLaunchScreen,
   confirmLaunchModeChoice,
   launchScreenAction,
-  renderLaunchModeModal
+  moveLaunchChoice
 } from './launch.js';
 import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame } from './library.js';
 import { setOverGame } from './over-game.js';
@@ -296,7 +296,8 @@ export function bindEvents() {
       const rem = e.target.closest('[data-remove-filter]');
       if (rem) {
         const key = rem.getAttribute('data-remove-filter');
-        state.libraryFilters[key] = key === 'unplayed' ? false : '';
+        if (key === 'store') state.ownedStore = '';
+        else state.libraryFilters[key] = key === 'unplayed' ? false : '';
         state.selectedIndex = 0;
         renderStage();
       } else if (e.target.closest('[data-lib-reset]')) {
@@ -490,11 +491,10 @@ export function bindEvents() {
         e.key === 'ArrowRight'
       ) {
         e.preventDefault();
-        state.launchModeModal.focusIndex = state.launchModeModal.focusIndex === 0 ? 1 : 0;
-        renderLaunchModeModal();
+        moveLaunchChoice(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        confirmLaunchModeChoice(state.launchModeModal.focusIndex === 0 ? 'tv' : 'desktop');
+        confirmLaunchModeChoice();
       }
       return;
     }

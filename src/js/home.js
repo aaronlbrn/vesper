@@ -30,7 +30,7 @@ import { activatePrimaryAction, isRunning } from './launch.js';
 import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite, switchStoreFilter } from './library.js';
 import { nextCardIndex } from './navigation.js';
 import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
-import { getMissingGames, onOwnedTab, OWNED_TAB, renderOwnedNote } from './owned.js';
+import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
 import { playedSeconds } from './play-time.js';
 import { prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
@@ -631,7 +631,7 @@ function renderHero(current) {
     logo.removeAttribute('src');
     title.hidden = false;
     title.textContent = current.game.title;
-    store.textContent = `${current.game.store_name} · ${t('owned.not_installed')}`;
+    store.textContent = `${storeNames(current.game)} · ${t('owned.not_installed')}`;
     document.getElementById('heroOverrideTag').hidden = true;
     document.getElementById('btnPlayLabel').textContent = t('owned.install');
     document.getElementById('btnPlay').classList.remove('starting');
@@ -709,7 +709,7 @@ export function renderStageHints() {
       ['lt', t('home.hint.stores')],
       ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),
       search,
-      ...(onOwnedTab() ? [] : [['r3', t('header.filters')]]),
+      ...(onOwnedTab() && ownedStores().length < 2 ? [] : [['r3', t('header.filters')]]),
       ...(owned ? [] : [['view', t('hero.hub')]]),
       ['menu', t('header.settings')]
     ];
@@ -1023,6 +1023,8 @@ function renderLibraryTools() {
   const durLabels = durationFilterLabels();
   const ctrlLabels = controllerFilterLabels();
   const chips = [];
+  const store = onOwnedTab() && chosenOwnedStore();
+  if (store) chips.push({ key: 'store', label: t('home.chip.store', { value: store.name }) });
   if (f.status) {
     const st = GAME_STATUSES.find((s) => s.id === f.status);
     chips.push({ key: 'status', label: t('home.chip.status', { value: st ? st.label : f.status }) });
@@ -1145,7 +1147,37 @@ export function jumpToLetter(letter) {
   }
 }
 
+// « À installer » est toujours par nom, et rien n'est encore connu de ses jeux : il n'y a que leur boutique
+function ownedFilterRows() {
+  return [
+    {
+      id: 'store',
+      label: t('home.drawer.store'),
+      options: [
+        { value: '', label: t('home.drawer.all_fem') },
+        ...ownedStores().map((s) => ({ value: s.id, label: `${s.name} (${s.count})` }))
+      ],
+      value: state.ownedStore,
+      set: (value) => {
+        state.ownedStore = value;
+      }
+    },
+    searchFilterRow()
+  ];
+}
+
+const searchFilterRow = () => ({
+  id: 'search',
+  label: t('home.drawer.search_game'),
+  text: state.searchQuery || t('home.drawer.keyboard'),
+  run: () => {
+    closeFilterDrawer();
+    openSearch();
+  }
+});
+
 function getFilterDrawerRows() {
+  if (onOwnedTab()) return ownedFilterRows();
   const f = state.libraryFilters || {};
   const genres = getAvailableGenres();
   const filter = (id, label, options) => ({
@@ -1214,15 +1246,7 @@ function getFilterDrawerRows() {
         closeFilterDrawer();
       }
     },
-    {
-      id: 'search',
-      label: t('home.drawer.search_game'),
-      text: state.searchQuery || t('home.drawer.keyboard'),
-      run: () => {
-        closeFilterDrawer();
-        openSearch();
-      }
-    }
+    searchFilterRow()
   );
   if (hasActiveLibraryFilters()) {
     rows.push({ id: 'reset', label: t('home.drawer.reset_all'), text: t('home.drawer.clear'), run: clearLibraryFilters });
@@ -1243,7 +1267,7 @@ function pickedFilterRow(rows) {
 }
 
 export function openFilterDrawer() {
-  if (onOwnedTab()) return; // toujours par nom, et rien à filtrer
+  if (onOwnedTab() && ownedStores().length < 2) return; // une seule boutique : rien à filtrer
   if (state.screen !== 'library') showScreen('library');
   state.filterDrawer = { open: true, focusIndex: 0, picker: null };
   renderFilterDrawer();

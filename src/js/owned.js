@@ -1,4 +1,4 @@
-/* Jeux possédés mais pas installés (steam_owned.rs) : onglet « À installer » de la bibliothèque */
+/* Jeux possédés mais pas installés (owned.rs) : onglet « À installer » de la bibliothèque */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { normalizeText } from './format.js';
@@ -11,22 +11,53 @@ import { state } from './state.js';
 export const OWNED_TAB = 'owned';
 export const onOwnedTab = () => state.screen === 'library' && state.activeFilter === OWNED_TAB;
 
-// Demandée plusieurs fois par affichage : la liste n'est refaite que si l'une des deux autres change
-let missing = { owned: null, games: null, list: [] };
+// Les boutiques n'écrivent pas un nom de la même façon : « PAYDAY 2 », « Apex Legends™ »
+const sameName = (title) => normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '') || title;
 
-/** Un jeu déjà installé par une autre boutique n'est pas à installer non plus */
-export function getMissingGames() {
+// Demandée plusieurs fois par affichage : la liste n'est refaite que si l'une des deux autres change
+let missing = { owned: null, games: null, list: [], stores: [] };
+
+function findMissing() {
   const { ownedGames: owned, games } = state;
   if (missing.owned !== owned || missing.games !== games) {
     const ids = new Set(games.map((g) => g.id));
-    const titles = new Set(games.filter((g) => !isEmulated(g)).map((g) => normalizeText(g.title)));
-    const list = owned
-      .filter((g) => !ids.has(g.id) && !titles.has(normalizeText(g.title)))
-      .sort((a, b) => compareText(a.title, b.title));
-    missing = { owned, games, list };
+    const installed = new Set(games.filter((g) => !isEmulated(g)).map((g) => sameName(g.title)));
+    const byName = new Map();
+    // Steam, Epic, GOG : toujours dans l'ordre où Vesper les lit
+    const stores = new Map(owned.map((copy) => [copy.store_id, { id: copy.store_id, name: copy.store_name, count: 0 }]));
+    for (const copy of owned) {
+      const name = sameName(copy.title);
+      if (ids.has(copy.id) || installed.has(name)) continue;
+      const known = byName.get(name);
+      if (known) {
+        known.copies.push(copy);
+        known.cover_data_url = known.cover_data_url || copy.cover_data_url;
+      } else byName.set(name, { ...copy, copies: [copy] });
+    }
+    const list = [...byName.values()].sort((a, b) => compareText(a.title, b.title));
+    list.forEach((game) => storeCopies(game).forEach((copy) => (stores.get(copy.store_id).count += 1)));
+    missing = { owned, games, list, stores: [...stores.values()].filter((s) => s.count) };
   }
-  return missing.list;
+  return missing;
 }
+
+/** Une jaquette par jeu, avec toutes ses `copies`. Installé par une boutique, il n'est plus à installer par une autre */
+export const getMissingGames = () => findMissing().list;
+
+/** Les boutiques de l'onglet, avec leur nombre de jeux */
+export const ownedStores = () => findMissing().stores;
+
+/** La boutique choisie dans les filtres, tant qu'il y en a d'autres */
+export function chosenOwnedStore() {
+  const stores = ownedStores();
+  return (stores.length > 1 && stores.find((s) => s.id === state.ownedStore)) || null;
+}
+
+/** Un exemplaire par boutique */
+export const storeCopies = (game) =>
+  game.copies.filter((copy, i) => game.copies.findIndex((c) => c.store_id === copy.store_id) === i);
+
+export const storeNames = (game) => storeCopies(game).map((copy) => copy.store_name).join(' / ');
 
 // Le programme qui garde la liste des jeux sur ce PC
 const LIBRARY_OF = { epic: 'Epic Games Launcher', gog: 'GOG Galaxy' };

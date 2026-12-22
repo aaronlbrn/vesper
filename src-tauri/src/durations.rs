@@ -488,7 +488,7 @@ pub fn known_with_builtin(games: &[crate::stores::DetectedGame]) -> HashMap<Stri
 
 fn with_builtin(mut all: Known, games: &[crate::stores::DetectedGame]) -> Known {
     for game in games {
-        let builtin = builtin_duration(&game.title);
+        let builtin = builtin_duration(game.search_title());
         // A complete curated entry wins over IGDB (few votes: holes, odd numbers); otherwise it only fills gaps
         let curated = builtin.as_ref().is_some_and(|b| b.main > 0);
         let has_one = all.get(&game.id).is_some_and(|d| d.main + d.extra + d.full > 0);

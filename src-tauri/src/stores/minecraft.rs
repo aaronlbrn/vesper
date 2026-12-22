@@ -133,6 +133,18 @@ fn locate_multimc_exe(instances_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// An instance is often named after its version alone ("26.3"): Minecraft is then missing from its name.
+fn shown_title(name: &str) -> String {
+    let version = name.split([' ', '-', '_']).next().unwrap_or_default();
+    let is_version = version.contains('.')
+        && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if is_version {
+        format!("Minecraft {name}")
+    } else {
+        name.to_string()
+    }
+}
+
 /// Extracts the `name=...` value from a Prism Launcher / MultiMC `instance.cfg` file.
 pub(crate) fn parse_instance_cfg(content: &str) -> Option<String> {
     for line in content.lines() {
@@ -194,7 +206,7 @@ pub(crate) fn scan_instances_dir(instances_dir: &Path, launcher_exe: &Path) -> V
             "prism",
             "Prism Launcher",
             &folder_name,
-            name,
+            shown_title(&name),
             install_dir.clone(),
             LaunchTarget::Executable {
                 path: launcher_str.clone(),
@@ -222,6 +234,22 @@ mod tests {
 
         let empty = "name=   \n";
         assert_eq!(parse_instance_cfg(empty), None);
+    }
+
+    #[test]
+    fn an_instance_named_after_its_version_is_still_minecraft() {
+        for (name, shown) in [
+            ("26.3", "Minecraft 26.3"),
+            ("1.21.1-Fabric", "Minecraft 1.21.1-Fabric"),
+            ("All the Mods 10", "All the Mods 10"),
+            ("Minecraft 1.21.1 Fabric", "Minecraft 1.21.1 Fabric"),
+            ("7 Days", "7 Days"),
+        ] {
+            assert_eq!(shown_title(name), shown);
+            // Whatever the player named it, the pictures and the durations are those of Minecraft
+            assert_eq!(super::super::search_title(&format!("prism:{name}"), shown), "Minecraft");
+        }
+        assert_eq!(super::super::search_title("steam:1", "26.3"), "26.3");
     }
 
     #[test]

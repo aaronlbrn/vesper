@@ -199,11 +199,26 @@ impl<'a> Replacing<'a> {
             return Ok(Self { app, done: false });
         }
         state.watchdog.set_replaced(false);
-        Err(format!(
-            "{} est toujours ouvert : il attend peut-être une réponse de votre part.",
-            title.as_deref().unwrap_or("Le jeu")
-        ))
+        Err(still_open(title.as_deref().unwrap_or("Le jeu")))
     }
+}
+
+fn still_open(title: &str) -> String {
+    format!("{title} est toujours ouvert : il attend peut-être une réponse de votre part.")
+}
+
+/// Same for a game or an application that the TV does not follow: on the desktop, or opened without Vesper.
+fn close_unfollowed(state: &AppState) -> Result<(), String> {
+    let Some((title, target, _)) = active_game_info(state) else {
+        return Ok(());
+    };
+    if !running_game::close(&target) {
+        return Err(still_open(&title));
+    }
+    if let Ok(mut ext) = state.external_game.lock() {
+        *ext = None;
+    }
+    Ok(())
 }
 
 impl Drop for Replacing<'_> {
@@ -457,10 +472,13 @@ pub(crate) async fn launch_installed_game(
                 .map_err(|_| "Library lock poisoned".to_string());
         }
 
-        let mut replacing = if close_running == Some(true) && state.watchdog.is_game_running() {
-            Some(Replacing::close(&app)?)
-        } else {
-            None
+        let mut replacing = match close_running {
+            Some(true) if state.watchdog.is_game_running() => Some(Replacing::close(&app)?),
+            Some(true) => {
+                close_unfollowed(&state)?;
+                None
+            }
+            _ => None,
         };
 
         let requested_tv = target_mode.as_deref() == Some("tv");

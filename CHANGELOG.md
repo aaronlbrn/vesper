@@ -2,6 +2,12 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## Non publié
+
+- Sélecteur (bouton PS) : vos 5 derniers jeux s'y trouvent. En choisir un ferme le jeu ouvert, après confirmation, et lance l'autre au même endroit.
+- « À installer » : un jeu présent dans plusieurs boutiques n'a plus qu'une jaquette, et Vesper demande laquelle l'installe. R3 n'affiche qu'une boutique.
+- Prism Launcher / MultiMC : une instance nommée d'après sa version (« 26.3 ») s'affiche « Minecraft 26.3 » et trouve ses images, sa description et ses durées.
+
 ## [0.10.1] — Clavier dans les applications, jeux Epic et GOG à installer
 
 - Multimédia : L2 / R2 règlent le volume dans YouTube TV, Stremio et les sites.

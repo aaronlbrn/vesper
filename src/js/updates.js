@@ -30,7 +30,7 @@ function gameOfUpdate(update) {
   return (
     state.games.find((g) => g.id === update.game_id) ||
     state.games.find((g) => !isEmulated(g) && normalizeText(g.title) === title) ||
-    getMissingGames().find((g) => g.id === update.game_id) ||
+    getMissingGames().find((g) => g.copies.some((c) => c.id === update.game_id)) ||
     null
   );
 }

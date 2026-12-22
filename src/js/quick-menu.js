@@ -7,14 +7,15 @@ import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
 import { refreshGlyphs, setBusy, showToast } from './feedback.js';
-import { escapeHtml, formatHz, formatPlayed, formatRes, safeColor, safeCssUrl } from './format.js';
+import { escapeHtml, formatHz, formatMoment, formatPlayed, formatRes, safeColor, safeCssUrl } from './format.js';
+import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
 import { renderStage, showScreen } from './home.js';
 import { t } from './i18n.js';
-import { closeLaunchScreen } from './launch.js';
+import { closeLaunchScreen, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
-import { playedSeconds, playedThisWeek } from './play-time.js';
+import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
 import { achievementsOfGame, openAchievements } from './profile.js';
 import { keepOverGameUntil, setOverGame } from './over-game.js';
 import { closeSettings, openSettings } from './settings.js';
@@ -402,6 +403,31 @@ function getActivityCards() {
   return cards.slice(0, 3);
 }
 
+const SWITCHER_GAMES = 5;
+
+// Les derniers jeux, sauf celui déjà ouvert : en choisir un le remplace
+function recentGameItems(running) {
+  return getVisibleGames()
+    .filter((g) => lastPlayed(g) > 0 && g.title !== running)
+    .sort((a, b) => lastPlayed(b) - lastPlayed(a))
+    .slice(0, SWITCHER_GAMES)
+    .map((game, i) => ({
+      section: i ? null : t('home.row.recent'),
+      label: game.title,
+      sub: formatMoment(lastPlayed(game)),
+      cover: game.cover_data_url || game.hero_data_url || null,
+      icon: PS_ICONS.play,
+      confirmLabel: t('hero.play'),
+      run: () =>
+        confirmFromMenu({
+          title: t('launch.close_other_title', { title: running }),
+          message: t('launch.close_other_message', { title: game.title }),
+          confirmLabel: t('launch.close_other_confirm'),
+          onConfirm: () => replaceRunningGame(game)
+        })
+    }));
+}
+
 function getGameSwitcherItems() {
   const title = state.quickMenu.resumeTitle;
   if (!title) return [];
@@ -421,7 +447,8 @@ function getGameSwitcherItems() {
       danger: true,
       confirmLabel: t('common.close'),
       run: () => confirmCloseGame(title)
-    }
+    },
+    ...recentGameItems(title)
   ];
 }
 
@@ -806,11 +833,16 @@ function renderPopoverRowHtml(item, idx, focused) {
   ]
     .filter(Boolean)
     .join(' ');
-  const icon = item.icon ? `<span class="quick-row-icon">${item.icon}</span>` : '';
+  const icon = item.cover
+    ? `<img class="quick-row-cover" src="${escapeHtml(item.cover)}" alt="" decoding="async" />`
+    : item.icon
+      ? `<span class="quick-row-icon">${item.icon}</span>`
+      : '';
+  const section = item.section ? `<p class="quick-row-section">${escapeHtml(item.section)}</p>` : '';
   const slider = hasSlider
     ? `<div class="quick-slider" data-quick-slider="${idx}"><div class="quick-slider-track"><i style="width:${item.level}%"></i></div></div>`
     : '';
-  return `
+  return `${section}
     <button type="button" class="${cls}" data-quick="${idx}">
       <div class="quick-row-head">
         ${icon}
@@ -927,6 +959,7 @@ export function renderQuickMenu() {
         .map((item, idx) => renderPopoverRowHtml(item, idx, idx === qm.index))
         .join('');
     }
+    showFocusedRow();
   }
 
   const dockEl = document.getElementById('quickMenuDock');
@@ -1028,6 +1061,12 @@ function updateQuickMenuMeta(dock, cards, activeList) {
   }
 }
 
+// Une longue liste défile avec le choix
+function showFocusedRow() {
+  const row = document.querySelector('#quickMenuItems .focused-row');
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
 // Déplacement léger : met à jour le focus en place sans reconstruire le DOM ni casser les transitions CSS
 function updateQuickMenuFocus() {
   const qm = state.quickMenu;
@@ -1047,6 +1086,7 @@ function updateQuickMenuFocus() {
     document.querySelectorAll('#quickMenuItems [data-quick]').forEach((btn) => {
       btn.classList.toggle('focused-row', Number(btn.getAttribute('data-quick')) === qm.index);
     });
+    showFocusedRow();
   }
   updateQuickMenuMeta(dock, cards, activeList);
 }

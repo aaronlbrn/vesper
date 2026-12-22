@@ -11,6 +11,7 @@ use std::time::Duration;
 
 const STEAM_ASSETS: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const MS_CATALOG: &str = "https://displaycatalog.mp.microsoft.com/v7.0";
+const MS_MINECRAFT: &str = "9NXP44L49SHJ";
 const MAX_DESCRIPTION_CHARS: usize = 260;
 
 /// Supported app locales mapped to `(code, steam_lang, steam_cc, ms_market, ms_lang)`.
@@ -191,7 +192,11 @@ fn year_in(date: &str) -> Option<u32> {
 }
 
 fn shorten(description: &str) -> Option<String> {
-    let first = description.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let is_heading = |l: &str| {
+        l.chars().any(char::is_uppercase) && !l.chars().any(char::is_lowercase) && l.chars().count() < 40
+    };
+    let lines = || description.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines().find(|l| !is_heading(l)).or_else(|| lines().next())?;
     if first.chars().count() <= MAX_DESCRIPTION_CHARS {
         return Some(first.to_string());
     }
@@ -205,7 +210,7 @@ fn shorten(description: &str) -> Option<String> {
 fn from_steam(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
     let appid = match game.id.strip_prefix("steam:") {
         Some(id) => id.to_string(),
-        None => match crate::covers::lookup_steam_appid_by_title(agent, &game.title)? {
+        None => match crate::covers::lookup_steam_appid_by_title(agent, game.search_title())? {
             Some(id) => id.to_string(),
             None => return Ok(OfficialArt::default()),
         },
@@ -466,7 +471,7 @@ pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
         .into();
     let appid = match game.id.strip_prefix("steam:") {
         Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Some(id.to_string()),
-        _ => crate::covers::lookup_steam_appid_by_title(&agent, &game.title)
+        _ => crate::covers::lookup_steam_appid_by_title(&agent, game.search_title())
             .ok()
             .flatten()
             .map(|id| id.to_string()),
@@ -513,7 +518,7 @@ pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
         .into();
     let appid = match game.id.strip_prefix("steam:") {
         Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(id.to_string())),
-        _ => crate::covers::lookup_steam_appid_by_title(&agent, &game.title)
+        _ => crate::covers::lookup_steam_appid_by_title(&agent, game.search_title())
             .map(|found| found.map(|id| id.to_string())),
     };
     let mut media = match appid {
@@ -555,23 +560,34 @@ pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
 
 fn from_microsoft(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
     let (_, _, ms_market, ms_lang) = locale_api_params();
-    let title = crate::covers::humanize_compact_title(&game.title);
-    // Searched in English, the language of the titles written by most launchers
-    let found = get_json(
-        agent,
-        &format!(
-            "{MS_CATALOG}/productFamilies/autosuggest?market={ms_market}&languages=en-US&productFamilyNames=Games&query={}",
-            crate::covers::url_encode(&title)
-        ),
-    )?;
-    let Some(id) = find_ms_product(&found, &title) else {
-        return Ok(OfficialArt::default());
+    let title = crate::covers::humanize_compact_title(game.search_title());
+    let id = if title == "Minecraft" {
+        // Sold as "Minecraft: Java & Bedrock Edition for PC", a name no launcher uses
+        MS_MINECRAFT.to_string()
+    } else {
+        // Searched in English, the language of the titles written by most launchers
+        let found = get_json(
+            agent,
+            &format!(
+                "{MS_CATALOG}/productFamilies/autosuggest?market={ms_market}&languages=en-US&productFamilyNames=Games&query={}",
+                crate::covers::url_encode(&title)
+            ),
+        )?;
+        match find_ms_product(&found, &title) {
+            Some(id) => id,
+            None => return Ok(OfficialArt::default()),
+        }
     };
     let page = get_json(
         agent,
         &format!("{MS_CATALOG}/products?market={ms_market}&languages={ms_lang}&bigIds={id}"),
     )?;
-    Ok(parse_ms_product(&page["Products"][0]))
+    let mut art = parse_ms_product(&page["Products"][0]);
+    if let Some(details) = art.details.as_mut().filter(|_| id == MS_MINECRAFT) {
+        // The page has the date of the bundle that sells it
+        details.year = Some(2011);
+    }
+    Ok(art)
 }
 
 /// Exact titles only: the search also returns add-ons, editions and unrelated games.
@@ -779,6 +795,10 @@ mod tests {
         assert!(short.ends_with("événement…"));
         assert!(short.chars().count() <= MAX_DESCRIPTION_CHARS + 1);
         assert_eq!(shorten("  \n "), None);
+        // A heading alone says nothing
+        assert_eq!(shorten("CRÉEZ \nConstruisez tout.").as_deref(), Some("Construisez tout."));
+        assert_eq!(shorten("ゲーム\n続き").as_deref(), Some("ゲーム"));
+        assert_eq!(shorten("DOOM").as_deref(), Some("DOOM"));
         assert_eq!(year_in("9998-12-31T00:00:00Z"), None);
     }
 
@@ -944,5 +964,34 @@ mod tests {
 
         set_language("fr");
         assert_eq!(current_language(), "fr");
+    }
+
+    #[test]
+    #[ignore = "asks the shops for the page of Minecraft; read-only"]
+    fn real_minecraft_page() {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build()
+            .into();
+        let game = crate::stores::DetectedGame {
+            id: "prism:26.3".into(),
+            store_id: "prism".into(),
+            store_name: "Prism Launcher".into(),
+            title: "Minecraft 26.3".into(),
+            install_dir: String::new(),
+            launch_target: crate::stores::LaunchTarget::ProtocolUri { uri: String::new() },
+            cover_path: None,
+            remote_cover_url: None,
+            cover_data_url: None,
+            hero_data_url: None,
+            logo_data_url: None,
+            details: None,
+            last_played_unix: 0,
+            hidden: false,
+        };
+        let art = fetch_official(&agent, &game);
+        println!("{:?}\n{:?}\n{:?}", art.poster, art.hero, art.details);
+        assert!(art.poster.is_some() && art.hero.is_some());
+        assert_eq!(art.details.unwrap().year, Some(2011));
     }
 }

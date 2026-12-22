@@ -835,7 +835,7 @@ export function handleGameHubClick(e) {
     state.gameHub.editingDuration = null;
     renderGameHub();
   } else if (action === 'hltb') {
-    invokeBackend('open_howlongtobeat', { title: game.title }).catch((err) => showToast(String(err), true));
+    invokeBackend('open_howlongtobeat', { gameId: game.id, title: game.title }).catch((err) => showToast(String(err), true));
   } else if (action === 'igdb-settings') {
     openSettings('global', 'igdb');
   } else if (action === 'rate') {

@@ -8,7 +8,7 @@ import { escapeHtml, formatMoment, formatPlayed } from './format.js';
 import { forgetHomeRows, getVisibleItems } from './games.js';
 import { forgetPlaces, renderStage, selectGame } from './home.js';
 import { t } from './i18n.js';
-import { installOwnedGame } from './owned.js';
+import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
@@ -36,6 +36,13 @@ async function executeLaunchGame(g, targetMode) {
     confirmLabel: t('launch.close_other_confirm'),
     onConfirm: () => startGame(g, targetMode, true)
   });
+}
+
+/** Ferme le jeu ouvert, puis lance celui-ci au même endroit. L'accord est déjà donné */
+export function replaceRunningGame(g) {
+  const { desktop_only: desktopOnly, handheld_mode: handheld, desktop_launch_mode: mode } = state.globalProfile;
+  const onTv = state.tvStatus && state.tvStatus.tv_mode_active;
+  return startGame(g, onTv ? null : mode === 'tv' && !desktopOnly && !handheld ? 'tv' : 'desktop', true);
 }
 
 async function startGame(g, targetMode, closeRunning) {
@@ -200,23 +207,48 @@ export function closeLaunchModeModal() {
   document.getElementById('launchModeModal').classList.remove('open');
 }
 
-export async function confirmLaunchModeChoice(mode) {
-  const { kind, game } = state.launchModeModal;
+// Où lancer le jeu, ou quelle boutique l'installe
+function launchChoices({ kind, game }) {
+  if (kind === 'store') return storeCopies(game).map((copy) => ({ title: copy.store_name, run: () => installOwnedGame(copy) }));
+  const disp = findDisplay(state.globalProfile.target_display);
+  const dispName = disp ? disp.label.split(' — ')[0] : t('settings.cat.tv');
+  return [
+    {
+      title: t('launch.mode.tv_title'),
+      text: `${dispName} · ${effectivePresetForGame(game.id).text}`,
+      badge: t('settings.cat.tv'),
+      ok: true,
+      run: () => executeLaunchGame(game, 'tv')
+    },
+    {
+      title: t('launch.mode.desktop_title'),
+      text: t('launch.mode.desktop_desc'),
+      badge: t('launch.mode.desktop_badge'),
+      run: () => executeLaunchGame(game, 'desktop')
+    }
+  ];
+}
+
+export function moveLaunchChoice(delta) {
+  const lm = state.launchModeModal;
+  const { length } = launchChoices(lm);
+  lm.focusIndex = (lm.focusIndex + delta + length) % length;
+  renderLaunchModeModal();
+}
+
+export async function confirmLaunchModeChoice(index = state.launchModeModal.focusIndex) {
+  const choice = launchChoices(state.launchModeModal)[index];
   closeLaunchModeModal();
-  if (kind === 'game' && game) {
-    await executeLaunchGame(game, mode);
-  }
+  await choice.run();
 }
 
 export function renderLaunchModeModal() {
   const body = document.getElementById('launchModeModalBody');
   const lm = state.launchModeModal;
-  const gp = state.globalProfile;
-  const disp = findDisplay(gp.target_display);
-  const dispName = disp ? disp.label.split(' — ')[0] : t('settings.cat.tv');
-  const title = t('launch.mode.title', { title: lm.game ? lm.game.title : '' });
-  const sub = t('launch.mode.sub');
-  const tvDesc = `${dispName} · ${effectivePresetForGame(lm.game.id).text}`;
+  const install = lm.kind === 'store';
+  const title = t(install ? 'owned.choose_title' : 'launch.mode.title', { title: lm.game.title });
+  const sub = t(install ? 'owned.choose_sub' : 'launch.mode.sub');
+  document.getElementById('launchModeModal').setAttribute('aria-label', title);
 
   body.innerHTML = `
     <div>
@@ -224,31 +256,29 @@ export function renderLaunchModeModal() {
       <p class="setup-sub">${escapeHtml(sub)}</p>
     </div>
     <div class="setup-options">
-      <button type="button" class="setup-choice ${lm.focusIndex === 0 ? 'focused-row' : ''}" id="btnLaunchChoiceTv">
+      ${launchChoices(lm)
+        .map(
+          (choice, idx) => `<button type="button" class="setup-choice ${idx === lm.focusIndex ? 'focused-row' : ''}" data-launch-choice="${idx}">
         <div>
-          <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(t('launch.mode.tv_title'))}</div>
-          <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(tvDesc)}</div>
+          <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(choice.title)}</div>
+          ${choice.text ? `<div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(choice.text)}</div>` : ''}
         </div>
-        <span class="setup-badge ok">${escapeHtml(t('settings.cat.tv'))}</span>
-      </button>
-      <button type="button" class="setup-choice ${lm.focusIndex === 1 ? 'focused-row' : ''}" id="btnLaunchChoiceDesktop">
-        <div>
-          <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(t('launch.mode.desktop_title'))}</div>
-          <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(t('launch.mode.desktop_desc'))}</div>
-        </div>
-        <span class="setup-badge">${escapeHtml(t('launch.mode.desktop_badge'))}</span>
-      </button>
+        ${choice.badge ? `<span class="setup-badge ${choice.ok ? 'ok' : ''}">${escapeHtml(choice.badge)}</span>` : ''}
+      </button>`
+        )
+        .join('')}
     </div>
     <div class="modal-footer" style="margin-top: 1rem;">
-      ${padHintsHtml([['confirm', t('launch.mode.validate')], ['cancel', t('common.cancel')]])}
+      ${padHintsHtml([['confirm', t(install ? 'owned.install' : 'launch.mode.validate')], ['cancel', t('common.cancel')]])}
       <div class="modal-footer-actions">
         <button type="button" class="btn-secondary btn-compact" id="btnLaunchChoiceCancel">${escapeHtml(t('common.cancel'))}</button>
       </div>
     </div>
   `;
 
-  document.getElementById('btnLaunchChoiceTv').onclick = () => confirmLaunchModeChoice('tv');
-  document.getElementById('btnLaunchChoiceDesktop').onclick = () => confirmLaunchModeChoice('desktop');
+  body.querySelectorAll('[data-launch-choice]').forEach((btn) => {
+    btn.onclick = () => confirmLaunchModeChoice(Number(btn.getAttribute('data-launch-choice')));
+  });
   document.getElementById('btnLaunchChoiceCancel').onclick = closeLaunchModeModal;
   refreshGlyphs();
 }
@@ -263,8 +293,17 @@ export async function activatePrimaryAction() {
     return;
   }
 
-  if (current.kind === 'owned') await installOwnedGame(current.game);
+  if (current.kind === 'owned') await installMissingGame(current.game);
   else await launchGame(current.game);
+}
+
+// Un jeu possédé dans plusieurs boutiques : à l'utilisateur de dire laquelle, sauf s'il l'a déjà filtrée
+async function installMissingGame(game) {
+  if (state.batchMode) return;
+  const store = onOwnedTab() && chosenOwnedStore();
+  const copies = storeCopies(game).filter((copy) => !store || copy.store_id === store.id);
+  if (copies.length > 1) openLaunchModeModal('store', game);
+  else await installOwnedGame(copies[0]);
 }
 
 /** Lance ce jeu, là où les réglages le demandent */

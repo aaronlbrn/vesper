@@ -162,6 +162,106 @@ test('Epic et GOG : chaque jeu garde sa boutique, et l’onglet dit quelle liste
   await loadOwnedGames();
 });
 
+// Portal est dans les trois boutiques, avec les écarts de nom vus en vrai
+const copy = (id, name, title) => ({ id, store_id: id.split(':')[0], store_name: name, title, cover_data_url: null });
+const MANY = [
+  ...LIST,
+  copy('epic:Bacon', 'Epic Games', 'PORTAL\u00a0™'),
+  copy('epic:Jeu', 'Epic Games', 'JEU\u00a08'),
+  copy('epic:Sugar', 'Epic Games', 'Rocket League'),
+  copy('gog:400', 'GOG', 'Portal'),
+  copy('gog:77', 'GOG', 'Stellaris')
+];
+const useList = async (list) => {
+  // Portal, installé plus haut, est désinstallé
+  delete replies.rescan_library;
+  state.games = state.games.filter((g) => g.id !== 'steam:400');
+  replies.owned_games = list;
+  await loadOwnedGames();
+  await openOwned();
+};
+const portal = () => [...document.querySelectorAll('#gameRail .poster')].find((el) => el.getAttribute('aria-label') === 'Portal, pas installé');
+
+test('un jeu présent dans plusieurs boutiques n’a qu’une jaquette, et demande laquelle l’installe', async () => {
+  await useList(MANY);
+  assert.equal(ownedTab().textContent, 'À installer (5)');
+  assert.deepEqual(
+    names().map((n) => n.replace(', pas installé', '')),
+    ['Abzû', 'Portal', 'Portal 2', 'Rocket League', 'Stellaris']
+  );
+  await press('right');
+  assert.equal(text('heroStore'), 'Steam / Epic Games / GOG · Pas installé');
+  const before = called('install_owned_game').length;
+  await press('confirm');
+  assert.equal(called('install_owned_game').length, before, 'rien ne part avant le choix');
+  assert.equal(state.launchModeModal.open, true);
+  assert.deepEqual(
+    [...document.querySelectorAll('#launchModeModal .setup-choice')].map((el) => el.textContent.trim()),
+    ['Steam', 'Epic Games', 'GOG']
+  );
+  await press('up', 'confirm');
+  await settle();
+  assert.equal(state.launchModeModal.open, false);
+  assert.equal(called('install_owned_game').at(-1).args.gameId, 'gog:400');
+  assert.match(document.body.textContent, /Portal : GOG ouvre sa fenêtre/);
+});
+
+test('annuler le choix de la boutique n’installe rien ; la souris choisit aussi', async () => {
+  const before = called('install_owned_game').length;
+  await press('confirm', 'cancel');
+  assert.equal(state.launchModeModal.open, false);
+  assert.equal(called('install_owned_game').length, before);
+  await press('confirm');
+  document.querySelectorAll('#launchModeModal .setup-choice')[1].click();
+  await settle();
+  assert.equal(called('install_owned_game').at(-1).args.gameId, 'epic:Bacon');
+});
+
+test('le téléchargement d’une boutique se suit sur la jaquette commune', async () => {
+  emit('vesper://updates', [{ game_id: 'gog:400', title: 'Portal', store: 'gog', state: 'downloading', progress: 0.1, new_install: true }]);
+  assert.match(portal().querySelector('.poster-update').textContent, /10 %/);
+  emit('vesper://updates', []);
+  await settle();
+});
+
+test('R3 range l’onglet par boutique, et le choix ne vaut que là', async () => {
+  await useList(MANY);
+  assert.match(text('stageHints'), /Filtres/);
+  await press('r3');
+  assert.equal(state.filterDrawer.open, true);
+  const rows = () => [...document.querySelectorAll('#libraryFilterDrawer .filter-drawer-row')].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+  assert.match(rows()[0], /^Boutique ‹ Toutes ›$/);
+  await press('confirm');
+  assert.deepEqual(rows(), ['Toutes', 'Steam (3)', 'Epic Games (2)', 'GOG (2)']);
+  await press('down', 'down', 'confirm', 'cancel');
+  assert.deepEqual(names(), ['Portal, pas installé', 'Rocket League, pas installé']);
+  assert.equal(ownedTab().textContent, 'À installer (5)');
+  assert.match(text('libraryTools'), /Boutique : Epic Games/);
+  assert.equal(document.querySelector('#btnFilters .count-badge').textContent, '1');
+
+  // La boutique est déjà choisie : pas de question
+  await press('confirm');
+  await settle();
+  assert.equal(state.launchModeModal.open, false);
+  assert.equal(called('install_owned_game').at(-1).args.gameId, 'epic:Bacon');
+
+  tabs()[0].click();
+  assert.equal(names().length, state.games.length);
+  assert.equal(document.querySelector('#btnFilters .count-badge').hidden, true);
+  await openOwned();
+  document.querySelector('[data-remove-filter="store"]').click();
+  assert.equal(names().length, 5);
+});
+
+test('la boutique choisie n’a plus rien à installer : tout revient', async () => {
+  state.ownedStore = 'gog';
+  await useList([...LIST, copy('epic:Sugar', 'Epic Games', 'Rocket League')]);
+  assert.equal(names().length, 4);
+  state.ownedStore = '';
+  replies.owned_games = LIST;
+  await loadOwnedGames();
+});
+
 test('changer de langue redemande les noms', async () => {
   const before = called('owned_games').length;
   window.dispatchEvent(new window.CustomEvent('vesper:locale-changed'));

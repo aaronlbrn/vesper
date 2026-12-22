@@ -23,7 +23,7 @@ import {
   confirmLaunchModeChoice,
   launchScreenAction,
   leaveLaunch,
-  renderLaunchModeModal
+  moveLaunchChoice
 } from './launch.js';
 import { libraryModalAction } from './library.js';
 import { quickMenuBack, quickMenuCyclePopover, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
@@ -96,10 +96,9 @@ function runPadAction(action) {
     if (action === 'cancel') {
       closeLaunchModeModal();
     } else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
-      state.launchModeModal.focusIndex = state.launchModeModal.focusIndex === 0 ? 1 : 0;
-      renderLaunchModeModal();
+      moveLaunchChoice(action === 'up' || action === 'left' ? -1 : 1);
     } else if (action === 'confirm') {
-      confirmLaunchModeChoice(state.launchModeModal.focusIndex === 0 ? 'tv' : 'desktop');
+      confirmLaunchModeChoice();
     }
     return;
   }

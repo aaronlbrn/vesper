@@ -77,6 +77,8 @@ struct ArtRecord {
     versions: BTreeMap<String, String>,
     /// Kinds chosen by the user, never replaced automatically
     pinned: Vec<String>,
+    /// Name the last answer is for
+    asked: String,
 }
 
 impl ArtRecord {
@@ -918,7 +920,7 @@ pub fn list_sgdb_artworks_for_game(
             );
         }
         HttpFetch::Ok(None) | HttpFetch::NotFoundOrError => {
-            return Err(format!("Jeu introuvable sur SteamGridDB : {}", game.title));
+            return Err(format!("Jeu introuvable sur SteamGridDB : {}", game.search_title()));
         }
     };
 
@@ -1587,7 +1589,11 @@ fn refresh_game_with(
 ) -> Option<CoverReadyEvent> {
     let record = store.get_record(&game.id);
     let now = now_secs();
-    if !force && now.saturating_sub(record.checked_at) < REFRESH_AFTER_SECS {
+    let asked = game.search_title();
+    // Nothing was found under another name: this one deserves its own search
+    let never_asked =
+        record.asked != asked && record.versions.is_empty() && record.details.is_none();
+    if !force && !never_asked && now.saturating_sub(record.checked_at) < REFRESH_AFTER_SECS {
         return None;
     }
 
@@ -1717,6 +1723,7 @@ fn refresh_game_with(
         }
         if complete {
             record.checked_at = now;
+            record.asked = asked.to_string();
         }
     });
 
@@ -1790,9 +1797,9 @@ fn resolve_sgdb_game_id_with(
 
     let emulated = crate::emulation::is_emulated(&game.store_id);
     let clean = if emulated {
-        title_words(&game.title).join(" ")
+        title_words(game.search_title()).join(" ")
     } else {
-        humanize_compact_title(&game.title)
+        humanize_compact_title(game.search_title())
     };
     let url = format!("{SGDB_API_BASE}/search/autocomplete/{}", url_encode(&clean));
     let body = match get_string_with_retry(agent, &url, Some(&auth), rate_limiter) {
@@ -2285,6 +2292,27 @@ mod tests {
         assert_eq!(ArtKind::Logo.stem("epic:Fortnite"), "epic_Fortnite_logo");
         // Same file as earlier versions
         assert_eq!(ArtKind::Hero.stem("steam:1"), "steam_1_hero");
+    }
+
+    #[test]
+    fn a_game_never_found_is_asked_again_under_another_name() {
+        let dir = TempDir::new("asked_again");
+        let store = CoverStore::new(dir.0.clone(), Duration::from_secs(2));
+        let backend = FakeBackend::new(Duration::ZERO);
+        let now = now_secs();
+        let game = fake_game("prism:26.3", "prism", "Minecraft 26.3", 0);
+        // An earlier version looked for "26.3": nothing
+        store.update_record(&game.id, false, false, |r| {
+            r.checked_at = now;
+            r.asked = "26.3".to_string();
+        });
+        assert!(refresh_game_with(&store, &backend, None, &game, false).is_some());
+        assert_eq!(store.get_record(&game.id).asked, "Minecraft");
+        assert!(refresh_game_with(&store, &backend, None, &game, false).is_none());
+        // Found under the old name: kept until its usual check
+        store.update_record(&game.id, false, false, |r| r.asked = "26.3".to_string());
+        assert!(refresh_game_with(&store, &backend, None, &game, false).is_none());
+        assert_eq!(backend.processed_ids(), ["prism:26.3"]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { getGameStatus } from './game-hub.js';
 import { renderStage } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
-import { getMissingGames, onOwnedTab } from './owned.js';
+import { chosenOwnedStore, getMissingGames, onOwnedTab, storeNames } from './owned.js';
 import { OWNER, state } from './state.js';
 
 export function getVisibleGames() {
@@ -164,11 +164,14 @@ export function getVisibleItems() {
   const words = getSearchWords();
   const home = state.screen === 'home';
   const matchesSearch = (g) => {
-    const haystack = normalizeText(`${g.title} ${g.store_name}`);
+    const haystack = normalizeText(`${g.title} ${g.copies ? storeNames(g) : g.store_name}`);
     return words.every((w) => haystack.includes(w));
   };
   const missing = () => getMissingGames().filter(matchesSearch).map((g) => itemOf('owned', g));
-  if (onOwnedTab()) return missing();
+  if (onOwnedTab()) {
+    const store = chosenOwnedStore();
+    return missing().filter(({ game }) => !store || game.copies.some((c) => c.store_id === store.id));
+  }
   let list = visible;
   let seeAll = null;
 

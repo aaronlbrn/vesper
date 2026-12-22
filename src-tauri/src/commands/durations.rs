@@ -30,7 +30,7 @@ pub(crate) async fn game_duration(
         if !account.is_complete() {
             return Err("Ajoutez d’abord vos identifiants IGDB.".to_string());
         }
-        durations::find(&game_id, &title, &account)
+        durations::find(&game_id, stores::search_title(&game_id, &title), &account)
     })
     .await
     .map_err(|e| format!("Erreur tâche interne : {e}"))?
@@ -77,8 +77,9 @@ pub(crate) async fn save_igdb_account(
 }
 
 #[tauri::command(async)]
-pub(crate) fn open_howlongtobeat(title: String) -> Result<(), String> {
-    stores::open_uri(&durations::howlongtobeat_page(&title))
+pub(crate) fn open_howlongtobeat(game_id: String, title: String) -> Result<(), String> {
+    let title = stores::search_title(&game_id, &title);
+    stores::open_uri(&durations::howlongtobeat_page(title))
 }
 
 #[tauri::command]
