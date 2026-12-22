@@ -26,7 +26,7 @@ export async function toggleTvModeHardware() {
   if (!hasTauri) {
     state.tvStatus.tv_mode_active = !state.tvStatus.tv_mode_active;
     renderStage();
-    showToast(state.tvStatus.tv_mode_active ? t('tv.preview_tv_on') : t('tv.preview_desk_restored'));
+    showToast(state.tvStatus.tv_mode_active ? t('tv.preview_tv_on') : t('tv.preview_desk_restored'), false, { kind: 'tv' });
     return;
   }
   const restoring = Boolean(state.tvStatus.tv_mode_active);
@@ -56,7 +56,7 @@ export async function activateStreamModeHardware() {
     state.tvStatus.tv_mode_active = true;
     state.tvStatus.stream_mode_active = true;
     renderStage();
-    showToast(t('tv.preview_stream_on'));
+    showToast(t('tv.preview_stream_on'), false, { kind: 'tv' });
     return;
   }
   setBusy(t('tv.busy_switching_stream'));
@@ -87,5 +87,5 @@ export async function minimizeToDesktop() {
       if (restoring) setBusy(null);
     }
   }
-  showToast(t('tv.minimized_tray'));
+  showToast(t('tv.minimized_tray'), false, { kind: 'pad' });
 }

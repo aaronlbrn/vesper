@@ -92,7 +92,9 @@ export function applyUpdates(updates) {
   state.updates = updates || [];
   const done = before.filter((old) => isUpdating(old) && !state.updates.some((u) => u.game_id === old.game_id));
   done.forEach((old) =>
-    showToast(old.new_install ? t('updates.installed_toast', { title: old.title }) : t('updates.updated_toast', { title: old.title }))
+    showToast(old.new_install ? t('updates.installed_toast', { title: old.title }) : t('updates.updated_toast', { title: old.title }), false, {
+      kind: 'update'
+    })
   );
   renderHeader();
   decorateUpdates();
@@ -119,7 +121,9 @@ async function openStoreDownloads(update) {
       t('updates.opening_store', {
         store: store ? store.name : t('updates.store_fallback'),
         help: state.usingPad ? pointerHelpText() : ''
-      })
+      }),
+      false,
+      { kind: 'update' }
     );
   } catch (err) {
     showToast(String(err), true);

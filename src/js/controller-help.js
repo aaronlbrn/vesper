@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { t } from './i18n.js';
+import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 
 // Batterie de la manette, quand elle la donne
@@ -14,7 +15,8 @@ export async function refreshBattery() {
     battery = await invokeBackend('pad_battery');
   } catch (_) {}
   const isLow = (b) => Boolean(b && !b.charging && b.percent <= LOW_BATTERY);
-  if (isLow(battery) && !isLow(state.padBattery)) {
+  // Le Centre de contrôle a déjà une carte pour ça
+  if (isLow(battery) && !isLow(state.padBattery) && !state.quickMenu.open) {
     showToast(t('padhelp.battery_low_toast', { percent: battery.percent }), true, {
       kind: 'battery',
       title: t('padhelp.battery_low_title'),
@@ -63,7 +65,13 @@ export function padFamily() {
   return state.detectedPadBrand === 'playstation' ? 'playstation' : 'xbox';
 }
 
-export function padLabels(forcePad = false) {
+export function padLabels(forcePad = false, swapped = prefs.swap_confirm) {
+  const labels = labelsOf(forcePad);
+  if (!swapped || (!forcePad && !state.usingPad)) return labels;
+  return { ...labels, confirm: labels.cancel, cancel: labels.confirm };
+}
+
+function labelsOf(forcePad) {
   if (!forcePad && !state.usingPad) {
     return {
       guide: t('quick.title'),

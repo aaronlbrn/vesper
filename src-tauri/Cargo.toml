@@ -30,6 +30,7 @@ windows = { version = "0.62", features = [
   "Devices_Enumeration",
   "Foundation",
   "Foundation_Collections",
+  "Foundation_Metadata",
   "Gaming_Input",
   "Graphics",
   "Graphics_Capture",

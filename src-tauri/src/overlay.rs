@@ -29,6 +29,9 @@ pub struct OverlayNotification {
     pub thumb: Option<String>,
     #[serde(default)]
     pub duration_ms: Option<u64>,
+    /// Stays until `close` is called with this name
+    #[serde(default)]
+    pub until_closed: Option<String>,
 }
 
 impl OverlayNotification {
@@ -39,7 +42,13 @@ impl OverlayNotification {
             body: None,
             thumb: None,
             duration_ms: None,
+            until_closed: None,
         }
+    }
+
+    pub fn until_closed(mut self, name: &str) -> Self {
+        self.until_closed = Some(name.to_string());
+        self
     }
 
     pub fn body(mut self, body: impl Into<String>) -> Self {
@@ -67,6 +76,8 @@ pub fn clamp_duration(ms: u64) -> u64 {
 
 static OVERLAY_READY: AtomicBool = AtomicBool::new(false);
 static HIDE_GEN: AtomicU64 = AtomicU64::new(0);
+/// A message waits for something: the window stays
+static HELD: AtomicBool = AtomicBool::new(false);
 static PENDING: Mutex<Vec<OverlayNotification>> = Mutex::new(Vec::new());
 const MAX_OVERLAY_RETRIES: u8 = 2;
 
@@ -114,6 +125,18 @@ pub fn notify(app: &AppHandle, notif: OverlayNotification) {
     show_on_overlay(app, notif);
 }
 
+/// What the message was waiting for has happened.
+pub fn close(app: &AppHandle, name: &str) {
+    let _ = app.emit("vesper://notify-close", name);
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    pending.retain(|n| n.until_closed.as_deref() != Some(name));
+    drop(pending);
+    if HELD.swap(false, Ordering::SeqCst) {
+        let gen = HIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        hide_later(app, gen, HIDE_GRACE_MS);
+    }
+}
+
 /// Explicitly displays a notification on the Windows overlay (used by the Settings test button).
 pub fn notify_overlay_now(app: &AppHandle, notif: OverlayNotification) {
     show_on_overlay(app, notif);
@@ -127,13 +150,22 @@ pub fn mark_ready_and_drain() -> Vec<OverlayNotification> {
 }
 
 fn show_on_overlay(app: &AppHandle, mut notif: OverlayNotification) {
+    let scale = app
+        .state::<AppState>()
+        .persisted
+        .lock()
+        .map_or(100, |p| p.global_profile.message_scale.clamp(100, 200));
     let duration = clamp_duration(notif.duration_ms.unwrap_or(DEFAULT_DURATION_MS));
-    notif.duration_ms = Some(duration);
+    notif.duration_ms = Some(duration * u64::from(scale) / 100);
     show_on_overlay_attempt(app, notif, 0);
 }
 
 fn show_on_overlay_attempt(app: &AppHandle, notif: OverlayNotification, attempt: u8) {
-    let duration = clamp_duration(notif.duration_ms.unwrap_or(DEFAULT_DURATION_MS));
+    let duration = notif.duration_ms.unwrap_or(DEFAULT_DURATION_MS);
+    let held = notif.until_closed.is_some();
+    if held {
+        HELD.store(true, Ordering::SeqCst);
+    }
     let gen = HIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let app_for_ui = app.clone();
     let app_for_hide = app.clone();
@@ -174,14 +206,19 @@ fn show_on_overlay_attempt(app: &AppHandle, notif: OverlayNotification, attempt:
         }
     });
 
+    if !held {
+        hide_later(&app_for_hide, gen, duration + HIDE_GRACE_MS);
+    }
+}
+
+/// Hides the window, unless a message came since or one of them still waits.
+fn hide_later(app: &AppHandle, gen: u64, after_ms: u64) {
+    let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(duration + HIDE_GRACE_MS));
-        if HIDE_GEN.load(Ordering::SeqCst) != gen {
-            return;
-        }
-        let app_hide = app_for_hide.clone();
-        let _ = app_for_hide.run_on_main_thread(move || {
-            if HIDE_GEN.load(Ordering::SeqCst) != gen {
+        std::thread::sleep(Duration::from_millis(after_ms));
+        let app_hide = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if HIDE_GEN.load(Ordering::SeqCst) != gen || HELD.load(Ordering::SeqCst) {
                 return;
             }
             if let Some(win) = app_hide.get_webview_window(OVERLAY_LABEL) {

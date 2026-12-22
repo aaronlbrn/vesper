@@ -6,7 +6,7 @@ import { emit, errors, press, state } from './helpers.js';
 after(() => setTimeout(() => process.exit(), 50));
 
 const { loadPrefs, prefs, setPref } = await import('../src/js/prefs.js');
-const { applyTheme, getThemeRows } = await import('../src/js/theme.js');
+const { applyTheme, densityRow } = await import('../src/js/theme.js');
 const density = () => document.documentElement.dataset.density;
 const tv = (tv_mode_active) => emit('vesper://tv-state', { tv_mode_active, last_actions: [] });
 
@@ -38,7 +38,7 @@ test('l’ancienne valeur par défaut passe une seule fois en automatique', () =
 });
 
 test('le réglage propose « Automatique » en premier', () => {
-  const row = getThemeRows().find((r) => r.options?.some((o) => o.value === 'compact'));
+  const row = densityRow();
   assert.equal(row.options[0].value, 'auto');
 });
 

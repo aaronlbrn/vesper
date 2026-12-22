@@ -88,7 +88,7 @@ test('une version seule dans sa rangée ou sa recherche se lance directement', a
   selectGame('lunar:18');
   renderStage();
   assert.deepEqual(labels(), [['1.8.9', 'Lunar']]);
-  assert.equal($('heroStore').textContent, 'Minecraft 1.8.9 · Lunar Client');
+  assert.match($('heroStore').textContent, /^Il y a \d+ ans · Minecraft 1\.8\.9 · Lunar Client$/);
   await pad('confirm');
   assert.deepEqual(launched(), [{ gameId: 'lunar:18', targetMode: null }]);
   state.homeRowId = 'main';

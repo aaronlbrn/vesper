@@ -1,5 +1,5 @@
 /* Démarrage : les étoiles paraissent, l'ours s'éveille, le nom apparaît, puis l'accueil */
-import { prefs } from './prefs.js';
+import { prefersReducedMotion, prefs } from './prefs.js';
 import { state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
 
@@ -52,8 +52,7 @@ export function bootReady() {
 }
 
 export function startBoot() {
-  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!prefs.boot || reduced) {
+  if (!prefs.boot || prefersReducedMotion()) {
     endBoot(true);
     return;
   }

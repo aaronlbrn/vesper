@@ -52,6 +52,9 @@ export const state = {
     start_with_windows: false,
     start_in_foreground: false,
     desktop_launch_mode: 'ask',
+    moments_enabled: true,
+    message_scale: 100,
+    show_game_pass: true, // le catalogue, pour un abonné
     menu_sounds: true,
     menu_vibrations: true,
     dualsense_effects: true,
@@ -71,8 +74,11 @@ export const state = {
   },
   hotkeyWarning: null,
   setupOpen: false,
-  setupStep: 0, // 0: Écran, 1: Résolution, 2: Hz, 3: HDR, 4: Prêt
+  setupStep: 'tv', // 'tv' et 'sound' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done' ; sans télé : 'mode'
   setupFocusIndex: 0,
+  setupTrail: [], // étapes déjà passées, pour revenir
+  setupTv: null, // écran proposé, quand le premier n'était pas le bon
+  setupOnTv: false,
   tvStatus: {
     tv_mode_active: false,
     stream_mode_active: false,
@@ -125,6 +131,7 @@ export const state = {
   brightness: { supported: false, percent: 100 },
   libraryFilters: { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false },
   storage: { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 },
+  passFilters: { show: '', genre: '' }, // onglet « Game Pass » ; show : '' | 'new' | 'leaving'
   ownedStore: '', // boutique affichée dans « À installer », '' : toutes
   filterDrawer: { open: false, focusIndex: 0, picker: null }, // picker : { rowId, index }, liste de choix ouverte
   batchMode: false,
@@ -145,6 +152,8 @@ export const state = {
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
   quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null },
   profile: loadProfile(),
+  passPlan: null, // abonnement Game Pass lu dans l'application Xbox : 'pc' | 'essential' | 'premium' | 'ultimate'
+  passGames: [], // catalogue du Game Pass, voir game-pass.js
   ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.js
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
@@ -209,8 +218,9 @@ export const state = {
     gameId: null,
     focusIndex: 0,
     editingNote: false,
-    editingDuration: null
+    picker: null // choix du statut : { index }
   },
+  moments: {}, // jeu -> { url, at } : dernière image de la partie, voir moments.js
   gameMeta: {}, // statut, note et durées par jeu, voir game-meta.js
   toastTimer: null,
   homeRowId: null, // rangée affichée à l'accueil, la première par défaut

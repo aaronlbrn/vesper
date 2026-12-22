@@ -140,6 +140,7 @@
           <span id="heroUpdate" class="hero-update" hidden></span>
           <span id="heroOverrideTag" class="override-indicator" data-i18n="hero.custom_tv" hidden>Réglages télé personnalisés</span>
         </p>
+        <p id="heroNote" class="hero-note" hidden></p>
         <div class="hero-actions">
           <button type="button" class="btn-play" id="btnPlay">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
@@ -221,10 +222,8 @@
   </section>
 
   <!-- Assistant première utilisation (affiché une seule fois, pilotable à la manette) -->
-  <div id="setupModal" class="setup-modal" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé" aria-hidden="true" inert>
-    <div class="setup-panel">
-      <div id="setupBody"></div>
-    </div>
+  <div id="setupModal" class="setup-screen" role="dialog" aria-modal="true" aria-label="Configuration initiale de la Télé" aria-hidden="true" inert>
+    <div id="setupBody" class="setup-body"></div>
   </div>
 
   <!-- Fenêtre de gestion des jeux ajoutés, dossiers surveillés et jeux masqués -->
@@ -280,6 +279,9 @@
       <span id="busyMessage">Passage sur la Télé…</span>
     </div>
   </div>
+
+  <!-- Au retour d'une partie -->
+  <aside id="sessionCard" class="session-card" role="status" aria-live="polite" aria-hidden="true"></aside>
 
   <div id="notifStack" class="notif-stack" aria-hidden="true"></div>
   <div id="toast" class="sr-only" role="status" aria-live="polite"></div>

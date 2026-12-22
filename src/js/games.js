@@ -6,6 +6,7 @@ import { renderStage } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
 import { isRunning } from './launch.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
+import { filteredPassGames, getPassGames, leavingPassGames, newPassGames, onPassTab } from './game-pass.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, storeNames } from './owned.js';
 import { OWNER, state } from './state.js';
 
@@ -61,6 +62,7 @@ export function groupMinecraft(list) {
 
 const byTitle = (a, b) => compareText(a.title, b.title);
 const HOME_RECENT = 12;
+const HOME_CONTINUE_MIN = 4; // en dessous, « Continuer » serait une rangée presque vide
 export const HOME_ROW_LIMIT = 24;
 
 // Un affichage demande les rangées plusieurs fois : elles ne sont calculées qu'une fois
@@ -78,15 +80,22 @@ export function getHomeRows() {
   return homeRows;
 }
 
-// Rangées de l'accueil : limitées à 24 éléments + carte « Tout voir » si la rangée en compte davantage
+// Rangées de l'accueil : « Continuer » d'abord, puis tout le reste. Limitées à 24 éléments + carte « Tout voir » si la rangée en compte davantage
 function buildHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
   const main = groupMinecraft(games);
   const recent = main.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
   const others = main.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
+  const first =
+    recent.length < HOME_CONTINUE_MIN
+      ? [{ id: 'main', label: t('home.row.main'), games: [...recent, ...others] }]
+      : [
+          { id: 'recent', label: t('home.row.continue'), games: recent, total: main.length },
+          { id: 'main', label: t('home.row.pc'), games: main.filter((g) => !isEmulated(g)).sort(byTitle) }
+        ];
   const raw = [
-    { id: 'main', label: t('home.row.main'), games: [...recent, ...others] },
+    ...first,
     { id: 'favorites', label: t('home.row.favorites'), games: groupMinecraft(games.filter((g) => isFavorite(g.id))) },
     ...(localCoop.length ? [{ id: 'local_coop', label: t('home.row.couch'), games: groupMinecraft(localCoop) }] : []),
     ...state.collections.map((c) => ({ id: c.id, label: c.name, games: groupMinecraft(games.filter((g) => c.game_ids.includes(g.id))) }))
@@ -99,11 +108,15 @@ function buildHomeRows() {
   const order = (row) => state.stores.findIndex((s) => s.id === row.id);
   raw.push(...Array.from(consoles.values()).sort((a, b) => order(a) - order(b)));
   consoles.forEach((row) => row.games.sort(byTitle));
+  raw.push(
+    { id: 'pass-new', kind: 'pass', label: t('pass.row_new'), games: newPassGames() },
+    { id: 'pass-leaving', kind: 'pass', label: t('pass.row_leaving'), games: leavingPassGames() }
+  );
   return raw
     .filter((row) => row.games.length)
-    .map((row) => ({
+    .map(({ total, ...row }) => ({
       ...row,
-      totalCount: row.games.length,
+      totalCount: total || row.games.length,
       games: row.games.slice(0, HOME_ROW_LIMIT)
     }));
 }
@@ -119,6 +132,7 @@ export function hasActiveLibraryFilters() {
 
 export function clearLibraryFilters() {
   state.libraryFilters = { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false };
+  state.passFilters = { show: '', genre: '' };
   state.selectedIndex = 0;
   renderStage();
 }
@@ -164,7 +178,8 @@ function matchesLibraryFilters(game) {
   return true;
 }
 
-export const isSortedByName = () => state.librarySort === 'name' || onOwnedTab();
+// Nouveautés et derniers jours du Game Pass sont par date
+export const isSortedByName = () => (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab());
 
 function sortLibrary(list) {
   if (state.librarySort === 'name') return list.slice().sort(byTitle);
@@ -172,7 +187,7 @@ function sortLibrary(list) {
   return list;
 }
 
-// 'game' : installé ; 'owned' : à installer
+// 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass
 const itemOf = (kind, game) => ({
   kind,
   game,
@@ -186,7 +201,7 @@ export function getVisibleItems() {
   const words = getSearchWords();
   const home = state.screen === 'home';
   const matchesSearch = (g) => {
-    const haystack = normalizeText(`${g.title} ${g.copies ? storeNames(g) : g.store_name}`);
+    const haystack = normalizeText(`${g.title} ${g.copies && !g.pass ? storeNames(g) : g.store_name}`);
     return words.every((w) => haystack.includes(w));
   };
   const missing = () => getMissingGames().filter(matchesSearch).map((g) => itemOf('owned', g));
@@ -194,15 +209,18 @@ export function getVisibleItems() {
     const store = chosenOwnedStore();
     return missing().filter(({ game }) => !store || game.copies.some((c) => c.store_id === store.id));
   }
+  if (onPassTab()) return filteredPassGames().filter(matchesSearch).map((g) => itemOf('pass', g));
   let list = visible;
   let seeAll = null;
+  let kind = 'game';
 
   if (home) {
     const rows = getHomeRows();
     const row = rows.length ? rows[homeRowIndex(rows)] : null;
     list = row ? row.games : [];
+    kind = (row && row.kind) || kind;
     if (row && row.totalCount > row.games.length) {
-      seeAll = { kind: 'see-all', rowId: row.id, count: row.totalCount };
+      seeAll = { kind: 'see-all', rowId: row.id, count: row.totalCount, more: row.totalCount - row.games.length };
     }
   } else if (state.activeFilter === 'favorites') {
     list = visible.filter((g) => isFavorite(g.id));
@@ -219,10 +237,14 @@ export function getVisibleItems() {
   // Dans l'onglet de leur lanceur, et pour les sélectionner, les versions restent séparées
   if (!home && !state.batchMode && !minecraftVersion({ store_id: state.activeFilter, title: '' })) list = groupMinecraft(list);
 
-  const items = list.map((g) => itemOf('game', g));
+  const items = list.map((g) => itemOf(kind, g));
   if (seeAll) items.push(seeAll);
   // Chercher un jeu qu'on possède doit le trouver, même s'il reste à installer
-  if (!home && words.length && state.activeFilter === 'all' && !hasActiveLibraryFilters() && !state.batchMode) items.push(...missing());
+  if (!home && words.length && state.activeFilter === 'all' && !hasActiveLibraryFilters() && !state.batchMode) {
+    items.push(...missing());
+    // Un jeu déjà acheté ailleurs est au-dessus : pas deux fois
+    items.push(...getPassGames().filter((g) => !g.copies.length && matchesSearch(g)).map((g) => itemOf('pass', g)));
+  }
   return items;
 }
 

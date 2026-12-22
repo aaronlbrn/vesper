@@ -446,6 +446,12 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
                 Step::Show(window) => show(&app, window),
                 Step::Tell(state) => emit(&app, &game_id, state, message(state, &title, seen.running)),
                 Step::Stop(state) => {
+                    if state == LaunchState::Failed {
+                        // Trying again is not one press too many
+                        if let Ok(mut last) = app.state::<crate::AppState>().last_launch.lock() {
+                            *last = None;
+                        }
+                    }
                     emit(&app, &game_id, state, message(state, &title, seen.running));
                     return;
                 }

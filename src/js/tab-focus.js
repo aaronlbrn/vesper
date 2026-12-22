@@ -4,6 +4,7 @@
 const LAYERS = [
   '#tvCheck.open',
   '#tourOverlay.open',
+  '#yearReview.open',
   '#whoScreen.open',
   '#confirmModal.open',
   '#launchScreen.open',
@@ -22,7 +23,7 @@ const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]';
 let tabbing = false;
 let last = { layer: null, index: -1 };
 
-const openLayer = () => LAYERS.map((sel) => document.querySelector(sel)).find(Boolean) || null;
+export const openLayer = () => LAYERS.map((sel) => document.querySelector(sel)).find(Boolean) || null;
 
 const isShown = (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : true);
 

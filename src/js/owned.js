@@ -12,7 +12,7 @@ export const OWNED_TAB = 'owned';
 export const onOwnedTab = () => state.screen === 'library' && state.activeFilter === OWNED_TAB;
 
 // Les boutiques n'écrivent pas un nom de la même façon : « PAYDAY 2 », « Apex Legends™ »
-const sameName = (title) => normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '') || title;
+export const sameName = (title) => normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '') || title;
 
 // Demandée plusieurs fois par affichage : la liste n'est refaite que si l'une des deux autres change
 let missing = { owned: null, games: null, list: [], stores: [] };
@@ -96,7 +96,7 @@ export async function installOwnedGame(game) {
   const withPad = state.usingPad;
   try {
     await invokeBackend('install_owned_game', { gameId: game.id, withPad });
-    showToast(t('owned.opening', { title: game.title, store: game.store_name, help: withPad ? pointerHelpText() : '' }).trim());
+    showToast(t('owned.opening', { title: game.title, store: game.store_name, help: withPad ? pointerHelpText() : '' }).trim(), false, { kind: 'update' });
   } catch (err) {
     showToast(String(err), true);
   }

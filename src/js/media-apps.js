@@ -172,7 +172,7 @@ export async function launchMediaApp() {
   }
   try {
     const name = await invokeBackend('launch_media_app', { appId: app.id });
-    showToast(state.usingPad ? t('media.opened_pad', { name, guide: padLabels().guide }) : t('media.opened', { name }));
+    showToast(state.usingPad ? t('media.opened_pad', { name, guide: padLabels().guide }) : t('media.opened', { name }), false, { kind: 'info' });
   } catch (err) {
     showToast(String(err), true);
   }
@@ -211,7 +211,7 @@ async function saveMediaUrl() {
   try {
     if (hasTauri) state.mediaApps.list = (await invokeBackend('save_media_app_url', { appId: app.id, url })) || [];
     else app.url = url || app.default_url;
-    showToast(t('media.url_saved', { name: app.name }));
+    showToast(t('media.url_saved', { name: app.name }), false, { kind: 'success' });
     stopEditing();
   } catch (err) {
     showToast(String(err), true);

@@ -1,0 +1,42 @@
+/* « Vous en étiez là » : la dernière image de chaque partie, prise par Vesper en quittant le jeu (moments.rs).
+   Elle reste sur ce PC, et chaque joueur a les siennes */
+import { invokeBackend } from './backend.js';
+import { renderGameHub } from './game-hub.js';
+import { renderStage } from './home.js';
+import { renderSessionEnd } from './session-end.js';
+import { hasTauri, state } from './state.js';
+
+/** { url, at } du jeu, ou de sa dernière version jouée. Null s'il n'y en a pas */
+export function momentOf(game) {
+  if (!game || state.globalProfile.moments_enabled === false) return null;
+  return state.moments[game.id] || null;
+}
+
+export async function loadMoments() {
+  if (!hasTauri) return;
+  try {
+    const list = await invokeBackend('game_moments');
+    state.moments = Object.fromEntries((list || []).map(({ game_id: id, url, at }) => [id, { url, at }]));
+  } catch (_) {
+    return; // sans elles, l'image du jeu reste
+  }
+  showMoments();
+}
+
+export function momentTaken({ game_id: id, url, at }) {
+  state.moments[id] = { url, at };
+  showMoments();
+}
+
+/** Réglage coupé : les images gardées partent aussi */
+export function forgetMoments() {
+  state.moments = {};
+  showMoments();
+  invokeBackend('forget_moments').catch(() => {});
+}
+
+function showMoments() {
+  renderStage();
+  renderSessionEnd();
+  if (state.gameHub.open) renderGameHub();
+}

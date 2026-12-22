@@ -94,6 +94,8 @@ export async function scanBluetooth(render) {
   }
 }
 
+const iconOf = (dev) => ({ kind: dev.kind === 'audio' ? 'audio' : 'pad' });
+
 async function toggleDeviceConnection(dev, render) {
   const bt = ensureBtState();
   if (bt.busyAddress) return;
@@ -102,13 +104,13 @@ async function toggleDeviceConnection(dev, render) {
   try {
     if (!hasTauri) {
       dev.connected = !dev.connected;
-      showToast(dev.connected ? t('bt.connected_toast', { name: dev.name }) : t('bt.disconnected_toast', { name: dev.name }));
+      showToast(dev.connected ? t('bt.connected_toast', { name: dev.name }) : t('bt.disconnected_toast', { name: dev.name }), false, iconOf(dev));
       return;
     }
     const msg = dev.connected
       ? await invokeBackend('bluetooth_disconnect', { address: dev.address })
       : await invokeBackend('bluetooth_connect', { address: dev.address, kind: dev.kind });
-    showToast(`${dev.name} : ${msg}`);
+    showToast(`${dev.name} : ${msg}`, false, iconOf(dev));
     // Laisse Windows stabiliser le lien avant de relire l'état et les sorties audio
     setTimeout(() => {
       loadBluetooth(render);
@@ -131,11 +133,11 @@ async function pairNearbyDevice(dev, render) {
     if (!hasTauri) {
       bt.nearby = bt.nearby.filter((d) => d.address !== dev.address);
       bt.devices.unshift({ ...dev, paired: true, connected: true });
-      showToast(t('bt.paired_toast', { name: dev.name }));
+      showToast(t('bt.paired_toast', { name: dev.name }), false, iconOf(dev));
       return;
     }
     const msg = await invokeBackend('bluetooth_pair', { address: dev.address });
-    showToast(`${dev.name} : ${msg}`);
+    showToast(`${dev.name} : ${msg}`, false, iconOf(dev));
     bt.nearby = bt.nearby.filter((d) => d.address !== dev.address);
     setTimeout(() => {
       loadBluetooth(render);

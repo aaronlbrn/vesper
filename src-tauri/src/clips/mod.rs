@@ -552,6 +552,31 @@ pub fn screenshot() -> Result<Clip, String> {
     }
 }
 
+#[cfg(windows)]
+pub use capture::Picture;
+
+/// The screen as it is now. WinRT must be ready on the thread: done here.
+#[cfg(windows)]
+pub fn grab_screen(monitor: isize) -> Result<Picture, String> {
+    let _com = encoder::ComGuard::init();
+    capture::grab(Some(monitor))
+}
+
+#[cfg(windows)]
+pub fn save_jpeg(picture: &Picture, max_width: u32, dest: &Path) -> Result<(), String> {
+    let _com = encoder::ComGuard::init();
+    let (width, height) = (picture.width, picture.height);
+    capture::write_bgra_image_wic(&picture.bgra, width, height, Some(max_width), capture::ImageFormat::Jpeg, dest)
+}
+
+/// Can the screen be captured without anything showing on it?
+pub fn capture_is_discreet() -> bool {
+    #[cfg(windows)]
+    return capture::can_hide_border();
+    #[cfg(not(windows))]
+    false
+}
+
 /// Lists all clips and screenshots inside `folder`, newest first.
 pub fn list(folder: &Path) -> Vec<Clip> {
     storage::list_clips(folder)

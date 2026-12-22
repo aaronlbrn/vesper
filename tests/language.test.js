@@ -27,7 +27,7 @@ test('les touches du clavier s’affichent dans la langue choisie', async () => 
 test('la fin d’une session se raconte dans la langue choisie', async () => {
   const shown = async () => {
     await settle();
-    return $('#notifStack').textContent;
+    return $('#sessionCard').textContent;
   };
   state.achievements = { recent: [{ game_title: 'Jeu 2', unlocked_at: 1100 }, { game_title: 'Jeu 2', unlocked_at: 1200 }] };
   emit('vesper://session-ended', { game_id: 'steam:2', title: 'Jeu 2', start_unix: 1000, seconds: 3600 });

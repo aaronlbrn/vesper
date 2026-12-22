@@ -1,7 +1,7 @@
 //! Parties jouées : how long each game ran, and the replay buffer that lives as long as the game.
 //! Only the presence of the game's processes is looked at.
 
-use crate::running_game;
+use crate::{moments, running_game};
 use crate::settings::{data_dir, write_atomic};
 use crate::switcher::{find_game_pids, WatchTarget};
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,24 @@ struct ActivePlay {
     target: WatchTarget,
     /// Seconds since 1970, the same as in the journal
     start_unix: u64,
+    player: String,
+}
+
+/// A game on screen, and whose game it is.
+#[derive(Debug, Clone)]
+pub struct Scene {
+    pub game_id: String,
+    pub target: WatchTarget,
+    /// Empty: the owner of this PC
+    pub player: String,
+}
+
+pub fn current_scene() -> Option<Scene> {
+    latest_running().map(|g| Scene {
+        game_id: g.game_id,
+        target: g.target,
+        player: g.player,
+    })
 }
 
 static ACTIVE_GAMES: LazyLock<Mutex<Vec<ActivePlay>>> = LazyLock::new(Default::default);
@@ -77,7 +95,7 @@ struct Playing {
 }
 
 impl Playing {
-    fn begin(game_id: &str, title: &str, target: &WatchTarget, start_unix: u64) -> Self {
+    fn begin(game_id: &str, title: &str, target: &WatchTarget, start_unix: u64, player: &str) -> Self {
         PLAYING.fetch_add(1, Ordering::SeqCst);
         let mut active = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner());
         active.retain(|g| g.game_id != game_id);
@@ -86,6 +104,7 @@ impl Playing {
             title: title.to_string(),
             target: target.clone(),
             start_unix,
+            player: player.to_string(),
         });
         Self {
             game_id: game_id.to_string(),
@@ -309,17 +328,19 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
 
     crate::logs::info(format!("Jeu en cours : {title}"));
     let start = now_unix();
-    let _playing = Playing::begin(game_id, title, target, start);
+    let player = current_player(app);
+    let _playing = Playing::begin(game_id, title, target, start, &player);
     let mut session = Session {
         game_id: game_id.to_string(),
         title: title.to_string(),
         start,
         seconds: 0,
-        player: current_player(app),
+        player,
     };
     let trophies = crate::achievements::Watch::start(app, game_id, title);
     let mut played = Duration::ZERO;
     let mut saved = 0;
+    let mut next_moment = moments::FIRST;
     let mut last_look = Instant::now();
     let mut gone_since: Option<Instant> = None;
     loop {
@@ -343,6 +364,15 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
         // The last game shown is the one recorded
         if let Some(window) = running_game::main_window(&pids).filter(|w| w.fills_screen) {
             crate::record_game(app, title, running_game::monitor_of(window.handle));
+            if played >= next_moment {
+                next_moment = played + moments::EVERY;
+                let scene = Scene {
+                    game_id: game_id.to_string(),
+                    target: target.clone(),
+                    player: session.player.clone(),
+                };
+                moments::take_during(app, scene);
+            }
         }
     }
     drop(trophies);

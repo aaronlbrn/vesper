@@ -177,6 +177,15 @@ pub fn open_downloads(store: &str) -> Result<(), String> {
     open_uri(uri)
 }
 
+/// Opens the store itself: its window says what stops a game better than Vesper can.
+pub fn open_launcher(store: &str) -> Result<(), String> {
+    open_uri(match store {
+        "steam" => "steam://open/main",
+        "xbox" => r"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App",
+        other => downloads_uri_for_store(other)?,
+    })
+}
+
 fn downloads_uri_for_store(store: &str) -> Result<&'static str, String> {
     match store.trim().to_ascii_lowercase().as_str() {
         "steam" => Ok("steam://open/downloads"),
@@ -2171,6 +2180,7 @@ mod tests {
             "ms-windows-store://downloadsandupdates"
         );
         assert!(downloads_uri_for_store("manual").is_err());
+        assert!(open_launcher("manual").is_err());
     }
 
     #[test]

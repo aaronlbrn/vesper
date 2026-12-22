@@ -1,11 +1,16 @@
 /* Messages, sons, vibrations, horloge et icônes de la manette */
 import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
+import { nudgeCursor } from './cursor.js';
 import { renderHeader } from './header.js';
 import { t } from './i18n.js';
-import { inferKindFromMessage, pushNotification } from './notifications.js';
+import { pushNotification } from './notifications.js';
+import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
+
+// Accessibilité : des messages qui restent plus longtemps
+const linger = (ms) => (ms * (state.globalProfile.message_scale || 100)) / 100;
 
 function computeToastDuration(msg, isError) {
   return Math.min(10000, Math.max(isError ? 6200 : 3800, 2200 + String(msg || '').length * 55));
@@ -25,10 +30,18 @@ export function showNotification(notif) {
   const stack = document.getElementById('notifStack');
   pushNotification(stack, {
     ...notif,
-    duration_ms: notif.duration_ms || computeToastDuration(notif.body || notif.title, isError)
+    duration_ms: linger(notif.duration_ms || computeToastDuration(notif.body || notif.title, isError))
   });
 }
 
+/** Ce qu'on vient de faire se voit déjà à l'écran : seul un lecteur d'écran l'entend, rien ne s'affiche */
+export function sayDone(text) {
+  const live = document.getElementById('toast');
+  live.textContent = text;
+  live.classList.remove('error');
+}
+
+/** `extra.kind` choisit l'icône : sans lui, une erreur ou une simple information */
 export function showToast(msg, isError, extra) {
   const text = String(msg == null ? '' : msg);
   const el = document.getElementById('toast');
@@ -39,7 +52,7 @@ export function showToast(msg, isError, extra) {
   }
   if (isError) feedback('error');
   if (state.toastTimer) clearTimeout(state.toastTimer);
-  const shown = computeToastDuration(text, isError);
+  const shown = linger(computeToastDuration(text, isError));
   state.toastTimer = setTimeout(() => el && el.classList.remove('visible'), shown);
   if (state.toastTimer && typeof state.toastTimer.unref === 'function') state.toastTimer.unref();
 
@@ -58,7 +71,7 @@ export function showToast(msg, isError, extra) {
   }
   const stack = document.getElementById('notifStack');
   if (stack) {
-    const kind = (extra && extra.kind) || inferKindFromMessage(text, isError);
+    const kind = (extra && extra.kind) || (isError ? 'error' : 'info');
     let title = (extra && extra.title) || text;
     let body = (extra && extra.body) || '';
     if (!extra || !extra.title) {
@@ -102,12 +115,12 @@ function focusSignature() {
   return JSON.stringify([
     [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
     [qm.open, qm.page, qm.zone, qm.index],
-    [st.mode, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
+    [st.mode, st.page, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
     [library.open, library.tab, library.focusIndex],
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
     [state.year && state.year.index, state.who],
-    [state.gameHub.open, state.gameHub.focusIndex],
+    [state.gameHub.open, state.gameHub.gameId, state.gameHub.focusIndex, state.gameHub.picker && state.gameHub.picker.index],
     [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
     state.launching && state.launching.focus,
     state.tvCheck && state.tvCheck.focus,
@@ -165,7 +178,10 @@ export function withFeedback(action, run) {
   if (state.launching && !launching) feedback('launch');
   else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
   else if (action === 'confirm' || typing || focusSignature() !== before) feedback(FEEDBACK_OF[action] || 'move', HOW[action]);
-  else if (['left', 'right', 'up', 'down'].includes(action) && onGames()) feedback('limit', HOW[action]);
+  else if (['left', 'right', 'up', 'down'].includes(action) && onGames()) {
+    feedback('limit', HOW[action]);
+    nudgeCursor(action);
+  }
 }
 
 export function setBusy(message) {
@@ -214,10 +230,11 @@ const ROUTINE = [
 
 export function tellUnexpected(actions) {
   const said = (actions || []).filter((text) => !ROUTINE.some((usual) => usual.test(text)));
-  if (said.length) showToast(said.join(' · '));
+  if (said.length) showToast(said.join(' · '), false, { kind: 'tv' });
 }
 
 export function refreshGlyphs() {
+  window.VesperGlyphs.swapped = prefs.swap_confirm;
   window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand, state.usingPad, {
     enter: t('padhelp.key.enter'),
     escape: t('padhelp.key.escape'),
@@ -231,12 +248,6 @@ export function refreshGlyphs() {
     quickBtn.title = state.usingPad
       ? `${t('header.quick_menu_title')} (${padLabels().guide})`
       : t('header.quick_menu_title');
-  }
-  const clipHint = document.querySelector('#gameHub [data-device-clip-hint]');
-  if (clipHint) {
-    clipHint.textContent = state.usingPad
-      ? t('hub.clips_empty_pad', { button: padLabels().create })
-      : t('hub.clips_empty_kb');
   }
 }
 

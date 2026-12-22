@@ -6,7 +6,7 @@ import { escapeHtml, formatPlayed, formatUnlockDate, safeColor } from './format.
 import { openGameHub, renderGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText } from './game-meta.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
-import { renderDetailsPeek, renderHeroDetails } from './home.js';
+import { refreshGameFacts } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
 import { getPlayTimeRows, playedSeconds, playedThisWeek } from './play-time.js';
 import { getPlayerRows } from './players.js';
@@ -25,13 +25,25 @@ export async function loadAchievements() {
       const overview = await invokeBackend('achievements_overview', { online });
       if (request !== achievementsRequest) return;
       state.achievements = overview;
-      renderHeroDetails();
-      renderDetailsPeek();
+      refreshGameFacts();
       if (state.gameHub.open) renderGameHub();
       if (state.settings.mode === 'profile') refreshSettings();
     }
   } catch (err) {
     if (state.settings.mode === 'profile') showToast(String(err), true);
+  }
+}
+
+/** Les trois succès les plus faciles qui restent à débloquer. Les secrets le restent */
+export async function nextAchievements(key) {
+  try {
+    const list = await invokeBackend('game_achievements', { key });
+    return (Array.isArray(list) ? list : [])
+      .filter((a) => !a.unlocked && !a.hidden)
+      .sort((a, b) => (b.rarity || 0) - (a.rarity || 0))
+      .slice(0, 3);
+  } catch (_) {
+    return [];
   }
 }
 
@@ -272,7 +284,7 @@ async function saveRetroAccount(user, apiKey) {
   if (user && apiKey) showToast(t('profile.retro_checking'));
   const account = await invokeBackend('save_retro_account', { user, apiKey });
   state.retroAccount = account || { user, api_key: apiKey };
-  if (user && apiKey) showToast(t('profile.retro_connected'));
+  if (user && apiKey) showToast(t('profile.retro_connected'), false, { kind: 'success' });
   else if (user || apiKey) showToast(user ? t('profile.retro_user_saved') : t('profile.retro_key_saved'));
   loadAchievements();
 }
@@ -281,14 +293,14 @@ async function saveXboxAccount(apiKey) {
   if (apiKey) showToast(t('profile.xbox_checking'));
   const account = await invokeBackend('save_xbox_account', { apiKey });
   state.xboxAccount = account || { api_key: apiKey };
-  showToast(apiKey ? t('profile.xbox_connected') : t('profile.xbox_disconnected'));
+  showToast(apiKey ? t('profile.xbox_connected') : t('profile.xbox_disconnected'), false, { kind: 'success' });
   loadAchievements();
 }
 
 async function saveEpicAccount(accountId) {
   const account = await invokeBackend('save_epic_account', { accountId });
   state.epicAccount = account || { account_id: accountId };
-  showToast(accountId ? t('profile.epic_saved') : t('profile.epic_disconnected'));
+  showToast(accountId ? t('profile.epic_saved') : t('profile.epic_disconnected'), false, { kind: 'success' });
   loadAchievements();
 }
 

@@ -237,11 +237,11 @@
     if (el.closest('#setupModal')) {
       return { confirm: keys.enter, cancel: keys.escape }[btn] || null;
     }
-    if (el.closest('#notifStack')) {
-      return btn === 'view' ? 'Ctrl+Z' : null;
+    if (el.closest('#notifStack, #sessionCard')) {
+      return { view: 'Ctrl+Z', west: 'F' }[btn] || null;
     }
     if (el.closest('#gameHub')) {
-      return { confirm: keys.enter, cancel: keys.escape, west: 'F', north: 'Y', dpad: keys.arrows }[btn] || null;
+      return { confirm: keys.enter, cancel: keys.escape, west: 'F', north: 'Y', lb: 'Q', rb: 'E' }[btn] || null;
     }
     if (el.closest('.hero-actions')) {
       return { confirm: keys.enter, west: 'F', view: 'I', north: 'Y' }[btn] || null;
@@ -268,7 +268,9 @@
   }
 
   window.VesperGlyphs = {
-    render(family, btn, onLight, colored) {
+    swapped: false, // Accessibilité : les boutons Valider et Retour sont échangés
+    render(family, name, onLight, colored) {
+      const btn = (this.swapped && { confirm: 'cancel', cancel: 'confirm' }[name]) || name;
       return family === 'playstation'
         ? playstationIcon(btn, Boolean(onLight), Boolean(colored))
         : xboxIcon(btn, Boolean(onLight), Boolean(colored));
@@ -286,7 +288,7 @@
         const btn = el.getAttribute('data-pad-btn');
         const onLight = el.getAttribute('data-pad-theme') === 'on-light';
         if (pad) {
-          const cacheKey = `pad|${spec.family}|${spec.colored ? 1 : 0}|${onLight ? 1 : 0}|${btn}`;
+          const cacheKey = `pad|${this.swapped ? 1 : 0}|${spec.family}|${spec.colored ? 1 : 0}|${onLight ? 1 : 0}|${btn}`;
           el.classList.remove('is-key-cap', 'pad-hint-empty');
           if (el.dataset.glyphKey !== cacheKey) {
             el.dataset.glyphKey = cacheKey;

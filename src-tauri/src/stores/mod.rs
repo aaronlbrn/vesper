@@ -655,6 +655,19 @@ pub mod win_reg {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    pub fn has_key(root: HKEY, subkey: &str) -> bool {
+        unsafe {
+            let sub_w = to_wide(subkey);
+            let mut hkey = HKEY::default();
+            let found = RegOpenKeyExW(root, PCWSTR(sub_w.as_ptr()), Some(0), KEY_READ, &mut hkey)
+                == ERROR_SUCCESS;
+            if found {
+                let _ = RegCloseKey(hkey);
+            }
+            found
+        }
+    }
+
     pub fn read_string(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
         unsafe {
             let sub_w = to_wide(subkey);

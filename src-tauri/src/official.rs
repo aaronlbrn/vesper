@@ -183,7 +183,7 @@ fn first_text(value: &Value) -> Option<String> {
 }
 
 /// First number of four digits, whatever the date format ("3 août 2020", "2020-08-03T00:00:00Z").
-fn year_in(date: &str) -> Option<u32> {
+pub(crate) fn year_in(date: &str) -> Option<u32> {
     date.split(|c: char| !c.is_ascii_digit())
         .find(|part| part.len() == 4)
         .and_then(|part| part.parse().ok())
@@ -191,7 +191,7 @@ fn year_in(date: &str) -> Option<u32> {
         .filter(|year| (1970..2100).contains(year))
 }
 
-fn shorten(description: &str) -> Option<String> {
+pub(crate) fn shorten(description: &str) -> Option<String> {
     let is_heading = |l: &str| {
         l.chars().any(char::is_uppercase) && !l.chars().any(char::is_lowercase) && l.chars().count() < 40
     };

@@ -9,6 +9,7 @@ import { applyGameMeta } from './game-meta.js';
 import { avatarHtml } from './header.js';
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
+import { loadMoments } from './moments.js';
 import { openSettings, renderSettings } from './settings.js';
 import { OWNER, hasTauri, rememberProfile, state } from './state.js';
 import { applyTheme } from './theme.js';
@@ -35,6 +36,7 @@ export function applyPlayers(settings) {
   state.collections = settings.collections || [];
   applyGameMeta(settings);
   if (state.profile.id !== before) {
+    state.moments = {};
     state.homeRowId = null;
     state.rowIndexes = {};
     state.selectedIndex = 0;
@@ -45,6 +47,7 @@ export function applyPlayers(settings) {
 export async function switchPlayer(id) {
   if (id !== state.profile.id) {
     applyPlayers(await invokeBackend('switch_player', { id }));
+    loadMoments();
     const greeting = t('players.hello', { name: state.profile.name });
     showToast(greeting, false, { kind: 'success', title: greeting });
   }

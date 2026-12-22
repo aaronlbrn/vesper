@@ -49,6 +49,22 @@ export function formatMoment(unix) {
   });
 }
 
+/** « hier », « il y a 3 jours » : au canapé, la date exacte ne dit rien */
+export function formatWhen(unix, now = Date.now()) {
+  const relative = new Intl.RelativeTimeFormat(getIntlLocale(), { numeric: 'auto' });
+  const minutes = Math.floor((now - unix * 1000) / 60000);
+  if (minutes < 1) return relative.format(0, 'second');
+  if (minutes < 60) return relative.format(-minutes, 'minute');
+  const day = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+  const days = Math.round((day(now) - day(unix * 1000)) / 86400000);
+  if (days < 7) return relative.format(-days, 'day');
+  if (days < 30) return relative.format(-Math.floor(days / 7), 'week');
+  if (days < 365) return relative.format(-Math.floor(days / 30), 'month');
+  return relative.format(-Math.floor(days / 365), 'year');
+}
+
+export const capitalize = (text) => text.charAt(0).toLocaleUpperCase(getIntlLocale()) + text.slice(1);
+
 export function formatPlayed(seconds) {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return t('format.minutes', { count: minutes });

@@ -4,13 +4,15 @@ import { invokeBackend, logError } from './backend.js';
 import { BROWSER_DEMO_GAMES } from './constants.js';
 import { pollBrowserGamepadFallback } from './controller.js';
 import { checkPadConflicts, refreshBattery } from './controller-help.js';
+import { startCursor } from './cursor.js';
 import { applyHardware } from './displays.js';
 import { applyEmulation } from './emulation.js';
 import { bindEvents } from './events.js';
-import { refreshGlyphs, showToast, updateClock } from './feedback.js';
+import { refreshGlyphs, setUsingPad, showToast, updateClock } from './feedback.js';
 import { applyGameMeta, importLocalGameMeta } from './game-meta.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage, stopBackdropVideo } from './home.js';
+import { loadMoments } from './moments.js';
 import { refreshMusic } from './music.js';
 import { fillDurations } from './durations.js';
 import { loadNight } from './night.js';
@@ -20,6 +22,7 @@ import { applyDocumentLocale, t } from './i18n.js';
 import { loadPlayTime } from './play-time.js';
 import { loadPowerTimer } from './power-timer.js';
 import { loadOwnedGames } from './owned.js';
+import { loadPassGames } from './game-pass.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadAchievements } from './profile.js';
@@ -59,7 +62,10 @@ export function applyBootstrap(payload) {
   if (payload.tv_status) {
     state.tvStatus = payload.tv_status;
   }
-  if (payload.pad_brand) state.detectedPadBrand = payload.pad_brand;
+  if (payload.pad_brand) {
+    state.detectedPadBrand = payload.pad_brand;
+    setUsingPad(true); // une touche ou la souris repasse au clavier
+  }
   refreshGlyphs();
   renderStage();
   loadAchievements();
@@ -153,7 +159,9 @@ export async function startLibrary() {
   refreshBrightness();
   refreshAppUpdateStatus();
   loadPlayTime();
+  loadMoments();
   loadOwnedGames();
+  afterBoot(loadPassGames);
   fillDurations();
   if (!polling) {
     polling = true;
@@ -161,6 +169,8 @@ export async function startLibrary() {
       refreshBattery();
       refreshSystemBattery();
     }, 60000);
+    // Vesper reste souvent ouvert plusieurs jours. Le moteur ne relit les listes que deux fois par jour
+    setInterval(loadPassGames, 6 * 3600000);
   }
   // Un échec est déjà dans le journal : les jeux, eux, sont là
   applyUpdates((await invokeBackend('game_updates').catch(() => null)) || []);
@@ -179,6 +189,7 @@ async function init() {
   applyTheme();
   applyHandheldMode();
   startBoot();
+  startCursor();
   startAmbience();
   refreshGlyphs();
 

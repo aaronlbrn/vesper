@@ -2,7 +2,7 @@
 import { checkAmbience } from './ambience.js';
 import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
-import { prefs, setPref } from './prefs.js';
+import { prefersReducedMotion, prefs, setPref } from './prefs.js';
 import { saveProfile, state } from './state.js';
 
 export const THEMES = [
@@ -48,8 +48,10 @@ export function syncSoundsMuted() {
 // Vue du canapé, l'interface doit être plus grande que sur le bureau
 export function applyDensity() {
   const onTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
-  const density = prefs.density === 'auto' ? (onTv ? 'tv' : 'standard') : prefs.density;
+  const large = prefs.density === 'large';
+  const density = prefs.density === 'auto' ? (onTv ? 'tv' : 'standard') : large ? 'tv' : prefs.density;
   const root = document.documentElement;
+  root.classList.toggle('size-large', large);
   if (root.dataset.density !== density) root.dataset.density = density;
 }
 
@@ -62,6 +64,8 @@ export function applyTheme() {
   }
   root.dataset.backdrop = prefs.backdrop;
   root.dataset.brand = prefs.brand_logo ? (prefs.brand_name ? 'both' : 'logo') : prefs.brand_name ? 'name' : 'none';
+  root.classList.toggle('high-contrast', prefs.contrast);
+  root.classList.toggle('reduced-motion', prefersReducedMotion());
   applyDensity();
   if (prefs.ambilight === false) clearGameAmbilight();
   else syncThemeLightbar();
@@ -71,7 +75,8 @@ export function applyTheme() {
   syncSoundsMuted();
 }
 
-const choice = (key, rest) => ({
+/** Une ligne de Réglages pour un goût de ce PC */
+export const prefRow = (key, rest) => ({
   value: prefs[key],
   set: (value) => {
     setPref(key, value);
@@ -79,6 +84,48 @@ const choice = (key, rest) => ({
   },
   ...rest
 });
+
+export const densityRow = () =>
+  prefRow('density', {
+    label: t('settings.density'),
+    hint: t('settings.density_hint'),
+    options: ['auto', 'compact', 'standard', 'tv', 'large'].map((value) => ({
+      value,
+      label: t(`theme.density.${value}`),
+      sub: t(`theme.density.${value}_sub`)
+    }))
+  });
+
+export function getSoundRows() {
+  return [
+    {
+      label: t('settings.sounds'),
+      hint: t('settings.sounds_hint'),
+      toggle: true,
+      value: !areVesperSoundsMuted(),
+      set: (on) => {
+        state.globalProfile.menu_sounds = Boolean(on);
+        if (on && prefs.sounds === 'none') setPref('sounds', 'auto');
+        applyTheme();
+      }
+    },
+    prefRow('sounds', { label: t('settings.sound_pack'), options: getSoundPacks() }),
+    prefRow('ambience', {
+      label: t('settings.ambience'),
+      hint: t('settings.ambience_hint'),
+      toggle: true
+    }),
+    prefRow('game_audio', {
+      label: t('settings.game_audio'),
+      hint: t('settings.game_audio_hint'),
+      options: [
+        { value: 'off', label: t('theme.game_audio.off') },
+        { value: 'preview', label: t('theme.game_audio.preview') },
+        { value: 'theme', label: t('theme.game_audio.theme') }
+      ]
+    })
+  ];
+}
 
 export function getThemeRows() {
   return [
@@ -107,62 +154,26 @@ export function getThemeRows() {
         applyTheme();
       }
     },
-    choice('backdrop', { label: t('settings.backdrop'), options: getBackdrops() }),
-    choice('brand_logo', { label: t('settings.brand_logo'), hint: t('settings.brand_hint'), toggle: true }),
-    choice('brand_name', { label: t('settings.brand_name'), hint: t('settings.brand_hint'), toggle: true }),
-    choice('ambilight', {
+    prefRow('backdrop', { label: t('settings.backdrop'), options: getBackdrops() }),
+    prefRow('brand_logo', { label: t('settings.brand_logo'), hint: t('settings.brand_hint'), toggle: true }),
+    prefRow('brand_name', { label: t('settings.brand_name'), hint: t('settings.brand_hint'), toggle: true }),
+    prefRow('ambilight', {
       label: t('settings.ambilight'),
       hint: t('settings.ambilight_hint'),
       toggle: true
     }),
-    choice('poster_badges', {
+    prefRow('poster_badges', {
       label: t('settings.poster_badges'),
       hint: t('settings.poster_badges_hint'),
       toggle: true
     }),
-    choice('video_preview', {
+    prefRow('video_preview', {
       label: t('settings.video_preview'),
       hint: t('settings.video_preview_hint'),
       toggle: true
     }),
-    choice('game_audio', {
-      label: t('settings.game_audio'),
-      hint: t('settings.game_audio_hint'),
-      options: [
-        { value: 'off', label: t('theme.game_audio.off') },
-        { value: 'preview', label: t('theme.game_audio.preview') },
-        { value: 'theme', label: t('theme.game_audio.theme') }
-      ]
-    }),
-    choice('density', {
-      label: t('settings.density'),
-      hint: t('settings.density_hint'),
-      options: [
-        { value: 'auto', label: t('theme.density.auto'), sub: t('theme.density.auto_sub') },
-        { value: 'compact', label: t('theme.density.compact'), sub: t('theme.density.compact_sub') },
-        { value: 'standard', label: t('theme.density.standard'), sub: t('theme.density.standard_sub') },
-        { value: 'tv', label: t('theme.density.tv'), sub: t('theme.density.tv_sub') }
-      ]
-    }),
-    {
-      label: t('settings.sounds'),
-      hint: t('settings.sounds_hint'),
-      toggle: true,
-      value: !areVesperSoundsMuted(),
-      set: (on) => {
-        state.globalProfile.menu_sounds = Boolean(on);
-        if (on && prefs.sounds === 'none') setPref('sounds', 'auto');
-        applyTheme();
-      }
-    },
-    choice('sounds', { label: t('settings.sound_pack'), options: getSoundPacks() }),
-    choice('ambience', {
-      label: t('settings.ambience'),
-      hint: t('settings.ambience_hint'),
-      toggle: true
-    }),
-    choice('boot', { label: t('settings.boot'), toggle: true }),
-    choice('saver', {
+    prefRow('boot', { label: t('settings.boot'), toggle: true }),
+    prefRow('saver', {
       label: t('settings.saver'),
       hint: t('settings.saver_hint'),
       options: [

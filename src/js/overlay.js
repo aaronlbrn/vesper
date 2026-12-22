@@ -1,5 +1,5 @@
 /* Fenêtre overlay transparente : reçoit les notifications Rust et les affiche en haut à droite */
-import { pushNotification } from './notifications.js';
+import { closeNotification, pushNotification } from './notifications.js';
 
 const stack = document.getElementById('overlayStack');
 
@@ -17,6 +17,7 @@ async function boot() {
   await tauri.event.listen('vesper://overlay-notify', (ev) => {
     if (ev && ev.payload) show(ev.payload);
   });
+  await tauri.event.listen('vesper://notify-close', (ev) => closeNotification(stack, ev.payload));
   try {
     const queued = await tauri.core.invoke('overlay_ready');
     if (Array.isArray(queued)) {

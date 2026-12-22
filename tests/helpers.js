@@ -65,6 +65,7 @@ for (const name of ['window', 'document', 'localStorage', 'getComputedStyle', 'r
     ? window[name].bind(window)
     : window[name];
 }
+globalThis.MutationObserver = window.MutationObserver;
 Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
 
 const js = (name) => import(new URL(`../src/js/${name}.js`, import.meta.url));

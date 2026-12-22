@@ -134,6 +134,15 @@ pub struct GlobalTvProfile {
     /// Lightweight PlayStation-style notifications shown over games and desktop
     #[serde(default = "default_true")]
     pub overlay_notifications: bool,
+    /// How long messages stay, in percent: 100 | 150 | 200
+    #[serde(default = "default_message_scale")]
+    pub message_scale: u32,
+    /// Keeps the last picture of each game, to show where it was left (moments.rs)
+    #[serde(default = "default_true")]
+    pub moments_enabled: bool,
+    /// Game Pass catalogue, for a subscriber only (gamepass.rs)
+    #[serde(default = "default_true")]
+    pub show_game_pass: bool,
     /// Keeps the last seconds of each game, to save them as a clip
     #[serde(default)]
     pub clips_enabled: bool,
@@ -160,6 +169,10 @@ const PROFILE_VERSION: u32 = 2;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_message_scale() -> u32 {
+    100
 }
 
 fn default_clip_seconds() -> u32 {
@@ -202,6 +215,9 @@ impl Default for GlobalTvProfile {
             menu_vibrations: true,
             dualsense_effects: true,
             overlay_notifications: true,
+            message_scale: default_message_scale(),
+            moments_enabled: true,
+            show_game_pass: true,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),

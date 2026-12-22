@@ -1,5 +1,6 @@
 /* Options d’un jeu */
 import { invokeBackend } from './backend.js';
+import { GAME_STATUSES } from './constants.js';
 import {
   audioOptions,
   availableRefreshRates,
@@ -7,12 +8,14 @@ import {
   findAudioName,
   resolutionOptions
 } from './displays.js';
+import { DURATION_KINDS, durationsOf, igdbReady, saveOwnTime } from './durations.js';
 import { saveEmulation } from './emulation.js';
 import { getGameCollectionSettings } from './collections.js';
-import { showToast } from './feedback.js';
-import { formatRes } from './format.js';
-import { openGameHub } from './game-hub.js';
-import { invalidateGameThemeCache } from './home.js';
+import { sayDone, showToast } from './feedback.js';
+import { formatPlayed, formatRes } from './format.js';
+import { getGameMeta, getGameStatus, openGameHub, saveGameNote, setGameStatus } from './game-hub.js';
+import { getGameRating, setGameRating } from './game-meta.js';
+import { invalidateGameThemeCache, refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
 import { isEmulated, isFavorite } from './games.js';
 import {
@@ -47,6 +50,61 @@ export const EMPTY_OVERRIDE = {
   vrr_fullscreen_hint: null
 };
 
+// Ce que chacun note de sa partie : la Fiche le montre, c'est ici que ça se change
+function playthroughRows(game) {
+  const { note, times: own = {} } = getGameMeta(game.id);
+  const times = durationsOf(game) || {};
+  const redraw = () => state.settings.mode && renderSettings();
+  return [
+    {
+      id: 'status',
+      label: t('hub.status'),
+      value: getGameStatus(game.id).id,
+      options: GAME_STATUSES.map((s) => ({ value: s.id, label: s.label })),
+      choose: (id) => {
+        setGameStatus(game.id, id);
+        redraw();
+      }
+    },
+    {
+      id: 'note',
+      label: t('hub.note'),
+      hint: note || t('hub.note_empty'),
+      input: { current: note || '', maxLength: 240, note: t('hub.note_placeholder'), save: (text) => saveGameNote(game.id, text) }
+    },
+    {
+      id: 'rating',
+      label: t('hub.rating'),
+      value: getGameRating(game.id),
+      options: [5, 4, 3, 2, 1, 0].map((n) => ({ value: n, label: n ? '★'.repeat(n) : t('hub.rating_none') })),
+      choose: (value) => {
+        setGameRating(game.id, value);
+        sayDone(value ? t('hub.rating_saved', { rating: value }) : t('hub.rating_none'));
+        refreshGameFacts();
+        redraw();
+      }
+    },
+    ...DURATION_KINDS.map(({ id, label, hint }) => ({
+      id: `duration-${id}`,
+      label: `${t('hub.duration')} · ${label}`,
+      hint,
+      text: times[id] ? formatPlayed(times[id]) : t('hub.dur_define'),
+      input: {
+        current: own[id] ? formatPlayed(own[id]) : '',
+        maxLength: 10,
+        note: t('hub.dur_edit_placeholder'),
+        save: (text) => saveOwnTime(game, id, text)
+      }
+    })),
+    {
+      label: 'HowLongToBeat',
+      hint: t('gameopt.hltb_hint'),
+      run: () => invokeBackend('open_howlongtobeat', { gameId: game.id, title: game.title })
+    },
+    ...(igdbReady() ? [] : [{ label: t('hub.dur_fill_igdb'), hint: t('dur.igdb_client_id_hint'), run: () => openSettings('global', 'igdb') }])
+  ];
+}
+
 export function getGameSettings(game) {
   const gp = state.globalProfile;
   const ov = state.gameOverrides[game.id] || {};
@@ -61,11 +119,11 @@ export function getGameSettings(game) {
   });
 
   const display = [
-    setting('resolution', t('settings.resolution'), resolutionOptions(), formatRes(gp.resolution)),
+    setting('resolution', t('settings.resolution'), resolutionOptions(ov.resolution || undefined), formatRes(gp.resolution)),
     setting(
       'refresh_hz',
       t('settings.refresh_hz'),
-      availableRefreshRates()
+      availableRefreshRates(ov.refresh_hz || undefined)
         .filter((hz) => hz > 0)
         .map((hz) => ({ value: hz, label: `${hz} Hz` })),
       gp.refresh_hz ? `${gp.refresh_hz} Hz` : t('settings.refresh_tv_default')
@@ -198,7 +256,7 @@ export function getGameSettings(game) {
         save: async (title) => {
           if (title === game.title) return;
           applyLibrarySettingsUpdate(await invokeBackend('set_game_title', { gameId: game.id, title }));
-          showToast(title ? t('gameopt.display_name_saved') : t('gameopt.display_name_reset'));
+          showToast(title ? t('gameopt.display_name_saved') : t('gameopt.display_name_reset'), false, { kind: 'success' });
         }
       }
     });
@@ -227,6 +285,7 @@ export function getGameSettings(game) {
   }
 
   return [
+    { label: t('hub.your_game'), rows: playthroughRows(game) },
     ...(gp.desktop_only || gp.handheld_mode
       ? []
       : [
@@ -252,7 +311,7 @@ async function pickLocalArtwork(game, kind) {
       if (ev.cover_data_url) game.cover_data_url = ev.cover_data_url;
       if (ev.hero_data_url) game.hero_data_url = ev.hero_data_url;
       if (ev.logo_data_url) game.logo_data_url = ev.logo_data_url;
-      showToast(t('gameopt.local_art_applied', { title: game.title }));
+      showToast(t('gameopt.local_art_applied', { title: game.title }), false, { kind: 'success' });
       if (state.settings.mode) renderSettings();
     }
   } catch (err) {
@@ -265,7 +324,7 @@ async function pickGameThemeAudio(game) {
     const url = await invokeBackend('pick_game_theme_audio', { gameId: game.id });
     if (url) {
       invalidateGameThemeCache(game.id);
-      showToast(t('gameopt.theme_audio_applied', { title: game.title }));
+      showToast(t('gameopt.theme_audio_applied', { title: game.title }), false, { kind: 'audio' });
     }
   } catch (err) {
     showToast(String(err), true);
@@ -275,7 +334,7 @@ async function pickGameThemeAudio(game) {
 async function resetArtwork(game) {
   try {
     await invokeBackend('reset_game_artwork', { gameId: game.id });
-    showToast(t('gameopt.reset_art_toast', { title: game.title }));
+    showToast(t('gameopt.reset_art_toast', { title: game.title }), false, { kind: 'success' });
   } catch (err) {
     showToast(String(err), true);
   }

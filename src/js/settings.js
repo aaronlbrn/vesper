@@ -1,7 +1,7 @@
 /* Écran des réglages : catégories, lignes et panneau de choix */
 import { invokeBackend } from './backend.js';
 import { closeViewer, getClipSettings, refreshClipStatus } from './clips.js';
-import { openKeyboardFor } from './controller-help.js';
+import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { refreshHardware } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor, safeCssUrl } from './format.js';
@@ -30,7 +30,7 @@ import {
   progressHtml
 } from './profile.js';
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
-import { getGlobalSettings } from './settings-global.js';
+import { getGlobalSettings, getSettingsPages } from './settings-global.js';
 import { saveProfile, state } from './state.js';
 import { handleStorageNav, isStorageCategory, loadStorageOverview, storagePanelHtml } from './storage.js';
 import { getUpdatesSettings } from './updates.js';
@@ -41,6 +41,7 @@ function settingsGame() {
 
 function getSettingsCategories() {
   const st = state.settings;
+  if (st.page) return getSettingsPages().filter((p) => p.id === st.page);
   if (st.mode === 'global') return getGlobalSettings();
   if (st.mode === 'profile') return getProfileSettings();
   if (st.mode === 'achievements') return getAchievementCategories();
@@ -56,7 +57,7 @@ function getSettingsRows() {
   return category ? category.rows : [];
 }
 
-// `rowId` : réglage à présélectionner ; `initialCategory` : onglet à ouvrir
+// `rowId` : réglage à présélectionner, même dans une page ; `initialCategory` : onglet, ou page, à ouvrir
 export function openSettings(mode, rowId, initialCategory) {
   let gameId = null;
   if (mode === 'game') {
@@ -69,20 +70,25 @@ export function openSettings(mode, rowId, initialCategory) {
     }
   }
   const cat = typeof initialCategory === 'number' ? initialCategory : 0;
+  const page = typeof initialCategory === 'string' ? initialCategory : null;
   state.settings = {
     mode,
+    page,
     gameId,
     category: cat,
     row: 0,
-    zone: mode === 'updates' || mode === 'clips' || (mode === 'music' && cat === 0) ? 'rows' : 'categories',
+    zone: page || mode === 'updates' || mode === 'clips' || (mode === 'music' && cat === 0) ? 'rows' : 'categories',
     playerFocus: state.music.now ? 'toggle' : 'open',
     picker: null
   };
   if (rowId) {
+    const rowIn = (category) => category.rows.findIndex((r) => r.id === rowId);
     getSettingsCategories().forEach((category, c) => {
-      const row = category.rows.findIndex((r) => r.id === rowId);
+      const row = rowIn(category);
       if (row >= 0) Object.assign(state.settings, { category: c, row, zone: 'rows' });
     });
+    const inPage = mode === 'global' && getSettingsPages().find((p) => rowIn(p) >= 0);
+    if (inPage) Object.assign(state.settings, { page: inPage.id, row: rowIn(inPage), zone: 'rows' });
   }
   renderSettings();
   renderSettingsPicker();
@@ -93,6 +99,13 @@ export function openSettings(mode, rowId, initialCategory) {
   }
   if (mode === 'profile') loadAchievements();
   if (mode === 'music') loadMusicScreen();
+}
+
+/** Une ligne des Réglages qui ouvre toute une page (Streaming, Émulation…) */
+export function openSettingsPage(page) {
+  state.settings = { ...state.settings, page, category: 0, row: 0, zone: 'rows', picker: null, back: state.settings };
+  renderSettings();
+  document.getElementById('settingsRows').scrollTop = 0;
 }
 
 export function closeSettings() {
@@ -111,7 +124,7 @@ export function closeSettings() {
   if (document.activeElement) document.activeElement.blur();
 }
 
-// Un cran en arrière : l'écran d'où viennent les succès d'un jeu, sinon la fin des réglages
+// Un cran en arrière : l'écran d'où vient cette page ou ces succès, sinon la fin des réglages
 export function leaveSettings() {
   const { back } = state.settings;
   if (!back) {
@@ -123,7 +136,8 @@ export function leaveSettings() {
 }
 
 export function settingsHeadHtml() {
-  const { mode, progress } = state.settings;
+  const { mode, page, progress } = state.settings;
+  if (page) return `<h2>${escapeHtml(getSettingsCategories()[0].label)}</h2>`;
   if (mode === 'global') return `<h2>${escapeHtml(t('settings.title'))}</h2>`;
   if (mode === 'updates') return `<h2>${escapeHtml(t('settings.updates'))}</h2>`;
   if (mode === 'clips') return `<h2>${escapeHtml(t('quick.clips'))}</h2>`;
@@ -165,6 +179,19 @@ function settingsRowHtml(row, idx) {
     </button>`;
 }
 
+// Accessibilité : du texte, une barre qui bouge et deux boutons, tels que Vesper les montre
+function exampleHtml() {
+  return `<div class="set-example" aria-hidden="true">
+      <strong>${escapeHtml(t('a11y.example'))}</strong>
+      <p>${escapeHtml(t('a11y.example_text'))}</p>
+      <span class="launch-pulse"></span>
+      ${padHintsHtml([
+        ['confirm', t('settings.choose')],
+        ['cancel', t('settings.back')]
+      ])}
+    </div>`;
+}
+
 export function renderSettings() {
   const st = state.settings;
   const categories = getSettingsCategories();
@@ -197,9 +224,11 @@ export function renderSettings() {
     ? applePlayerHtml()
     : category.storage
       ? storagePanelHtml()
-      : (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
+      : (category.example ? exampleHtml() : '') +
+        (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
         category.rows.map(settingsRowHtml).join('');
   document.getElementById('settingsBumpers').hidden = categories.length < 2;
+  markMore();
   focusSettings();
   refreshGlyphs();
   syncMusicProgressTicker();
@@ -210,6 +239,12 @@ export function renderSettings() {
     loadMusicLyrics(false);
     scrollToActiveLyric('auto');
   }
+}
+
+// La liste s'estompe en bas tant qu'il reste des lignes plus loin
+export function markMore() {
+  const list = document.getElementById('settingsRows');
+  list.classList.toggle('has-more', list.scrollHeight - list.clientHeight - list.scrollTop > 4);
 }
 
 // Un écran, une sortie audio ou un raccourci a changé : garder le choix en cours et la saisie
@@ -464,7 +499,7 @@ export async function confirmSettingsPicker(index) {
     if (state.settings.artworks && spec && spec.currentKey) {
       state.settings.artworks[spec.currentKey] = image.url;
     }
-    showToast(t('settings.artwork_saved'));
+    showToast(t('settings.artwork_saved'), false, { kind: 'success' });
   } catch (err) {
     showToast(String(err), true);
   }

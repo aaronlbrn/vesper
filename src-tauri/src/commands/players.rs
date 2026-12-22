@@ -28,7 +28,9 @@ pub(crate) fn switch_player(id: String, state: State<'_, AppState>) -> Result<Pe
 
 #[tauri::command]
 pub(crate) fn remove_player(id: String, state: State<'_, AppState>) -> Result<PersistedState, String> {
-    change(&state, |s| s.remove_player(&id))
+    let left = change(&state, |s| s.remove_player(&id))?;
+    moments::forget_player(&id);
+    Ok(left)
 }
 
 #[tauri::command]

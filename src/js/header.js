@@ -5,6 +5,7 @@ import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { t } from './i18n.js';
+import { onPassTab } from './game-pass.js';
 import { chosenOwnedStore, onOwnedTab, ownedStores } from './owned.js';
 import { state } from './state.js';
 
@@ -47,7 +48,7 @@ export function renderHeader() {
     const owned = onOwnedTab();
     filtersBtn.hidden = state.screen !== 'library' || (owned && ownedStores().length < 2);
     const f = state.libraryFilters || {};
-    const active = owned ? [chosenOwnedStore()] : [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed];
+    const active = owned ? [chosenOwnedStore()] : onPassTab() ? Object.values(state.passFilters) : [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed];
     const activeCount = active.filter(Boolean).length;
     const count = state.batchMode ? state.batchSelectedIds.size : activeCount;
     const key = state.batchMode ? 'header.selection_count' : count ? 'header.filters_count' : 'header.filters';

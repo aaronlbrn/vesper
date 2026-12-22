@@ -2113,7 +2113,7 @@ fn should_replace_candidate(existing: &DiscoveredGameFile, incoming: &Discovered
     normalized_path_key(&incoming.path) < normalized_path_key(&existing.path)
 }
 
-fn fnv1a_64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash = FNV_OFFSET_BASIS;
     for &b in bytes {
         hash ^= u64::from(b);

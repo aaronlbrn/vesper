@@ -4,7 +4,7 @@ import { showToast } from './feedback.js';
 import { renderGameHub } from './game-hub.js';
 import { saveGameMeta } from './game-meta.js';
 import { getVisibleGames } from './games.js';
-import { renderDetailsPeek } from './home.js';
+import { refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
 import { refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
@@ -43,7 +43,7 @@ export function saveOwnTime(game, kind, text) {
   const seconds = text ? parseHours(text) : 0;
   if (seconds == null) throw new Error(t('dur.invalid_hours'));
   saveGameMeta(game.id, { times: { ...(state.gameMeta[game.id] || {}).times, [kind]: seconds } });
-  renderDetailsPeek();
+  refreshGameFacts();
   if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
 }
 
@@ -83,9 +83,9 @@ async function saveIgdb(clientId, clientSecret) {
     client_secret: clientSecret
   };
   if (igdbReady()) {
-    showToast(t('dur.igdb_connected'));
+    showToast(t('dur.igdb_connected'), false, { kind: 'success' });
     fillDurations();
-  } else if (clientId || clientSecret) showToast(clientId ? t('dur.igdb_id_saved') : t('dur.igdb_secret_saved'));
+  } else if (clientId || clientSecret) showToast(clientId ? t('dur.igdb_id_saved') : t('dur.igdb_secret_saved'), false, { kind: 'success' });
 }
 
 let filling = false;
@@ -96,7 +96,7 @@ export async function fillDurations() {
   filling = true;
   try {
     state.durations = (await invokeBackend('durations_known')) || {};
-    renderDetailsPeek();
+    refreshGameFacts();
     if (state.gameHub.open) renderGameHub();
     if (!igdbReady()) return;
     const games = getVisibleGames();
@@ -106,7 +106,7 @@ export async function fillDurations() {
       if (!found) return;
       state.durations[id] = found;
       if (known && known.checked === found.checked) continue;
-      renderDetailsPeek();
+      refreshGameFacts();
       if (state.gameHub.open && state.gameHub.gameId === id) renderGameHub();
       await new Promise((resolve) => setTimeout(resolve, 600));
     }

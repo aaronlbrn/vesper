@@ -4,12 +4,14 @@ import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { applyEmulation } from './emulation.js';
-import { refreshGlyphs, playSound, showToast } from './feedback.js';
+import { refreshGlyphs, playSound, sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb } from './format.js';
 import { getHiddenGames, getVisibleGames } from './games.js';
 import { getStoreFilters, renderAddGameBadge, renderStage } from './home.js';
 import { t } from './i18n.js';
+import { loadPassGames } from './game-pass.js';
 import { loadOwnedGames } from './owned.js';
+import { prefersReducedMotion } from './prefs.js';
 import { closeSettings, renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 
@@ -38,13 +40,16 @@ export async function rescanAllStores() {
     state.loading = 'ready';
     applyBootstrap(payload);
     loadOwnedGames();
+    loadPassGames();
     const count = getVisibleGames().length;
     showToast(
       count
         ? count > 1
           ? t('library.rescan_found_plural', { count })
           : t('library.rescan_found_one', { count })
-        : t('library.rescan_none')
+        : t('library.rescan_none'),
+      false,
+      { kind: count ? 'success' : 'info' }
     );
   } catch (err) {
     state.loading = 'ready';
@@ -91,7 +96,7 @@ export async function setGameFavorite(game, favorite) {
   playSound(favorite ? 'favoriteOn' : 'favoriteOff');
   renderStage();
   if (state.settings.mode === 'game') renderSettings();
-  showToast(favorite ? t('library.favorite_added', { title: game.title }) : t('library.favorite_removed', { title: game.title }));
+  sayDone(favorite ? t('library.favorite_added', { title: game.title }) : t('library.favorite_removed', { title: game.title }));
 }
 
 export async function hideGameFromVesper(game) {
@@ -100,13 +105,13 @@ export async function hideGameFromVesper(game) {
     if (!hasTauri) {
       game.hidden = false;
       renderStage();
-      showToast(t('library.unhidden_preview', { title: game.title }));
+      showToast(t('library.unhidden_preview', { title: game.title }), false, { kind: 'success' });
       return;
     }
     try {
       const update = await invokeBackend('set_game_hidden', { gameId: game.id, hidden: false });
       applyLibrarySettingsUpdate(update);
-      showToast(t('library.unhidden', { title: game.title }));
+      showToast(t('library.unhidden', { title: game.title }), false, { kind: 'success' });
     } catch (err) {
       showToast(String(err), true);
     }
@@ -141,14 +146,14 @@ export function openRemoveManualConfirm(game) {
         state.games = state.games.filter((g) => g.id !== game.id);
         closeSettings();
         renderStage();
-        showToast(t('library.removed_preview', { title: game.title }));
+        showToast(t('library.removed_preview', { title: game.title }), false, { kind: 'success' });
         return;
       }
       try {
         const update = await invokeBackend('remove_manual_game', { id: game.id });
         applyLibrarySettingsUpdate(update);
         closeSettings();
-        showToast(t('library.removed_toast', { title: game.title }));
+        showToast(t('library.removed_toast', { title: game.title }), false, { kind: 'success' });
       } catch (err) {
         showToast(String(err), true);
       }
@@ -286,8 +291,7 @@ export function applyLibraryModalFocus() {
   });
   const target = els[state.libraryModal.focusIndex];
   if (target && typeof target.scrollIntoView === 'function') {
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+    target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
   }
 }
 
@@ -628,7 +632,9 @@ export function renderLibraryModal() {
           showToast(
             wasEdit
               ? t('library.toast.game_updated', { title: savedTitle })
-              : t('library.toast.game_added', { title: savedTitle })
+              : t('library.toast.game_added', { title: savedTitle }),
+            false,
+            { kind: 'success' }
           );
         } catch (err) {
           showToast(String(err), true);
@@ -699,7 +705,7 @@ export function renderLibraryModal() {
             lm.selectedCandidates = {};
           }
           renderLibraryModal();
-          showToast(t('library.toast.folder_removed'));
+          showToast(t('library.toast.folder_removed'), false, { kind: 'success' });
         } catch (err) {
           showToast(String(err), true);
         }
@@ -755,7 +761,7 @@ export function renderLibraryModal() {
           lm.scanResult.candidates = lm.scanResult.candidates.filter((c) => !addedSet.has(c.exe_path));
           lm.selectedCandidates = {};
           renderLibraryModal();
-          showToast(t('library.toast.batch_added', { count: chosen.length }));
+          showToast(t('library.toast.batch_added', { count: chosen.length }), false, { kind: 'success' });
         } catch (err) {
           showToast(String(err), true);
         }
@@ -773,7 +779,7 @@ export function renderLibraryModal() {
           const update = await invokeBackend('unhide_all_games');
           applyLibrarySettingsUpdate(update);
           renderLibraryModal();
-          showToast(t('library.toast.all_unhidden'));
+          showToast(t('library.toast.all_unhidden'), false, { kind: 'success' });
         } catch (err) {
           showToast(String(err), true);
         }
@@ -788,7 +794,7 @@ export function renderLibraryModal() {
           const update = await invokeBackend('set_game_hidden', { gameId, hidden: false });
           applyLibrarySettingsUpdate(update);
           renderLibraryModal();
-          showToast(t('library.toast.game_unhidden'));
+          showToast(t('library.toast.game_unhidden'), false, { kind: 'success' });
         } catch (err) {
           showToast(String(err), true);
         }

@@ -65,13 +65,34 @@ test('un jeu qui attend une réponse propose de l’afficher', async () => {
   assert.equal(state.launching, null);
 });
 
-test('un lancement raté ferme l’écran et dit pourquoi', async () => {
+test('un lancement raté reste à l’écran, dit pourquoi, et propose de quoi s’en sortir', async () => {
   state.tvStatus = status(true);
-  replies.launch_installed_game = () => Promise.reject('Jeu introuvable');
+  replies.launch_installed_game = () => Promise.reject('Steam est introuvable.');
+  await pad('confirm');
+  const screen = $('launchScreen');
+  assert.ok(screen.classList.contains('open'), 'l’écran reste');
+  assert.match(screen.textContent, /Le jeu n’a pas démarré/);
+  assert.match(screen.textContent, /Steam est introuvable/);
+  const labels = () => [...screen.querySelectorAll('[data-launch]')].map((b) => b.textContent);
+  assert.deepEqual(labels(), ['Réessayer', 'Ouvrir steam']);
+
+  // Réessayer relance le même jeu
+  calls.length = 0;
+  await pad('confirm');
+  assert.equal(last('launch_installed_game').gameId ?? last('launch_installed_game').game_id, 'steam:1');
+
+  // L'autre bouton ouvre la boutique, et la manette tient la souris
+  await pad('right', 'confirm');
+  assert.deepEqual(last('open_launcher'), { store: 'steam' });
+  assert.deepEqual(last('set_pointer'), { on: true });
+  assert.equal(state.launching, null);
+
+  // Un jeu qui démarre déjà n'est pas un échec
+  replies.launch_installed_game = () => Promise.reject('busy:Ce jeu démarre déjà.');
   await pad('confirm');
   assert.equal(state.launching, null);
-  assert.equal(toast(), 'Jeu introuvable');
-  assert.deepEqual(errors.splice(0), ['launch_installed_game : Jeu introuvable']);
+  assert.equal(toast(), 'Ce jeu démarre déjà.');
+  assert.equal(errors.splice(0).length, 3);
   replies.launch_installed_game = null;
 });
 
@@ -216,31 +237,91 @@ test('la console affichée disparaît avec son dernier jeu : retour à « Tous �
 
 // --- Premier démarrage
 
-test('l’assistant se fait entièrement à la manette et lance la visite guidée', async () => {
+const screenOf = (id, extra) => ({ id, name: id, label: id, is_active: true, current_width: 3840, current_height: 2160, current_hz: 60, resolutions: ['3840x2160'], refresh_rates: [120, 60], ...extra });
+
+async function firstRun(displays, audio_outputs = []) {
   const { openSetupWizard } = await import('../src/js/setup.js');
-  const tv = { id: 'tv', name: 'TV', label: 'TV du salon', is_active: true, current_width: 3840, current_height: 2160, current_hz: 60, resolutions: ['3840x2160'], refresh_rates: [120, 60] };
-  replies.refresh_hardware = { displays: [tv], audio_outputs: [], xinput_controllers: 1 };
-  state.globalProfile.setup_completed = false;
-  state.globalProfile.tour_completed = false;
+  replies.refresh_hardware = { displays, audio_outputs, xinput_controllers: 1 };
+  Object.assign(state.globalProfile, { setup_completed: false, tour_completed: true, desktop_only: false, handheld_mode: false });
+  state.hardware.displays = displays;
+  state.hardware.audio_outputs = audio_outputs;
+  state.tvStatus = status(false);
   openSetupWizard();
   await settle();
-  // Étape 0 : choix Télé de salon
+}
+
+test('premier démarrage : la télé est trouvée, Vesper y passe, et deux « Oui » mènent à l’accueil', async () => {
+  const outputs = [
+    { id: 'casque', name: 'Casque', is_default: false, is_unplugged: false },
+    { id: 'hdmi', name: 'LG TV', is_default: true, is_unplugged: false },
+    { id: 'vieux', name: 'Débranché', is_default: false, is_unplugged: true }
+  ];
+  await firstRun([screenOf('Dell', { is_primary: true, resolutions: ['2560x1440'] }), screenOf('LG TV')], outputs);
+  assert.match($('setupBody').textContent, /Cette télé est-elle la bonne/);
+  assert.match($('setupBody').textContent, /LG TV/, 'la télé, pas l’écran du bureau');
+  assert.doesNotMatch($('setupBody').textContent, /Hz|HDR|×/, 'aucun chiffre à lire');
+
+  replies.activate_tv_mode = status(true);
   await pad('confirm');
-  assert.equal(state.setupStep, 1);
-  // Étape 1 : choix de l'écran TV
+  assert.equal(state.globalProfile.target_display, 'LG TV');
+  assert.equal(state.tvStatus.tv_mode_active, true);
+  assert.match($('setupBody').textContent, /Entendez-vous ce son/);
+
+  // Pas de son : une autre sortie, jamais celle qui est débranchée
+  await pad('right', 'confirm');
+  assert.deepEqual(last('sound_select_output'), { id: 'casque' });
   await pad('confirm');
-  assert.equal(state.globalProfile.target_display, 'tv');
-  assert.equal(state.setupStep, 2);
-  await pad('cancel');
-  assert.equal(state.setupStep, 1, 'retour en arrière');
-  for (let i = 0; i < 5; i++) await pad('confirm');
-  assert.equal(state.setupStep, 6);
-  // Premier choix par défaut : Enregistrer et découvrir Vesper (sûr, sans bascule forcée)
-  await pad('confirm');
+  assert.deepEqual(last('sound_select_output'), { id: 'hdmi' });
+
+  await pad('left', 'confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(last('save_global_profile').profile.setup_completed, true);
+  assert.equal(last('save_global_profile').profile.audio_device_id, 'hdmi');
+});
+
+test('premier démarrage : mauvaise télé, on propose la suivante ; image refusée, on revient à la question', async () => {
+  await firstRun([screenOf('Dell', { is_primary: true }), screenOf('LG TV'), screenOf('Projecteur')]);
+  await pad('right', 'confirm');
+  assert.match($('setupBody').textContent, /Projecteur/);
+  await pad('confirm');
+  assert.equal(state.setupStep, 'sound');
+  await emit('vesper://tv-state', status(false));
+  assert.equal(state.setupStep, 'tv');
+  assert.equal(state.setupOpen, true);
+});
+
+test('premier démarrage : déjà sur une télé, en choisir une autre y passe pour de vrai', async () => {
+  await firstRun([screenOf('Dell', { is_primary: true }), screenOf('LG TV'), screenOf('Projecteur')]);
+  replies.activate_tv_mode = status(true);
+  replies.restore_desktop_now = status(false);
+  await pad('confirm');
+  await pad('cancel');
+  assert.equal(state.setupStep, 'tv');
+  calls.length = 0;
+  await pad('right', 'confirm');
+  await pad('confirm');
+  const moves = calls.map((c) => c.cmd).filter((cmd) => ['restore_desktop_now', 'activate_tv_mode'].includes(cmd));
+  assert.deepEqual(moves, ['restore_desktop_now', 'activate_tv_mode']);
+  assert.equal(state.globalProfile.target_display, 'Projecteur');
+  assert.equal(state.setupStep, 'sound');
+});
+
+test('premier démarrage : « Régler moi-même » garde les étapes détaillées et la visite guidée', async () => {
+  await firstRun([screenOf('LG TV')]);
+  state.globalProfile.tour_completed = false;
+  await pad('left', 'confirm');
+  assert.equal(state.setupStep, 'display');
+  await pad('confirm');
+  assert.equal(state.globalProfile.target_display, 'LG TV');
+  assert.equal(state.setupStep, 'resolution');
+  await pad('cancel');
+  assert.equal(state.setupStep, 'display', 'retour en arrière');
+  for (let i = 0; i < 5; i++) await pad('confirm');
+  assert.equal(state.setupStep, 'done');
+  calls.length = 0;
+  await pad('confirm');
+  assert.equal(state.setupOpen, false);
   assert.equal(last('activate_tv_mode'), undefined, 'resté sur cet écran');
-  // La visite guidée en 4 étapes démarre automatiquement
   assert.equal(state.tour.open, true);
   assert.equal(state.tour.step, 0);
   await pad('confirm', 'confirm', 'confirm', 'confirm');
@@ -438,11 +519,19 @@ test('hub complet d’un jeu : ouverture, statut, note, clips et retour à la ma
   assert.equal(state.gameHub.open, true);
   assert.equal(document.body.classList.contains('hub-open'), true);
   assert.match(document.getElementById('gameHub').textContent, /Jeu 1/);
-  assert.match(document.getElementById('gameHub').textContent, /Clips et captures \(1\)/);
+  assert.match(document.getElementById('gameHub').textContent, /Dernier clip/);
 
-  // Changer le statut (3e bouton d'action : Jouer -> Favori -> Statut)
+  // Le statut se choisit dans une petite liste, sans passer par les autres
+  const { GAME_STATUSES } = await import('../src/js/constants.js');
   await pad('right', 'right', 'confirm');
-  assert.match(document.getElementById('gameHub').textContent, /À faire/);
+  assert.equal(document.querySelectorAll('#gameHub [data-hub-status]').length, GAME_STATUSES.length);
+  await pad('down', 'down', 'confirm');
+  assert.equal(state.gameMeta['steam:1'].status, GAME_STATUSES[2].id);
+  assert.equal(document.querySelector('#gameHub .hub-picker'), null);
+  assert.ok($('gameHub').textContent.includes(GAME_STATUSES[2].label));
+  // Retour ferme la liste, pas la Fiche
+  await pad('confirm', 'cancel');
+  assert.equal(state.gameHub.open, true);
 
   // Enregistrer une note personnelle
   const { saveGameNote } = await import('../src/js/game-hub.js');
@@ -474,9 +563,10 @@ test('hub d’un jeu : l’étiquette de mise à jour dit l’avancement réel',
 });
 
 test('réglages Streaming (Moonlight) et passage en mode Streaming', async () => {
-  const { getGlobalSettings } = await import('../src/js/settings-global.js');
-  const cat = getGlobalSettings().find((c) => c.label === 'Streaming (Moonlight)');
-  assert.ok(cat, 'la catégorie Streaming (Moonlight) existe');
+  const { getGlobalSettings, getSettingsPages } = await import('../src/js/settings-global.js');
+  assert.ok(!getGlobalSettings().some((c) => /Moonlight/.test(`${c.label} ${c.note}`)), 'hors des catégories');
+  const cat = getSettingsPages().find((c) => c.label === 'Streaming (Moonlight)');
+  assert.ok(cat, 'la page Streaming (Moonlight) existe');
   assert.ok(cat.rows.some((r) => r.label === 'Écran virtuel'));
   assert.ok(cat.rows.some((r) => r.label === 'Exclure l’écran virtuel du Bureau'));
 
@@ -499,32 +589,26 @@ test('réglages Streaming (Moonlight) et passage en mode Streaming', async () =>
 
 // --- Accueil vers le bas, collections, mode nuit, bilan
 
-test('vers le bas et #detailsPeek ouvrent la Fiche du jeu, édition de durée et retour sur le même jeu', async () => {
+test('vers le bas et #detailsPeek ouvrent la Fiche du jeu, durées dans Options et retour sur le même jeu', async () => {
   const { getGameSettings } = await import('../src/js/settings-game.js');
   state.gameMeta['steam:1'] = { times: { main: 36000, full: 72000 } };
   state.play = { sessions: [{ game_id: 'steam:1', title: 'Jeu 1', start: 1_700_000_000, seconds: 18000 }], shops: {}, playnite: [] };
 
   assert.equal($('homeDetails'), null, 'le panneau doublon sous l’accueil a été supprimé');
-  assert.ok(
-    !getGameSettings(state.games[0]).some((c) => c.label === 'Durée du jeu'),
-    'la durée n’est plus dupliquée dans Options'
-  );
 
   // Ouvrir la Fiche avec Bas depuis l'accueil
   await pad('down');
   assert.equal(state.gameHub.open, true);
   assert.equal(state.gameHub.gameId, 'steam:1');
-  assert.match($('gameHub').textContent, /Histoire/);
+  assert.match($('gameHub').textContent, /5 h/);
   assert.match($('gameHub').textContent, /10 h/);
-  assert.match($('gameHub').textContent, /Vous y avez joué 5 h\. Encore 5 h environ/);
 
-  // Modifier la durée directement depuis la Fiche
-  document.querySelector('#gameHub [data-hub-action="edit-duration"][data-duration-kind="main"]').click();
-  assert.equal(state.gameHub.editingDuration, 'main');
-  $('hubDurationInput').value = '8h30';
-  document.querySelector('#gameHub [data-hub-action="save-duration"]').click();
-  assert.equal(state.gameHub.editingDuration, null);
+  // La durée se corrige dans Options, et la Fiche suit
+  const main = getGameSettings(state.games[0]).flatMap((c) => c.rows).find((r) => r.id === 'duration-main');
+  await main.input.save('8h30');
   assert.equal(state.gameMeta['steam:1'].times.main, 8.5 * 3600);
+  const { renderGameHub } = await import('../src/js/game-hub.js');
+  renderGameHub();
   assert.match($('gameHub').textContent, /8 h 30/);
 
   // Retour (B) ramène sur le même jeu dans la même rangée
@@ -755,8 +839,8 @@ test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et 
 
   openSetupWizard();
   await settle();
-  // Troisième choix de l'étape 0 : « PC Bureau uniquement (sans télé) »
-  await pad('down', 'down', 'confirm');
+  // « Je n’ai pas de télé », puis « PC Bureau uniquement »
+  await pad('down', 'confirm', 'down', 'confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(state.globalProfile.desktop_only, true);
   assert.equal(state.globalProfile.handheld_mode, false);
@@ -806,8 +890,8 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   state.globalProfile.tour_completed = true;
   openSetupWizard();
   await settle();
-  // Deuxième choix de l'étape 0 : « Console portable (Handheld) »
-  await pad('down', 'confirm');
+  // « Je n’ai pas de télé », puis « Console portable »
+  await pad('down', 'confirm', 'confirm');
   assert.equal(state.globalProfile.handheld_mode, true);
   assert.ok(document.body.classList.contains('handheld-mode'));
   assert.equal($('btnToggleTvMode').hidden, true);
@@ -911,8 +995,8 @@ test('Bluetooth dans le Centre de contrôle et réglage Discord Rich Presence', 
   assert.deepEqual(last('bluetooth_connect'), { address: 'AA:BB:CC:11:22:33', kind: 'audio' });
   await pad('cancel', 'cancel');
 
-  const { getGlobalSettings } = await import('../src/js/settings-global.js');
-  const rpcRow = getGlobalSettings()
+  const { getSettingsPages } = await import('../src/js/settings-global.js');
+  const rpcRow = getSettingsPages()
     .flatMap((c) => c.rows)
     .find((r) => r.label === 'Discord Rich Presence');
   assert.ok(rpcRow && rpcRow.toggle === true);
@@ -974,15 +1058,10 @@ test('Hub jeu : navigation 2D entre rangées et colonnes + détection conflits m
   ];
   await pad('create');
   assert.equal(state.gameHub.open, true);
-  // Ligne 0 : Jouer -> Bas va sur la ligne 1 (Profil Télé KPI) -> Bas va sur la ligne 2 (Note) -> Droite va sur le 1er clip
+  // Les boutons, puis « Votre partie » : le dernier clip seulement
   await pad('down');
-  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-hub-action'), 'options');
-  await pad('down');
-  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-hub-action'), 'edit-note');
-  await pad('right');
-  assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-clip-id'), 'c1');
-  await pad('right');
   assert.equal(document.querySelector('#gameHub .focused-row')?.getAttribute('data-clip-id'), 'c2');
+  assert.equal(document.querySelectorAll('#gameHub [data-clip-id]').length, 1);
   await pad('cancel');
   assert.equal(state.gameHub.open, false);
 
@@ -1000,34 +1079,42 @@ test('Hub jeu : navigation 2D entre rangées et colonnes + détection conflits m
   state.padConflicts = [];
 });
 
-test('Fiche : déplacement 2D entre colonnes et rangées (Note, Durée, Clips, Succès)', async () => {
-  state.clips = [
-    { id: 'c1', game: state.games[0].title, kind: 'video', path: 'vesper-clip://c1', thumb: '', duration_ms: 15000, size: 512, created: 1734301200 },
-    { id: 'c2', game: state.games[0].title, kind: 'video', path: 'vesper-clip://c2', thumb: '', duration_ms: 15000, size: 512, created: 1734301201 }
-  ];
+test('Fiche : du haut en bas en trois appuis, zones vides absentes, L1 / R1 change de jeu', async () => {
+  const { getVisibleItems } = await import('../src/js/games.js');
+  const game = state.games[0];
+  const { clips } = state;
+  state.clips = [];
+  state.gameMeta['steam:1'] = {};
+  const { details } = game;
+  game.details = { screenshots: ['a.jpg', 'b.jpg'] };
   await pad('down');
-  assert.equal(state.gameHub.open, true);
   const cur = () => document.querySelector('#gameHub .focused-row');
-  // Jouer -> Bas (Profil Télé) -> Bas (Note) -> Bas (Durée Histoire)
-  await pad('down', 'down', 'down');
-  assert.equal(cur()?.getAttribute('data-hub-action'), 'edit-duration');
-  assert.equal(cur()?.getAttribute('data-duration-kind'), 'main');
-  // Haut revient sur Note, Droite passe dans la colonne droite (c1), Gauche revient sur Note
-  await pad('up');
-  assert.equal(cur()?.getAttribute('data-hub-action'), 'edit-note');
-  await pad('right');
-  assert.equal(cur()?.getAttribute('data-clip-id'), 'c1');
-  await pad('left');
-  assert.equal(cur()?.getAttribute('data-hub-action'), 'edit-note');
-  // Descendre jusqu'aux boutons HowLongToBeat / IGDB côte à côte, puis Droite / Gauche
-  await pad('down', 'down', 'down', 'down');
-  assert.equal(cur()?.getAttribute('data-hub-action'), 'hltb');
-  await pad('right');
-  assert.equal(cur()?.getAttribute('data-hub-action'), 'igdb-settings');
-  await pad('left');
-  assert.equal(cur()?.getAttribute('data-hub-action'), 'hltb');
+  const rows = () => document.querySelectorAll('#gameHub [data-hub-row]').length;
+  state.gameMeta['steam:1'] = { note: 'Chapitre 4' };
+  const { renderGameHub } = await import('../src/js/game-hub.js');
+  renderGameHub();
+  assert.equal(cur()?.dataset.hubAction, 'play');
+  await pad('down');
+  assert.equal(cur()?.dataset.hubAction, 'edit-note');
+  await pad('down');
+  assert.equal(cur()?.dataset.hubAction, 'screenshot');
+  assert.equal(rows(), 3);
+  await pad('down');
+  assert.equal(cur()?.dataset.hubAction, 'screenshot', 'le bas de la page');
+  assert.equal($('gameHub').querySelector('[data-hub-action="close"]'), null, 'Retour est le bouton de la manette');
+
+  const second = getVisibleItems().filter((i) => i.kind === 'game')[1].game;
+  await pad('rb');
+  assert.equal(state.gameHub.gameId, second.id);
+  await pad('lb');
+  assert.equal(state.gameHub.gameId, game.id);
+  await pad('lb');
+  assert.equal(state.gameHub.gameId, game.id, 'rien avant le premier');
   await pad('cancel');
   assert.equal(state.gameHub.open, false);
+  game.details = details;
+  state.gameMeta = {};
+  state.clips = clips;
 });
 
 test('Bibliothèque allégée : un seul champ recherche, un seul Filtres, puces retirables et index A–Z', async () => {
@@ -1140,8 +1227,8 @@ test('aides de boutons : bascule en direct entre manette et clavier/souris + vis
 
 test('Fiche : une saisie en cours survit aux succès et durées qui arrivent en arrière-plan', async () => {
   const { openGameHub, closeGameHub, renderGameHub } = await import('../src/js/game-hub.js');
-  const { refreshGlyphs } = await import('../src/js/feedback.js');
   document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+  state.gameMeta['steam:1'] = { note: 'Chapitre 3' };
   openGameHub('steam:1');
   const press = (selector) => document.querySelector(`#gameHub ${selector}`).click();
 
@@ -1154,23 +1241,6 @@ test('Fiche : une saisie en cours survit aux succès et durées qui arrivent en 
   assert.equal(document.activeElement, note);
   press('[data-hub-action="cancel-note"]');
 
-  // Passer d'une durée à l'autre ne reprend pas le texte de la première
-  press('[data-duration-kind="main"]');
-  $('hubDurationInput').value = '12';
-  press('[data-hub-action="edit-duration"][data-duration-kind="full"]');
-  assert.notEqual($('hubDurationInput').value, '12');
-  press('[data-hub-action="cancel-duration"]');
-
-  // Clips désactivés : on propose de les activer, pas un bouton qui ne ferait rien
-  const before = state.globalProfile.clips_enabled;
-  const clips = state.clips;
-  state.globalProfile.clips_enabled = false;
-  state.clips = [];
-  renderGameHub();
-  refreshGlyphs();
-  assert.match($('gameHub').textContent, /Activez les clips dans Réglages/);
-  state.globalProfile.clips_enabled = before;
-  state.clips = clips;
   closeGameHub();
 });
 
@@ -1191,10 +1261,9 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
       { game_id: 'steam:2', title: 'Jeu 2', store_id: 'steam', store_name: 'Steam', install_dir: 'C:\\Games\\J2', drive: 'C:\\', bytes: 40 * 1024 ** 3 }
     ]
   });
-  const storageCatIdx = getGlobalSettings().findIndex((c) => c.storage);
-  assert.ok(storageCatIdx >= 0, 'catégorie Stockage présente dans Réglages');
+  assert.ok(getGlobalSettings().some((c) => c.rows.some((r) => r.label === 'Stockage')), 'Stockage s’ouvre depuis Réglages');
   state.storage = { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 };
-  openSettings('global', null, storageCatIdx);
+  openSettings('global', null, 'storage');
   await settle();
   assert.ok(document.querySelector('#settingsRows svg.storage-donut'), 'camembert SVG affiché');
   assert.equal(document.querySelectorAll('#settingsRows .storage-row').length, 2);
@@ -1202,10 +1271,11 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
   delete replies.storage_overview;
 
   // 2. Notation 1–5★ dans la Fiche + Mur des jeux finis dans le Profil
-  openGameHub('steam:1');
-  document.querySelector('#gameHub [data-hub-action="rate"][data-rate="5"]').click();
-  await settle();
+  const { getGameSettings } = await import('../src/js/settings-game.js');
+  getGameSettings(state.games[0]).flatMap((c) => c.rows).find((r) => r.id === 'rating').choose(5);
   assert.equal(state.gameMeta['steam:1'].rating, 5);
+  openGameHub('steam:1');
+  assert.match($('gameHub').querySelector('.is-stars').textContent, /★★★★★/);
   state.gameMeta['steam:1'].status = 'completed';
   closeGameHub();
 
@@ -1235,8 +1305,8 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
   // 4. Bilan de sortie de partie (> 5 min)
   emit('vesper://session-ended', { game_id: 'steam:1', title: 'Jeu 1', start_unix: 1_700_000_000, seconds: 3720 });
   await settle();
-  assert.match($('notifStack').textContent, /Session terminée/);
-  assert.match($('notifStack').textContent, /Jeu 1/);
+  assert.match($('sessionCard').textContent, /Partie terminée/);
+  assert.match($('sessionCard').textContent, /Jeu 1/);
 
   // 5. Sons favoris disponibles
   assert.ok(window.VesperSounds.names.includes('favoriteOn'));

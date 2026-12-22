@@ -26,31 +26,22 @@ function escapeText(value) {
     .replaceAll("'", '&#39;');
 }
 
-export function inferKindFromMessage(message, isError) {
-  if (isError) return 'error';
-  const low = String(message || '').toLowerCase();
-  if (low.includes('batterie')) return 'battery';
-  if (low.includes('clip') || low.includes('capture')) return 'clip';
-  if (low.includes('son ') || low.includes('volume') || low.includes('hdmi')) return 'audio';
-  if (low.includes('spotify') || low.includes('lecture de ')) return 'music';
-  if (low.includes('manette') || low.includes('stick gauche')) return 'pad';
-  if (low.includes('télé') || low.includes('bureau')) return 'tv';
-  if (low.includes('à jour') || low.includes('installé')) return 'update';
-  if (low.includes('enregistré') || low.includes('connecté') || low.includes('configurée') || low.includes('restauré')) return 'success';
-  return 'info';
-}
-
 export function pushNotification(stackEl, notif) {
   if (!stackEl || !notif || !notif.title) return null;
   const kind = NOTIF_ICONS[notif.kind] ? notif.kind : 'info';
-  const duration = Math.min(10000, Math.max(2000, Number(notif.duration_ms) || 4500));
+  const duration = Math.min(20000, Math.max(2000, Number(notif.duration_ms) || 4500));
 
+  // Un message ordinaire laisse la place au suivant. Restent : une erreur, un succès, une action proposée
+  const waits = notif.until_closed || null;
+  if (waits) closeNotification(stackEl, waits);
+  stackEl.querySelectorAll('.ps-notif:not(.has-action, .ps-notif-error, .ps-notif-trophy, [data-waits])').forEach((old) => old.remove());
   while (stackEl.children.length >= MAX_VISIBLE) {
-    stackEl.firstElementChild.remove();
+    (stackEl.querySelector('.ps-notif:not([data-waits])') || stackEl.firstElementChild).remove();
   }
 
   const card = document.createElement('div');
   card.className = `ps-notif ps-notif-${kind}`;
+  if (waits) card.dataset.waits = waits;
   const media = notif.thumb
     ? `<span class="ps-notif-thumb"><img src="${escapeText(notif.thumb)}" alt="" /></span>`
     : `<span class="ps-notif-icon">${NOTIF_ICONS[kind]}</span>`;
@@ -96,12 +87,22 @@ export function pushNotification(stackEl, notif) {
     card.classList.add('show');
   }
 
-  const timer = setTimeout(() => {
-    card.classList.remove('show');
-    card.classList.add('leave');
-    setTimeout(() => card.remove(), 340);
-  }, duration);
+  if (waits) return card;
+  const timer = setTimeout(() => leave(card), duration);
   if (timer && typeof timer.unref === 'function') timer.unref();
 
   return card;
+}
+
+function leave(card) {
+  card.classList.remove('show');
+  card.classList.add('leave');
+  setTimeout(() => card.remove(), 340);
+}
+
+/** Ce que ce message attendait est arrivé (la manette est revenue) */
+export function closeNotification(stackEl, name) {
+  stackEl.querySelectorAll('[data-waits]').forEach((card) => {
+    if (card.dataset.waits === name) leave(card);
+  });
 }

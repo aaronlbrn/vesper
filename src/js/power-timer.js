@@ -2,7 +2,7 @@
    Le compte à rebours est tenu par Rust : l'interface dort derrière un jeu. */
 import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
-import { showToast } from './feedback.js';
+import { sayDone, showToast } from './feedback.js';
 import { formatPlayed } from './format.js';
 import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
@@ -70,7 +70,7 @@ export async function cancelPowerTimer() {
     }
   }
   applyPowerTimer(null);
-  showToast(t('timer.cancelled'));
+  sayDone(t('timer.cancelled'));
 }
 
 async function startTimer(until, minutes = null) {
@@ -88,7 +88,7 @@ async function startTimer(until, minutes = null) {
         }
       });
     }
-    showToast(minutes ? t(`timer.${verb}_in`, { time: formatPlayed(minutes * 60) }) : t(`timer.${verb}_${until}`));
+    sayDone(minutes ? t(`timer.${verb}_in`, { time: formatPlayed(minutes * 60) }) : t(`timer.${verb}_${until}`));
   } catch (err) {
     showToast(String(err), true);
   }

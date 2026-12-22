@@ -5,8 +5,7 @@ import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes } from './format.js';
 import { openGameHub } from './game-hub.js';
 import { getIntlLocale, t } from './i18n.js';
-import { getGlobalSettings } from './settings-global.js';
-import { closeSettings, refreshSettings, renderSettings } from './settings.js';
+import { closeSettings, leaveSettings, refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 
 const PALETTE = [
@@ -153,11 +152,7 @@ function normalizeOverview(raw) {
 }
 
 export function isStorageCategory(category) {
-  if (category) return Boolean(category.storage);
-  if (state.settings.mode !== 'global') return false;
-  const cats = getGlobalSettings();
-  const cur = cats[state.settings.category];
-  return Boolean(cur && cur.storage);
+  return category ? Boolean(category.storage) : state.settings.page === 'storage';
 }
 
 export async function loadStorageOverview(force = false) {
@@ -167,7 +162,7 @@ export async function loadStorageOverview(force = false) {
 
   st.loading = true;
   st.error = null;
-  if (state.settings.mode === 'global' && isStorageCategory()) refreshStorageView();
+  if (isStorageCategory()) refreshStorageView();
 
   try {
     const raw = hasTauri ? await invokeBackend('storage_overview') : buildDemoStorageOverview();
@@ -621,8 +616,7 @@ export function handleStorageNav(action) {
   const vm = getStorageViewModel();
 
   if (action === 'left' || action === 'cancel') {
-    state.settings.zone = 'categories';
-    renderSettings();
+    leaveSettings();
     return;
   }
   if (action === 'west') {

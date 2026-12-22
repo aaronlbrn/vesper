@@ -35,7 +35,7 @@ export function getClipItems() {
 }
 
 async function saveClip() {
-  showToast(t('clips.saving'));
+  showToast(t('clips.saving'), false, { kind: 'clip' });
   try {
     clipSaved(await invokeBackend('clip_save'));
   } catch (err) {

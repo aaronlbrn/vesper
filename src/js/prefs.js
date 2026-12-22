@@ -9,7 +9,10 @@ const DEFAULTS = {
   backdrop: 'game',
   brand_logo: true,
   brand_name: true,
-  density: 'auto', // 'auto' | 'compact' | 'standard' | 'tv'
+  density: 'auto', // 'auto' | 'compact' | 'standard' | 'tv' | 'large'
+  contrast: false,
+  motion: 'auto', // 'auto' (comme Windows) | 'reduced' | 'full'
+  swap_confirm: false, // le bouton Retour valide, et l'inverse
   density_auto: true, // absent des réglages d'avant la taille automatique
   video_preview: true,
   ambilight: true,
@@ -36,4 +39,10 @@ export function setPref(key, value) {
   try {
     localStorage.setItem(KEY, JSON.stringify(prefs));
   } catch (_) {}
+}
+
+/** Animations réduites : le choix fait dans Accessibilité, sinon celui de Windows */
+export function prefersReducedMotion() {
+  if (prefs.motion !== 'auto') return prefs.motion === 'reduced';
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }

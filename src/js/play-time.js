@@ -2,7 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { formatMoment, formatPlayed, normalizeText } from './format.js';
 import { renderGameHub } from './game-hub.js';
-import { renderDetailsPeek, renderHeroDetails } from './home.js';
+import { refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
 import { refreshSettings } from './settings.js';
 import { OWNER, state } from './state.js';
@@ -14,8 +14,7 @@ export async function loadPlayTime() {
     const play = await invokeBackend('play_time');
     if (!play) return;
     state.play = play;
-    renderHeroDetails();
-    renderDetailsPeek();
+    refreshGameFacts();
     if (state.gameHub.open) renderGameHub();
     if (state.settings.mode === 'profile') refreshSettings();
   } catch (_) {}

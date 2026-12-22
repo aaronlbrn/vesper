@@ -26,6 +26,35 @@ pub(crate) fn install_owned_game(
     Ok(())
 }
 
+/// Game Pass plan of this PC's player, as the Xbox app knows it. `None` without a subscription.
+#[tauri::command(async)]
+pub(crate) fn game_pass_plan() -> Option<&'static str> {
+    gamepass::plan()
+}
+
+/// PC games of the Game Pass. Asked only for a subscriber.
+#[tauri::command]
+pub(crate) async fn game_pass_games() -> Result<Vec<gamepass::PassGame>, String> {
+    tauri::async_runtime::spawn_blocking(gamepass::games)
+        .await
+        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
+/// Installing or subscribing happens on the page of the game, outside Vesper. Returns what opened.
+#[tauri::command(async)]
+pub(crate) fn open_game_pass_page(
+    product_id: String,
+    with_pad: bool,
+    app: AppHandle,
+) -> Result<&'static str, String> {
+    let xbox_app = gamepass::has_xbox_app();
+    stores::open_uri(&gamepass::page_uri(&product_id, xbox_app)?)?;
+    if with_pad {
+        let _ = pointer::set_active(&app, true);
+    }
+    Ok(if xbox_app { "Xbox" } else { "Microsoft Store" })
+}
+
 #[tauri::command]
 pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {

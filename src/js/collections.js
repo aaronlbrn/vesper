@@ -25,7 +25,7 @@ async function createCollection(name, gameIds) {
   const same = state.collections.find((c) => c.name.toLowerCase() === name.toLowerCase());
   if (same) throw new Error(t('collections.exists', { name: same.name }));
   await save([...copy(), { id: `col-${Date.now().toString(36)}`, name, game_ids: gameIds }]);
-  showToast(gameIds.length ? t('collections.added', { name }) : t('collections.created', { name }));
+  showToast(gameIds.length ? t('collections.added', { name }) : t('collections.created', { name }), false, { kind: 'success' });
 }
 
 async function renameCollection(id, name) {
@@ -36,12 +36,13 @@ async function renameCollection(id, name) {
     const removed = { ...target, game_ids: [...target.game_ids] };
     await save(list.filter((c) => c.id !== id));
     showToast(t('collections.deleted', { name: removed.name }), false, {
+      kind: 'success',
       actionLabel: t('common.cancel'),
       onAction: async () => {
         const current = copy();
         if (!current.some((c) => c.id === removed.id)) {
           await save([...current, removed]);
-          showToast(t('collections.restored', { name: removed.name }));
+          showToast(t('collections.restored', { name: removed.name }), false, { kind: 'success' });
         }
       }
     });

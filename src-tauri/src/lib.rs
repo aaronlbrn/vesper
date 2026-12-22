@@ -13,6 +13,7 @@ pub mod displays;
 pub mod durations;
 pub mod emulation;
 pub mod gamepad;
+pub mod gamepass;
 pub mod handheld;
 pub mod haptics;
 pub mod hardware;
@@ -23,6 +24,7 @@ pub mod lyrics;
 pub mod media;
 pub mod media_apps;
 pub mod mixer;
+pub mod moments;
 pub mod official;
 pub mod over_game;
 pub mod overlay;
@@ -1191,6 +1193,9 @@ pub fn run() {
             commands::game::storage_overview,
             commands::game::game_disk_size,
             commands::game::open_game_folder,
+            commands::game::game_moments,
+            commands::game::forget_moments,
+            commands::game::open_launcher,
             commands::game::open_pcgamingwiki,
             commands::game::save_year_review_png,
             commands::game::set_pointer,
@@ -1268,6 +1273,9 @@ pub fn run() {
             commands::game::launch_installed_game,
             commands::library::owned_games,
             commands::library::install_owned_game,
+            commands::library::game_pass_plan,
+            commands::library::game_pass_games,
+            commands::library::open_game_pass_page,
             commands::library::pick_game_file,
             commands::library::pick_cover_image,
             commands::library::pick_watched_folder,

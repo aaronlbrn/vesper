@@ -6,26 +6,27 @@ import { clipLength, getClipItems, openClips } from './clips.js';
 import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
-import { refreshGlyphs, setBusy, showToast } from './feedback.js';
-import { escapeHtml, formatHz, formatMoment, formatPlayed, formatRes, safeColor, safeCssUrl } from './format.js';
+import { refreshGlyphs, setBusy, setUsingPad, showToast } from './feedback.js';
+import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, safeColor, safeCssUrl } from './format.js';
 import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
-import { renderStage, showScreen } from './home.js';
+import { goHome, renderStage } from './home.js';
 import { t } from './i18n.js';
-import { closeLaunchScreen, replaceRunningGame } from './launch.js';
+import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
 import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
-import { achievementsOfGame, openAchievements } from './profile.js';
+import { achievementsOfGame, nextAchievements, openAchievements } from './profile.js';
 import { keepOverGameUntil, setOverGame } from './over-game.js';
 import { closeSettings, openSettings } from './settings.js';
 import { getOutputItems, getSoundItems, loadSound } from './sound.js';
 import { hasTauri, state } from './state.js';
 import { minimizeToDesktop, toggleTvModeHardware } from './tv.js';
 import { toggleNight } from './night.js';
-import { openWho } from './players.js';
+import { closeWho, openWho } from './players.js';
 import { getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
+import { closeYear } from './year.js';
 
 const PS_ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.8 12 4l8.5 6.8"/><path d="M5.5 9.6V19a1.2 1.2 0 0 0 1.2 1.2h4v-5.2h2.6v5.2h4A1.2 1.2 0 0 0 18.5 19V9.6"/></svg>',
@@ -37,7 +38,8 @@ const PS_ICONS = {
   music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
   clips: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="14" height="12" rx="2.2"/><path d="m17 10 4-2.5v9L17 14"/></svg>',
   updates: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>',
-  display: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.2"/><path d="M6.5 11V8h3M17.5 13v3h-3"/></svg>',
+  brightness: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>',
   pad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 7.5h11a4 4 0 0 1 3.9 4.8l-.9 4.2a2.5 2.5 0 0 1-4.3 1.1L14.5 16h-5l-1.7 1.6a2.5 2.5 0 0 1-4.3-1.1l-.9-4.2A4 4 0 0 1 6.5 7.5z"/><path d="M8.5 10.5v3M7 12h3M15.5 11.2h.01M17.2 12.8h.01"/></svg>',
   bluetooth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/></svg>',
@@ -50,7 +52,7 @@ const POPOVER_META = {
   game: { titleKey: 'quick.switcher', icon: PS_ICONS.switcher },
   sound: { titleKey: 'quick.sound', icon: PS_ICONS.sound },
   output: { titleKey: 'quick.output', icon: PS_ICONS.sound },
-  brightness: { titleKey: 'quick.brightness', icon: PS_ICONS.display },
+  brightness: { titleKey: 'quick.brightness', icon: PS_ICONS.brightness },
   music: { titleKey: 'quick.music', icon: PS_ICONS.music },
   clips: { titleKey: 'quick.clips_captures', icon: PS_ICONS.clips },
   pad: { titleKey: 'quick.accessories', icon: PS_ICONS.pad },
@@ -76,18 +78,17 @@ function getDockItems() {
   const { resumeTitle, volume } = state.quickMenu;
   const items = [];
 
-  if (resumeTitle) {
-    items.push({
-      id: 'game',
-      pageId: 'game',
-      label: t('quick.switcher'),
-      sub: resumeTitle,
-      icon: PS_ICONS.switcher,
-      activeDot: true,
-      keepOpen: true,
-      run: () => showQuickPage('game')
-    });
-  }
+  const switcher = {
+    id: 'game',
+    pageId: 'game',
+    label: t('quick.switcher'),
+    sub: resumeTitle || t('home.row.recent'),
+    icon: PS_ICONS.switcher,
+    activeDot: Boolean(resumeTitle),
+    keepOpen: true,
+    run: () => showQuickPage('game')
+  };
+  if (resumeTitle) items.push(switcher);
 
   const noTvMode = isNoTvMode();
   const handheldMode = Boolean(gp.handheld_mode);
@@ -97,8 +98,9 @@ function getDockItems() {
       label: t('quick.home'),
       sub: t('quick.home_sub'),
       icon: PS_ICONS.home,
-      run: () => showScreen('home')
+      run: goHome
     },
+    ...(!resumeTitle && recentGames(null).length ? [switcher] : []),
     ...(noTvMode && !isTv
       ? []
       : [
@@ -136,7 +138,7 @@ function getDockItems() {
       pageId: 'brightness',
       label: t('quick.brightness'),
       sub: state.brightness && state.brightness.supported ? `${state.brightness.percent} %` : t('quick.screen'),
-      icon: PS_ICONS.display,
+      icon: PS_ICONS.brightness,
       keepOpen: true,
       run: () => showQuickPage('brightness')
     });
@@ -183,7 +185,7 @@ function getDockItems() {
       id: 'image',
       label: t('quick.image'),
       sub: `${formatRes(gp.resolution)} · ${formatHz(gp.refresh_hz)}`,
-      icon: PS_ICONS.display,
+      icon: PS_ICONS.image,
       run: () => openSettings('global', 'resolution')
     });
   }
@@ -242,8 +244,29 @@ function getDockItems() {
   return items;
 }
 
+const artOf = (game) => (game && (game.hero_data_url || game.cover_data_url)) || null;
+
+function displayCard(isTv) {
+  const { resolution, refresh_hz: hz } = state.globalProfile;
+  return {
+    id: 'display',
+    eyebrow: isTv ? t('quick.card.tv_active_eyebrow') : t('quick.card.desk_mode_eyebrow'),
+    title: isTv ? t('quick.card.return_desk') : t('header.switch_tv'),
+    sub: `${formatRes(resolution)} · ${formatHz(hz)}`,
+    confirmLabel: isTv ? t('quick.desk') : t('quick.tv'),
+    run: toggleTvModeHardware
+  };
+}
+
+const DISK_LOW = 0.1;
+
+// Mesurer les disques prend du temps : on ne parle que de ce que l'écran Stockage a déjà lu
+function fullDrive() {
+  const drives = (state.storage.data && state.storage.data.drives) || [];
+  return drives.find((d) => d.total_bytes > 0 && d.free_bytes / d.total_bytes < DISK_LOW) || null;
+}
+
 function getActivityCards() {
-  const gp = state.globalProfile;
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   const { resumeTitle } = state.quickMenu;
   const cards = [];
@@ -260,6 +283,8 @@ function getActivityCards() {
     });
   }
 
+  const others = recentGames(resumeTitle);
+
   if (resumeTitle) {
     const game = findGameByTitle(resumeTitle);
     const played = game ? playedSeconds(game.id) : 0;
@@ -269,12 +294,9 @@ function getActivityCards() {
       session && session.start_unix
         ? Math.max(session.elapsed_seconds || 0, Math.floor(Date.now() / 1000) - session.start_unix)
         : 0;
-    const clockText =
-      (document.getElementById('clock') && document.getElementById('clock').textContent) ||
-      `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
     const meta = [
-      played >= 60 ? t('quick.card.played_total', { time: formatPlayed(played) }) : null,
-      progress ? t('quick.card.achievements_progress', { unlocked: progress.unlocked, total: progress.total }) : null
+      sessionElapsed >= 60 && t('quick.card.in_game_since', { time: formatPlayed(sessionElapsed) }),
+      played >= 60 && t('quick.card.played_total', { time: formatPlayed(played) })
     ]
       .filter(Boolean)
       .join(' · ');
@@ -282,18 +304,8 @@ function getActivityCards() {
       id: 'resume',
       eyebrow: t('quick.card.running_eyebrow'),
       title: resumeTitle,
-      sub: meta || t('quick.card.resume_sub'),
-      art: (game && (game.hero_data_url || game.cover_data_url)) || null,
-      progress: progress && progress.total > 0 ? Math.round((progress.unlocked * 100) / progress.total) : null,
-      confirmLabel: t('quick.card.resume'),
-      toGame: true,
-      run: resumeGame
-    });
-    cards.push({
-      id: 'session',
-      eyebrow: t('quick.card.session_eyebrow', { clock: clockText }),
-      title: sessionElapsed >= 60 ? t('quick.card.in_game_since', { time: formatPlayed(sessionElapsed) }) : t('quick.card.game_started'),
-      sub: t('quick.card.session_sub', { title: resumeTitle }),
+      sub: meta || t('quick.card.game_started'),
+      art: artOf(game),
       confirmLabel: t('quick.card.resume'),
       toGame: true,
       run: resumeGame
@@ -325,6 +337,39 @@ function getActivityCards() {
       });
     }
   }
+
+  // Hors jeu : la dernière partie d'abord, puis ce qui demande quelque chose
+  if (!resumeTitle && others.length) {
+    const [game] = others;
+    const played = playedSeconds(game.id);
+    cards.push({
+      id: 'continue',
+      eyebrow: t('home.row.continue'),
+      title: game.title,
+      sub: [capitalize(formatWhen(lastPlayed(game))), played >= 60 && t('home.played_time', { time: formatPlayed(played) })]
+        .filter(Boolean)
+        .join(' · '),
+      art: artOf(game),
+      confirmLabel: t('hero.play'),
+      run: () => launchGame(game)
+    });
+  }
+
+  const pad = state.padBattery;
+  if (pad && !pad.charging && pad.percent <= 20) {
+    cards.push({
+      id: 'pad-low',
+      eyebrow: t('quick.pad'),
+      title: t('quick.battery', { value: batteryText(pad) }),
+      sub: t('padhelp.battery_low_title'),
+      tone: 'warn',
+      keepOpen: true,
+      confirmLabel: t('quick.card.see'),
+      run: () => showQuickPage('pad')
+    });
+  }
+
+  if (!isTv && !resumeTitle && !isNoTvMode()) cards.push(displayCard(isTv));
 
   if (state.appUpdate && state.appUpdate.state === 'ready') {
     cards.push({
@@ -370,16 +415,34 @@ function getActivityCards() {
     });
   }
 
-  if (cards.length < 2 && (!isNoTvMode() || isTv)) {
+  const full = fullDrive();
+  if (full) {
     cards.push({
-      id: 'display',
-      eyebrow: isTv ? t('quick.card.tv_active_eyebrow') : t('quick.card.desk_mode_eyebrow'),
-      title: isTv ? t('quick.card.return_desk') : t('header.switch_tv'),
-      sub: `${formatRes(gp.resolution)} · ${formatHz(gp.refresh_hz)}`,
-      confirmLabel: isTv ? t('quick.desk') : t('quick.tv'),
-      run: toggleTvModeHardware
+      id: 'disk',
+      eyebrow: t('storage.title'),
+      title: t('quick.card.disk_full', { drive: full.label || full.mount }),
+      sub: t('quick.card.disk_free', { size: formatBytes(full.free_bytes) }),
+      tone: 'warn',
+      confirmLabel: t('quick.card.see'),
+      run: () => openSettings('global', null, 'storage')
     });
   }
+
+  const next = resumeTitle ? others : others.slice(1);
+  if (next.length) {
+    cards.push({
+      id: 'switch',
+      eyebrow: t('home.row.recent'),
+      title: t('quick.card.switch_game'),
+      sub: next.map((g) => g.title).join(' · '),
+      art: artOf(next[0]),
+      keepOpen: true,
+      confirmLabel: t('quick.card.see'),
+      run: () => showQuickPage('game')
+    });
+  }
+
+  if (cards.length < 2 && isTv) cards.push(displayCard(isTv));
 
   if (cards.length < 2) {
     const week = playedThisWeek();
@@ -405,32 +468,38 @@ function getActivityCards() {
 
 const SWITCHER_GAMES = 5;
 
-// Les derniers jeux, sauf celui déjà ouvert : en choisir un le remplace
-function recentGameItems(running) {
+// Les derniers jeux, sauf celui déjà ouvert
+function recentGames(running) {
   return getVisibleGames()
     .filter((g) => lastPlayed(g) > 0 && g.title !== running)
     .sort((a, b) => lastPlayed(b) - lastPlayed(a))
-    .slice(0, SWITCHER_GAMES)
-    .map((game, i) => ({
-      section: i ? null : t('home.row.recent'),
+    .slice(0, SWITCHER_GAMES);
+}
+
+// En choisir un remplace le jeu ouvert, s'il y en a un
+function recentGameItems(running) {
+  return recentGames(running).map((game, i) => ({
+      section: i || !running ? null : t('home.row.recent'),
       label: game.title,
-      sub: formatMoment(lastPlayed(game)),
+      sub: capitalize(formatWhen(lastPlayed(game))),
       cover: game.cover_data_url || game.hero_data_url || null,
       icon: PS_ICONS.play,
       confirmLabel: t('hero.play'),
       run: () =>
-        confirmFromMenu({
-          title: t('launch.close_other_title', { title: running }),
-          message: t('launch.close_other_message', { title: game.title }),
-          confirmLabel: t('launch.close_other_confirm'),
-          onConfirm: () => replaceRunningGame(game)
-        })
+        running
+          ? confirmFromMenu({
+              title: t('launch.close_other_title', { title: running }),
+              message: t('launch.close_other_message', { title: game.title }),
+              confirmLabel: t('launch.close_other_confirm'),
+              onConfirm: () => replaceRunningGame(game)
+            })
+          : launchGame(game)
     }));
 }
 
 function getGameSwitcherItems() {
   const title = state.quickMenu.resumeTitle;
-  if (!title) return [];
+  if (!title) return recentGameItems(null);
   return [
     {
       label: t('quick.resume_game'),
@@ -507,7 +576,7 @@ async function setPointer(on) {
   try {
     // Afficher la fenêtre qui attend met aussi la souris en marche
     await (on ? invokeBackend('show_launcher') : invokeBackend('set_pointer', { on: false }));
-    if (on) showToast(pointerHelpText());
+    if (on) showToast(pointerHelpText(), false, { kind: 'pad' });
   } catch (err) {
     showToast(String(err), true);
   }
@@ -651,7 +720,7 @@ function confirmCloseGame(title, force) {
       if (!failed && closed) {
         state.quickMenu.resumeTitle = null;
         if (!(state.tvStatus && state.tvStatus.tv_mode_active)) {
-          showToast(t('quick.close.closed', { title }));
+          showToast(t('quick.close.closed', { title }), false, { kind: 'success' });
         }
       } else if (!failed && !closed) {
         confirmCloseGame(title, true);
@@ -667,7 +736,7 @@ export async function recoverDesktop() {
     state.tvStatus = await invokeBackend('restore_desktop_now');
     state.zone = 'cards';
     renderStage();
-    showToast(t('quick.recover.done'));
+    showToast(t('quick.recover.done'), false, { kind: 'tv' });
   } catch (err) {
     showToast(String(err), true);
   } finally {
@@ -682,17 +751,11 @@ function loadNextAchievementsFor(title, menu) {
   const progress = game ? achievementsOfGame(game.id) : null;
   if (!progress || progress.unlocked >= progress.total) return;
   if (menu.nextAchievements && menu.nextAchievements.gameKey === progress.key) return;
-  invokeBackend('game_achievements', { key: progress.key })
-    .then((list) => {
-      if (state.quickMenu !== menu || !menu.open || !Array.isArray(list)) return;
-      const locked = list
-        .filter((a) => !a.unlocked && !a.hidden)
-        .sort((a, b) => (b.rarity || 0) - (a.rarity || 0))
-        .slice(0, 3);
-      menu.nextAchievements = { gameKey: progress.key, list: locked };
-      renderQuickMenu();
-    })
-    .catch(() => {});
+  nextAchievements(progress.key).then((list) => {
+    if (state.quickMenu !== menu || !menu.open || !list.length) return;
+    menu.nextAchievements = { gameKey: progress.key, list };
+    renderQuickMenu();
+  });
 }
 
 export async function openQuickMenu(title = null) {
@@ -748,10 +811,7 @@ export async function openQuickMenu(title = null) {
     menu.session = session;
   });
   fill('game_screen_rate', (hz) => {
-    showToast(
-      t('quick.game_screen_rate', { hz }),
-      true
-    );
+    showToast(t('quick.game_screen_rate', { hz }), true, { kind: 'warning' });
   });
   fill('resumable_game', (foundTitle) => {
     const prevDock = menu.page === 'main' && menu.zone === 'dock' && menu.dockIndex > 0 ? getDockItems()[menu.dockIndex] : null;
@@ -819,7 +879,6 @@ function popoverSubtitle(page) {
   if (page === 'pad') return state.padBattery ? t('quick.battery', { value: batteryText(state.padBattery) }) : t('quick.pad_sub');
   if (page === 'bluetooth') return bluetoothSummary();
   if (page === 'clips') return state.globalProfile.clips_enabled ? t('quick.clips_memory', { length: clipLength() }) : t('quick.clips_sub');
-  if (page === 'power') return t('quick.power_options');
   return '';
 }
 
@@ -1008,10 +1067,7 @@ export function renderQuickMenu() {
   }
 
   const current = activeList[qm.index];
-  const hints = [];
-  if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
-  else if (isMain && qm.zone === 'cards') hints.push(`<span>${escapeHtml(t('quick.hint.down_dock'))}</span>`);
-  document.getElementById('quickMenuHints').innerHTML = `${hints.join('')}${padHintsHtml([
+  document.getElementById('quickMenuHints').innerHTML = `${padHintsHtml([
     ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
     ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
     ['confirm', (current && current.confirmLabel) || t('settings.choose')],
@@ -1044,11 +1100,8 @@ function updateQuickMenuMeta(dock, cards, activeList) {
   }
 
   const current = activeList[qm.index];
-  const hints = [];
-  if (isMain && qm.zone === 'dock' && cards.length) hints.push(`<span>${escapeHtml(t('quick.hint.up_cards'))}</span>`);
-  else if (isMain && qm.zone === 'cards') hints.push(`<span>${escapeHtml(t('quick.hint.down_dock'))}</span>`);
   const hintsEl = document.getElementById('quickMenuHints');
-  const hintsHtml = `${hints.join('')}${padHintsHtml([
+  const hintsHtml = `${padHintsHtml([
     ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
     ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
     ['confirm', (current && current.confirmLabel) || t('settings.choose')],
@@ -1338,10 +1391,14 @@ export function toggleQuickMenu(title = null) {
     state.launchModeModal.open ||
     state.confirmModal.open ||
     state.libraryModal.open ||
-    state.setupOpen
+    state.setupOpen ||
+    state.tour.open
   ) {
     return;
   }
+  // Ces écrans passent devant le menu et prendraient ses boutons
+  closeYear();
+  closeWho();
   closeKeyboard();
   closeSettings();
   openQuickMenu(title);
@@ -1351,6 +1408,7 @@ export function toggleQuickMenu(title = null) {
 export function openMenuFromGame(payload) {
   const { title = null, over_game: overGame = false, desktop_overlay: desktopOverlay = false } = payload || {};
   closeLaunchScreen();
+  setUsingPad(true); // seul le bouton PS ou Guide mène ici
   if (state.quickMenu.open) state.quickMenu.resumeTitle = title;
   else toggleQuickMenu(title);
   if (state.quickMenu.open) {

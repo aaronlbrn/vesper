@@ -155,12 +155,12 @@ test('le stick droit saute une page de jaquettes en Bibliothèque', async () => 
 
 test('dans l’en-tête, les aides parlent de l’en-tête', async () => {
   const hints = () => document.getElementById('stageHints').textContent;
-  assert.ok(hints().includes('Bibliothèque'));
+  assert.ok(hints().includes('Réglages'));
   await press('up');
   assert.equal(state.zone, 'header');
-  assert.ok(hints().includes('Jeux') && !hints().includes('Fiche'), hints());
+  assert.ok(hints().includes('Jeux') && !hints().includes('Réglages'), hints());
   await press('down');
-  assert.ok(hints().includes('Fiche'));
+  assert.ok(hints().includes('Réglages'));
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

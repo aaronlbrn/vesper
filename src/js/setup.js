@@ -1,4 +1,4 @@
-/* Assistant du premier démarrage (Express 3 modes + lancement de la visite guidée) */
+/* Assistant du premier démarrage */
 import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
 import {
@@ -17,14 +17,172 @@ import { hasTauri, state } from './state.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
 
+/* Le départ : Vesper trouve la télé, bascule dessus et demande seulement si l'image et le son arrivent.
+   « Régler moi-même » mène aux étapes détaillées */
+
 export function openSetupWizard() {
-  state.setupOpen = true;
-  state.setupStep = 0;
-  state.setupFocusIndex = 0;
+  Object.assign(state, { setupOpen: true, setupStep: 'tv', setupFocusIndex: 0, setupTrail: [], setupTv: null });
   renderSetupWizard();
   document.getElementById('setupModal').classList.add('open');
   refreshHardware();
 }
+
+function goTo(step) {
+  state.setupTrail.push(state.setupStep);
+  state.setupStep = step;
+  state.setupFocusIndex = 0;
+}
+
+function goBack() {
+  if (state.setupTrail.length) {
+    state.setupStep = state.setupTrail.pop();
+    state.setupFocusIndex = 0;
+    renderSetupWizard();
+  } else if (state.globalProfile.setup_completed) {
+    closeSetupWizard();
+  }
+}
+
+/** Manette et clavier */
+export function setupAction(action) {
+  const choices = getSetupStepChoices();
+  const step = { down: 1, right: 1, up: -1, left: -1 }[action];
+  if (step && choices.length) {
+    state.setupFocusIndex = (state.setupFocusIndex + step + choices.length) % choices.length;
+    renderSetupWizard();
+  } else if (action === 'confirm') choose(choices[state.setupFocusIndex]);
+  else if (action === 'north' && state.setupStep === 'display') lookForDisplays();
+  else if (action === 'cancel') goBack();
+}
+
+async function choose(choice) {
+  if (!choice || state.busyMessage) return;
+  await choice.apply();
+  if (state.setupOpen) renderSetupWizard();
+}
+
+async function lookForDisplays() {
+  await refreshHardware();
+  showToast(t('setup.refresh_toast'), false, { kind: 'tv' });
+}
+
+/* Trouver la télé */
+
+/** Une télé se reconnaît à son nom, à sa 4K, et au fait que Windows ne la prend pas pour écran principal */
+function likelyTv(displays) {
+  const score = (d) =>
+    (/\b(tv|bravia|oled|qled|viera|hisense|tcl|philips)\b/i.test(`${d.name} ${d.label}`) ? 4 : 0) +
+    (d.is_primary ? 0 : 2) +
+    ((d.resolutions || []).includes('3840x2160') ? 1 : 0);
+  return displays.reduce((best, d) => (!best || score(d) > score(best) ? d : best), null);
+}
+
+function proposedTv() {
+  const { displays } = state.hardware;
+  return (
+    displays.find((d) => d.id === state.setupTv) ||
+    displays.find((d) => state.globalProfile.setup_completed && d.id === state.globalProfile.target_display) ||
+    likelyTv(displays)
+  );
+}
+
+const nextIn = (list, item) => list[(list.indexOf(item) + 1) % list.length];
+
+/** La bonne télé : image, fréquence et son s'accordent à elle, puis Vesper y passe pour de vrai */
+async function useTv(tv) {
+  const gp = state.globalProfile;
+  const isAnother = gp.target_display !== tv.id;
+  Object.assign(gp, { desktop_only: false, handheld_mode: false, target_display: tv.id, target_display_name: tv.name });
+  // Assistant refait plus tard : ce qui a été réglé à la main reste
+  if (!gp.setup_completed) Object.assign(gp, { resolution: 'native', refresh_hz: 0, hdr_mode: 'keep', audio_device_id: 'tv_auto' });
+  if (hasTauri) {
+    try {
+      await invokeBackend('save_global_profile', { profile: gp });
+    } catch (err) {
+      showToast(String(err), true);
+      return;
+    }
+  }
+  // Déjà sur une télé, mais pas celle-ci : repasser par le Bureau
+  if (isAnother && state.tvStatus.tv_mode_active) await toggleTvModeHardware();
+  // Un seul écran : c'est déjà lui
+  if (state.hardware.displays.length > 1 && !state.tvStatus.tv_mode_active) {
+    await toggleTvModeHardware();
+    if (!state.tvStatus.tv_mode_active) return;
+    state.setupOnTv = true;
+  }
+  goTo('sound');
+  if (!state.tvCheck) playTest();
+}
+
+/** L'image est gardée, ou le son vient de passer sur la télé : c'est le moment de l'écouter. Faux hors de l'assistant */
+export function setupHeard() {
+  if (!state.setupOpen || state.setupStep !== 'sound') return false;
+  refreshHardware();
+  if (!state.tvCheck) playTest();
+  return true;
+}
+
+/** « Voyez-vous bien cette image ? » : sans réponse, le Bureau est revenu. On repose la première question */
+export function setupScreenChanged() {
+  if (!state.setupOpen || state.setupStep !== 'sound' || !state.setupOnTv || state.tvStatus.tv_mode_active) return;
+  state.setupOnTv = false;
+  goBack();
+}
+
+/* Le son */
+
+const playTest = () => window.VesperSounds.play('boot');
+
+const pluggedOutputs = () => state.hardware.audio_outputs.filter((o) => !o.is_unplugged);
+
+function currentOutput() {
+  const outputs = pluggedOutputs();
+  return outputs.find((o) => o.id === state.globalProfile.audio_device_id) || outputs.find((o) => o.is_default) || null;
+}
+
+async function tryNextOutput() {
+  const next = nextIn(pluggedOutputs(), currentOutput());
+  try {
+    await invokeBackend('sound_select_output', { id: next.id });
+    state.globalProfile.audio_device_id = next.id;
+  } catch (err) {
+    showToast(String(err), true);
+    return;
+  }
+  playTest();
+}
+
+/** Les deux seules questions. Aucun chiffre à lire */
+function guidedChoices() {
+  if (state.setupStep === 'tv') {
+    const tv = proposedTv();
+    const { displays } = state.hardware;
+    return [
+      ...(tv ? [{ title: t('common.yes'), apply: () => useTv(tv) }] : []),
+      ...(displays.length > 1
+        ? [
+            {
+              title: t('setup.tv.other'),
+              apply: () => {
+                state.setupTv = nextIn(displays, tv).id;
+                state.setupFocusIndex = 0;
+              }
+            }
+          ]
+        : []),
+      { title: t('setup.tv.none'), apply: () => goTo('mode') },
+      { title: t('setup.manual'), apply: () => goTo('display') }
+    ];
+  }
+  return [
+    { title: t('common.yes'), apply: () => finishSetup() },
+    ...(pluggedOutputs().length > 1 ? [{ title: t('setup.sound.other'), apply: tryNextOutput }] : []),
+    { title: t('setup.sound.again'), apply: playTest }
+  ];
+}
+
+const isGuided = () => ['tv', 'sound'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -55,22 +213,11 @@ async function finishSetup({ switchNow = false, toast = null } = {}) {
 }
 
 export function getSetupStepChoices() {
+  if (isGuided()) return guidedChoices();
   const gp = state.globalProfile;
-  // Étape 0 : Choix du mode d’utilisation (Télé / Console portable / Bureau)
-  if (state.setupStep === 0) {
+  // Sans télé : console portable ou bureau
+  if (state.setupStep === 'mode') {
     return [
-      {
-        title: t('setup.mode.tv_title'),
-        sub: t('setup.mode.tv_sub'),
-        badge: t('setup.mode.tv_badge'),
-        badgeOk: true,
-        apply: () => {
-          gp.desktop_only = false;
-          gp.handheld_mode = false;
-          state.setupStep = 1;
-          state.setupFocusIndex = 0;
-        }
-      },
       {
         title: t('setup.mode.handheld_title'),
         sub: t('setup.mode.handheld_sub'),
@@ -102,8 +249,8 @@ export function getSetupStepChoices() {
     ];
   }
 
-  // Étape 1 : Choix de l’écran Télé
-  if (state.setupStep === 1) {
+  // Choix de l’écran Télé
+  if (state.setupStep === 'display') {
     const displays = state.hardware.displays.map((d) => ({
       title: d.label,
       sub: `${d.current_width}×${d.current_height} · ${d.current_hz} Hz`,
@@ -114,15 +261,14 @@ export function getSetupStepChoices() {
         gp.handheld_mode = false;
         gp.target_display = d.id;
         gp.target_display_name = d.name;
-        state.setupStep = 2;
-        state.setupFocusIndex = 0;
+        goTo('resolution');
       }
     }));
     return displays;
   }
 
-  // Étape 2 : Résolution
-  if (state.setupStep === 2) {
+  // Résolution
+  if (state.setupStep === 'resolution') {
     return availableResolutions().map((r) => ({
       title: formatRes(r),
       sub:
@@ -137,14 +283,13 @@ export function getSetupStepChoices() {
       badgeOk: gp.resolution === r || r === 'native',
       apply: () => {
         gp.resolution = r;
-        state.setupStep = 3;
-        state.setupFocusIndex = 0;
+        goTo('hz');
       }
     }));
   }
 
-  // Étape 3 : Fréquence (Hz)
-  if (state.setupStep === 3) {
+  // Fréquence (Hz)
+  if (state.setupStep === 'hz') {
     return availableRefreshRates().map((hz) => ({
       title: hz === 0 ? t('setup.hz.native_title') : `${hz} Hz`,
       sub:
@@ -159,14 +304,13 @@ export function getSetupStepChoices() {
       badgeOk: gp.refresh_hz === hz,
       apply: () => {
         gp.refresh_hz = hz;
-        state.setupStep = 4;
-        state.setupFocusIndex = 0;
+        goTo('hdr');
       }
     }));
   }
 
-  // Étape 4 : HDR
-  if (state.setupStep === 4) {
+  // HDR
+  if (state.setupStep === 'hdr') {
     return [
       {
         title: t('setup.hdr.keep_title'),
@@ -175,8 +319,7 @@ export function getSetupStepChoices() {
         badgeOk: true,
         apply: () => {
           gp.hdr_mode = 'keep';
-          state.setupStep = 5;
-          state.setupFocusIndex = 0;
+          goTo('audio');
         }
       },
       {
@@ -186,8 +329,7 @@ export function getSetupStepChoices() {
         badgeOk: gp.hdr_mode === 'on',
         apply: () => {
           gp.hdr_mode = 'on';
-          state.setupStep = 5;
-          state.setupFocusIndex = 0;
+          goTo('audio');
         }
       },
       {
@@ -197,15 +339,14 @@ export function getSetupStepChoices() {
         badgeOk: gp.hdr_mode === 'off',
         apply: () => {
           gp.hdr_mode = 'off';
-          state.setupStep = 5;
-          state.setupFocusIndex = 0;
+          goTo('audio');
         }
       }
     ];
   }
 
-  // Étape 5 : Audio
-  if (state.setupStep === 5) {
+  // Audio
+  if (state.setupStep === 'audio') {
     const audioChoices = state.hardware.audio_outputs.map((a) => ({
       title: a.name,
       sub: a.is_default ? t('setup.audio.default_sub') : t('setup.audio.detected_sub'),
@@ -213,8 +354,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === a.id,
       apply: () => {
         gp.audio_device_id = a.id;
-        state.setupStep = 6;
-        state.setupFocusIndex = 0;
+        goTo('done');
       }
     }));
     audioChoices.unshift({
@@ -224,8 +364,7 @@ export function getSetupStepChoices() {
       badgeOk: true,
       apply: () => {
         gp.audio_device_id = 'tv_auto';
-        state.setupStep = 6;
-        state.setupFocusIndex = 0;
+        goTo('done');
       }
     });
     audioChoices.push({
@@ -235,14 +374,13 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === 'keep',
       apply: () => {
         gp.audio_device_id = 'keep';
-        state.setupStep = 6;
-        state.setupFocusIndex = 0;
+        goTo('done');
       }
     });
     return audioChoices;
   }
 
-  // Étape 6 : Prêt (action par défaut sûre : enregistrer et lancer la visite guidée)
+  // Prêt (action par défaut sûre : enregistrer et lancer la visite guidée)
   return [
     {
       title: t('setup.done.discover_title'),
@@ -267,98 +405,91 @@ export function getSetupStepChoices() {
   ];
 }
 
+const TV_ICON =
+  '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="58" height="35" rx="3"/><path d="M22 45h20"/></svg>';
+const SOUND_ICON =
+  '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18v12h8l11 9V9L22 18z"/><path class="setup-wave" d="M40 17a10 10 0 0 1 0 14"/><path class="setup-wave" d="M46 11a18 18 0 0 1 0 26"/></svg>';
+
+function guidedHtml(choices) {
+  const onTv = state.setupStep === 'tv';
+  const games = state.games.length;
+  const shown = onTv ? proposedTv() : currentOutput();
+  return `
+    <p class="setup-progress">${escapeHtml(
+      games && onTv ? t(games > 1 ? 'setup.found_many' : 'setup.found_one', { count: games }) : t('setup.step0.prog')
+    )}</p>
+    <h1>${escapeHtml(t(!onTv ? 'setup.sound.heading' : shown ? 'setup.tv.heading' : 'setup.tv.missing'))}</h1>
+    <div class="setup-picture ${onTv ? '' : 'is-sound'}">${onTv ? TV_ICON : SOUND_ICON}${
+      shown ? `<strong>${escapeHtml(onTv ? shown.label : shown.name)}</strong>` : ''
+    }</div>
+    <p class="setup-sub">${escapeHtml(t(onTv ? 'setup.tv.sub' : 'setup.sound.sub'))}</p>
+    <div class="setup-actions">${choices
+      .map(
+        ({ title }, idx) =>
+          `<button type="button" class="${idx ? 'btn-secondary' : 'btn-play'} ${idx === state.setupFocusIndex ? 'focused-row' : ''}" data-sidx="${idx}">${escapeHtml(title)}</button>`
+      )
+      .join('')}</div>`;
+}
+
+const HEADINGS = { mode: 'step0', display: 'step1', resolution: 'step2', hz: 'step3', hdr: 'step4', audio: 'step5', done: 'step6' };
+
+function detailedHtml(choices) {
+  const gp = state.globalProfile;
+  const step = HEADINGS[state.setupStep];
+  const sub =
+    state.setupStep === 'mode'
+      ? t('setup.welcome.sub_empty')
+      : state.setupStep === 'done'
+        ? [
+            (findDisplay(gp.target_display) || {}).label || t('settings.cat.tv'),
+            formatRes(gp.resolution),
+            formatHz(gp.refresh_hz),
+            formatHdr(gp.hdr_mode),
+            findAudioName(gp.audio_device_id)
+          ].join(' · ')
+        : t(`setup.${step}.sub`);
+  return `
+    <p class="setup-progress">${escapeHtml(t(`setup.${step}.prog`))}</p>
+    <h1>${escapeHtml(t(`setup.${step}.heading`))}</h1>
+    <p class="setup-sub">${escapeHtml(sub)}</p>
+    <div class="setup-options">${choices
+      .map(
+        (c, idx) => `<button type="button" class="pick-option ${idx === state.setupFocusIndex ? 'focused-row' : ''}" data-sidx="${idx}">
+          <span class="set-label">${escapeHtml(c.title)}${c.sub ? `<small>${escapeHtml(c.sub)}</small>` : ''}</span>
+          ${c.badge ? `<span class="setup-badge ${c.badgeOk ? 'ok' : ''}">${escapeHtml(c.badge)}</span>` : ''}
+        </button>`
+      )
+      .join('')}</div>`;
+}
+
 export function renderSetupWizard() {
   const body = document.getElementById('setupBody');
   const choices = getSetupStepChoices();
-  if (state.setupFocusIndex >= choices.length) {
-    state.setupFocusIndex = Math.max(0, choices.length - 1);
-  }
-
-  const gameCount = (state.games || []).filter((g) => !g.hidden).length;
-  const welcomeSub = gameCount
-    ? gameCount > 1
-      ? t('setup.welcome.sub_games_plural', { count: gameCount })
-      : t('setup.welcome.sub_games_one', { count: gameCount })
-    : t('setup.welcome.sub_empty');
-
-  const titles = [
-    [t('setup.step0.prog'), t('setup.step0.heading'), welcomeSub],
-    [t('setup.step1.prog'), t('setup.step1.heading'), t('setup.step1.sub')],
-    [t('setup.step2.prog'), t('setup.step2.heading'), t('setup.step2.sub')],
-    [t('setup.step3.prog'), t('setup.step3.heading'), t('setup.step3.sub')],
-    [t('setup.step4.prog'), t('setup.step4.heading'), t('setup.step4.sub')],
-    [t('setup.step5.prog'), t('setup.step5.heading'), t('setup.step5.sub')],
-    [
-      t('setup.step6.prog'),
-      t('setup.step6.heading'),
-      `${(findDisplay(state.globalProfile.target_display) || {}).label || t('settings.cat.tv')} · ${formatRes(state.globalProfile.resolution)} · ${formatHz(state.globalProfile.refresh_hz)} · ${formatHdr(state.globalProfile.hdr_mode)} · ${findAudioName(state.globalProfile.audio_device_id)}`
-    ]
-  ];
-  const [prog, heading, sub] = titles[state.setupStep] || titles[0];
-
-  let html = `
-    <div>
-      <div class="setup-progress mono">${escapeHtml(prog)}</div>
-      <h2 class="setup-title">${escapeHtml(heading)}</h2>
-      <p class="setup-sub">${escapeHtml(sub)}</p>
-    </div>
-    <div class="setup-options">
-  `;
-
-  choices.forEach((c, idx) => {
-    html += `
-      <button type="button" class="setup-choice ${idx === state.setupFocusIndex ? 'focused-row' : ''}" data-sidx="${idx}">
-        <div>
-          <div style="font-weight: 600; font-size: 0.94rem;">${escapeHtml(c.title)}</div>
-          <div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(c.sub)}</div>
-        </div>
-        ${c.badge ? `<span class="setup-badge ${c.badgeOk ? 'ok' : ''}">${escapeHtml(c.badge)}</span>` : ''}
-      </button>
-    `;
-  });
-
-  html += `</div><div class="setup-footer">`;
-  if (state.setupStep > 0) {
-    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupPrev"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t('settings.back'))}</button>`;
-  } else if (state.globalProfile.setup_completed) {
-    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupClose"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t('common.close'))}</button>`;
-  }
-  if (state.setupStep === 1) {
-    html += `<button type="button" class="btn-secondary" style="height: 2.4rem; font-size: 0.82rem;" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>${escapeHtml(t('setup.refresh_displays'))}</button>`;
-  }
-  html += `${padHintsHtml([['confirm', t('setup.validate')]])}</div>`;
-
-  body.innerHTML = html;
+  state.setupFocusIndex = Math.max(0, Math.min(choices.length - 1, state.setupFocusIndex));
+  const canLeave = state.setupTrail.length || state.globalProfile.setup_completed;
+  const scrollTop = body.querySelector('.setup-options')?.scrollTop || 0;
+  body.innerHTML = `${isGuided() ? guidedHtml(choices) : detailedHtml(choices)}
+    <footer class="setup-footer">
+      ${state.setupStep === 'display' ? `<button type="button" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>${escapeHtml(t('setup.refresh_displays'))}</button>` : ''}
+      ${padHintsHtml([['confirm', t('settings.choose')]])}
+      ${canLeave ? `<button type="button" id="btnSetupBack"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t(state.setupTrail.length ? 'settings.back' : 'common.close'))}</button>` : ''}
+    </footer>`;
   refreshGlyphs();
+  const list = body.querySelector('.setup-options');
+  if (list) list.scrollTop = scrollTop;
+  const focused = body.querySelector('.focused-row');
+  if (list && focused) focused.scrollIntoView({ block: 'nearest' });
 
-  body.querySelectorAll('.setup-choice').forEach((btn) => {
-    btn.onclick = async () => {
-      const idx = Number(btn.getAttribute('data-sidx'));
-      state.setupFocusIndex = idx;
-      await choices[idx].apply();
-      if (state.setupOpen) renderSetupWizard();
+  body.querySelectorAll('[data-sidx]').forEach((btn) => {
+    btn.onclick = () => {
+      state.setupFocusIndex = Number(btn.getAttribute('data-sidx'));
+      choose(choices[state.setupFocusIndex]);
     };
   });
-
-  const prevBtn = document.getElementById('btnSetupPrev');
-  if (prevBtn) {
-    prevBtn.onclick = () => {
-      state.setupStep = Math.max(0, state.setupStep - 1);
-      state.setupFocusIndex = 0;
-      renderSetupWizard();
-    };
-  }
-
-  const closeBtn = document.getElementById('btnSetupClose');
-  if (closeBtn) {
-    closeBtn.onclick = closeSetupWizard;
-  }
-
-  const refBtn = document.getElementById('btnSetupRefreshDisplays');
-  if (refBtn) {
-    refBtn.onclick = async () => {
-      await refreshHardware();
-      showToast(t('setup.refresh_toast'));
-    };
-  }
+  const on = (id, run) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.onclick = run;
+  };
+  on('btnSetupBack', goBack);
+  on('btnSetupRefreshDisplays', lookForDisplays);
 }

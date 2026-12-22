@@ -28,8 +28,10 @@ import {
 import { libraryModalAction } from './library.js';
 import { quickMenuBack, quickMenuCyclePopover, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
 import { editMediaUrl } from './media-apps.js';
+import { sessionEndAction } from './session-end.js';
 import { openSettings, settingsAction } from './settings.js';
-import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
+import { prefs } from './prefs.js';
+import { setupAction } from './setup.js';
 import { hasTauri, state } from './state.js';
 import { leaveTab } from './tab-focus.js';
 import { tourAction } from './tour.js';
@@ -38,11 +40,14 @@ import { whoAction } from './players.js';
 import { yearAction } from './year.js';
 
 /* Routeur d'action manette unifié (appelé par Rust `vesper://pad` ET en secours par Web Gamepad API) */
-export function dispatchControllerAction(action, brand) {
+export function dispatchControllerAction(pressed, brand) {
+  const action = (prefs.swap_confirm && { confirm: 'cancel', cancel: 'confirm' }[pressed]) || pressed;
   if (brand && state.detectedPadBrand !== brand) {
     state.detectedPadBrand = brand;
     refreshGlyphs();
   }
+  // Même un appui qui ne fait que passer l'animation ou réveiller l'écran vient d'une manette
+  setUsingPad(true);
   if (action === 'connected') {
     refreshBattery();
     return;
@@ -54,7 +59,6 @@ export function dispatchControllerAction(action, brand) {
   if (wakeUp() && action !== 'guide') return;
   if (state.busyMessage) return;
 
-  setUsingPad(true);
   leaveTab();
   hidePointer(true);
   document.getElementById('librarySearch').blur();
@@ -66,6 +70,7 @@ function runPadAction(action) {
     tvCheckAction(action);
     return;
   }
+  if (sessionEndAction(action)) return;
   if (action === 'guide') {
     leaveLaunch();
     toggleQuickMenu();
@@ -124,29 +129,7 @@ function runPadAction(action) {
   }
 
   if (state.setupOpen) {
-    const choices = getSetupStepChoices();
-    if (action === 'down' && choices.length) {
-      state.setupFocusIndex = (state.setupFocusIndex + 1) % choices.length;
-      renderSetupWizard();
-    } else if (action === 'up' && choices.length) {
-      state.setupFocusIndex = (state.setupFocusIndex - 1 + choices.length) % choices.length;
-      renderSetupWizard();
-    } else if (action === 'confirm' && choices[state.setupFocusIndex]) {
-      Promise.resolve(choices[state.setupFocusIndex].apply()).then(() => {
-        if (state.setupOpen) renderSetupWizard();
-      });
-    } else if (action === 'north' && state.setupStep === 1) {
-      const ref = document.getElementById('btnSetupRefreshDisplays');
-      if (ref) ref.click();
-    } else if (action === 'cancel') {
-      if (state.setupStep > 0) {
-        state.setupStep -= 1;
-        state.setupFocusIndex = 0;
-        renderSetupWizard();
-      } else if (state.globalProfile.setup_completed) {
-        closeSetupWizard();
-      }
-    }
+    setupAction(action);
     return;
   }
 

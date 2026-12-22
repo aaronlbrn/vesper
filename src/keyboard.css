@@ -101,9 +101,14 @@
 
 .vk-key.focused-row,
 .vk-key.focused-row:hover {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg);
+  background: var(--focus-fill, rgba(255, 255, 255, 0.15));
+  outline: var(--focus-width, 0.2rem) solid var(--focus-line, var(--ink));
+  outline-offset: 0.05rem;
+}
+
+/* Dans Vesper, le cadre commun (cursor.js) s'en charge */
+html.has-cursor .vk-key.focused-row {
+  outline-color: transparent;
 }
 
 .vk-key:focus-visible {

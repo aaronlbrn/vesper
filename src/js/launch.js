@@ -3,13 +3,16 @@ import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
-import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml, formatMoment, formatPlayed } from './format.js';
+import { playSound, refreshGlyphs, showToast } from './feedback.js';
+import { escapeHtml, formatPlayed, formatWhen } from './format.js';
+import { openGameHub } from './game-hub.js';
 import { forgetHomeRows, getVisibleItems, minecraftVersion } from './games.js';
 import { forgetPlaces, renderStage, selectGame } from './home.js';
 import { t } from './i18n.js';
+import { openPassPage } from './game-pass.js';
 import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
+import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
@@ -57,8 +60,9 @@ async function startGame(g, targetMode, closeRunning) {
     return;
   }
   // Un appui de trop ne relance pas le jeu pendant qu'il démarre
-  if (state.launching && (state.launching.pending || state.launching.id === g.id)) return;
-  const launching = { id: g.id, pending: true, message: null, focus: 0 };
+  const before = state.launching;
+  if (before && !before.failed && (before.pending || before.id === g.id)) return;
+  const launching = { id: g.id, pending: true, message: null, focus: 0, failed: false, targetMode };
   state.launching = launching;
   renderLaunchScreen();
   renderStage();
@@ -79,22 +83,78 @@ async function startGame(g, targetMode, closeRunning) {
       renderStage();
     }
   } catch (err) {
-    if (state.launching === launching) closeLaunchScreen();
-    showToast(String(err), true);
+    // « busy: » : le jeu démarre déjà, ce n'est pas un échec
+    const [, busy, message] = String(err).match(/^(busy:)?([^]*)$/);
+    if (state.launching !== launching) showToast(message, true);
+    else if (busy) {
+      closeLaunchScreen();
+      showToast(message);
+    } else launchFailed(message);
   }
 }
 
 /* Écran de lancement : du bouton Jouer jusqu'au jeu affiché */
 
-export const LAUNCH_CHOICES = [
+const WAITING_CHOICES = [
   { get label() { return t('launch.choice_show_launcher'); }, run: showLauncher },
   { get label() { return t('launch.choice_leave'); }, run: leaveLaunch }
 ];
+
+// Boutiques que Vesper sait ouvrir (updates.rs)
+const LAUNCHERS = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot'];
+
+function getLaunchChoices() {
+  const { launching } = state;
+  if (!launching.failed) return launching.message ? WAITING_CHOICES : [];
+  const game = state.games.find((g) => g.id === launching.id);
+  if (!game) return [];
+  return [
+    { label: t('launch.retry'), run: () => startGame(game, launching.targetMode) },
+    LAUNCHERS.includes(game.store_id)
+      ? { label: t('launch.open_store', { store: game.store_name }), run: () => openLauncher(game) }
+      : { label: t('hero.hub'), run: () => leaveFor(() => openGameHub(game.id)) }
+  ];
+}
+
+export function runLaunchChoice(index) {
+  const choice = getLaunchChoices()[index];
+  if (choice) choice.run();
+}
+
+/** L'écran de lancement reste, dit pourquoi, et propose de quoi s'en sortir */
+function launchFailed(message) {
+  Object.assign(state.launching, { pending: false, failed: true, message, focus: 0 });
+  renderLaunchScreen();
+  renderStage();
+  playSound('error');
+}
+
+function leaveFor(next) {
+  closeLaunchScreen();
+  return next();
+}
+
+function openLauncher(game) {
+  return leaveFor(async () => {
+    try {
+      await invokeBackend('open_launcher', { store: game.store_id });
+      if (!state.usingPad) return;
+      await invokeBackend('set_pointer', { on: true });
+      showToast(pointerHelpText(), false, { kind: 'pad' });
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+}
 
 function renderLaunchScreen() {
   const { launching } = state;
   const screen = document.getElementById('launchScreen');
   const game = launching && state.games.find((g) => g.id === launching.id);
+  const opening = Boolean(game) && !screen.classList.contains('open');
+  const poster = opening ? launchPoster(game) : null;
+  // Depuis une jaquette, l'écran est là tout de suite : c'est elle qui grandit
+  screen.classList.toggle('from-poster', Boolean(poster));
   screen.classList.toggle('open', Boolean(game));
   screen.setAttribute('aria-hidden', String(!game));
   if (!game) return;
@@ -106,7 +166,7 @@ function renderLaunchScreen() {
   const recapParts = [
     played >= 60 ? t('home.played_time', { time: formatPlayed(played) }) : null,
     progress && progress.total > 0 ? t('launch.achievements', { unlocked: progress.unlocked, total: progress.total }) : null,
-    last > 0 ? t('launch.last_played', { moment: formatMoment(last) }) : null
+    last > 0 ? t('launch.last_played', { moment: formatWhen(last) }) : null
   ].filter(Boolean);
   const recapHtml =
     note || recapParts.length
@@ -115,11 +175,14 @@ function renderLaunchScreen() {
           ${recapParts.length ? `<p class="launch-meta">${escapeHtml(recapParts.join(' · '))}</p>` : ''}
         </div>`
       : '';
-  const choices = launching.message
-    ? `<div class="launch-choices">${LAUNCH_CHOICES.map(
-        ({ label }, idx) =>
-          `<button type="button" class="btn-secondary ${idx === launching.focus ? 'focused-row' : ''}" data-launch="${idx}">${escapeHtml(label)}</button>`
-      ).join('')}</div>`
+  const buttons = getLaunchChoices();
+  const choices = buttons.length
+    ? `<div class="launch-choices">${buttons
+        .map(
+          ({ label }, idx) =>
+            `<button type="button" class="btn-secondary ${idx === launching.focus ? 'focused-row' : ''}" data-launch="${idx}">${escapeHtml(label)}</button>`
+        )
+        .join('')}</div>`
     : '';
   screen.innerHTML = `
     ${image ? `<img class="launch-image" src="${escapeHtml(image)}" alt="" />` : ''}
@@ -129,17 +192,51 @@ function renderLaunchScreen() {
           ? `<img class="launch-logo" src="${escapeHtml(game.logo_data_url)}" alt="${escapeHtml(game.title)}" />`
           : `<h2>${escapeHtml(game.title)}</h2>`
       }
-      <p class="launch-state"><span class="busy-spinner" aria-hidden="true"></span>${escapeHtml(t('launch.starting'))}</p>
-      ${recapHtml}
+      ${
+        launching.failed
+          ? `<p class="launch-state is-failed" role="alert">${escapeHtml(t('launch.failed_title'))}</p>`
+          : `<p class="launch-state">${escapeHtml(t('launch.starting'))}<span class="launch-pulse" aria-hidden="true"></span></p>${recapHtml}`
+      }
       ${launching.message ? `<p class="launch-message">${escapeHtml(launching.message)}</p>` : ''}
       ${choices}
     </div>
     <div class="launch-hints">${padHintsHtml(
-      launching.message
+      buttons.length
         ? [['confirm', t('settings.choose')], ['cancel', t('launch.choice_leave')]]
         : [['cancel', t('launch.choice_leave')]]
     )}</div>`;
   refreshGlyphs();
+  if (poster) growPoster(screen, poster);
+}
+
+// La jaquette du jeu lancé, si c'est bien elle qu'on a sous les yeux
+function launchPoster(game) {
+  const el = document.querySelector('#gameRail .poster.selected');
+  const chosen = getVisibleItems()[state.selectedIndex];
+  const covered = state.quickMenu.open || state.gameHub.open || state.settings.mode || prefersReducedMotion();
+  if (!el || covered || !chosen || !chosen.game || ![chosen.game, ...(chosen.game.versions || [])].some((g) => g.id === game.id)) return null;
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return width ? { left, top, width, height, src: chosen.cover } : null;
+}
+
+/** La jaquette devient l'écran de lancement. Le jeu démarre pendant ce temps : rien ne l'attend */
+function growPoster(screen, { left, top, width, height, src }) {
+  const timing = { duration: 460, easing: 'cubic-bezier(0.3, 0.9, 0.25, 1)' };
+  const from = `inset(${top}px ${window.innerWidth - left - width}px ${window.innerHeight - top - height}px ${left}px round 0.8rem)`;
+  screen.animate([{ clipPath: from }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], timing);
+  screen.querySelector('.launch-content').animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], timing);
+  if (!src) return;
+  const cover = document.createElement('img');
+  cover.className = 'launch-cover';
+  cover.src = src;
+  cover.alt = '';
+  Object.assign(cover.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  screen.insertBefore(cover, screen.querySelector('.launch-content'));
+  // Même largeur que la fenêtre qui s'ouvre, du début à la fin : aucun bord ne se voit
+  const toCenter = `translate(${window.innerWidth / 2 - left - width / 2}px, ${window.innerHeight / 2 - top - height / 2}px) scale(${window.innerWidth / width})`;
+  cover
+    .animate([{ transform: 'none', opacity: 1 }, { opacity: 0, offset: 0.75 }, { transform: toCenter, opacity: 0 }], timing)
+    .finished.then(() => cover.remove(), () => cover.remove());
 }
 
 export function closeLaunchScreen() {
@@ -152,14 +249,14 @@ export function closeLaunchScreen() {
 // Le jeu continue de démarrer, mais ne passera plus devant tout seul
 export function leaveLaunch() {
   if (!state.launching) return;
-  invokeBackend('leave_launch').catch(() => {});
+  if (!state.launching.failed) invokeBackend('leave_launch').catch(() => {});
   closeLaunchScreen();
 }
 
 async function showLauncher() {
   try {
     await invokeBackend('show_launcher');
-    if (state.usingPad) showToast(pointerHelpText());
+    if (state.usingPad) showToast(pointerHelpText(), false, { kind: 'pad' });
   } catch (err) {
     showToast(String(err), true);
   }
@@ -168,8 +265,8 @@ async function showLauncher() {
 export function launchScreenAction(action) {
   const { launching } = state;
   if (action === 'cancel') leaveLaunch();
-  else if (!launching.message) return;
-  else if (action === 'confirm') LAUNCH_CHOICES[launching.focus].run();
+  else if (!getLaunchChoices().length) return;
+  else if (action === 'confirm') runLaunchChoice(launching.focus);
   else if (['left', 'right', 'up', 'down'].includes(action)) {
     launching.focus = 1 - launching.focus;
     renderLaunchScreen();
@@ -178,8 +275,9 @@ export function launchScreenAction(action) {
 
 export function applyLaunchState({ game_id: id, state: step, message }) {
   const { launching } = state;
-  if (!launching || launching.id !== id) return;
-  if (step === 'front' || step === 'ended' || step === 'failed') {
+  if (!launching || launching.failed || launching.id !== id) return;
+  if (step === 'failed') launchFailed(message);
+  else if (step === 'front' || step === 'ended') {
     closeLaunchScreen();
     if (message) showToast(message, true);
   } else if (step !== 'starting') {
@@ -216,7 +314,7 @@ function launchChoices({ kind, game }) {
       const last = lastPlayed(g);
       return {
         title: `Minecraft ${version}`,
-        text: last > 0 ? t('launch.last_played', { moment: formatMoment(last) }) : '',
+        text: last > 0 ? t('launch.last_played', { moment: formatWhen(last) }) : '',
         badge: launcher,
         run: () => launchGame(g)
       };
@@ -308,6 +406,7 @@ export async function activatePrimaryAction() {
   }
 
   if (current.kind === 'owned') await installMissingGame(current.game);
+  else if (current.kind === 'pass') await openPassPage(current.game);
   else if (current.game.versions && !isRunning(current.game)) openLaunchModeModal('version', current.game);
   else await launchGame(current.game);
 }

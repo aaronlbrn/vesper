@@ -183,7 +183,7 @@ test('fermer le jeu depuis le Sélecteur du menu rapide + cartes d’activité +
 
   // Plus de doublon "Fermer le jeu" sur le dock ni en carte directe : remplacé par Session en cours
   const cardsText = document.getElementById('quickMenuItems').textContent;
-  assert.ok(cardsText.includes('SESSION EN COURS'), 'carte Session en cours visible');
+  assert.match(cardsText, /EN COURS.*Hades.*En jeu depuis 1 h 10/s, 'une seule carte pour la partie en cours');
   assert.equal(document.querySelector('#quickMenuDock [aria-label="Fermer le jeu"]'), null, 'pas de doublon sur le dock');
 
   // Ouvrir le tiroir Sélecteur, naviguer vers Son avec R1, revenir avec L1, puis fermer le jeu

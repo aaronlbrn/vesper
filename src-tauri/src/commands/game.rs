@@ -369,6 +369,34 @@ pub(crate) fn game_updates() -> Vec<updates::GameUpdate> {
     updates::current()
 }
 
+/// Last picture of each game, for whoever plays now.
+#[tauri::command(async)]
+pub(crate) fn game_moments(state: State<'_, AppState>) -> Result<Vec<moments::Moment>, String> {
+    let player = {
+        let persisted = state.persisted.lock().map_err(|_| "State lock poisoned".to_string())?;
+        if !persisted.global_profile.moments_enabled {
+            return Ok(Vec::new());
+        }
+        persisted.active_player().to_string()
+    };
+    let ids: Vec<String> = {
+        let library = state.library.lock().map_err(|_| "Library lock poisoned".to_string())?;
+        library.games.iter().map(|g| g.id.clone()).collect()
+    };
+    Ok(moments::list(&player, ids.into_iter()))
+}
+
+#[tauri::command(async)]
+pub(crate) fn forget_moments() -> Result<(), String> {
+    moments::forget_all()
+}
+
+/// Opens the launcher of a store, when a game does not start.
+#[tauri::command(async)]
+pub(crate) fn open_launcher(store: String) -> Result<(), String> {
+    updates::open_launcher(&store)
+}
+
 #[tauri::command(async)]
 pub(crate) fn open_store_downloads(store: String) -> Result<(), String> {
     updates::open_downloads(&store)
@@ -377,12 +405,15 @@ pub(crate) fn open_store_downloads(store: String) -> Result<(), String> {
 /// Impatient presses on the button must not start the game twice.
 pub(crate) const SAME_LAUNCH_DELAY: Duration = Duration::from_secs(8);
 
+/// Marks a refusal that is not a failure: the game is on its way (read by launch.js)
+const BUSY: &str = "busy:";
+
 pub(crate) struct LaunchGuard<'a>(&'a AtomicBool);
 
 impl<'a> LaunchGuard<'a> {
     fn try_acquire(flag: &'a AtomicBool) -> Result<Self, String> {
         if flag.swap(true, Ordering::SeqCst) {
-            Err("Un jeu est déjà en train de démarrer…".to_string())
+            Err(format!("{BUSY}Un jeu est déjà en train de démarrer…"))
         } else {
             Ok(Self(flag))
         }
@@ -458,7 +489,7 @@ pub(crate) async fn launch_installed_game(
             .lock()
             .is_ok_and(|last| just_launched(last.as_ref(), &game_id, Instant::now()));
         if is_recent {
-            return Err(format!("{title} est déjà en train de démarrer…"));
+            return Err(format!("{BUSY}{title} est déjà en train de démarrer…"));
         }
         let is_active = state
             .active_game_title

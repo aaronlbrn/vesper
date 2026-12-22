@@ -27,12 +27,12 @@ export async function checkAppUpdate() {
     showToast(t('appupdate.windows_only'));
     return;
   }
-  showToast(t('appupdate.checking_toast'));
+  showToast(t('appupdate.checking_toast'), false, { kind: 'update' });
   try {
     const status = await invokeBackend('check_app_update');
     applyAppUpdateStatus(status);
-    if (status.state === 'up_to_date') showToast(t('appupdate.up_to_date'));
-    else if (status.state === 'ready') showToast(t('appupdate.ready_toast', { version: status.version }));
+    if (status.state === 'up_to_date') showToast(t('appupdate.up_to_date'), false, { kind: 'update' });
+    else if (status.state === 'ready') showToast(t('appupdate.ready_toast', { version: status.version }), false, { kind: 'update' });
     else if (status.message) showToast(status.message);
   } catch (err) {
     showToast(String(err), true);

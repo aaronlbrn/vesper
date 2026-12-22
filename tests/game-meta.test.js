@@ -124,14 +124,14 @@ test('filtres : une liste de choix, à la manette et à la souris', async () => 
   assert.equal(state.filterDrawer.open, false);
 });
 
-test('réglages : sons dans Apparence, Discord dans Avancé, un seul assistant', async () => {
-  const { getGlobalSettings } = await import('../src/js/settings-global.js');
-  const categories = getGlobalSettings();
+test('réglages : chaque chose à sa place, et un seul assistant', async () => {
+  const { getGlobalSettings, getSettingsPages } = await import('../src/js/settings-global.js');
+  const categories = [...getGlobalSettings(), ...getSettingsPages()];
   const where = (label) => categories.filter((c) => c.rows.some((r) => r.label === label)).map((c) => c.label);
-  assert.deepEqual(where('Sons de Vesper'), ['Apparence et ambiance']);
-  assert.deepEqual(where('ID d’application Discord'), ['Avancé']);
+  assert.deepEqual(where('Sons de Vesper'), ['Son']);
+  assert.deepEqual(where('ID d’application Discord'), ['Comptes et clés']);
   assert.deepEqual(where('Refaire la configuration initiale'), []);
-  assert.deepEqual(where('Refaire l’assistant de premier démarrage'), ['Lancement']);
+  assert.deepEqual(where('Refaire l’assistant de premier démarrage'), ['Avancé']);
 
   const sounds = categories.flatMap((c) => c.rows).find((r) => r.label === 'Sons de Vesper');
   sounds.set(true);

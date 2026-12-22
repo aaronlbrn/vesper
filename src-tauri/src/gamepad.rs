@@ -530,6 +530,56 @@ fn wake_belongs_to_game() -> bool {
     crate::play::is_playing() || crate::running_game::is_game_in_front()
 }
 
+/// Name of the message that waits for the controller
+const LOST_PAD: &str = "lost-pad";
+/// Pressed less than this ago, the controller was the one playing.
+const PAD_IN_USE: Duration = Duration::from_secs(300);
+/// A mouse that trembles once is not someone playing.
+const OTHER_INPUTS: u8 = 4;
+
+/// The controller stopped answering during a game: the message stays until it is back,
+/// or until the game goes on with the keyboard and mouse.
+struct LostPad {
+    last_input: u32,
+    checked: Option<Instant>,
+    seen: u8,
+}
+
+impl LostPad {
+    fn new(last_input: u32) -> Self {
+        Self { last_input, checked: None, seen: 0 }
+    }
+
+    /// Looked at once per second: counts the seconds with something else than the controller.
+    fn is_replaced(&mut self, last_input: u32, now: Instant) -> bool {
+        if self.checked.is_some_and(|t| now - t < Duration::from_secs(1)) {
+            return false;
+        }
+        self.checked = Some(now);
+        if last_input != self.last_input {
+            self.last_input = last_input;
+            self.seen += 1;
+        }
+        self.seen >= OTHER_INPUTS
+    }
+}
+
+/// Changes each time the keyboard or the mouse is used. Controllers do not count.
+fn last_other_input() -> u32 {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+        let mut info = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        let _ = GetLastInputInfo(&mut info);
+        info.dwTime
+    }
+    #[cfg(not(windows))]
+    0
+}
+
 pub fn spawn_gamepad_listener(app: AppHandle) {
     #[cfg(windows)]
     crate::playstation::start();
@@ -567,6 +617,8 @@ fn listen(app: AppHandle) {
     let mut last_awake: Option<Instant> = None;
     let mut guide_tap = GuideTap::default();
     let mut create_hold = CreateHold::default();
+    let mut last_press: Option<Instant> = None;
+    let mut lost: Option<LostPad> = None;
 
     loop {
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
@@ -615,6 +667,7 @@ fn listen(app: AppHandle) {
 
         if started_at.elapsed() >= Duration::from_secs(3) {
             if cur.connected && !prev.connected {
+                let title = if lost.is_some() { "Manette de retour" } else { "Manette connectée" };
                 let mut detail = if brand == "playstation" {
                     "Manette PlayStation".to_string()
                 } else {
@@ -629,20 +682,45 @@ fn listen(app: AppHandle) {
                         ));
                     }
                 }
+                // Before the answer: closing hides the window a moment later, unless a message came
+                if lost.take().is_some() {
+                    crate::overlay::close(&app, LOST_PAD);
+                }
                 crate::overlay::notify(
                     &app,
-                    crate::overlay::OverlayNotification::new("pad", "Manette connectée")
+                    crate::overlay::OverlayNotification::new("pad", title)
                         .body(detail)
                         .duration_ms(3800),
                 );
             } else if !cur.connected && prev.connected {
-                crate::overlay::notify(
-                    &app,
-                    crate::overlay::OverlayNotification::new("pad", "Manette déconnectée")
-                        .body("Rebranchez ou rallumez la manette")
-                        .duration_ms(4000),
-                );
+                let told = crate::overlay::OverlayNotification::new("pad", "Manette déconnectée");
+                // Whoever plays with the keyboard has no use for it
+                let needed = !fg
+                    && crate::play::is_playing()
+                    && last_press.is_some_and(|t| t.elapsed() < PAD_IN_USE);
+                if needed {
+                    lost = Some(LostPad::new(last_other_input()));
+                    crate::overlay::notify(
+                        &app,
+                        told.body("Rallumez-la ou branchez-la pour continuer").until_closed(LOST_PAD),
+                    );
+                } else {
+                    crate::overlay::notify(&app, told.body("Rebranchez ou rallumez la manette").duration_ms(4000));
+                }
             }
+        }
+        if cur.any_pressed() {
+            last_press = Some(now);
+        }
+        if lost.as_mut().is_some_and(|l| {
+            cur.connected || !crate::play::is_playing() || l.is_replaced(last_other_input(), now)
+        }) {
+            lost = None;
+            crate::overlay::close(&app, LOST_PAD);
+        }
+        // The menu is about to cover the game: its last picture is now
+        if !fg && cur.guide && !prev.guide {
+            crate::moments::take_before_menu(&app);
         }
 
         let state = app.state::<crate::AppState>();
@@ -1186,6 +1264,19 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_controller_is_waited_for_unless_the_keyboard_plays() {
+        let t = Instant::now();
+        let at = |s: u64| t + Duration::from_secs(s);
+        let mut lost = LostPad::new(7);
+        assert!((0..60).all(|s| !lost.is_replaced(7, at(s))), "personne ne touche à rien");
+        assert!(!lost.is_replaced(8, at(60)), "une souris qui bouge une fois");
+        assert!(!lost.is_replaced(9, at(60)), "pas deux fois dans la même seconde");
+        assert!(!lost.is_replaced(9, at(61)));
+        assert!(!lost.is_replaced(10, at(62)));
+        assert!(lost.is_replaced(11, at(63)));
+    }
 
     fn pad(guide: bool, other: bool) -> PadButtons {
         PadButtons {

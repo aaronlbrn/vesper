@@ -2,6 +2,35 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [Non publié]
+
+### Nouveautés
+- **Un seul curseur** : le même cadre dans toute l'interface, qui glisse d'un élément à l'autre.
+- **Accueil** : la première rangée s'appelle « Continuer » dès quatre jeux joués, puis viennent les « Jeux PC ». Sous le titre : « Hier · 12 h de jeu ». Plus rien n'est écrit deux fois, et les détails arrivent quand on s'arrête sur un jeu.
+- **Lancer un jeu** : sa jaquette grandit et devient l'écran de lancement.
+- **Fin de partie** : une grande carte montre la durée, les succès et ce qu'il reste de l'histoire. Create revoit le clip, ou marque le jeu comme terminé. Elle s'efface au premier geste.
+- **Centre de contrôle** : hors jeu, il propose de continuer le dernier jeu ou d'en choisir un autre, et prévient si la manette ou un disque arrive au bout. En jeu, une seule carte pour la partie en cours.
+- **Game Pass**, pour les abonnés seulement : Vesper lit la formule dans l'application Xbox, sans compte ni clé à donner. Les jeux PC qu'elle contient ont leur onglet ; les nouveautés et les départs sont à l'accueil, avec leur date. Vesper prévient quand un jeu installé va partir. *Installer* ouvre la page du jeu dans l'app Xbox. Se masque dans Réglages → Jeux et stockage.
+- **« Vous en étiez là »** : Vesper garde la dernière image de chaque partie et la montre à l'accueil, avec votre note. Elle reste sur ce PC, et se coupe dans Réglages → Jeux et stockage.
+- **Note de fin de partie** : □ sur la carte de fin écrit où vous en étiez, sans ouvrir la Fiche.
+- **Fiche du jeu** refaite : jouer, votre partie, à propos. Plus aucun champ à remplir, tout ce qui se modifie est dans Options. L1 / R1 passent au jeu voisin, et le statut se choisit dans une liste.
+- **Lancement raté** : l'écran reste, dit pourquoi, et propose de réessayer ou d'ouvrir le lanceur.
+- **Manette perdue en jeu** : le message reste jusqu'à son retour.
+- **Premier démarrage** en deux questions : « Cette télé est-elle la bonne ? » et « Entendez-vous ce son ? ». « Régler moi-même » garde le détail.
+- **Réglages** : 7 catégories au lieu de 11. Streaming, émulation, démarrage et comptes sont dans Avancé.
+- **Accessibilité** : très grande taille, contraste renforcé, animations, durée des messages, inversion de Croix et Rond.
+- **Moins de messages** : favori, statut, note ou minuteur se voient déjà à l'écran. Un seul message ordinaire à la fois, au-dessus de l'en-tête.
+- Dates dites simplement : « hier », « il y a 3 jours ».
+
+### Correctifs
+- PS puis Accueil ferme aussi la Fiche, les filtres, la recherche et la sélection par lot.
+- PS pendant le Bilan de l'année ou « Qui joue ? » : le menu s'ouvre devant, plus derrière.
+- Manette branchée : plus aucun nom de touche du clavier, dès le démarrage et par-dessus un jeu.
+- Badges et étoile en bas des jaquettes : ils ne cachent plus le nom des jeux.
+- ○ à l'accueil revient au premier jeu, puis à la première rangée, au lieu d'ouvrir le Centre de contrôle.
+- Seules les résolutions et fréquences annoncées par l'écran sont proposées.
+- Les messages ont la même icône dans toutes les langues.
+
 ## [0.11.0] — Lunar Client, une seule jaquette Minecraft & sélecteur de jeux
 
 - Sélecteur (bouton PS) : vos 5 derniers jeux s'y trouvent. En choisir un ferme le jeu ouvert, après confirmation, et lance l'autre au même endroit.

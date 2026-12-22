@@ -612,6 +612,22 @@ pub fn save_gpu_texture_as_png(
     src_tex: &ID3D11Texture2D,
     dest_path: &Path,
 ) -> Result<(), String> {
+    let picture = read_gpu_texture(device, context, src_tex)?;
+    write_bgra_image_wic(&picture.bgra, picture.width, picture.height, None, ImageFormat::Png, dest_path)
+}
+
+/// Pixels of a screen, opaque.
+pub struct Picture {
+    pub bgra: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn read_gpu_texture(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    src_tex: &ID3D11Texture2D,
+) -> Result<Picture, String> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     unsafe { src_tex.GetDesc(&mut desc) };
     let w = desc.Width;
@@ -661,7 +677,7 @@ pub fn save_gpu_texture_as_png(
         context.Unmap(&staging, 0);
     }
 
-    write_bgra_image_wic(&pixels, w, h, None, ImageFormat::Png, dest_path)
+    Ok(Picture { bgra: pixels, width: w, height: h })
 }
 
 #[derive(Clone, Copy)]
@@ -742,6 +758,12 @@ pub fn write_bgra_image_wic(
 /// Captures a single full-resolution PNG screenshot directly from the monitor via WGC
 /// (used when replay recording is not currently active).
 pub fn capture_single_screenshot(monitor: Option<isize>, dest_path: &Path) -> Result<(), String> {
+    let picture = grab(monitor)?;
+    write_bgra_image_wic(&picture.bgra, picture.width, picture.height, None, ImageFormat::Png, dest_path)
+}
+
+/// What the monitor shows at this moment.
+pub fn grab(monitor: Option<isize>) -> Result<Picture, String> {
     let cap = CaptureDevice::open(monitor)?;
     let mut capturer = MonitorCapturer::new(&cap)?;
 
@@ -761,5 +783,14 @@ pub fn capture_single_screenshot(monitor: Option<isize>, dest_path: &Path) -> Re
         return Err("Impossible de capturer l’image de l’écran.".to_string());
     }
 
-    save_gpu_texture_as_png(&cap.device, &cap.context, capturer.last_frame(), dest_path)
+    read_gpu_texture(&cap.device, &cap.context, capturer.last_frame())
+}
+
+/// Windows 10 draws a yellow frame around what is captured, and nothing removes it.
+pub fn can_hide_border() -> bool {
+    windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+        windows::core::h!("Windows.Graphics.Capture.GraphicsCaptureSession"),
+        windows::core::h!("IsBorderRequired"),
+    )
+    .unwrap_or(false)
 }

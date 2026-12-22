@@ -1,6 +1,6 @@
 /* Son : volume général, sortie, puis chaque application */
 import { invokeBackend } from './backend.js';
-import { showToast } from './feedback.js';
+import { sayDone, showToast } from './feedback.js';
 import { t } from './i18n.js';
 import { prefs, setPref } from './prefs.js';
 import { renderQuickMenu, showQuickPage } from './quick-menu.js';
@@ -104,7 +104,7 @@ async function changeAppSound(command, args) {
 async function selectSoundOutput(output) {
   try {
     await invokeBackend('sound_select_output', { id: output.id });
-    showToast(t('sound.output_selected', { name: output.name }));
+    sayDone(t('sound.output_selected', { name: output.name }));
     if (state.quickMenu.open) showQuickPage('sound');
     const volume = await invokeBackend('get_volume');
     state.quickMenu.volume = volume || state.quickMenu.volume;

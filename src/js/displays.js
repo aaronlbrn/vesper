@@ -32,23 +32,22 @@ export function findDisplay(id) {
   return state.hardware.displays.find((d) => d.is_primary) || state.hardware.displays[0];
 }
 
-export function availableResolutions() {
+export function availableResolutions(saved = state.globalProfile.resolution) {
   const disp = findDisplay(state.globalProfile.target_display);
   const set = new Set(['native']);
-  if (disp && Array.isArray(disp.resolutions)) {
-    disp.resolutions.forEach((r) => set.add(r));
-  }
-  STANDARD_RESOLUTIONS.forEach((r) => set.add(r));
+  // Seulement ce que l'écran annonce. Une télé éteinte n'annonce rien : les plus courantes, et ce qui est déjà choisi
+  const known = (disp && disp.resolutions) || [];
+  (known.length ? known : STANDARD_RESOLUTIONS).forEach((r) => set.add(r));
+  if (saved) set.add(saved);
   return Array.from(set);
 }
 
-export function availableRefreshRates() {
+export function availableRefreshRates(saved = state.globalProfile.refresh_hz) {
   const disp = findDisplay(state.globalProfile.target_display);
   const set = new Set([0]);
-  if (disp && Array.isArray(disp.refresh_rates)) {
-    disp.refresh_rates.forEach((hz) => set.add(hz));
-  }
-  [144, 120, 60, 30].forEach((hz) => set.add(hz));
+  const known = (disp && disp.refresh_rates) || [];
+  (known.length ? known : [120, 60, 30]).forEach((hz) => set.add(hz));
+  if (saved) set.add(saved);
   const arr = Array.from(set).filter((v) => v > 0).sort((a, b) => b - a);
   return [0, ...arr];
 }
@@ -117,7 +116,14 @@ export async function refreshHardware() {
   }
 }
 
-export const resolutionOptions = () => availableResolutions().map((r) => ({ value: r, label: formatRes(r) }));
+export const resolutionOptions = (saved) => availableResolutions(saved).map((r) => ({ value: r, label: formatRes(r) }));
+
+/** Celles de l'écran virtuel, et les plus courantes : c'est l'appareil qui reçoit l'image qui décide */
+export function streamResolutionOptions(sp) {
+  const disp = state.hardware.displays.find((d) => d.id === sp.target_display);
+  const list = new Set(['native', ...((disp && disp.resolutions) || []), ...STANDARD_RESOLUTIONS, sp.resolution || 'native']);
+  return Array.from(list).map((r) => ({ value: r, label: formatRes(r) }));
+}
 
 export const audioOptions = () =>
   ['tv_auto', 'keep', ...state.hardware.audio_outputs.map((a) => a.id)].map((id) => ({

@@ -1,6 +1,6 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
-import { clipSaved, openViewer, viewerAction } from './clips.js';
+import { clipSaved, viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
@@ -12,7 +12,6 @@ import {
   handleGameHubClick,
   openGameHub,
   renderGameHub,
-  saveGameDuration,
   saveGameNote,
   toggleSelectedFavorite
 } from './game-hub.js';
@@ -40,20 +39,23 @@ import {
 } from './home.js';
 import { checkIdle, wakeUp } from './idle.js';
 import {
-  LAUNCH_CHOICES,
   activatePrimaryAction,
   applyLaunchState,
   closeLaunchModeModal,
   closeLaunchScreen,
   confirmLaunchModeChoice,
   launchScreenAction,
-  moveLaunchChoice
+  moveLaunchChoice,
+  runLaunchChoice
 } from './launch.js';
 import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame } from './library.js';
+import { momentTaken } from './moments.js';
+import { closeNotification } from './notifications.js';
 import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
 import { editMediaUrl } from './media-apps.js';
 import { loadOwnedGames } from './owned.js';
+import { checkPassPlan, loadPassGames } from './game-pass.js';
 import { loadPlayTime } from './play-time.js';
 import {
   closeDesktopOverlayFromBackend,
@@ -61,6 +63,7 @@ import {
   handleQuickMenuClick,
   handleQuickMenuPointerDown,
   openMenuFromGame,
+  openQuickMenu,
   quickMenuBack,
   quickMenuCyclePopover,
   quickMenuDirection,
@@ -74,17 +77,17 @@ import {
   closeSettingsPicker,
   confirmSettingsPicker,
   leaveSettings,
+  markMore,
   openSettings,
   refreshSettings,
   renderSettings,
   settingsAction,
   showSettingsCategory
 } from './settings.js';
-import { closeSetupWizard, getSetupStepChoices, renderSetupWizard } from './setup.js';
+import { setupAction, setupHeard, setupScreenChanged } from './setup.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
 import { handleStorageClick } from './storage.js';
-import { formatPlayed, normalizeText } from './format.js';
 import { leaveTab, moveTab, pressTabbed, tabbedButton } from './tab-focus.js';
 import { tourAction } from './tour.js';
 import { applyTvCheck, tvCheckAction } from './tv-check.js';
@@ -94,6 +97,7 @@ import { endBoot, isBooting } from './boot.js';
 import { closeWho, whoAction } from './players.js';
 import { applyPowerTimer } from './power-timer.js';
 import { loadAchievements } from './profile.js';
+import { closeSessionEnd, renderSessionEnd, sessionEndAction, showSessionEnd } from './session-end.js';
 import { yearAction } from './year.js';
 
 export function bindEvents() {
@@ -159,13 +163,17 @@ export function bindEvents() {
   });
   document.getElementById('launchScreen').onclick = (e) => {
     const choice = e.target.closest('[data-launch]');
-    if (choice) LAUNCH_CHOICES[Number(choice.getAttribute('data-launch'))].run();
+    if (choice) runLaunchChoice(Number(choice.getAttribute('data-launch')));
   };
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#sessionCard')) closeSessionEnd();
+  });
   const quickMenuEl = document.getElementById('quickMenu');
   quickMenuEl.onclick = handleQuickMenuClick;
   quickMenuEl.addEventListener('pointerdown', handleQuickMenuPointerDown);
 
   // Image introuvable ou hors ligne : garder la case vide
+  document.getElementById('settingsRows').addEventListener('scroll', markMore, { passive: true });
   document.getElementById('settingsRows').addEventListener('error', (e) => e.target.remove(), true);
   document.getElementById('settingsView').addEventListener('pointerdown', (e) => {
     const vol = e.target.closest('[data-player-action="volume"]');
@@ -297,6 +305,7 @@ export function bindEvents() {
       if (rem) {
         const key = rem.getAttribute('data-remove-filter');
         if (key === 'store') state.ownedStore = '';
+        else if (key.startsWith('pass-')) state.passFilters[key.slice(5)] = '';
         else state.libraryFilters[key] = key === 'unplayed' ? false : '';
         state.selectedIndex = 0;
         renderStage();
@@ -381,6 +390,7 @@ export function bindEvents() {
     wakeUp();
   });
   window.addEventListener('focus', wakeUp);
+  window.addEventListener('focus', checkPassPlan);
   window.addEventListener('blur', stopBackdropVideo);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopBackdropVideo();
@@ -424,9 +434,6 @@ export function bindEvents() {
         else if (state.gameHub.open && state.gameHub.editingNote) {
           state.gameHub.editingNote = false;
           renderGameHub();
-        } else if (state.gameHub.open && state.gameHub.editingDuration) {
-          state.gameHub.editingDuration = null;
-          renderGameHub();
         }
       } else if (e.key === 'Enter' && document.activeElement.id === 'settingsInput') {
         e.preventDefault();
@@ -434,9 +441,6 @@ export function bindEvents() {
       } else if (e.key === 'Enter' && document.activeElement.id === 'hubNoteInput') {
         e.preventDefault();
         saveGameNote(state.gameHub.gameId, document.activeElement.value);
-      } else if (e.key === 'Enter' && document.activeElement.id === 'hubDurationInput') {
-        e.preventDefault();
-        saveGameDuration(state.gameHub.gameId, state.gameHub.editingDuration, document.activeElement.value);
       }
       return;
     }
@@ -445,7 +449,13 @@ export function bindEvents() {
       toggleFullscreenWindow();
       return;
     }
-    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && state.pendingUndo && Date.now() < state.pendingUndo.expires) {
+    // La carte de fin de partie : Ctrl + Z fait ce qu'elle propose, toute autre touche l'efface
+    const undoKey = e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z';
+    if (e.key !== 'Control' && sessionEndAction(undoKey ? 'create' : e.key)) {
+      e.preventDefault();
+      return;
+    }
+    if (undoKey && state.pendingUndo && Date.now() < state.pendingUndo.expires) {
       e.preventDefault();
       state.pendingUndo.run();
       return;
@@ -528,30 +538,10 @@ export function bindEvents() {
     }
 
     if (state.setupOpen) {
-      const choices = getSetupStepChoices();
-      if (e.key === 'ArrowDown' && choices.length) {
+      const action = e.key === 'y' ? 'north' : SETTINGS_KEYS[e.key];
+      if (action) {
         e.preventDefault();
-        state.setupFocusIndex = (state.setupFocusIndex + 1) % choices.length;
-        renderSetupWizard();
-      } else if (e.key === 'ArrowUp' && choices.length) {
-        e.preventDefault();
-        state.setupFocusIndex = (state.setupFocusIndex - 1 + choices.length) % choices.length;
-        renderSetupWizard();
-      } else if ((e.key === 'Enter' || e.key === ' ') && choices[state.setupFocusIndex]) {
-        e.preventDefault();
-        Promise.resolve(choices[state.setupFocusIndex].apply()).then(() => {
-          if (state.setupOpen) renderSetupWizard();
-        });
-      } else if (e.key === 'Escape' || e.key === 'Backspace') {
-        if (state.setupStep > 0) {
-          e.preventDefault();
-          state.setupStep -= 1;
-          state.setupFocusIndex = 0;
-          renderSetupWizard();
-        } else if (state.globalProfile.setup_completed) {
-          e.preventDefault();
-          closeSetupWizard();
-        }
+        withFeedback(action, () => setupAction(action));
       }
       return;
     }
@@ -646,7 +636,7 @@ export function bindEvents() {
       e.preventDefault();
       openSettings('global');
     } else if (e.key === 'Escape' || e.key.toLowerCase() === 'b') {
-      goBack();
+      if (!goBack()) openQuickMenu(); // sans manette, Échap ouvre aussi le menu
     }
   });
 
@@ -656,6 +646,7 @@ export function bindEvents() {
     renderHeader();
     renderStage();
     loadOwnedGames();
+    loadPassGames();
     if (state.settings.mode) renderSettings();
     if (state.gameHub.open) renderGameHub();
     if (state.quickMenu.open) renderQuickMenu();
@@ -674,48 +665,15 @@ export function bindEvents() {
       if (state.quickMenu.open) renderQuickMenu();
     });
 
-    window.__TAURI__.event.listen('vesper://played', loadPlayTime);
-    window.__TAURI__.event.listen('vesper://session-ended', (ev) => {
-      const info = ev && ev.payload;
-      if (!info || !info.seconds || info.seconds < 300) return;
-      const startUnix = info.start_unix || 0;
-      const endUnix = startUnix + info.seconds + 30;
-      const unlockedDuring =
-        state.achievements && Array.isArray(state.achievements.recent)
-          ? state.achievements.recent.filter(
-              (a) =>
-                a.unlocked_at >= startUnix &&
-                a.unlocked_at <= endUnix &&
-                normalizeText(a.game_title || '') === normalizeText(info.title || '')
-            ).length
-          : 0;
-      const sessionClip =
-        Array.isArray(state.clips) &&
-        state.clips.find(
-          (c) =>
-            c.created >= startUnix &&
-            c.created <= endUnix &&
-            normalizeText(c.game || '') === normalizeText(info.title || '')
-        );
-      const parts = [t('session.played', { time: formatPlayed(info.seconds), title: info.title })];
-      if (unlockedDuring > 0) {
-        parts.push(t(unlockedDuring > 1 ? 'session.unlocked_many' : 'session.unlocked_one', { count: unlockedDuring }));
-      }
-      const game = state.games.find((g) => g.id === info.game_id);
-      showToast(parts.join(' · '), false, {
-        kind: unlockedDuring > 0 ? 'trophy' : 'success',
-        title: t('session.ended'),
-        body: parts.join(' · '),
-        thumb: (sessionClip && sessionClip.thumb) || (game && game.cover_data_url) || null,
-        ...(sessionClip ? { actionLabel: t('session.view_clip'), onAction: () => openViewer(sessionClip.id) } : {})
-      });
-    });
-    window.__TAURI__.event.listen('vesper://achievement', loadAchievements);
+    window.__TAURI__.event.listen('vesper://played', () => loadPlayTime().then(renderSessionEnd));
+    window.__TAURI__.event.listen('vesper://session-ended', (ev) => showSessionEnd(ev && ev.payload));
+    window.__TAURI__.event.listen('vesper://achievement', () => loadAchievements().then(renderSessionEnd));
 
     window.__TAURI__.event.listen('vesper://clip', (ev) => {
       if (!ev || !ev.payload) return;
       if (ev.payload.Ok) {
         clipSaved(ev.payload.Ok);
+        renderSessionEnd();
         if (state.gameHub.open) renderGameHub();
       } else if (ev.payload.Err) showToast(ev.payload.Err, true);
     });
@@ -772,6 +730,7 @@ export function bindEvents() {
       state.tvStatus = ev.payload;
       wakeUp();
       renderStage();
+      setupScreenChanged();
       tellUnexpected(ev.payload.last_actions);
     });
 
@@ -782,12 +741,13 @@ export function bindEvents() {
         wakeUp();
       }
       applyTvCheck(ev.payload);
+      if (!ev.payload.seconds) setupHeard();
     });
 
     window.__TAURI__.event.listen('vesper://tv-audio', (ev) => {
       if (!ev || !ev.payload) return;
       if (!ev.payload.ok) showToast(ev.payload.message, true);
-      else if (state.tvStatus.tv_mode_active) playSound('welcome'); // le son sort maintenant de la télé
+      else if (state.tvStatus.tv_mode_active && !setupHeard()) playSound('welcome'); // le son sort maintenant de la télé
     });
 
     window.__TAURI__.event.listen('vesper://watched-candidates', (ev) => {
@@ -809,6 +769,10 @@ export function bindEvents() {
     window.__TAURI__.event.listen('vesper://notify', (ev) => {
       if (ev && ev.payload) showNotification(ev.payload);
     });
+
+    window.__TAURI__.event.listen('vesper://notify-close', (ev) => closeNotification(document.getElementById('notifStack'), ev.payload));
+
+    window.__TAURI__.event.listen('vesper://moment', (ev) => momentTaken(ev.payload));
 
     window.__TAURI__.event.listen('vesper://tv-error', (ev) => {
       if (!ev || !ev.payload || !ev.payload.message) return;

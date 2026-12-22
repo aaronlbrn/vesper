@@ -1,9 +1,10 @@
 /* Écran Musique : Spotify, lecteur et paroles */
 import { invokeBackend } from './backend.js';
-import { showToast } from './feedback.js';
+import { sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatTrackTime } from './format.js';
 import { renderHeader } from './header.js';
 import { getIntlLocale, t } from './i18n.js';
+import { prefersReducedMotion } from './prefs.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { openSettings, refreshSettings, renderSettings, settingsHeadHtml } from './settings.js';
 import { VOLUME_STEP } from './sound.js';
@@ -125,8 +126,7 @@ function updateActiveLyricLine(posMs) {
   });
   if (active >= 0) scrollToActiveLyric('smooth');
   else {
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    container.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    container.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }
 }
 
@@ -355,7 +355,7 @@ export function applePlayerHtml() {
 
 export function runApplePlayerAction(action) {
   if (action === 'open') {
-    showToast(t('music.opening_spotify'));
+    showToast(t('music.opening_spotify'), false, { kind: 'music' });
     musicCommand('music_open');
   } else if (action === 'lyrics') {
     toggleLyricsView();
@@ -442,7 +442,7 @@ export function getMusicItems() {
               icon: MUSIC_ICONS.play,
               keepOpen: true,
               run: () => {
-                showToast(t('music.opening_spotify'));
+                showToast(t('music.opening_spotify'), false, { kind: 'music' });
                 musicCommand('music_open');
               }
             }
@@ -534,10 +534,10 @@ async function connectSpotify() {
   }
   music.connecting = true;
   refreshMusicSettings();
-  showToast(t('music.connect_browser'));
+  showToast(t('music.connect_browser'), false, { kind: 'music' });
   try {
     music.account = await invokeBackend('spotify_connect');
-    showToast(t('music.spotify_connected'));
+    showToast(t('music.spotify_connected'), false, { kind: 'music' });
   } catch (err) {
     showToast(String(err), true);
   } finally {
@@ -548,7 +548,7 @@ async function connectSpotify() {
 }
 
 async function playPlaylist(playlist) {
-  showToast(t('music.playing_playlist', { name: playlist.name }));
+  sayDone(t('music.playing_playlist', { name: playlist.name }));
   await musicCommand('spotify_play', { uri: playlist.uri });
   if (Array.isArray(state.music.playlists)) {
     state.music.playlists = [
