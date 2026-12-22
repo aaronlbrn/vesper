@@ -130,7 +130,7 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.10.1', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.11.0', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js

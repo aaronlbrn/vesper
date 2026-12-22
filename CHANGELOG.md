@@ -2,7 +2,7 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
-## Non publié
+## [0.11.0] — Lunar Client, une seule jaquette Minecraft & sélecteur de jeux
 
 - Sélecteur (bouton PS) : vos 5 derniers jeux s'y trouvent. En choisir un ferme le jeu ouvert, après confirmation, et lance l'autre au même endroit.
 - « À installer » : un jeu présent dans plusieurs boutiques n'a plus qu'une jaquette, et Vesper demande laquelle l'installe. R3 n'affiche qu'une boutique.
