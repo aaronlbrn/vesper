@@ -3,10 +3,13 @@
 //! for.
 //! Windows only knows the desk layout, and may go back to it by itself, e.g. around a game in exclusive
 //! fullscreen: the TV is then connected but dark, and is lit again.
+//! The PC sleeps and wakes up on the TV, as a console does. Only a TV that Windows no longer sees after
+//! waking gives the desk back, and Vesper returns to it as soon as it is there again.
 
 use crate::switcher::{self, TvSight};
 use crate::{
-    emit_tv_error, launch, logs, play, relight_tv, restore_desktop_internal, running_game, AppState,
+    activate_tv_mode_internal, emit_tv_error, gamepad, launch, logs, play, relight_tv,
+    restore_desktop_internal, running_game, AppState,
 };
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -18,8 +21,10 @@ const TICK: Duration = Duration::from_secs(2);
 const PATIENCE: Duration = Duration::from_secs(9);
 /// After the PC sleeps, the TV needs longer to come back; also the delay before trying again.
 const LONG_PATIENCE: Duration = Duration::from_secs(40);
-/// A longer gap between two ticks means the PC was asleep.
-const SLEEP_GAP: Duration = Duration::from_secs(20);
+/// A TV still starting may come and go for this long after the PC woke up.
+const WAKING: Duration = Duration::from_secs(60);
+/// The two clocks of `time_asleep` are not read at the very same instant.
+const ASLEEP: Duration = Duration::from_secs(1);
 
 /// Loading a game in fullscreen may cut the link for longer; leaving the TV would send the game to the desk.
 const PLAYING_PATIENCE: Duration = Duration::from_secs(20);
@@ -43,7 +48,8 @@ enum Verdict {
 struct Presence {
     missing_since: Option<Instant>,
     patience: Duration,
-    last_tick: Option<Instant>,
+    /// The PC woke up, and the TV has not been on for good since
+    woke_at: Option<Instant>,
     /// Crash of the graphics driver from which the screens have not recovered yet
     reset_at: Option<Instant>,
     was_dark: bool,
@@ -55,18 +61,30 @@ impl Presence {
         Self {
             missing_since: None,
             patience: PATIENCE,
-            last_tick: None,
+            woke_at: None,
             reset_at: None,
             was_dark: false,
             relights: Vec::new(),
         }
     }
 
+    /// The PC slept since the last tick.
+    fn woke(&mut self, now: Instant) {
+        self.woke_at = Some(now);
+        self.missing_since = None;
+        self.patience = LONG_PATIENCE;
+        self.relights.clear();
+    }
+
+    /// Did the PC wake up without the TV?
+    fn since_waking(&self) -> bool {
+        self.woke_at.is_some()
+    }
+
     fn tick(&mut self, now: Instant, tv: TvSight, gpu_reset: bool, playing: bool) -> Verdict {
         let still_dark = std::mem::replace(&mut self.was_dark, tv == TvSight::Dark) && self.was_dark;
-        let slept = self.last_tick.is_some_and(|t| now - t >= SLEEP_GAP);
-        self.last_tick = Some(now);
-        if slept || gpu_reset {
+        let waking = self.woke_at.is_some_and(|t| now - t < WAKING);
+        if gpu_reset {
             self.missing_since = None;
             self.patience = LONG_PATIENCE;
         }
@@ -81,8 +99,11 @@ impl Presence {
                 self.patience = PATIENCE;
                 return Verdict::Recovered;
             }
-            if !slept && self.reset_at.is_none() {
-                self.patience = PATIENCE;
+            if !waking {
+                self.woke_at = None;
+                if self.reset_at.is_none() {
+                    self.patience = PATIENCE;
+                }
             }
             return Verdict::Nothing;
         }
@@ -96,7 +117,7 @@ impl Presence {
             // The crash is told once the picture is back
             self.reset_at = self.reset_at.map(|_| now);
             self.missing_since = Some(now);
-            self.patience = PATIENCE;
+            self.patience = if waking { LONG_PATIENCE } else { PATIENCE };
             return Verdict::Relight;
         }
         let since = *self.missing_since.get_or_insert(now);
@@ -112,6 +133,101 @@ impl Presence {
         self.patience = LONG_PATIENCE;
         self.reset_at = None;
         Verdict::GiveUp
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    Wait,
+    /// The TV is there again
+    Return,
+    /// Someone is at the desk
+    Forget,
+}
+
+/// A mouse that trembles once is not someone at the desk.
+const DESK_INPUTS: u8 = 2;
+
+/// The PC woke up without its TV, and the desk was given back: the TV is waited for.
+#[derive(Default)]
+struct Comeback {
+    last_input: Option<u32>,
+    desk_inputs: u8,
+    was_there: bool,
+}
+
+impl Comeback {
+    /// `last_input` changes with the keyboard and the mouse, but also when a controller drives the mouse.
+    fn tick(&mut self, tv: TvSight, last_input: u32, pad_in_use: bool, game_in_front: bool) -> Next {
+        let used = self.last_input.replace(last_input).is_some_and(|l| l != last_input);
+        if used && !pad_in_use {
+            self.desk_inputs += 1;
+            if self.desk_inputs >= DESK_INPUTS {
+                return Next::Forget;
+            }
+        }
+        let there = tv != TvSight::Gone && !game_in_front;
+        // Seen twice: the link may only be trembling
+        if std::mem::replace(&mut self.was_there, there) && there {
+            Next::Return
+        } else {
+            Next::Wait
+        }
+    }
+}
+
+/// Time spent asleep since the PC started: one clock counts it, the other does not.
+#[cfg(windows)]
+fn time_asleep() -> Duration {
+    use windows::Win32::System::SystemInformation::GetTickCount64;
+    use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
+    let mut awake = 0u64;
+    if !unsafe { QueryUnbiasedInterruptTime(&mut awake) }.as_bool() {
+        return Duration::ZERO;
+    }
+    // In units of 100 ns
+    let awake = Duration::from_micros(awake / 10);
+    Duration::from_millis(unsafe { GetTickCount64() }).saturating_sub(awake)
+}
+
+#[cfg(not(windows))]
+fn time_asleep() -> Duration {
+    Duration::ZERO
+}
+
+/// Follows a TV that was missing when the PC woke up. Returns false once there is nothing left to wait for.
+fn follow_comeback(app: &AppHandle, comeback: &mut Comeback) -> bool {
+    let state = app.state::<AppState>();
+    if state.tv_mode_active.load(Ordering::SeqCst) {
+        return false;
+    }
+    if state.transition_in_progress.load(Ordering::SeqCst) {
+        return true;
+    }
+    let Ok(profile) = state.persisted.lock().map(|p| p.global_profile.clone()) else {
+        return true;
+    };
+    if profile.desktop_only || profile.handheld_mode {
+        return false;
+    }
+    let next = comeback.tick(
+        switcher::tv_sight(&profile),
+        gamepad::last_other_input(),
+        gamepad::pad_used_within(TICK * 2),
+        gamepad::wake_belongs_to_game(),
+    );
+    match next {
+        Next::Wait => true,
+        Next::Forget => {
+            logs::info("Télé absente au réveil : quelqu’un est au Bureau, on y reste");
+            false
+        }
+        Next::Return => {
+            logs::info("Télé rallumée après le réveil : Vesper y retourne");
+            // A failure is told by the switch itself, and the desk stays
+            let _ = activate_tv_mode_internal(app);
+            false
+        }
     }
 }
 
@@ -231,12 +347,29 @@ pub fn start(app: AppHandle) {
         let mut presence = Presence::new();
         let mut witness = gpu::Witness::default();
         let mut last_sight = TvSight::On;
+        let mut comeback: Option<Comeback> = None;
+        let mut asleep = time_asleep();
         loop {
             thread::sleep(TICK);
             let state = app.state::<AppState>();
             let on_tv = state.tv_mode_active.load(Ordering::SeqCst);
             let watching = on_tv && !state.transition_in_progress.load(Ordering::SeqCst);
             let in_stream = state.stream_mode_active.load(Ordering::SeqCst);
+            let slept = time_asleep().saturating_sub(asleep);
+            if slept >= ASLEEP {
+                asleep += slept;
+                logs::info(format!(
+                    "Réveil du PC après {} s de veille, {}",
+                    slept.as_secs(),
+                    if on_tv { "sur la télé" } else { "au Bureau" }
+                ));
+                if on_tv {
+                    presence.woke(Instant::now());
+                }
+            }
+            if comeback.as_mut().is_some_and(|c| !follow_comeback(&app, c)) {
+                comeback = None;
+            }
             let gpu_reset = if on_tv {
                 witness.saw_reset()
             } else {
@@ -281,11 +414,15 @@ pub fn start(app: AppHandle) {
                     }
                 }
                 Verdict::GiveUp => {
+                    let expected = !in_stream && tv == TvSight::Gone && presence.since_waking();
                     if restore_desktop_internal(&app, false).is_ok() {
+                        comeback = expected.then(Comeback::default);
                         emit_tv_error(
                             &app,
                             if in_stream {
                                 "Écran virtuel déconnecté : retour au Bureau."
+                            } else if expected {
+                                "Télé introuvable au réveil : retour au Bureau. Allumez-la et Vesper y reviendra."
                             } else {
                                 "Télé éteinte ou débranchée : retour au Bureau."
                             },
@@ -394,10 +531,96 @@ mod tests {
         let mut p = Presence::new();
         p.tick(t, On, false, false);
         let wake = t + secs(3600);
+        p.woke(wake);
         assert_eq!(p.tick(wake, Gone, false, false), Verdict::Nothing);
         assert_eq!(p.tick(wake + secs(15), Gone, false, false), Verdict::Nothing);
         assert_eq!(p.tick(wake + secs(30), Gone, false, false), Verdict::Nothing);
         assert_eq!(p.tick(wake + secs(42), Gone, false, false), Verdict::GiveUp);
+        assert!(p.since_waking(), "the TV is waited for");
+    }
+
+    /// Windows still lists the TV for an instant, then loses it while it starts.
+    #[test]
+    fn a_tv_seen_for_an_instant_on_waking_still_gets_its_time() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        p.woke(t);
+        assert_eq!(p.tick(t, On, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(2), On, false, false), Verdict::Nothing);
+        for s in (4..44).step_by(2) {
+            assert_eq!(p.tick(t + secs(s), Gone, false, false), Verdict::Nothing, "{s} s");
+        }
+        assert_eq!(p.tick(t + secs(44), Gone, false, false), Verdict::GiveUp);
+    }
+
+    #[test]
+    fn a_tv_turned_off_long_after_waking_is_not_waited_for() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        p.woke(t);
+        p.tick(t + secs(70), On, false, false);
+        assert_eq!(p.tick(t + secs(72), Gone, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(82), Gone, false, false), Verdict::GiveUp);
+        assert!(!p.since_waking());
+    }
+
+    #[test]
+    fn a_tv_dark_on_waking_is_lit_again_and_keeps_its_time() {
+        let t = Instant::now();
+        let mut p = Presence::new();
+        p.woke(t);
+        assert_eq!(p.tick(t, Dark, false, false), Verdict::Nothing);
+        assert_eq!(p.tick(t + secs(2), Dark, false, false), Verdict::Relight);
+        for s in (4..42).step_by(2) {
+            assert_eq!(p.tick(t + secs(s), Gone, false, false), Verdict::Nothing, "{s} s");
+        }
+        assert_eq!(p.tick(t + secs(42), Gone, false, false), Verdict::GiveUp);
+    }
+
+    #[test]
+    fn vesper_goes_back_to_the_tv_once_it_is_really_there() {
+        let mut c = Comeback::default();
+        assert_eq!(c.tick(Gone, 10, false, false), Next::Wait);
+        assert_eq!(c.tick(Dark, 10, false, false), Next::Wait, "a link that trembles");
+        assert_eq!(c.tick(Gone, 10, false, false), Next::Wait);
+        assert_eq!(c.tick(Dark, 10, false, false), Next::Wait);
+        assert_eq!(c.tick(Dark, 10, false, false), Next::Return);
+    }
+
+    #[test]
+    fn the_keyboard_or_the_mouse_keeps_the_desk() {
+        let mut c = Comeback::default();
+        c.tick(Gone, 10, false, false);
+        assert_eq!(c.tick(Gone, 20, false, false), Next::Wait, "a mouse may tremble once");
+        assert_eq!(c.tick(Gone, 30, false, false), Next::Forget);
+    }
+
+    #[test]
+    fn a_controller_driving_the_mouse_is_not_someone_at_the_desk() {
+        let mut c = Comeback::default();
+        for input in 0..20 {
+            assert_eq!(c.tick(Gone, input, true, false), Next::Wait);
+        }
+        assert_eq!(c.tick(Dark, 20, true, false), Next::Wait);
+        assert_eq!(c.tick(Dark, 20, false, false), Next::Return);
+    }
+
+    #[test]
+    fn screens_never_change_under_a_game_at_the_desk() {
+        let mut c = Comeback::default();
+        for _ in 0..5 {
+            assert_eq!(c.tick(Dark, 10, false, true), Next::Wait);
+        }
+        c.tick(Dark, 10, false, false);
+        assert_eq!(c.tick(Dark, 10, false, false), Next::Return);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn time_asleep_does_not_grow_while_awake() {
+        let before = time_asleep();
+        thread::sleep(Duration::from_millis(1500));
+        assert!(time_asleep().saturating_sub(before) < ASLEEP);
     }
 
     /// 20 December 2026: the screens left 4 s before the driver had restarted, and the desk came back

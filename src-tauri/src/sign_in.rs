@@ -12,6 +12,8 @@ pub struct SignIn {
     pub hello_only: bool,
     /// Windows opens the applications of the session without waiting
     pub at_once: bool,
+    /// The PC wakes up on the sign-in page, where a controller is of no use. `None` when unknown
+    pub asks_on_waking: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -33,6 +35,39 @@ pub fn state() -> SignIn {
         automatic: read_string(HKEY_LOCAL_MACHINE, LOGON, "AutoAdminLogon").as_deref() == Some("1"),
         hello_only: read_dword(HKEY_LOCAL_MACHINE, HELLO, "DevicePasswordLessBuildVersion") == Some(2),
         at_once: crate::autostart::opens_at_once(),
+        asks_on_waking: asks_on_waking(),
+    }
+}
+
+#[cfg(windows)]
+fn asks_on_waking() -> Option<bool> {
+    use crate::stores::win_reg::read_dword;
+    use windows::core::GUID;
+    use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+    use windows::Win32::System::Power::{PowerGetActiveScheme, PowerReadACValueIndex};
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    const NO_SUBGROUP: GUID = GUID::from_u128(0xfea3413e_7e05_4911_9a71_700331f1c294);
+    const CONSOLE_LOCK: GUID = GUID::from_u128(0x0e796bdb_100d_47d6_a2d5_f7d2daa51f51);
+
+    // Where the PCs that never sleep deeply keep the same choice
+    if read_dword(HKEY_CURRENT_USER, r"Control Panel\Desktop", "DelayLockInterval") == Some(u32::MAX) {
+        return Some(false);
+    }
+    unsafe {
+        let mut scheme = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut scheme) != ERROR_SUCCESS || scheme.is_null() {
+            return None;
+        }
+        let mut asks = 0u32;
+        let read = PowerReadACValueIndex(
+            None,
+            Some(scheme),
+            Some(&NO_SUBGROUP),
+            Some(&CONSOLE_LOCK),
+            &mut asks,
+        );
+        let _ = LocalFree(Some(HLOCAL(scheme.cast())));
+        (read == ERROR_SUCCESS).then_some(asks != 0)
     }
 }
 
@@ -78,6 +113,12 @@ mod tests {
         assert_eq!(read_dword(HKEY_LOCAL_MACHINE, VERSION, "VesperAbsent"), None);
         assert!(read_string(HKEY_LOCAL_MACHINE, VERSION, "ProductName").is_some());
         let _ = state();
+    }
+
+    #[test]
+    #[ignore = "shows what Windows asks for on this PC; changes nothing"]
+    fn real_sign_in() {
+        println!("{:?}", state());
     }
 
     #[test]

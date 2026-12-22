@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -418,6 +419,78 @@ impl GuideTap {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoldStep {
+    None,
+    /// Held long enough: the controller vibrates
+    LetGo,
+    GiveDeskBack,
+}
+
+/// Longer than any press meant for a menu.
+const WAY_OUT_HOLD: Duration = Duration::from_secs(5);
+
+struct GuidePress {
+    since: Instant,
+    alone: bool,
+    /// Controllers connected at that time
+    pads: usize,
+    told: bool,
+}
+
+/// The way out of the TV without any picture: Guide / PS held alone, then let go. An Xbox controller held
+/// a little longer turns off: the button is then never let go, and nothing happens.
+#[derive(Default)]
+struct GuideHold {
+    press: Option<GuidePress>,
+}
+
+impl GuideHold {
+    fn update(&mut self, pad: &PadButtons, pads: usize, now: Instant) -> HoldStep {
+        if !pad.connected {
+            self.press = None;
+            return HoldStep::None;
+        }
+        if !pad.guide {
+            return match self.press.take() {
+                Some(p) if p.alone && pads >= p.pads && now - p.since >= WAY_OUT_HOLD => {
+                    HoldStep::GiveDeskBack
+                }
+                _ => HoldStep::None,
+            };
+        }
+        let press = self.press.get_or_insert(GuidePress { since: now, alone: true, pads, told: false });
+        press.alone &= !pad.any_besides_guide();
+        if press.alone && !press.told && now - press.since >= WAY_OUT_HOLD {
+            press.told = true;
+            return HoldStep::LetGo;
+        }
+        HoldStep::None
+    }
+}
+
+fn connected_pads() -> usize {
+    XINPUT_CONNECTED_MASK.load(Ordering::Relaxed).count_ones() as usize + crate::playstation::connected()
+}
+
+/// Same as closing the window of Vesper: the desk comes back, Vesper waits near the clock.
+fn give_desk_back(app: AppHandle) {
+    thread::spawn(move || {
+        let state = app.state::<crate::AppState>();
+        // On waking, the TV may just be being lit again
+        for _ in 0..80 {
+            if !state.transition_in_progress.load(Ordering::SeqCst) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        if state.tv_mode_active.load(Ordering::SeqCst) {
+            crate::logs::info("Bureau demandé à la manette (PS / Guide maintenu)");
+            let _ = crate::restore_desktop_internal(&app, true);
+        }
+    });
+}
+
 /// What Create / View asks for during a game, as on PlayStation 5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CreateGesture {
@@ -577,7 +650,7 @@ fn decide_background_action(
 }
 
 /// Does the TV switch combo, pressed away from Vesper at the desk, belong to a running game?
-fn wake_belongs_to_game() -> bool {
+pub(crate) fn wake_belongs_to_game() -> bool {
     crate::play::is_playing() || crate::running_game::is_game_in_front()
 }
 
@@ -616,7 +689,7 @@ impl LostPad {
 }
 
 /// Changes each time the keyboard or the mouse is used. Controllers do not count.
-fn last_other_input() -> u32 {
+pub(crate) fn last_other_input() -> u32 {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -629,6 +702,16 @@ fn last_other_input() -> u32 {
     }
     #[cfg(not(windows))]
     0
+}
+
+static LAST_PAD_PRESS: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// A controller can drive the mouse: Windows then believes that the mouse was used.
+pub(crate) fn pad_used_within(delay: Duration) -> bool {
+    LAST_PAD_PRESS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some_and(|t| t.elapsed() < delay)
 }
 
 pub fn spawn_gamepad_listener(app: AppHandle) {
@@ -667,6 +750,7 @@ fn listen(app: AppHandle) {
     let mut last_refusal: Option<Instant> = None;
     let mut last_awake: Option<Instant> = None;
     let mut guide_tap = GuideTap::default();
+    let mut guide_hold = GuideHold::default();
     let mut create_button = CreateButton::default();
     let mut last_press: Option<Instant> = None;
     let mut lost: Option<LostPad> = None;
@@ -763,6 +847,7 @@ fn listen(app: AppHandle) {
         }
         if cur.any_pressed() {
             last_press = Some(now);
+            *LAST_PAD_PRESS.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
         }
         if lost.as_mut().is_some_and(|l| {
             cur.connected || !crate::play::is_playing() || l.is_replaced(last_other_input(), now)
@@ -777,6 +862,11 @@ fn listen(app: AppHandle) {
 
         let state = app.state::<crate::AppState>();
         let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
+        match guide_hold.update(&cur, connected_pads(), now) {
+            HoldStep::LetGo if tv_active => crate::haptics::signal(),
+            HoldStep::GiveDeskBack if tv_active => give_desk_back(app.clone()),
+            _ => {}
+        }
         if (fg || tv_active)
             && cur.any_pressed()
             && last_awake.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
@@ -1484,6 +1574,49 @@ mod tests {
         };
         tap.update(&drifty, at(7000));
         assert!(tap.update(&pad(false, false), at(7150)));
+    }
+
+    #[test]
+    fn holding_guide_five_seconds_then_letting_go_is_the_way_out() {
+        let pad = |guide, confirm| PadButtons { connected: true, guide, confirm, ..Default::default() };
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+
+        let mut hold = GuideHold::default();
+        assert_eq!(hold.update(&pad(true, false), 1, at(0)), HoldStep::None);
+        assert_eq!(hold.update(&pad(true, false), 1, at(4900)), HoldStep::None);
+        assert_eq!(hold.update(&pad(true, false), 1, at(5000)), HoldStep::LetGo);
+        assert_eq!(hold.update(&pad(true, false), 1, at(5050)), HoldStep::None, "told once");
+        assert_eq!(hold.update(&pad(false, false), 1, at(5400)), HoldStep::GiveDeskBack);
+        assert_eq!(hold.update(&pad(false, false), 1, at(5450)), HoldStep::None);
+
+        // Let go too early
+        hold.update(&pad(true, false), 1, at(6000));
+        assert_eq!(hold.update(&pad(false, false), 1, at(10_500)), HoldStep::None);
+
+        // With another button, even for a moment
+        hold.update(&pad(true, false), 1, at(20_000));
+        hold.update(&pad(true, true), 1, at(21_000));
+        assert_eq!(hold.update(&pad(true, false), 1, at(25_500)), HoldStep::None);
+        assert_eq!(hold.update(&pad(false, false), 1, at(26_000)), HoldStep::None);
+    }
+
+    #[test]
+    fn turning_a_controller_off_is_not_the_way_out() {
+        let pad = |guide| PadButtons { connected: true, guide, ..Default::default() };
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+
+        let mut hold = GuideHold::default();
+        hold.update(&pad(true), 1, at(0));
+        assert_eq!(hold.update(&pad(true), 1, at(5000)), HoldStep::LetGo);
+        assert_eq!(hold.update(&PadButtons::default(), 0, at(6000)), HoldStep::None);
+
+        // Another player's controller is still on
+        hold.update(&pad(true), 2, at(10_000));
+        assert_eq!(hold.update(&pad(true), 2, at(15_000)), HoldStep::LetGo);
+        assert_eq!(hold.update(&pad(false), 1, at(16_000)), HoldStep::None);
+        assert_eq!(hold.update(&pad(false), 1, at(16_050)), HoldStep::None);
     }
 
     #[test]

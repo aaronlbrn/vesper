@@ -2,7 +2,7 @@
 
 use crate::*;
 
-/// Sleep or shutdown. The desk is given back first, so that the PC wakes up on its own screens.
+/// Sleep or shutdown, see `gives_desk_back`.
 #[tauri::command]
 pub(crate) async fn power_action(action: String, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -21,9 +21,17 @@ fn power_function(action: &str) -> Result<fn() -> Result<(), String>, String> {
     }
 }
 
+/// The PC sleeps and wakes up on the TV, as a console does. Turned off, it starts again at the desk.
+/// The virtual screen of a stream is seen by nobody in the room: waking up on it would show nothing.
+fn gives_desk_back(action: &str, in_stream: bool) -> bool {
+    action != "sleep" || in_stream
+}
+
 fn run_power(app: &AppHandle, action: &str) -> Result<(), String> {
     let run = power_function(action)?;
-    if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+    let state = app.state::<AppState>();
+    let in_stream = state.stream_mode_active.load(Ordering::SeqCst);
+    if state.tv_mode_active.load(Ordering::SeqCst) && gives_desk_back(action, in_stream) {
         restore_desktop_internal(app, false)?;
     }
     // Left alone, it would stay lit looking for the PC
@@ -347,4 +355,16 @@ pub(crate) fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
         drop(ready);
         covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), sgdb_key, false);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_turning_the_pc_off_gives_the_desk_back() {
+        assert!(!gives_desk_back("sleep", false), "the PC wakes up on the TV, as a console does");
+        assert!(gives_desk_back("shut_down", false));
+        assert!(gives_desk_back("sleep", true), "nobody sees a virtual screen");
+    }
 }

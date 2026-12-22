@@ -666,6 +666,21 @@ pub fn play(kind: Haptic) {
     mailbox().post(kind);
 }
 
+/// Answers a gesture made without seeing Vesper, which may be behind a game or on a screen turned off.
+pub fn signal() {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    thread::spawn(|| {
+        if let Some(mut target) = native::resolve_target() {
+            execute_pattern(Haptic::Error, &mut target, |dur| {
+                thread::sleep(dur);
+                false
+            });
+        }
+    });
+}
+
 /// Enables or disables the DualSense menu effects. Turning them off gives the controller back at
 /// once; turning them on again restores the last effects asked for.
 pub fn set_dualsense_effects_enabled(enabled: bool) {

@@ -202,7 +202,7 @@ fn select_active_pad(
 #[cfg(windows)]
 pub use reader::battery;
 #[cfg(windows)]
-pub(crate) use reader::{active_pad, poll, poll_missed_by_browsers, start, turn_off};
+pub(crate) use reader::{active_pad, connected, poll, poll_missed_by_browsers, start, turn_off};
 
 #[cfg(not(windows))]
 pub(crate) fn poll_missed_by_browsers() -> PadButtons {
@@ -212,6 +212,11 @@ pub(crate) fn poll_missed_by_browsers() -> PadButtons {
 #[cfg(not(windows))]
 pub(crate) fn active_pad() -> Option<ActivePadInfo> {
     None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn connected() -> usize {
+    0
 }
 
 #[cfg(not(windows))]
@@ -276,6 +281,11 @@ mod reader {
         PADS.get_or_init(Default::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// How many controllers answer
+    pub(crate) fn connected() -> usize {
+        pads().values().filter(|p| p.buttons.connected).count()
     }
 
     /// Combined state of every PlayStation controller; `connected` is false when none can be read.

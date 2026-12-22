@@ -198,7 +198,7 @@ async function afterPower() {
 
 /** Windows garde ses propres fenêtres : Vesper les ouvre et regarde ce qui est fait */
 function signInChoices() {
-  const { automatic, hello_only: helloOnly } = state.signIn;
+  const { automatic, hello_only: helloOnly, asks_on_waking: asksOnWaking } = state.signIn;
   const step = (id, page, done) => ({
     title: t(`setup.signin.${id}_title`),
     sub: t(`setup.signin.${id}_sub`),
@@ -209,7 +209,7 @@ function signInChoices() {
   return [
     step('hello', 'options', automatic || !helloOnly),
     step('accounts', 'accounts', automatic),
-    step('wake', 'options', null),
+    step('wake', 'options', asksOnWaking == null ? null : !asksOnWaking),
     {
       title: t(automatic ? 'setup.signin.finish' : 'setup.later'),
       // Ouvert depuis les Réglages : il n'y a rien d'autre à demander

@@ -31,6 +31,7 @@ Vesper est un lanceur 10-foot léger (Tauri v2 + Rust) pensé pour jouer sur une
 | --- | --- | --- |
 | Ouvrir le Centre de contrôle | Bouton **PS** / **Xbox Guide** | `Échap` (depuis l'accueil) |
 | Passer sur la Télé / Revenir au Bureau | `PS` / `Guide` (en veille) | `Ctrl + Alt + T` / `Ctrl + Alt + B` |
+| Rendre le Bureau, même sans image | Maintenir `PS` / `Guide` 5 secondes, puis relâcher | `Ctrl + Alt + B` |
 | Ouvrir la Fiche du jeu | `Bas` (depuis l'accueil) | `I` ou `↓` |
 | Favori | `□` / `X` | `F` |
 | Rechercher | `L3` (clic du stick gauche) | `/` ou `Ctrl + F` |

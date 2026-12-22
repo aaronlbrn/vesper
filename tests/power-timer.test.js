@@ -80,3 +80,27 @@ test('un refus est expliqué', async () => {
 });
 
 test('aucune autre erreur que le refus', () => assert.deepEqual(errors, ['set_power_timer : Aucun jeu n’est en cours.']));
+
+test('sur la télé, la veille y reste ; seul l’arrêt annonce le retour des écrans du bureau', async () => {
+  const before = state.tvStatus;
+  state.tvStatus = { tv_mode_active: true, notes: [] };
+  const message = () => $('#confirmModal').textContent;
+  openQuickMenu(null);
+  showQuickPage('power');
+  assert.ok(rows().some((r) => /Mettre en veille.*télé/.test(r)), JSON.stringify(rows()));
+  await choose('Mettre en veille');
+  assert.match(message(), /Mettre le PC en veille/);
+  assert.doesNotMatch(message(), /bureau/i);
+  await press('cancel');
+  showQuickPage('power');
+  await choose('Éteindre le PC');
+  assert.match(message(), /écrans de bureau/);
+  await press('cancel');
+  // Un écran virtuel ne se voit de personne au réveil
+  state.tvStatus.stream_mode_active = true;
+  showQuickPage('power');
+  await choose('Mettre en veille');
+  assert.match(message(), /écrans de bureau/);
+  await press('cancel');
+  state.tvStatus = before;
+});

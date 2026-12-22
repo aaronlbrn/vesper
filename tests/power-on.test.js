@@ -94,6 +94,21 @@ test('réglages : le guide ouvre les fenêtres de Windows et suit ce qui est fai
   assert.equal(state.tour.open, false);
 });
 
+test('réglages : le guide dit si Windows redemande la connexion au réveil', async () => {
+  state.globalProfile.setup_completed = true;
+  replies.sign_in_state = signIn({ asks_on_waking: true });
+  openSetupWizard('signin');
+  await settle();
+  const wake = () => [...document.querySelectorAll('#setupBody .pick-option')].find((el) => /veille/i.test(el.textContent)).textContent;
+  assert.match(wake(), /À faire/);
+  assert.match(wake(), /clavier/, 'dit pourquoi');
+  assert.match(wake(), /sans mot de passe/i, 'dit le risque');
+  replies.sign_in_state = signIn({ asks_on_waking: false });
+  window.dispatchEvent(new window.Event('focus'));
+  await settle();
+  assert.match(wake(), /Fait/);
+});
+
 test('réglages : un seul choix pour l’allumage, éteint par défaut', async () => {
   state.hardware.displays = TWO;
   openSettings('global');

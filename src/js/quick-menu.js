@@ -592,14 +592,17 @@ async function setPointer(on) {
 }
 
 function getPowerItems(isTv) {
-  const screens = isTv ? t('quick.power.screens_on_prefix') : '';
+  // La veille reste sur la télé, comme une console ; l'arrêt rend le bureau, et la veille aussi depuis un écran virtuel
+  const sleepsOnTv = isTv && !state.tvStatus.stream_mode_active;
+  const screens = (action) =>
+    isTv && !(action === 'sleep' && sleepsOnTv) ? t('quick.power.screens_on_prefix') : '';
   const game = state.quickMenu.resumeTitle
     ? t('quick.power.game_open_prefix', { title: state.quickMenu.resumeTitle })
     : '';
   const power = (action, title, confirmLabel) => () =>
     confirmFromMenu({
       title,
-      message: `${game}${screens}`.trim() || t('quick.power.cancel_hint'),
+      message: `${game}${screens(action)}`.trim() || t('quick.power.cancel_hint'),
       confirmLabel,
       onConfirm: () => runPowerAction(action)
     });
@@ -611,7 +614,7 @@ function getPowerItems(isTv) {
       : []),
     {
       label: t('quick.power.sleep'),
-      sub: t('quick.power.sleep_sub'),
+      sub: t(sleepsOnTv ? 'quick.power.sleep_tv_sub' : 'quick.power.sleep_sub'),
       run: power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'))
     },
     {
