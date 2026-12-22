@@ -2,3 +2,19 @@ node_modules/
 src-tauri/target/
 data/
 *.log
+
+# Interne : reste sur ce PC, rien à faire sur le dépôt public
+/AUDIT_BACKLOG.md
+/BACKLOG_*.md
+/ROADMAP.md
+/docs/superpowers/
+/maquettes/
+/lancer_vesper.bat
+/*.mp4
+
+# Essais de logo : seule l'identité retenue est suivie
+/branding/*
+!/branding/vesper/
+
+# Recréé par Tauri à chaque compilation
+/src-tauri/gen/schemas/
