@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
-import { calls, dispatchControllerAction, errors, replies, settle, state } from './helpers.js';
+import { calls, errors, replies, settle, state, tap } from './helpers.js';
 
 const { importLocalGameMeta, saveGameMeta } = await import('../src/js/game-meta.js');
 const { applyPlayers } = await import('../src/js/players.js');
@@ -8,7 +8,7 @@ const { applyPlayers } = await import('../src/js/players.js');
 const $ = (id) => document.getElementById(id);
 const last = (cmd) => calls.filter((c) => c.cmd === cmd).at(-1)?.args;
 const pad = async (...actions) => {
-  for (const action of actions) dispatchControllerAction(action, 'playstation');
+  for (const action of actions) tap(action);
   await settle();
 };
 const KEY = 'vesper.game.meta';

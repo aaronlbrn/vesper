@@ -60,6 +60,21 @@ pub(crate) fn open_logs() -> Result<(), String> {
     logs::reveal()
 }
 
+#[tauri::command]
+pub(crate) fn sign_in_state() -> sign_in::SignIn {
+    sign_in::state()
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_sign_in(step: sign_in::Step) -> Result<(), String> {
+    sign_in::open(step)
+}
+
+#[tauri::command]
+pub(crate) fn set_opens_at_once(enabled: bool) -> Result<(), String> {
+    autostart::set_opens_at_once(enabled)
+}
+
 /// Errors seen by the interface, which has no journal of its own.
 #[tauri::command(async)]
 pub(crate) fn log_frontend_error(message: String) {

@@ -2,6 +2,7 @@
 import { playGameTheme, setAmbienceDucked, stopGameTheme } from './ambience.js';
 import { applyGameAmbilight, clearGameAmbilight } from './ambilight.js';
 import { startLibrary } from './app.js';
+import { arrangeHints, renderArrange, rowArrowHtml } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { GAME_STATUSES, LIBRARY_SORTS, PEGI_LOGOS } from './constants.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
@@ -437,7 +438,9 @@ function renderRowNames() {
   const html = rows
     .map(
       (row, i) =>
-        `<button type="button" class="row-tab ${i === index ? 'active' : ''}" role="tab" aria-selected="${i === index}" data-home-row="${escapeHtml(row.id)}">${escapeHtml(row.label)}</button>`
+        rowArrowHtml('lt', state.arrange && i === index && i > 0) +
+        `<button type="button" class="row-tab ${i === index ? 'active' : ''}" role="tab" aria-selected="${i === index}" data-home-row="${escapeHtml(row.id)}">${escapeHtml(row.label)}</button>` +
+        rowArrowHtml('rt', state.arrange && i === index && i < rows.length - 1)
     )
     .join('');
   if (tabs.dataset.shown !== html) {
@@ -492,6 +495,7 @@ export function renderStage() {
     renderStageHints();
   }
   renderMediaStage();
+  renderArrange();
   if (media) return;
   const items = getVisibleItems();
   keepChoice(items);
@@ -770,7 +774,8 @@ export function renderStageHints() {
   const library = state.screen === 'library';
   const search = ['l3', t('header.search')];
   let hints;
-  if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
+  if (state.arrange) hints = arrangeHints();
+  else if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
   else if (state.screen === 'media') hints = mediaHints();
   else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
@@ -787,6 +792,7 @@ export function renderStageHints() {
   } else {
     hints = [
       // Rangées, écrans et Fiche montrent déjà leur bouton là où ils sont
+      ...(state.selectedIndex < getVisibleItems().filter((item) => item.game).length ? [['confirm', t('arrange.hold')]] : []),
       search,
       ['menu', t('header.settings')]
     ];
@@ -960,12 +966,32 @@ function renderVirtualCards(rail, items) {
 
 export const cardAt = (idx) => document.querySelector(`#gameRail .poster[data-idx="${idx}"]`);
 
+/** Les mêmes jaquettes dans un autre ordre : elles changent de place sans être redessinées, leur image ne clignote pas */
+export function placeCards(rail, cards) {
+  cards.forEach((card, i) => {
+    if (rail.children[i] !== card) rail.insertBefore(card, rail.children[i] || null);
+  });
+}
+
+// Faux si ce ne sont pas exactement les mêmes jeux
+function moveCards(rail, keys) {
+  if (!renderedCards || renderedCards.virtual || renderedCards.keys.length !== keys.length) return false;
+  const from = keys.map((key) => renderedCards.keys.indexOf(key));
+  if (from.includes(-1) || new Set(from).size !== keys.length || rail.children.length !== keys.length) return false;
+  const old = [...rail.children];
+  const numbered = (html, idx) => html.replace(/ data-idx="\d+"/, ` data-idx="${idx}"`);
+  placeCards(rail, from.map((i) => old[i]));
+  from.forEach((i, idx) => (old[i].dataset.idx = idx));
+  renderedCards.cards = from.map((i, idx) => numbered(renderedCards.cards[i], idx));
+  return true;
+}
+
 // Une jaquette, un favori ou un statut qui arrive ne change que sa carte
 function drawCards(rail, items, { virtual = false, first = 0, topPx = 0, bottomPx = 0 } = {}) {
   const cards = items.map((item, i) => cardHtml(item, first + i));
-  const ids = items.map((item) => (item.game ? `${item.kind}:${item.game.id}` : item.rowId)).join('|');
-  const frame = [virtual, first, topPx, bottomPx, ids].join('|');
-  if (renderedCards && renderedCards.frame === frame) {
+  const keys = items.map((item) => (item.game ? `${item.kind}:${item.game.id}` : item.rowId));
+  const frame = [virtual, first, topPx, bottomPx, ...keys].join('|');
+  if (renderedCards && (renderedCards.frame === frame || (!virtual && moveCards(rail, keys)))) {
     cards.forEach((html, i) => {
       if (html !== renderedCards.cards[i]) cardAt(first + i).outerHTML = html;
     });
@@ -973,7 +999,7 @@ function drawCards(rail, items, { virtual = false, first = 0, topPx = 0, bottomP
     const spacer = (height) => (height > 0 ? `<div class="virtual-spacer" style="height:${height}px" aria-hidden="true"></div>` : '');
     rail.innerHTML = `${spacer(topPx)}${cards.join('')}${spacer(bottomPx)}`;
   }
-  renderedCards = { cards, frame, view: shownChoice.view, virtual };
+  renderedCards = { cards, frame, keys, view: shownChoice.view, virtual };
 
   const old = rail.querySelector('.poster.selected');
   const chosen = cardAt(state.selectedIndex);

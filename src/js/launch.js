@@ -1,4 +1,5 @@
 /* Lancement : du bouton Jouer jusqu’au jeu affiché */
+import { isDirect, setAdminAccess, willAskWindows } from './admin-access.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { padHintsHtml } from './controller-help.js';
@@ -320,6 +321,18 @@ function launchChoices({ kind, game }) {
       };
     });
   }
+  if (kind === 'admin') {
+    return [
+      {
+        title: t('admin.always'),
+        text: t('admin.always_sub'),
+        run: async () => {
+          if (await setAdminAccess(game, true)) await chooseWhere(game);
+        }
+      },
+      { title: t('admin.once'), text: t('admin.once_sub'), run: () => chooseWhere(game) }
+    ];
+  }
   const disp = findDisplay(state.globalProfile.target_display);
   const dispName = disp ? disp.label.split(' — ')[0] : t('settings.cat.tv');
   return [
@@ -356,8 +369,9 @@ export function renderLaunchModeModal() {
   const body = document.getElementById('launchModeModalBody');
   const lm = state.launchModeModal;
   const install = lm.kind === 'store';
-  const title = lm.kind === 'version' ? t('minecraft.choose_title') : t(install ? 'owned.choose_title' : 'launch.mode.title', { title: lm.game.title });
-  const sub = lm.kind === 'version' ? t('minecraft.choose_sub') : t(install ? 'owned.choose_sub' : 'launch.mode.sub');
+  const admin = lm.kind === 'admin';
+  const title = lm.kind === 'version' ? t('minecraft.choose_title') : t(admin ? 'admin.title' : install ? 'owned.choose_title' : 'launch.mode.title', { title: lm.game.title });
+  const sub = admin ? `${t('admin.trust')} ${t('admin.how')}` : lm.kind === 'version' ? t('minecraft.choose_sub') : t(install ? 'owned.choose_sub' : 'launch.mode.sub');
   document.getElementById('launchModeModal').setAttribute('aria-label', title);
 
   body.innerHTML = `
@@ -423,6 +437,12 @@ async function installMissingGame(game) {
 /** Lance ce jeu, là où les réglages le demandent */
 export async function launchGame(g) {
   if (state.busyMessage) return;
+  // La manette ne répond pas toujours à la question de Windows : autant l'éviter avant de quitter l'accueil
+  if (isDirect(g) && !isRunning(g) && (await willAskWindows(g))) openLaunchModeModal('admin', g);
+  else await chooseWhere(g);
+}
+
+async function chooseWhere(g) {
   if (state.tvStatus && state.tvStatus.tv_mode_active) {
     await executeLaunchGame(g, null);
     return;

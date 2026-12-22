@@ -400,9 +400,75 @@ pub fn scan_all_stores(
     }
 }
 
+/// What really starts: the file, its arguments and its folder, once a shortcut is followed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutableLaunch {
+    pub exe: String,
+    pub args: Vec<String>,
+    pub dir: String,
+}
+
+impl ExecutableLaunch {
+    pub fn command_line(&self) -> String {
+        manual::format_windows_command_line(&self.args)
+    }
+}
+
+pub fn resolve_executable(path: &str, args: &[String], working_dir: Option<&str>) -> Result<ExecutableLaunch, String> {
+    let requested = Path::new(path);
+    if !requested.is_file() {
+        return Err(format!(
+            "Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé."
+        ));
+    }
+
+    let (actual_exe, actual_args, actual_wd) = if manual::is_lnk_path(requested) {
+        let resolved = manual::resolve_lnk_shortcut(requested)?;
+        let target_path = Path::new(&resolved.target_path);
+        if !target_path.is_file() {
+            return Err(format!(
+                "La cible du raccourci est introuvable : {}. Le jeu a peut-être été déplacé ou supprimé.",
+                resolved.target_path
+            ));
+        }
+        if !manual::is_exe_path(target_path) {
+            return Err(format!(
+                "Le raccourci ne pointe pas vers un exécutable (.exe) : {}.",
+                resolved.target_path
+            ));
+        }
+        let eff_args = if args.is_empty() {
+            resolved
+                .arguments
+                .as_deref()
+                .map(manual::parse_command_args)
+                .unwrap_or_default()
+        } else {
+            args.to_vec()
+        };
+        let eff_wd = working_dir
+            .map(str::to_string)
+            .filter(|d| !d.trim().is_empty())
+            .or(resolved.working_dir);
+        (resolved.target_path, eff_args, eff_wd)
+    } else if manual::is_exe_path(requested) {
+        (path.to_string(), args.to_vec(), working_dir.map(str::to_string))
+    } else {
+        return Err(format!(
+            "Format non pris en charge : {path}. Seuls les fichiers .exe et .lnk peuvent être lancés."
+        ));
+    };
+
+    let dir = actual_wd
+        .filter(|d| Path::new(d).is_dir())
+        .or_else(|| Path::new(&actual_exe).parent().map(|d| d.display().to_string()))
+        .unwrap_or_default();
+    Ok(ExecutableLaunch { exe: actual_exe, args: actual_args, dir })
+}
+
 /// Launches a game target. For executables / `.lnk` shortcuts, returns `Ok(Some(resolved_exe_path))`
 /// so the watchdog tracks the actual game executable.
-pub fn launch_game_target(target: &LaunchTarget) -> Result<Option<String>, String> {
+pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option<String>, String> {
     match target {
         LaunchTarget::ProtocolUri { uri } => {
             if !is_allowed_uri(uri) {
@@ -416,70 +482,29 @@ pub fn launch_game_target(target: &LaunchTarget) -> Result<Option<String>, Strin
             args,
             working_dir,
         } => {
-            let requested = Path::new(path);
-            if !requested.is_file() {
-                return Err(format!(
-                    "Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé."
-                ));
+            let launch = resolve_executable(path, args, working_dir.as_deref())?;
+            // Allowed once for all by the player: Windows does not ask again
+            match crate::admin_games::run(game_id, &launch) {
+                Some(Ok(())) => return Ok(Some(launch.exe)),
+                Some(Err(e)) => crate::logs::error(e),
+                None => {}
             }
-
-            let (actual_exe, actual_args, actual_wd) = if manual::is_lnk_path(requested) {
-                let resolved = manual::resolve_lnk_shortcut(requested)?;
-                let target_path = Path::new(&resolved.target_path);
-                if !target_path.is_file() {
-                    return Err(format!(
-                        "La cible du raccourci est introuvable : {}. Le jeu a peut-être été déplacé ou supprimé.",
-                        resolved.target_path
-                    ));
-                }
-                if !manual::is_exe_path(target_path) {
-                    return Err(format!(
-                        "Le raccourci ne pointe pas vers un exécutable (.exe) : {}.",
-                        resolved.target_path
-                    ));
-                }
-                let eff_args = if args.is_empty() {
-                    resolved
-                        .arguments
-                        .as_deref()
-                        .map(manual::parse_command_args)
-                        .unwrap_or_default()
-                } else {
-                    args.clone()
-                };
-                let eff_wd = working_dir
-                    .clone()
-                    .filter(|d| !d.trim().is_empty())
-                    .or(resolved.working_dir);
-                (resolved.target_path, eff_args, eff_wd)
-            } else if manual::is_exe_path(requested) {
-                (path.clone(), args.clone(), working_dir.clone())
-            } else {
-                return Err(format!(
-                    "Format non pris en charge : {path}. Seuls les fichiers .exe et .lnk peuvent être lancés."
-                ));
-            };
-
-            let exe_path = Path::new(&actual_exe);
+            let exe_path = Path::new(&launch.exe);
+            let dir = Some(Path::new(&launch.dir)).filter(|d| d.is_dir());
             let mut cmd = Command::new(exe_path);
-            cmd.args(&actual_args);
-            let resolved_wd = actual_wd
-                .as_deref()
-                .filter(|d| Path::new(d).is_dir())
-                .map(Path::new)
-                .or_else(|| exe_path.parent());
-            if let Some(dir) = resolved_wd {
+            cmd.args(&launch.args);
+            if let Some(dir) = dir {
                 cmd.current_dir(dir);
             }
 
             match cmd.spawn() {
-                Ok(_) => Ok(Some(actual_exe)),
+                Ok(_) => Ok(Some(launch.exe)),
                 Err(e) => {
                     // Windows ERROR_ELEVATION_REQUIRED (740): retry via ShellExecuteW("runas")
                     #[cfg(windows)]
                     if e.raw_os_error() == Some(740) {
-                        shell_execute_elevated(exe_path, &actual_args, resolved_wd)?;
-                        return Ok(Some(actual_exe));
+                        shell_execute_elevated(exe_path, &launch.args, dir)?;
+                        return Ok(Some(launch.exe));
                     }
                     Err(format!("Impossible de lancer le jeu : {e}"))
                 }
@@ -647,8 +672,8 @@ pub mod win_reg {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::ERROR_SUCCESS;
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, KEY_READ, REG_SZ,
-        REG_EXPAND_SZ,
+        RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegQueryValueExW, HKEY, KEY_READ, REG_SZ,
+        REG_EXPAND_SZ, RRF_RT_REG_DWORD,
     };
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -666,6 +691,24 @@ pub mod win_reg {
             }
             found
         }
+    }
+
+    pub fn read_dword(root: HKEY, subkey: &str, value_name: &str) -> Option<u32> {
+        let (sub_w, val_w) = (to_wide(subkey), to_wide(value_name));
+        let mut value = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                PCWSTR(sub_w.as_ptr()),
+                PCWSTR(val_w.as_ptr()),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut value).cast()),
+                Some(&mut size),
+            )
+        };
+        (status == ERROR_SUCCESS).then_some(value)
     }
 
     pub fn read_string(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
@@ -955,7 +998,7 @@ mod tests {
             path: r"Z:\does_not_exist\missing_game.exe".to_string(),
             args: Vec::new(),
             working_dir: None,
-        })
+        }, "manual:1")
         .unwrap_err();
         assert!(err.contains("introuvable"));
     }

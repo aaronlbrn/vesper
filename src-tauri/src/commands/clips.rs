@@ -1,6 +1,7 @@
 //! Clips and screenshots of the running game.
 
 use super::game::bring_game_back;
+use crate::gamepad::CreateGesture;
 use crate::*;
 
 /// Game whose last seconds are kept, to save them as a clip. The first one shown keeps its place.
@@ -58,49 +59,186 @@ pub(crate) fn clips_folder(app: &AppHandle) -> std::path::PathBuf {
         .unwrap_or_else(|_| clips::ClipOptions::default().folder)
 }
 
-/// Create held during a game. Nothing is drawn over the game: a sound tells how it went.
-pub(crate) fn save_clip_in_game(app: &AppHandle) {
+/// Where the gesture came from: the message names what to press again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureKey {
+    Pad,
+    Keyboard,
+}
+
+/// When clips were last offered to someone who has them off
+static OFFERED: Mutex<Option<Instant>> = Mutex::new(None);
+/// Time to do it again after the message, which turns clips on
+const OFFER_LASTS: Duration = Duration::from_secs(15);
+/// Some games use this button: they are not interrupted at every press
+const OFFER_REMINDER: Duration = Duration::from_secs(600);
+
+#[derive(Debug, PartialEq, Eq)]
+enum Offer {
+    Show,
+    Accept,
+    Quiet,
+}
+
+/// Only what the message asks for accepts: a button held by a game must never turn clips on.
+fn offer(gesture: CreateGesture, key: CaptureKey, since: Option<Duration>) -> Offer {
+    match since {
+        Some(t) if t <= OFFER_LASTS && gesture == CreateGesture::Clip => Offer::Accept,
+        Some(t) if t < OFFER_REMINDER && key == CaptureKey::Pad => Offer::Quiet,
+        _ => Offer::Show,
+    }
+}
+
+/// Brand whose button names are shown: the one chosen in the settings, or the controller in use.
+fn shown_pad(button_style: &str) -> &'static str {
+    if button_style.starts_with("playstation") {
+        "playstation"
+    } else if button_style.starts_with("xbox") {
+        "xbox"
+    } else {
+        gamepad::current_brand().unwrap_or("xbox")
+    }
+}
+
+/// Clips are off: says so, and turns them on if asked again.
+fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &str) {
+    let answer = {
+        let mut offered = OFFERED.lock().unwrap_or_else(|e| e.into_inner());
+        let answer = offer(gesture, key, offered.map(|t| t.elapsed()));
+        if answer == Offer::Show {
+            *offered = Some(Instant::now());
+        }
+        answer
+    };
+    let vars = [("pad", pad)];
+    let message = match answer {
+        Offer::Quiet => return,
+        Offer::Show => {
+            let body = match key {
+                CaptureKey::Pad => "clips.off_pad",
+                CaptureKey::Keyboard => "clips.off_kb",
+            };
+            overlay::OverlayNotification::new("clip", "Les clips sont éteints")
+                .translated("clips.off_title", Some(body), &vars)
+                .duration_ms(8000)
+        }
+        Offer::Accept => match enable_clips(app) {
+            Ok(()) => {
+                let body = match key {
+                    CaptureKey::Pad => "clips.on_pad",
+                    CaptureKey::Keyboard => "clips.on_kb",
+                };
+                overlay::OverlayNotification::new("clip", "Clips activés")
+                    .translated("clips.on_title", Some(body), &vars)
+                    .duration_ms(7000)
+            }
+            Err(e) => {
+                logs::error(format!("Clips non activés : {e}"));
+                volume::notify(false);
+                overlay::OverlayNotification::new("error", "Clip impossible")
+                    .body(e)
+                    .translated("clips.failed_title", None, &[])
+            }
+        },
+    };
+    overlay::notify(app, message);
+}
+
+fn enable_clips(app: &AppHandle) -> Result<(), String> {
+    let status = clips::status();
+    if !status.available {
+        return Err(status.message);
+    }
+    {
+        let state = app.state::<AppState>();
+        let mut persisted = state.persisted.lock().map_err(|_| "State lock poisoned".to_string())?;
+        persisted.global_profile.clips_enabled = true;
+        if let Err(e) = save_state(&persisted) {
+            persisted.global_profile.clips_enabled = false;
+            return Err(e);
+        }
+    }
+    *OFFERED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    // The page sends its whole profile back at the next change
+    let _ = app.emit_to("tv", "vesper://clips-enabled", ());
+    configure_clips(app);
+    Ok(())
+}
+
+/// Create pressed twice (clip) or held (picture), or the keyboard shortcut, during a game.
+/// The game keeps the screen: a message and a sound tell how it went.
+pub(crate) fn capture_in_game(app: &AppHandle, gesture: CreateGesture, key: CaptureKey) {
     let app = app.clone();
     // Waits for a recording that is starting: not on the thread that reads the controller
     std::thread::spawn(move || {
-        let recording = RECORDED.lock().is_ok_and(|recorded| recorded.is_some());
-        let enabled = app
+        if !RECORDED.lock().is_ok_and(|recorded| recorded.is_some()) {
+            // On the desk, the button of the controller is not for Vesper; the shortcut is
+            if key == CaptureKey::Keyboard {
+                volume::notify(false);
+                overlay::notify(
+                    &app,
+                    overlay::OverlayNotification::new("clip", "Aucun jeu à enregistrer").translated(
+                        "clips.no_game_title",
+                        Some("clips.no_game_body"),
+                        &[],
+                    ),
+                );
+            }
+            return;
+        }
+        let Ok((enabled, style)) = app
             .state::<AppState>()
             .persisted
             .lock()
-            .is_ok_and(|p| p.global_profile.clips_enabled);
-        if !recording || !enabled {
+            .map(|p| (p.global_profile.clips_enabled, p.global_profile.button_style.clone()))
+        else {
+            return;
+        };
+        if !enabled {
+            offer_clips(&app, gesture, key, shown_pad(&style));
             return;
         }
-        let saved = clips::save_clip();
+        let saved = match gesture {
+            CreateGesture::Clip => clips::save_clip(),
+            CreateGesture::Screenshot => clips::screenshot(),
+        };
         match &saved {
-            Ok(clip) => {
-                let secs = (clip.duration_ms.unwrap_or(0) / 1000).max(1);
-                let dur = if secs < 60 {
-                    format!("{secs} s")
-                } else if secs % 60 == 0 {
-                    format!("{} min", secs / 60)
-                } else {
-                    format!("{} min {:02} s", secs / 60, secs % 60)
-                };
-                overlay::notify(
-                    &app,
-                    overlay::OverlayNotification::new("clip", "Clip enregistré")
-                        .body(format!("{} · {dur}", clip.game))
-                        .thumb(clip.thumb.clone()),
-                );
-            }
+            Ok(clip) => overlay::notify(&app, saved_message(clip)),
             Err(e) => {
                 logs::error(format!("Clip : {e}"));
-                overlay::notify(
-                    &app,
-                    overlay::OverlayNotification::new("error", "Clip impossible").body(e),
-                );
+                let failed = match gesture {
+                    CreateGesture::Clip => overlay::OverlayNotification::new("error", "Clip impossible")
+                        .translated("clips.failed_title", None, &[]),
+                    CreateGesture::Screenshot => overlay::OverlayNotification::new("error", "Capture impossible")
+                        .translated("clips.failed_image_title", None, &[]),
+                };
+                overlay::notify(&app, failed.body(e));
             }
         }
         volume::notify(saved.is_ok());
         let _ = app.emit("vesper://clip", saved);
     });
+}
+
+fn saved_message(clip: &clips::Clip) -> overlay::OverlayNotification {
+    let message = if clip.kind == "video" {
+        let secs = (clip.duration_ms.unwrap_or(0) / 1000).max(1);
+        let length = if secs < 60 {
+            format!("{secs} s")
+        } else if secs % 60 == 0 {
+            format!("{} min", secs / 60)
+        } else {
+            format!("{} min {:02} s", secs / 60, secs % 60)
+        };
+        overlay::OverlayNotification::new("clip", "Clip enregistré")
+            .translated("clips.saved_video_title", None, &[])
+            .body(format!("{} · {length}", clip.game))
+    } else {
+        overlay::OverlayNotification::new("clip", "Capture enregistrée")
+            .translated("clips.saved_image_title", None, &[])
+            .body(&clip.game)
+    };
+    message.thumb(clip.thumb.clone())
 }
 
 #[tauri::command(async)]
@@ -130,12 +268,7 @@ pub(crate) fn clip_screenshot(app: AppHandle) -> Result<clips::Clip, String> {
     }
     let saved = clips::screenshot();
     if let Ok(clip) = &saved {
-        overlay::notify(
-            &app,
-            overlay::OverlayNotification::new("clip", "Capture enregistrée")
-                .body(&clip.game)
-                .thumb(clip.thumb.clone()),
-        );
+        overlay::notify(&app, saved_message(clip));
     }
     volume::notify(saved.is_ok());
     saved
@@ -149,4 +282,32 @@ pub(crate) fn clip_delete(id: String, app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub(crate) fn clip_reveal(id: String, app: AppHandle) -> Result<(), String> {
     clips::reveal(&clips_folder(&app), &id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use CaptureKey::{Keyboard, Pad};
+    use CreateGesture::{Clip, Screenshot};
+
+    #[test]
+    fn clips_turned_off_are_offered_once_then_turned_on_if_asked_again() {
+        let after = |secs| Some(Duration::from_secs(secs));
+        assert_eq!(offer(Clip, Pad, None), Offer::Show);
+        assert_eq!(offer(Clip, Pad, after(3)), Offer::Accept);
+        assert_eq!(offer(Clip, Keyboard, after(3)), Offer::Accept);
+        // A game that uses the button: neither turned on by accident, nor told every time
+        assert_eq!(offer(Screenshot, Pad, None), Offer::Show);
+        assert_eq!(offer(Screenshot, Pad, after(3)), Offer::Quiet);
+        assert_eq!(offer(Clip, Pad, after(60)), Offer::Quiet);
+        assert_eq!(offer(Clip, Pad, after(601)), Offer::Show);
+        // The shortcut is only pressed on purpose
+        assert_eq!(offer(Clip, Keyboard, after(60)), Offer::Show);
+    }
+
+    #[test]
+    fn the_message_names_the_buttons_chosen_in_the_settings() {
+        assert_eq!(shown_pad("playstation_color"), "playstation");
+        assert_eq!(shown_pad("xbox"), "xbox");
+    }
 }

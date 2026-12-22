@@ -1,4 +1,5 @@
 /* Joueurs de ce PC : « Qui joue ? », changer, ajouter, supprimer */
+import { emptyLayout } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { PROFILE_COLORS } from './constants.js';
@@ -34,6 +35,8 @@ export function applyPlayers(settings) {
   }
   state.favoriteGameIds = settings.favorite_game_ids || [];
   state.collections = settings.collections || [];
+  state.layout = { ...emptyLayout(), ...settings.layout };
+  state.arrange = null;
   applyGameMeta(settings);
   if (state.profile.id !== before) {
     state.moments = {};

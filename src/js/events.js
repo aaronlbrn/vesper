@@ -1,5 +1,6 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
+import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
 import { clipSaved, viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
@@ -84,6 +85,7 @@ import {
   settingsAction,
   showSettingsCategory
 } from './settings.js';
+import { loadSignIn } from './power-on.js';
 import { setupAction, setupHeard, setupScreenChanged } from './setup.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
@@ -391,7 +393,23 @@ export function bindEvents() {
   });
   window.addEventListener('focus', wakeUp);
   window.addEventListener('focus', checkPassPlan);
+  window.addEventListener('focus', () => {
+    if (state.setupOpen && state.setupStep === 'signin') loadSignIn();
+  });
   window.addEventListener('blur', stopBackdropVideo);
+  window.addEventListener('blur', cancelHold);
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Enter') releaseHold();
+  });
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!arrangeClick(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true
+  );
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopBackdropVideo();
   });
@@ -412,6 +430,7 @@ export function bindEvents() {
       if (!e.repeat) withFeedback('confirm', () => pressTabbed(tabbed));
       return;
     }
+    if (e.key !== 'Enter') cancelHold();
     if (e.key.startsWith('Arrow')) leaveTab();
     if (state.tvCheck) {
       e.preventDefault();
@@ -595,6 +614,16 @@ export function bindEvents() {
       return;
     }
 
+    if (state.arrange) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const action = low === 'y' ? 'north' : SETTINGS_KEYS[low];
+      // Entrée est encore enfoncée quand le rangement commence
+      if (action && !(e.repeat && action === 'confirm')) withFeedback(action, () => arrangeAction(action));
+      return;
+    }
+
     if (e.key === '/' || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f')) {
       e.preventDefault();
       openSearch();
@@ -620,7 +649,7 @@ export function bindEvents() {
       withFeedback('confirm', () => openFilterDrawer());
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      confirmFocus();
+      if (!e.repeat && !startHold()) confirmFocus();
     } else if (e.key.toLowerCase() === 'y') {
       if (state.screen === 'media') {
         e.preventDefault();
@@ -676,6 +705,13 @@ export function bindEvents() {
         renderSessionEnd();
         if (state.gameHub.open) renderGameHub();
       } else if (ev.payload.Err) showToast(ev.payload.Err, true);
+    });
+
+    // Activés en jeu, par le geste : sans ça, le prochain réglage changé les éteindrait
+    window.__TAURI__.event.listen('vesper://clips-enabled', () => {
+      state.globalProfile.clips_enabled = true;
+      if (state.settings.mode === 'global') refreshSettings();
+      if (state.quickMenu.open) renderQuickMenu();
     });
 
     window.__TAURI__.event.listen('vesper://updates', (ev) => {

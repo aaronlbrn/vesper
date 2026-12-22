@@ -1,4 +1,5 @@
 /* Actions de la manette, envoyées à l’écran affiché */
+import { arrangeAction, cancelHold, finishArrange, releaseHold, startHold } from './arrange.js';
 import { endBoot, isBooting } from './boot.js';
 import { viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
@@ -41,7 +42,12 @@ import { yearAction } from './year.js';
 
 /* Routeur d'action manette unifié (appelé par Rust `vesper://pad` ET en secours par Web Gamepad API) */
 export function dispatchControllerAction(pressed, brand) {
-  const action = (prefs.swap_confirm && { confirm: 'cancel', cancel: 'confirm' }[pressed]) || pressed;
+  const action = (prefs.swap_confirm && { confirm: 'cancel', cancel: 'confirm', confirm_up: 'cancel_up', cancel_up: 'confirm_up' }[pressed]) || pressed;
+  // Bouton relâché : seul celui qui valide compte, et seulement s'il était maintenu sur une jaquette
+  if (action === 'confirm_up' || action === 'cancel_up') {
+    if (action === 'confirm_up') releaseHold();
+    return;
+  }
   if (brand && state.detectedPadBrand !== brand) {
     state.detectedPadBrand = brand;
     refreshGlyphs();
@@ -52,6 +58,7 @@ export function dispatchControllerAction(pressed, brand) {
     refreshBattery();
     return;
   }
+  cancelHold();
   if (isBooting()) {
     endBoot();
     return;
@@ -73,6 +80,7 @@ function runPadAction(action) {
   if (sessionEndAction(action)) return;
   if (action === 'guide') {
     leaveLaunch();
+    finishArrange();
     toggleQuickMenu();
     return;
   }
@@ -161,6 +169,11 @@ function runPadAction(action) {
     return;
   }
 
+  if (state.arrange) {
+    arrangeAction(action);
+    return;
+  }
+
   if (action === 'create' && state.pendingUndo && Date.now() < state.pendingUndo.expires) {
     state.pendingUndo.run();
     return;
@@ -173,8 +186,9 @@ function runPadAction(action) {
 
   if (action === 'menu') openSettings('global');
   else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
-  else if (action === 'confirm') confirmFocus();
-  else if (action === 'cancel') goBack();
+  else if (action === 'confirm') {
+    if (!startHold()) confirmFocus();
+  } else if (action === 'cancel') goBack();
   else if (action === 'lb' || action === 'rb') changeScreen(action === 'rb' ? 1 : -1);
   else if (action === 'lt' || action === 'rt') changeTab(action === 'rt' ? 1 : -1);
   else if (action === 'north') {
@@ -228,6 +242,7 @@ export function pollBrowserGamepadFallback() {
       };
       Object.keys(cur).forEach((k) => {
         if (cur[k] && !gpPrev[k]) dispatchControllerAction(k, brand);
+        if (!cur[k] && gpPrev[k] && (k === 'confirm' || k === 'cancel')) dispatchControllerAction(`${k}_up`, brand);
         gpPrev[k] = cur[k];
       });
     }

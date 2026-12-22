@@ -141,8 +141,11 @@ fn stays_in_tray(target: &WatchTarget) -> bool {
 
 /// Ends the game without letting it save.
 pub fn kill(target: &WatchTarget) -> Result<(), String> {
-    for pid in find_game_pids(target) {
-        native::terminate(pid);
+    let pids = find_game_pids(target);
+    let exes: Vec<String> = pids.iter().filter_map(|pid| native::process_path(*pid)).collect();
+    pids.into_iter().for_each(native::terminate);
+    if !find_game_pids(target).is_empty() {
+        crate::admin_games::stop(&exes);
     }
     if wait_for_exit(target) {
         Ok(())

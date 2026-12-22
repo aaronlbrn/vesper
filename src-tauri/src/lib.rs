@@ -1,4 +1,5 @@
 pub mod achievements;
+pub mod admin_games;
 pub(crate) mod app_keyboard;
 pub mod app_update;
 pub mod artwork_protocol;
@@ -37,6 +38,7 @@ pub mod power_timer;
 pub mod running_game;
 pub mod secrets;
 pub mod settings;
+pub mod sign_in;
 pub mod spotify;
 pub mod storage;
 pub mod stores;
@@ -49,7 +51,7 @@ pub mod tv_watch;
 pub mod updates;
 pub mod volume;
 
-use commands::clips::{record_game, save_clip_in_game, stop_recording};
+use commands::clips::{capture_in_game, record_game, stop_recording, CaptureKey};
 use covers::{
     apply_chosen_artwork, list_sgdb_artworks_for_game, ArtKind, CoverReadyEvent, SgdbChoicesPayload,
 };
@@ -192,6 +194,21 @@ pub enum CliAction {
     Tray,
     Stream,
     Desktop,
+    /// Opened with Windows, on the TV
+    Tv,
+    /// Opened with Windows after a power cut in TV mode
+    DeskBack,
+}
+
+impl CliAction {
+    /// Windows opens both at the start of a session, in no sure order: the desk must not take the TV back.
+    fn at_session_start(self, autostart: impl FnOnce() -> autostart::AutostartMode) -> Self {
+        match self {
+            Self::DeskBack if autostart() == autostart::AutostartMode::Tv => Self::Tv,
+            Self::DeskBack => Self::Desktop,
+            other => other,
+        }
+    }
 }
 
 /// Parses CLI flags used at startup or forwarded from a second instance (e.g. Sunshine Do/Undo).
@@ -200,6 +217,10 @@ pub fn parse_cli_action(args: &[String]) -> CliAction {
         CliAction::Stream
     } else if args.iter().any(|a| a == "--desktop") {
         CliAction::Desktop
+    } else if args.iter().any(|a| a == autostart::DESK_BACK) {
+        CliAction::DeskBack
+    } else if args.iter().any(|a| a == "--tv") {
+        CliAction::Tv
     } else if args.iter().any(|a| a == "--tray") {
         CliAction::Tray
     } else if args.iter().any(|a| a == "--foreground") {
@@ -213,7 +234,7 @@ pub fn parse_cli_action(args: &[String]) -> CliAction {
 pub fn should_focus_on_second_instance(args: &[String]) -> bool {
     matches!(
         parse_cli_action(args),
-        CliAction::Focus | CliAction::Foreground
+        CliAction::Focus | CliAction::Foreground | CliAction::Tv
     )
 }
 
@@ -221,7 +242,8 @@ pub(crate) fn sync_autostart_fields(profile: &mut GlobalTvProfile) {
     let mode = autostart::current_mode();
     profile.start_with_windows = mode != autostart::AutostartMode::Disabled;
     if mode != autostart::AutostartMode::Disabled {
-        profile.start_in_foreground = mode == autostart::AutostartMode::Foreground;
+        profile.start_in_foreground = mode != autostart::AutostartMode::Tray;
+        profile.start_on_tv = mode == autostart::AutostartMode::Tv;
     }
 }
 
@@ -237,6 +259,49 @@ pub(crate) fn show_vesper_fullscreen(app: &AppHandle, force_foreground: bool) {
     if force_foreground {
         bring_vesper_to_front(app);
     }
+}
+
+/// Opened with Windows: Vesper covers the desk at once, then goes to the TV as soon as Windows sees it.
+fn open_on_tv(app: AppHandle) {
+    static OPENING: AtomicBool = AtomicBool::new(false);
+    /// A TV that is still waking up is not listed yet
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    if OPENING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    show_vesper_fullscreen(&app, true);
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let visible = || {
+            app.get_webview_window("tv")
+                .and_then(|w| w.is_visible().ok())
+                .unwrap_or(false)
+        };
+        let profile = state.persisted.lock().map(|p| p.global_profile.clone()).unwrap_or_default();
+        let since = std::time::Instant::now();
+        let waiting = || {
+            state.transition_in_progress.load(Ordering::SeqCst)
+                || (!profile.desktop_only
+                    && !profile.handheld_mode
+                    && switcher::tv_sight(&profile) == switcher::TvSight::Gone)
+        };
+        while since.elapsed() < PATIENCE && visible() && waiting() {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        // Closed or already playing meanwhile: the user has chosen something else
+        if visible() && !play::is_playing() {
+            if !state.tv_mode_active.load(Ordering::SeqCst) {
+                wake_tv(&app);
+            }
+            // Explorer and the other applications of the session can take the front for a moment
+            std::thread::sleep(Duration::from_millis(900));
+            if visible() && !play::is_playing() {
+                bring_vesper_to_front(&app);
+            }
+        }
+        OPENING.store(false, Ordering::SeqCst);
+    });
 }
 
 struct TransitionGuard<'a> {
@@ -969,7 +1034,7 @@ pub(crate) mod foreground {
 pub fn run() {
     logs::record_panics();
     let cli_args: Vec<String> = std::env::args().collect();
-    let initial_cli = parse_cli_action(&cli_args);
+    let initial_cli = parse_cli_action(&cli_args).at_session_start(autostart::current_mode);
     let start_in_tray = matches!(initial_cli, CliAction::Tray | CliAction::Desktop);
     let (mut persisted, loaded_from) = load_state();
     SETTINGS_FROM_BACKUP.store(
@@ -1001,14 +1066,14 @@ pub fn run() {
         )
         .register_asynchronous_uri_scheme_protocol(clips::SCHEME, clips::handle_clip_protocol)
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            match parse_cli_action(&args) {
+            match parse_cli_action(&args).at_session_start(autostart::current_mode) {
                 CliAction::Stream => {
                     let app_handle = app.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         let _ = activate_stream_mode_internal(&app_handle);
                     });
                 }
-                CliAction::Desktop => {
+                CliAction::Desktop | CliAction::DeskBack => {
                     let app_handle = app.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         let _ = restore_desktop_internal(&app_handle, true);
@@ -1021,6 +1086,7 @@ pub fn run() {
                 CliAction::Foreground => {
                     show_vesper_fullscreen(app, true);
                 }
+                CliAction::Tv => open_on_tv(app.clone()),
             }
         }))
         .plugin(tauri_plugin_dialog::init());
@@ -1056,6 +1122,8 @@ pub fn run() {
                 if let Some(win) = app.get_webview_window("tv") {
                     let _ = win.hide();
                 }
+            } else if matches!(initial_cli, CliAction::Tv) {
+                open_on_tv(app.handle().clone());
             } else {
                 let start_foreground = matches!(initial_cli, CliAction::Foreground);
                 show_vesper_fullscreen(app.handle(), start_foreground);
@@ -1215,6 +1283,7 @@ pub fn run() {
             commands::players::save_player,
             commands::players::switch_player,
             commands::players::remove_player,
+            commands::players::save_layout,
             commands::players::save_game_meta,
             commands::players::import_game_meta,
             commands::sound::get_volume,
@@ -1247,6 +1316,9 @@ pub fn run() {
             commands::system::cancel_power_timer,
             commands::system::quit_vesper,
             commands::system::open_logs,
+            commands::system::sign_in_state,
+            commands::system::open_sign_in,
+            commands::system::set_opens_at_once,
             commands::system::log_frontend_error,
             commands::system::set_app_locale,
             commands::system::discord_set_screen,
@@ -1271,6 +1343,8 @@ pub fn run() {
             commands::tv::restore_desktop_now,
             commands::system::hide_to_tray,
             commands::game::launch_installed_game,
+            commands::game::admin_access,
+            commands::game::set_admin_access,
             commands::library::owned_games,
             commands::library::install_owned_game,
             commands::library::game_pass_plan,
@@ -1437,6 +1511,19 @@ mod tests {
             parse_cli_action(&["vesper.exe".to_string()]),
             CliAction::Focus
         );
+    }
+
+    #[test]
+    fn at_the_start_of_a_session_the_tv_wins_over_the_desk() {
+        use autostart::AutostartMode;
+        let args = |flag: &str| parse_cli_action(&["vesper.exe".to_string(), flag.to_string()]);
+        assert_eq!(args("--tv"), CliAction::Tv);
+        assert_eq!(args(autostart::DESK_BACK).at_session_start(|| AutostartMode::Tv), CliAction::Tv);
+        for mode in [AutostartMode::Disabled, AutostartMode::Tray, AutostartMode::Foreground] {
+            assert_eq!(args(autostart::DESK_BACK).at_session_start(|| mode), CliAction::Desktop);
+        }
+        // Sunshine asks for the desk: that is not the start of a session
+        assert_eq!(args("--desktop").at_session_start(|| AutostartMode::Tv), CliAction::Desktop);
     }
 
     #[test]

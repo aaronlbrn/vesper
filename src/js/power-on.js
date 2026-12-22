@@ -1,0 +1,76 @@
+/* Allumage : du bouton du PC à l'accueil de Vesper (autostart.rs et sign_in.rs). Rien n'est actif sans l'avoir choisi */
+import { invokeBackend } from './backend.js';
+import { t } from './i18n.js';
+import { refreshSettings } from './settings.js';
+import { renderSetupWizard } from './setup.js';
+import { hasTauri, state } from './state.js';
+
+/** Que se passe-t-il quand Windows ouvre la session ? */
+export function powerOnMode(gp = state.globalProfile) {
+  if (!gp.start_with_windows) return 'off';
+  if (!gp.start_in_foreground) return 'tray';
+  return gp.start_on_tv ? 'tv' : 'here';
+}
+
+export function setPowerOnMode(mode, gp = state.globalProfile) {
+  gp.start_with_windows = mode !== 'off';
+  gp.start_in_foreground = mode === 'here' || mode === 'tv';
+  gp.start_on_tv = mode === 'tv';
+}
+
+/** Passer sur la télé n'a de sens qu'avec un écran de plus */
+export const canOpenOnTv = () =>
+  !state.globalProfile.desktop_only && !state.globalProfile.handheld_mode && state.hardware.displays.length > 1;
+
+/** Ce que Windows demande à l'ouverture. Relu au retour de ses fenêtres */
+export async function loadSignIn() {
+  if (!hasTauri) return;
+  const known = JSON.stringify(state.signIn);
+  state.signIn = (await invokeBackend('sign_in_state').catch(() => null)) || state.signIn;
+  if (JSON.stringify(state.signIn) === known) return;
+  if (state.settings.mode === 'global') refreshSettings();
+  if (state.setupOpen && state.setupStep === 'signin') renderSetupWizard();
+}
+
+export const openSignIn = (step) => invokeBackend('open_sign_in', { step });
+
+export function getPowerOnRows(openGuide) {
+  const mode = powerOnMode();
+  return [
+    {
+      id: 'power_on',
+      label: t('settings.power_on'),
+      hint: t('settings.power_on_hint'),
+      value: mode,
+      options: [
+        { value: 'off', label: t('settings.power_on.off') },
+        { value: 'tray', label: t('settings.power_on.tray'), sub: t('settings.power_on.tray_sub') },
+        { value: 'here', label: t('settings.power_on.here') },
+        ...(canOpenOnTv() || mode === 'tv' ? [{ value: 'tv', label: t('settings.power_on.tv'), sub: t('settings.power_on.tv_sub') }] : [])
+      ],
+      set: (value) => setPowerOnMode(value)
+    },
+    ...(mode === 'here' || mode === 'tv' || state.signIn.at_once
+      ? [
+          {
+            id: 'at_once',
+            label: t('settings.at_once'),
+            hint: t('settings.at_once_hint'),
+            value: state.signIn.at_once,
+            toggle: true,
+            run: async () => {
+              await invokeBackend('set_opens_at_once', { enabled: !state.signIn.at_once });
+              await loadSignIn();
+            }
+          }
+        ]
+      : []),
+    {
+      id: 'sign_in',
+      label: t('setup.signin.heading'),
+      hint: t('settings.sign_in_hint'),
+      text: state.signIn.automatic ? t('setup.signin.done') : '',
+      run: openGuide
+    }
+  ];
+}

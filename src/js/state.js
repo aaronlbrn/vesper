@@ -51,6 +51,7 @@ export const state = {
     global_hotkeys_enabled: true,
     start_with_windows: false,
     start_in_foreground: false,
+    start_on_tv: false,
     desktop_launch_mode: 'ask',
     moments_enabled: true,
     message_scale: 100,
@@ -74,11 +75,13 @@ export const state = {
   },
   hotkeyWarning: null,
   setupOpen: false,
-  setupStep: 'tv', // 'tv' et 'sound' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done' ; sans télé : 'mode'
+  setupStep: 'tv', // 'tv', 'sound', 'power' et, si on veut, 'signin' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done' ; sans télé : 'mode'
   setupFocusIndex: 0,
   setupTrail: [], // étapes déjà passées, pour revenir
   setupTv: null, // écran proposé, quand le premier n'était pas le bon
   setupOnTv: false,
+  setupToast: null, // à dire une fois l'assistant fini
+  signIn: { automatic: false, hello_only: false, at_once: false }, // ouverture de session, voir power-on.js
   tvStatus: {
     tv_mode_active: false,
     stream_mode_active: false,
@@ -90,6 +93,9 @@ export const state = {
   manualGames: [],
   hiddenGameIds: [],
   favoriteGameIds: [],
+  layout: { rows: [], favorites_sort: '', orders: {} }, // rangées et ordres choisis, voir arrange.js
+  adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.js
+  arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }
   watchedFolders: [],
   watchedCandidates: { count: 0, candidates: [], truncated: false },
   busyMessage: null,

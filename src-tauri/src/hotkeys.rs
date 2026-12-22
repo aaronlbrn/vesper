@@ -1,9 +1,10 @@
-//! Global keyboard shortcuts: Ctrl+Alt+T (to the TV) and Ctrl+Alt+B (back to the desk).
+//! Global keyboard shortcuts: Ctrl+Alt+T (to the TV), Ctrl+Alt+B (back to the desk) and Ctrl+Alt+C (clip).
 //!
 //! Windows delivers `WM_HOTKEY` to the thread that registered the shortcut, hence a dedicated thread
 //! with its own message loop. Switching screens is done on yet another thread, so that the loop never blocks.
 
-use crate::{restore_desktop_internal, wake_tv, AppState};
+use crate::gamepad::CreateGesture;
+use crate::{capture_in_game, restore_desktop_internal, wake_tv, AppState, CaptureKey};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -21,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub enum HotkeyAction {
     SwitchToTv,
     RestoreDesktop,
+    SaveClip,
 }
 
 struct Hotkey {
@@ -31,7 +33,7 @@ struct Hotkey {
     action: HotkeyAction,
 }
 
-const HOTKEYS: [Hotkey; 2] = [
+const HOTKEYS: [Hotkey; 3] = [
     Hotkey {
         id: 1,
         key: b'T',
@@ -43,6 +45,12 @@ const HOTKEYS: [Hotkey; 2] = [
         key: b'B',
         label: "Ctrl+Alt+B",
         action: HotkeyAction::RestoreDesktop,
+    },
+    Hotkey {
+        id: 3,
+        key: b'C',
+        label: "Ctrl+Alt+C",
+        action: HotkeyAction::SaveClip,
     },
 ];
 
@@ -176,6 +184,7 @@ fn run_action(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::RestoreDesktop => {
             let _ = restore_desktop_internal(app, tv_active);
         }
+        HotkeyAction::SaveClip => capture_in_game(app, CreateGesture::Clip, CaptureKey::Keyboard),
     }
 }
 
@@ -187,7 +196,8 @@ mod tests {
     fn maps_windows_messages_to_actions() {
         assert_eq!(action_for_id(1), Some(HotkeyAction::SwitchToTv));
         assert_eq!(action_for_id(2), Some(HotkeyAction::RestoreDesktop));
-        assert_eq!(action_for_id(3), None);
+        assert_eq!(action_for_id(3), Some(HotkeyAction::SaveClip));
+        assert_eq!(action_for_id(4), None);
     }
 
     #[test]
@@ -199,6 +209,8 @@ mod tests {
         assert!(should_run(RestoreDesktop, false, false));
         assert!(!should_run(SwitchToTv, false, true));
         assert!(!should_run(RestoreDesktop, true, true));
+        assert!(should_run(SaveClip, true, false));
+        assert!(should_run(SaveClip, false, false));
     }
 
     #[test]
@@ -216,7 +228,7 @@ mod tests {
     fn real_registration() {
         println!("refused: {:?}", register());
         // Same thread, same ids: Windows must refuse them a second time.
-        assert_eq!(register().len(), 2);
+        assert_eq!(register().len(), HOTKEYS.len());
         unregister();
         println!("refused after release: {:?}", register());
         unregister();

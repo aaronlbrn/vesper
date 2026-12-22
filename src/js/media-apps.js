@@ -1,11 +1,12 @@
 /* Onglet Multimédia façon PS5 : YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll */
 import { applyGameAmbilight } from './ambilight.js';
+import { arrangeButtonsHtml, arrangeHints, inOrder } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { closeKeyboard, openKeyboardFor, padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor } from './format.js';
 import { renderHeader } from './header.js';
-import { renderStageHints, scrollRail, showBackdrop } from './home.js';
+import { placeCards, renderStageHints, scrollRail, showBackdrop } from './home.js';
 import { t } from './i18n.js';
 import { mediaBackdrop, mediaPoster } from './media-art.js';
 import { hasTauri, state } from './state.js';
@@ -33,7 +34,7 @@ const DEFAULT_MEDIA_APPS = [
 const CONTROL_KEYS = { remote: 'media.control.remote', mouse: 'media.control.mouse', app: 'media.control.app' };
 
 export function getMediaApps() {
-  return state.mediaApps.list.length ? state.mediaApps.list : DEFAULT_MEDIA_APPS;
+  return inOrder(state.mediaApps.list.length ? state.mediaApps.list : DEFAULT_MEDIA_APPS, state.layout.orders.media);
 }
 
 const chosenApp = () => getMediaApps()[state.mediaApps.index];
@@ -52,12 +53,18 @@ export async function loadMediaApps() {
 // Les jaquettes ne sont redessinées que si la liste change : sinon, l'agrandissement ne serait pas animé
 function renderPosters(rail, apps) {
   const key = apps.map((app) => app.id).join('|');
-  if (rail.dataset.apps !== key) {
+  const cards = [...rail.querySelectorAll('.poster')];
+  const moved = apps.map((app) => cards.find((card) => card.dataset.app === app.id));
+  if (rail.dataset.apps !== key && cards.length === apps.length && moved.every(Boolean)) {
+    rail.dataset.apps = key;
+    placeCards(rail, moved);
+    moved.forEach((card, idx) => (card.dataset.mediaIdx = idx));
+  } else if (rail.dataset.apps !== key) {
     rail.dataset.apps = key;
     rail.innerHTML = apps
       .map(
         (app, idx) =>
-          `<button type="button" class="poster media-poster" data-media-idx="${idx}" role="option" aria-selected="false" tabindex="-1"><img class="poster-img" src="${escapeHtml(mediaPoster({ id: app.id, accent: safeColor(app.accent) }))}" alt="" decoding="async" /><span class="poster-name">${escapeHtml(app.name)}</span></button>`
+          `<button type="button" class="poster media-poster" data-media-idx="${idx}" data-app="${escapeHtml(app.id)}" role="option" aria-selected="false" tabindex="-1"><img class="poster-img" src="${escapeHtml(mediaPoster({ id: app.id, accent: safeColor(app.accent) }))}" alt="" decoding="async" /><span class="poster-name">${escapeHtml(app.name)}</span></button>`
       )
       .join('');
   }
@@ -92,7 +99,9 @@ export function renderMediaStage() {
 
   const tagline = MEDIA_TAGLINE_KEYS[current.id] ? t(MEDIA_TAGLINE_KEYS[current.id]) : current.tagline || '';
   const control = t(CONTROL_KEYS[current.control] || CONTROL_KEYS.app);
-  const actions = media.editing
+  const actions = state.arrange
+    ? arrangeButtonsHtml()
+    : media.editing
     ? `<input type="text" id="mediaUrl" class="library-search media-url" value="${escapeHtml(current.url || current.default_url)}" placeholder="${escapeHtml(current.default_url)}" aria-label="${escapeHtml(t('media.url_aria', { name: current.name }))}" autocomplete="off" spellcheck="false" />
        <button type="button" class="btn-play" id="btnSaveMediaUrl">${escapeHtml(t('media.url_save'))}</button>
        <button type="button" class="btn-secondary" id="btnCancelMediaUrl">${escapeHtml(t('common.cancel'))}</button>`
@@ -154,9 +163,11 @@ export function moveMediaSelection(direction) {
 }
 
 export function mediaHints() {
+  if (state.arrange) return arrangeHints();
   const current = chosenApp();
   return [
     ['confirm', t('quick.card.open')],
+    ['confirm', t('arrange.hold')],
     ...(current && current.configurable_url ? [['north', t('media.server_url_short')]] : []),
     ['cancel', t('nav.games')],
     ['menu', t('header.settings')]

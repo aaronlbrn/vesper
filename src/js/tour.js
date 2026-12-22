@@ -1,4 +1,4 @@
-/* Visite guidée interactive en 4 étapes sur l’écran d’accueil */
+/* Visite guidée interactive en 5 étapes sur l’écran d’accueil */
 import { invokeBackend } from './backend.js';
 import { padHintsHtml, padLabels } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
@@ -57,6 +57,15 @@ function getTourSteps() {
           ? t('tour.step3.body_tv_pad', { guide: b.guide })
           : t('tour.step3.body_tv_kb')
     },
+    {
+      // Un geste à faire en jeu : rien à montrer sur cet écran
+      target: null,
+      title: t('tour.clips.title'),
+      body: [
+        state.usingPad ? t('tour.clips.body_pad', { create: b.create }) : t('tour.clips.body_kb'),
+        ...(gp.clips_enabled ? [] : [t('tour.clips.off')])
+      ].join(' ')
+    },
     step4
   ];
 }
@@ -111,7 +120,7 @@ export function renderTour() {
   const step = steps[idx];
   const isLast = idx === steps.length - 1;
 
-  const anchor = document.querySelector(step.target);
+  const anchor = step.target && document.querySelector(step.target);
   const rect =
     anchor && anchor.offsetParent !== null && typeof anchor.getBoundingClientRect === 'function'
       ? anchor.getBoundingClientRect()

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
-import { calls, dispatchControllerAction, emit, errors, press, replies, settle, state } from './helpers.js';
+import { calls, dispatchControllerAction, emit, errors, press, replies, settle, state, tap } from './helpers.js';
 
 const $ = (id) => document.getElementById(id);
 const toast = () => $('toast').textContent;
 const last = (cmd) => calls.filter((c) => c.cmd === cmd).at(-1)?.args;
 const pad = async (...actions) => {
-  for (const action of actions) dispatchControllerAction(action, 'playstation');
+  for (const action of actions) tap(action);
   await settle();
 };
 const status = (active, ...notes) => ({ tv_mode_active: active, pending_crash_recovery: false, active_game_title: null, last_actions: notes });
@@ -250,7 +250,7 @@ async function firstRun(displays, audio_outputs = []) {
   await settle();
 }
 
-test('premier démarrage : la télé est trouvée, Vesper y passe, et deux « Oui » mènent à l’accueil', async () => {
+test('premier démarrage : la télé est trouvée, Vesper y passe, et quelques appuis mènent à l’accueil', async () => {
   const outputs = [
     { id: 'casque', name: 'Casque', is_default: false, is_unplugged: false },
     { id: 'hdmi', name: 'LG TV', is_default: true, is_unplugged: false },
@@ -274,9 +274,13 @@ test('premier démarrage : la télé est trouvée, Vesper y passe, et deux « Ou
   assert.deepEqual(last('sound_select_output'), { id: 'hdmi' });
 
   await pad('left', 'confirm');
+  assert.match($('setupBody').textContent, /Ouvrir Vesper quand le PC s’allume/);
+  // Continuer d'appuyer ne change rien au PC : « Pas maintenant » est déjà choisi
+  await pad('confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(last('save_global_profile').profile.setup_completed, true);
   assert.equal(last('save_global_profile').profile.audio_device_id, 'hdmi');
+  assert.equal(last('save_global_profile').profile.start_with_windows, false);
 });
 
 test('premier démarrage : mauvaise télé, on propose la suivante ; image refusée, on revient à la question', async () => {
@@ -317,6 +321,8 @@ test('premier démarrage : « Régler moi-même » garde les étapes détaillée
   await pad('cancel');
   assert.equal(state.setupStep, 'display', 'retour en arrière');
   for (let i = 0; i < 5; i++) await pad('confirm');
+  assert.equal(state.setupStep, 'power');
+  await pad('confirm');
   assert.equal(state.setupStep, 'done');
   calls.length = 0;
   await pad('confirm');
@@ -324,9 +330,46 @@ test('premier démarrage : « Régler moi-même » garde les étapes détaillée
   assert.equal(last('activate_tv_mode'), undefined, 'resté sur cet écran');
   assert.equal(state.tour.open, true);
   assert.equal(state.tour.step, 0);
-  await pad('confirm', 'confirm', 'confirm', 'confirm');
+  await pad('confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(state.tour.open, false);
   assert.equal(state.globalProfile.tour_completed, true);
+});
+
+test('le geste pour garder un clip est dit à la visite, puis dans le menu Clips', async () => {
+  const { startTour, closeTour } = await import('../src/js/tour.js');
+  const { getClipItems } = await import('../src/js/clips.js');
+  const { clips_enabled: before } = state.globalProfile;
+  const step = () => document.querySelector('.tour-card').textContent;
+  state.globalProfile.clips_enabled = false;
+
+  await pad('up');
+  startTour();
+  await pad('confirm', 'confirm', 'confirm');
+  assert.match(step(), /deux fois sur (Create|Affichage \(View\))/);
+  assert.match(step(), /vous propose de les activer/);
+  closeTour(false);
+  assert.match(getClipItems()[0].sub, /deux fois/, 'éteints : on sait quand même');
+
+  state.globalProfile.clips_enabled = true;
+  startTour();
+  await pad('confirm', 'confirm', 'confirm');
+  assert.doesNotMatch(step(), /vous propose de les activer/, 'déjà allumés');
+  closeTour(false);
+  assert.match(getClipItems()[0].sub, /60 dernières secondes.*deux fois/);
+  assert.match(getClipItems()[1].sub, /gardé appuyé/);
+
+  state.usingPad = false;
+  startTour();
+  tourStep(3);
+  assert.match(step(), /Ctrl \+ Alt \+ C/);
+  closeTour(false);
+  assert.match(getClipItems()[0].sub, /Ctrl \+ Alt \+ C/);
+  state.usingPad = true;
+  state.globalProfile.clips_enabled = before;
+
+  function tourStep(n) {
+    for (let i = 0; i < n; i++) document.getElementById('btnTourNext').click();
+  }
 });
 
 // --- Centre de contrôle PS5 et notifications
@@ -384,6 +427,32 @@ test('les notifications style PlayStation s’affichent pour les événements me
   assert.match(card.textContent, /Clip enregistré/);
   assert.match(card.textContent, /Jeu 1 · 1 min/);
   assert.ok(card.querySelector('.ps-notif-thumb img'));
+});
+
+test('un message du moteur suit la langue choisie, avec le nom du bouton de la manette', async () => {
+  const { setLocale } = await import('../src/js/i18n.js');
+  const off = (pad) => ({
+    kind: 'clip',
+    title: 'Les clips sont éteints',
+    text: { title: 'clips.off_title', body: 'clips.off_pad', vars: { pad } }
+  });
+  const shown = async (notif) => {
+    $('notifStack').innerHTML = '';
+    emit('vesper://notify', notif);
+    await settle();
+    return document.querySelector('#notifStack .ps-notif').textContent;
+  };
+  assert.match(await shown(off('playstation')), /Les clips sont éteints.*Create/);
+  setLocale('en');
+  assert.match(await shown(off('xbox')), /Clips are off.*View/);
+  setLocale('fr');
+});
+
+test('clips activés à la manette en jeu : les réglages le savent, et ne les éteignent pas au prochain changement', async () => {
+  state.globalProfile.clips_enabled = false;
+  emit('vesper://clips-enabled');
+  assert.equal(state.globalProfile.clips_enabled, true);
+  state.globalProfile.clips_enabled = false;
 });
 
 // --- Centre de contrôle par-dessus le jeu
@@ -841,6 +910,8 @@ test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et 
   await settle();
   // « Je n’ai pas de télé », puis « PC Bureau uniquement »
   await pad('down', 'confirm', 'down', 'confirm');
+  assert.equal(state.setupStep, 'power');
+  await pad('confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(state.globalProfile.desktop_only, true);
   assert.equal(state.globalProfile.handheld_mode, false);
@@ -891,7 +962,7 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   openSetupWizard();
   await settle();
   // « Je n’ai pas de télé », puis « Console portable »
-  await pad('down', 'confirm', 'confirm');
+  await pad('down', 'confirm', 'confirm', 'confirm');
   assert.equal(state.globalProfile.handheld_mode, true);
   assert.ok(document.body.classList.contains('handheld-mode'));
   assert.equal($('btnToggleTvMode').hidden, true);

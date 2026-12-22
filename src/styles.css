@@ -344,6 +344,91 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
   box-shadow: 0 0 1.5rem rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.4);
 }
 
+/* Bouton maintenu : la barre se remplit, puis la jaquette peut être déplacée */
+.cursor.holding::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 0.6rem;
+  height: 0.35rem;
+  border-radius: 0.2rem;
+  background: var(--ink);
+  box-shadow: 0 0 0.6rem rgba(0, 0, 0, 0.8);
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: hold-fill 1.45s linear 0.35s forwards;
+}
+
+@keyframes hold-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Ranger : une flèche de chaque côté où la jaquette peut aller */
+.arrange-arrow {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #0b0d11;
+}
+
+.arrange-arrow svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.cursor .arrange-arrow {
+  position: absolute;
+  top: 50%;
+  margin-top: -1.25rem;
+  box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.cursor .arrange-arrow.is-left {
+  left: -1.6rem;
+}
+
+.cursor .arrange-arrow.is-right {
+  right: -1.6rem;
+}
+
+.row-tabs .arrange-arrow {
+  flex: none;
+  align-self: center;
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.row-tabs .arrange-arrow svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.arranging .poster:not(.selected) {
+  filter: brightness(0.6);
+}
+
+.arranging .poster.selected::after {
+  animation: none;
+  opacity: 0;
+}
+
+.arranging main.hero .hero-actions:not(.arrange-actions),
+.arrange-actions[hidden] {
+  display: none;
+}
+
+/* Sa place reste prise : rien ne bouge en dessous quand on commence à ranger */
+.arranging .details-peek {
+  visibility: hidden;
+}
+
 /* « Garder cette image ? » passe devant tout, son cadre aussi */
 body:has(#tvCheck.open) .cursor {
   z-index: 95;
@@ -655,6 +740,7 @@ body:has(#tvCheck.open) .cursor {
 
 .setup-body :is(.setup-progress, .setup-sub) {
   margin: 0;
+  text-wrap: balance;
   max-width: 60ch;
   font-size: 1.25rem;
   color: var(--ink-soft);
@@ -693,6 +779,10 @@ body:has(#tvCheck.open) .cursor {
 
 .setup-picture.is-sound svg {
   width: 15rem;
+}
+
+.setup-picture.is-power {
+  width: 17rem;
 }
 
 .setup-picture.is-sound strong {
@@ -4336,6 +4426,11 @@ button.hub-tile.focused-row {
 .reduced-motion :is(*, *::before, *::after) {
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
+}
+
+/* Celle-ci dit combien de temps encore maintenir le bouton */
+.reduced-motion .cursor.holding::after {
+  animation-duration: 1.45s !important;
 }
 
 .reduced-motion .launch-pulse::after {

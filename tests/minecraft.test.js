@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
-import { calls, dispatchControllerAction, replies, settle, state } from './helpers.js';
+import { calls, replies, settle, state, tap } from './helpers.js';
 
 const { renderStage, selectGame, showScreen } = await import('../src/js/home.js');
 const { setSearchQuery } = await import('../src/js/games.js');
 const $ = (id) => document.getElementById(id);
 const pad = async (...actions) => {
-  for (const action of actions) dispatchControllerAction(action, 'playstation');
+  for (const action of actions) tap(action);
   await settle();
 };
 const art = { cover_data_url: 'http://art/minecraft.jpg', logo_data_url: 'http://art/logo.png' };

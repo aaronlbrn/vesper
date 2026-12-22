@@ -222,6 +222,23 @@ impl PadButtons {
         self.rt = self.rt.max(other.rt);
     }
 
+    fn any_button_besides_create(&self) -> bool {
+        self.dpad_up
+            || self.dpad_down
+            || self.dpad_left
+            || self.dpad_right
+            || self.confirm
+            || self.cancel
+            || self.west
+            || self.north
+            || self.lb
+            || self.rb
+            || self.menu
+            || self.guide
+            || self.l3
+            || self.r3
+    }
+
     pub(crate) fn any_pressed(&self) -> bool {
         self.up
             || self.down
@@ -401,41 +418,75 @@ impl GuideTap {
     }
 }
 
-/// Long enough not to be a press meant for the game.
-const CREATE_HOLD: Duration = Duration::from_millis(900);
-
-/// Recognises the Create / View button held alone, once per press.
-#[derive(Default)]
-struct CreateHold {
-    /// Start of the press, `None` once used or joined by another button
-    since: Option<Instant>,
-    held: bool,
+/// What Create / View asks for during a game, as on PlayStation 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CreateGesture {
+    /// Pressed twice quickly
+    Clip,
+    /// Held
+    Screenshot,
 }
 
-impl CreateHold {
-    fn update(&mut self, pad: &PadButtons, now: Instant) -> bool {
-        if !pad.connected || !pad.create {
+/// Long enough not to be a press meant for the game.
+const CREATE_HOLD: Duration = Duration::from_millis(900);
+/// Longest press, and longest wait between two, to count as one double press.
+const CREATE_TAP: Duration = Duration::from_millis(350);
+
+struct CreatePress {
+    since: Instant,
+    /// No other button joined it: moving and aiming are allowed, the game goes on
+    alone: bool,
+    /// Nothing else at all, sticks and triggers included
+    still: bool,
+}
+
+/// Recognises the gestures of the Create / View button.
+#[derive(Default)]
+struct CreateButton {
+    held: bool,
+    /// `None` once used
+    press: Option<CreatePress>,
+    /// End of a first short press
+    tapped: Option<Instant>,
+}
+
+impl CreateButton {
+    fn update(&mut self, pad: &PadButtons, now: Instant) -> Option<CreateGesture> {
+        if !pad.connected {
             *self = Self::default();
-            return false;
+            return None;
+        }
+        let joined = pad.any_button_besides_create();
+        if joined || self.tapped.is_some_and(|end| now - end > CREATE_TAP) {
+            self.tapped = None;
+        }
+        if !pad.create {
+            self.held = false;
+            if self.press.take().is_some_and(|p| p.alone && !joined && now - p.since <= CREATE_TAP) {
+                self.tapped = Some(now);
+            }
+            return None;
         }
         if !self.held {
-            *self = Self {
-                since: Some(now),
-                held: true,
-            };
+            self.held = true;
+            if self.tapped.take().is_some() {
+                return Some(CreateGesture::Clip);
+            }
+            self.press = Some(CreatePress { since: now, alone: true, still: true });
         }
-        let others = PadButtons {
-            create: false,
-            ..pad.clone()
-        };
-        if others.any_pressed() {
-            self.since = None;
+        let press = self.press.as_mut()?;
+        press.alone &= !joined;
+        press.still &= !PadButtons { create: false, ..pad.clone() }.any_pressed();
+        if press.still && now - press.since >= CREATE_HOLD {
+            self.press = None;
+            return Some(CreateGesture::Screenshot);
         }
-        if self.since.is_some_and(|since| now - since >= CREATE_HOLD) {
-            self.since = None;
-            return true;
-        }
-        false
+        None
+    }
+
+    /// Between two reads far apart, a quick press would be missed.
+    fn is_busy(&self) -> bool {
+        self.press.is_some() || self.tapped.is_some()
     }
 }
 
@@ -616,14 +667,15 @@ fn listen(app: AppHandle) {
     let mut last_refusal: Option<Instant> = None;
     let mut last_awake: Option<Instant> = None;
     let mut guide_tap = GuideTap::default();
-    let mut create_hold = CreateHold::default();
+    let mut create_button = CreateButton::default();
     let mut last_press: Option<Instant> = None;
     let mut lost: Option<LostPad> = None;
 
     loop {
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
         // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
-        thread::sleep(Duration::from_millis(if fg { 12 } else { 45 }));
+        let fast = fg || create_button.is_busy();
+        thread::sleep(Duration::from_millis(if fast { 12 } else { 45 }));
 
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
         let cur = poll_all_controllers();
@@ -635,7 +687,7 @@ fn listen(app: AppHandle) {
         let now = Instant::now();
 
         let guide_tapped = guide_tap.update(&cur, now);
-        let create_held = create_hold.update(&cur, now);
+        let create_gesture = create_button.update(&cur, now);
         let lt_on = lt_hyst.update(cur.lt, cur.connected);
         let rt_on = rt_hyst.update(cur.rt, cur.connected);
 
@@ -748,8 +800,8 @@ fn listen(app: AppHandle) {
         let tv_combo = !tv_active && !no_tv_mode && cur.tv_combo() && !prev.tv_combo();
 
         if !fg {
-            if create_held {
-                crate::save_clip_in_game(&app);
+            if let Some(gesture) = create_gesture {
+                crate::capture_in_game(&app, gesture, crate::CaptureKey::Pad);
             }
             // Background standby mode:
             // - Xbox Guide / PS button (and LB+RB+Menu when idle) opens the quick menu on TV or Desktop.
@@ -843,6 +895,23 @@ fn listen(app: AppHandle) {
             ("l3", l3, prev.l3),
             ("r3", r3, prev.r3),
         ];
+
+        // Holding confirm starts moving a game: the page has to know when it is let go
+        let released = [
+            ("confirm_up", cur.confirm, prev.confirm),
+            ("cancel_up", cur.cancel, prev.cancel),
+        ];
+        for (name, now_on, was_on) in released {
+            if was_on && !now_on {
+                let _ = app.emit(
+                    "vesper://pad",
+                    PadEventPayload {
+                        action: name.to_string(),
+                        brand: brand.to_string(),
+                    },
+                );
+            }
+        }
 
         for (name, now_on, was_on) in actions {
             if now_on && !was_on {
@@ -1308,29 +1377,75 @@ mod tests {
         assert!(handles() < before + 200, "{before} -> {}", handles());
     }
 
-    #[test]
-    fn create_counts_once_when_held_alone() {
+    /// Plays the presses of a controller read every 15 ms, and gives what was recognised.
+    fn create_gestures(steps: &[(u64, PadButtons)]) -> Vec<CreateGesture> {
         let start = Instant::now();
-        let at = |ms| start + Duration::from_millis(ms);
-        let held = PadButtons {
-            connected: true,
-            create: true,
-            ..Default::default()
-        };
-        let mut hold = CreateHold::default();
-        assert!(!hold.update(&held, at(0)));
-        assert!(!hold.update(&held, at(500)));
-        assert!(hold.update(&held, at(950)));
-        assert!(!hold.update(&held, at(2000)));
-        // With another button, it belongs to the game
-        hold.update(&pad(false, false), at(2100));
-        assert!(!hold.update(&held, at(2200)));
-        let both = PadButtons {
-            confirm: true,
-            ..held.clone()
-        };
-        assert!(!hold.update(&both, at(2400)));
-        assert!(!hold.update(&held, at(4000)));
+        let mut button = CreateButton::default();
+        let mut seen = Vec::new();
+        let mut at = 0;
+        for (lasts, pad) in steps {
+            let end = at + lasts;
+            while at < end {
+                seen.extend(button.update(pad, start + Duration::from_millis(at)));
+                at += 15;
+            }
+        }
+        seen
+    }
+
+    fn create_down() -> PadButtons {
+        PadButtons { connected: true, create: true, ..Default::default() }
+    }
+
+    fn all_up() -> PadButtons {
+        PadButtons { connected: true, ..Default::default() }
+    }
+
+    #[test]
+    fn two_quick_presses_of_create_keep_a_clip() {
+        use CreateGesture::Clip;
+        let double = [(90, create_down()), (90, all_up()), (90, create_down()), (600, all_up())];
+        assert_eq!(create_gestures(&double), [Clip]);
+        // The second press may last: it is still one clip, and no picture
+        let long_end = [(90, create_down()), (90, all_up()), (2000, create_down())];
+        assert_eq!(create_gestures(&long_end), [Clip]);
+        // A third press does not make a second clip
+        let triple = [(90, create_down()), (90, all_up()), (90, create_down()), (90, all_up()), (90, create_down()), (600, all_up())];
+        assert_eq!(create_gestures(&triple), [Clip]);
+    }
+
+    #[test]
+    fn playing_goes_on_during_the_two_presses() {
+        let moving = |create| PadButtons { create, up: true, ly: 1.0, rt: 1.0, ..all_up() };
+        let double = [(90, moving(true)), (90, moving(false)), (90, moving(true)), (600, moving(false))];
+        assert_eq!(create_gestures(&double), [CreateGesture::Clip]);
+    }
+
+    #[test]
+    fn slow_or_joined_presses_of_create_belong_to_the_game() {
+        // A map opened, then closed
+        let slow = [(90, create_down()), (900, all_up()), (90, create_down()), (600, all_up())];
+        assert!(create_gestures(&slow).is_empty());
+        let first_is_long = [(600, create_down()), (90, all_up()), (90, create_down()), (600, all_up())];
+        assert!(create_gestures(&first_is_long).is_empty());
+        let other = PadButtons { confirm: true, ..all_up() };
+        let between = [(90, create_down()), (60, other.clone()), (30, all_up()), (90, create_down()), (600, all_up())];
+        assert!(create_gestures(&between).is_empty());
+        let together = PadButtons { confirm: true, ..create_down() };
+        let joined = [(90, together.clone()), (90, all_up()), (90, create_down()), (600, all_up())];
+        assert!(create_gestures(&joined).is_empty());
+        assert!(create_gestures(&[(300, create_down()), (60, together), (2000, create_down())]).is_empty());
+        // Turned off between the two
+        let lost = [(90, create_down()), (90, PadButtons::default()), (90, create_down()), (600, all_up())];
+        assert!(create_gestures(&lost).is_empty());
+    }
+
+    #[test]
+    fn create_held_alone_takes_one_picture() {
+        assert_eq!(create_gestures(&[(3000, create_down()), (600, all_up())]), [CreateGesture::Screenshot]);
+        assert!(create_gestures(&[(800, create_down()), (600, all_up())]).is_empty());
+        let moving = PadButtons { left: true, ..create_down() };
+        assert!(create_gestures(&[(3000, moving)]).is_empty());
     }
 
     #[test]

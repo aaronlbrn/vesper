@@ -13,18 +13,21 @@ import { escapeHtml, formatHdr, formatHz, formatRes } from './format.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
+import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
 import { hasTauri, state } from './state.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
 
-/* Le départ : Vesper trouve la télé, bascule dessus et demande seulement si l'image et le son arrivent.
-   « Régler moi-même » mène aux étapes détaillées */
+/* Le départ : Vesper trouve la télé, bascule dessus, demande seulement si l'image et le son arrivent,
+   puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
-export function openSetupWizard() {
-  Object.assign(state, { setupOpen: true, setupStep: 'tv', setupFocusIndex: 0, setupTrail: [], setupTv: null });
+export function openSetupWizard(step = 'tv') {
+  Object.assign(state, { setupOpen: true, setupStep: step, setupFocusIndex: 0, setupTrail: [], setupTv: null, setupToast: null });
+  if (step === 'signin') focusLast();
   renderSetupWizard();
   document.getElementById('setupModal').classList.add('open');
   refreshHardware();
+  loadSignIn();
 }
 
 function goTo(step) {
@@ -153,7 +156,69 @@ async function tryNextOutput() {
   playTest();
 }
 
-/** Les deux seules questions. Aucun chiffre à lire */
+/* L'allumage */
+
+/** Rien ne change sans un « Oui » : au premier démarrage, c'est « Pas maintenant » qui est choisi */
+function askPower(toast = null) {
+  state.setupToast = toast;
+  goTo('power');
+  state.setupFocusIndex = ['here', 'tv'].includes(powerOnMode()) ? 0 : 1;
+}
+
+async function answerPower(yes) {
+  const gp = state.globalProfile;
+  const before = powerOnMode();
+  const opens = ['here', 'tv'].includes(before);
+  if (yes) setPowerOnMode(canOpenOnTv() ? 'tv' : 'here');
+  else if (opens) setPowerOnMode('off');
+  if (hasTauri && powerOnMode() !== before) {
+    try {
+      await invokeBackend('save_global_profile', { profile: gp });
+    } catch (err) {
+      setPowerOnMode(before);
+      showToast(String(err), true);
+      return;
+    }
+  }
+  await loadSignIn();
+  if (yes && !state.signIn.automatic) {
+    goTo('signin');
+    focusLast();
+  } else await afterPower();
+}
+
+function focusLast() {
+  state.setupFocusIndex = getSetupStepChoices().length - 1;
+}
+
+async function afterPower() {
+  if (state.setupTrail.includes('audio')) goTo('done');
+  else await finishSetup({ toast: state.setupToast });
+}
+
+/** Windows garde ses propres fenêtres : Vesper les ouvre et regarde ce qui est fait */
+function signInChoices() {
+  const { automatic, hello_only: helloOnly } = state.signIn;
+  const step = (id, page, done) => ({
+    title: t(`setup.signin.${id}_title`),
+    sub: t(`setup.signin.${id}_sub`),
+    badge: done == null ? '' : t(done ? 'setup.signin.done' : 'setup.signin.todo'),
+    badgeOk: Boolean(done),
+    apply: () => openSignIn(page).catch((err) => showToast(String(err), true))
+  });
+  return [
+    step('hello', 'options', automatic || !helloOnly),
+    step('accounts', 'accounts', automatic),
+    step('wake', 'options', null),
+    {
+      title: t(automatic ? 'setup.signin.finish' : 'setup.later'),
+      // Ouvert depuis les Réglages : il n'y a rien d'autre à demander
+      apply: () => (state.setupTrail.length ? afterPower() : closeSetupWizard())
+    }
+  ];
+}
+
+/** Les trois seules questions. Aucun chiffre à lire */
 function guidedChoices() {
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
@@ -175,14 +240,20 @@ function guidedChoices() {
       { title: t('setup.manual'), apply: () => goTo('display') }
     ];
   }
+  if (state.setupStep === 'power') {
+    return [
+      { title: t('common.yes'), apply: () => answerPower(true) },
+      { title: t('setup.not_now'), apply: () => answerPower(false) }
+    ];
+  }
   return [
-    { title: t('common.yes'), apply: () => finishSetup() },
+    { title: t('common.yes'), apply: () => askPower() },
     ...(pluggedOutputs().length > 1 ? [{ title: t('setup.sound.other'), apply: tryNextOutput }] : []),
     { title: t('setup.sound.again'), apply: playTest }
   ];
 }
 
-const isGuided = () => ['tv', 'sound'].includes(state.setupStep);
+const isGuided = () => ['tv', 'sound', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -214,6 +285,7 @@ async function finishSetup({ switchNow = false, toast = null } = {}) {
 
 export function getSetupStepChoices() {
   if (isGuided()) return guidedChoices();
+  if (state.setupStep === 'signin') return signInChoices();
   const gp = state.globalProfile;
   // Sans télé : console portable ou bureau
   if (state.setupStep === 'mode') {
@@ -223,13 +295,11 @@ export function getSetupStepChoices() {
         sub: t('setup.mode.handheld_sub'),
         badge: t('setup.mode.handheld_badge'),
         badgeOk: true,
-        apply: async () => {
+        apply: () => {
           gp.desktop_only = false;
           gp.handheld_mode = true;
           gp.desktop_launch_mode = 'desktop';
-          await finishSetup({
-            toast: t('setup.mode.handheld_toast')
-          });
+          askPower(t('setup.mode.handheld_toast'));
         }
       },
       {
@@ -237,13 +307,11 @@ export function getSetupStepChoices() {
         sub: t('setup.mode.desktop_sub'),
         badge: t('setup.mode.desktop_badge'),
         badgeOk: false,
-        apply: async () => {
+        apply: () => {
           gp.desktop_only = true;
           gp.handheld_mode = false;
           gp.desktop_launch_mode = 'desktop';
-          await finishSetup({
-            toast: t('setup.mode.desktop_toast')
-          });
+          askPower(t('setup.mode.desktop_toast'));
         }
       }
     ];
@@ -354,7 +422,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === a.id,
       apply: () => {
         gp.audio_device_id = a.id;
-        goTo('done');
+        askPower();
       }
     }));
     audioChoices.unshift({
@@ -364,7 +432,7 @@ export function getSetupStepChoices() {
       badgeOk: true,
       apply: () => {
         gp.audio_device_id = 'tv_auto';
-        goTo('done');
+        askPower();
       }
     });
     audioChoices.push({
@@ -374,7 +442,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === 'keep',
       apply: () => {
         gp.audio_device_id = 'keep';
-        goTo('done');
+        askPower();
       }
     });
     return audioChoices;
@@ -409,20 +477,33 @@ const TV_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="58" height="35" rx="3"/><path d="M22 45h20"/></svg>';
 const SOUND_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18v12h8l11 9V9L22 18z"/><path class="setup-wave" d="M40 17a10 10 0 0 1 0 14"/><path class="setup-wave" d="M46 11a18 18 0 0 1 0 26"/></svg>';
+const POWER_ICON =
+  '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M32 6v17"/><path d="M22 12a16 16 0 1 0 20 0"/></svg>';
+
+/** Le dessin, le nom de l'appareil et la question */
+function question() {
+  if (state.setupStep === 'tv') {
+    const tv = proposedTv();
+    return { icon: TV_ICON, name: tv && tv.label, heading: tv ? 'setup.tv.heading' : 'setup.tv.missing', sub: 'setup.tv.sub' };
+  }
+  if (state.setupStep === 'power') {
+    return { icon: POWER_ICON, look: 'is-power', heading: 'setup.power.heading', sub: canOpenOnTv() ? 'setup.power.sub_tv' : 'setup.power.sub' };
+  }
+  const output = currentOutput();
+  return { icon: SOUND_ICON, look: 'is-sound', name: output && output.name, heading: 'setup.sound.heading', sub: 'setup.sound.sub' };
+}
 
 function guidedHtml(choices) {
   const onTv = state.setupStep === 'tv';
   const games = state.games.length;
-  const shown = onTv ? proposedTv() : currentOutput();
+  const { icon, look = '', name, heading, sub } = question();
   return `
     <p class="setup-progress">${escapeHtml(
       games && onTv ? t(games > 1 ? 'setup.found_many' : 'setup.found_one', { count: games }) : t('setup.step0.prog')
     )}</p>
-    <h1>${escapeHtml(t(!onTv ? 'setup.sound.heading' : shown ? 'setup.tv.heading' : 'setup.tv.missing'))}</h1>
-    <div class="setup-picture ${onTv ? '' : 'is-sound'}">${onTv ? TV_ICON : SOUND_ICON}${
-      shown ? `<strong>${escapeHtml(onTv ? shown.label : shown.name)}</strong>` : ''
-    }</div>
-    <p class="setup-sub">${escapeHtml(t(onTv ? 'setup.tv.sub' : 'setup.sound.sub'))}</p>
+    <h1>${escapeHtml(t(heading))}</h1>
+    <div class="setup-picture ${look}">${icon}${name ? `<strong>${escapeHtml(name)}</strong>` : ''}</div>
+    <p class="setup-sub">${escapeHtml(t(sub))}</p>
     <div class="setup-actions">${choices
       .map(
         ({ title }, idx) =>
@@ -431,7 +512,7 @@ function guidedHtml(choices) {
       .join('')}</div>`;
 }
 
-const HEADINGS = { mode: 'step0', display: 'step1', resolution: 'step2', hz: 'step3', hdr: 'step4', audio: 'step5', done: 'step6' };
+const HEADINGS = { mode: 'step0', display: 'step1', resolution: 'step2', hz: 'step3', hdr: 'step4', audio: 'step5', done: 'step6', signin: 'signin' };
 
 function detailedHtml(choices) {
   const gp = state.globalProfile;
@@ -447,7 +528,7 @@ function detailedHtml(choices) {
             formatHdr(gp.hdr_mode),
             findAudioName(gp.audio_device_id)
           ].join(' · ')
-        : t(`setup.${step}.sub`);
+        : t(state.setupStep === 'signin' && state.signIn.automatic ? 'setup.signin.sub_done' : `setup.${step}.sub`);
   return `
     <p class="setup-progress">${escapeHtml(t(`setup.${step}.prog`))}</p>
     <h1>${escapeHtml(t(`setup.${step}.heading`))}</h1>

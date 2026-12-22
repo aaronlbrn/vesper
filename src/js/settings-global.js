@@ -1,4 +1,5 @@
 /* Réglages de Vesper */
+import { getLayoutRows } from './arrange.js';
 import { appUpdateSettingsRow } from './app-update.js';
 import { getCollectionRows } from './collections.js';
 import { checkPadConflicts, padLabels } from './controller-help.js';
@@ -25,6 +26,7 @@ import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
 import { forgetMoments } from './moments.js';
+import { getPowerOnRows, loadSignIn } from './power-on.js';
 import { closeSettings, openSettingsPage } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
@@ -269,7 +271,13 @@ function advancedRows() {
   const gp = state.globalProfile;
   return [
     appUpdateSettingsRow(),
-    pageRow('launch', t('settings.launch_hint')),
+    {
+      ...pageRow('launch', t('settings.launch_hint')),
+      run: () => {
+        openSettingsPage('launch');
+        return loadSignIn();
+      }
+    },
     pageRow('stream', t('settings.stream_hint')),
     pageRow('emulation', t('settings.emulation_note')),
     pageRow('services', t('settings.services_hint')),
@@ -314,7 +322,7 @@ export function getGlobalSettings() {
       ]
     },
     { label: t('settings.cat.gamepad'), rows: padRows() },
-    { label: t('settings.cat.appearance'), rows: getThemeRows() },
+    { label: t('settings.cat.appearance'), rows: getThemeRows().toSpliced(2, 0, ...getLayoutRows()) }, // après la langue et le thème
     { label: t('settings.cat.accessibility'), example: true, rows: accessibilityRows() },
     { label: t('settings.cat.games'), rows: gamesRows() },
     { label: t('settings.cat.advanced'), rows: advancedRows() }
@@ -336,26 +344,7 @@ function launchRows() {
           setting('after_game_close', { label: t('settings.after_close'), options: afterCloseOptions() })
         ]
       : []),
-    {
-      label: t('settings.start_with_windows'),
-      hint: t(gp.start_with_windows && gp.start_in_foreground ? 'settings.start_with_windows_fg_hint' : 'settings.start_with_windows_tray_hint'),
-      value: Boolean(gp.start_with_windows),
-      toggle: true,
-      set: (value) => {
-        gp.start_with_windows = Boolean(value);
-        if (!value) gp.start_in_foreground = false;
-      }
-    },
-    {
-      label: t('settings.start_in_foreground'),
-      hint: t('settings.start_in_foreground_hint'),
-      value: Boolean(gp.start_with_windows && gp.start_in_foreground),
-      toggle: true,
-      set: (value) => {
-        gp.start_in_foreground = Boolean(value);
-        if (value) gp.start_with_windows = true;
-      }
-    },
+    ...getPowerOnRows(leaving(() => openSetupWizard('signin'))),
     { label: t('settings.toggle_fullscreen'), hint: t('settings.toggle_fullscreen_hint'), run: toggleFullscreenWindow }
   ];
 }

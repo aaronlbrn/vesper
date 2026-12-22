@@ -1,10 +1,11 @@
 /* Messages, sons, vibrations, horloge et icônes de la manette */
+import { isHolding } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
 import { nudgeCursor } from './cursor.js';
 import { renderHeader } from './header.js';
 import { t } from './i18n.js';
-import { pushNotification } from './notifications.js';
+import { pushNotification, translated } from './notifications.js';
 import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
@@ -16,7 +17,8 @@ function computeToastDuration(msg, isError) {
   return Math.min(10000, Math.max(isError ? 6200 : 3800, 2200 + String(msg || '').length * 55));
 }
 
-export function showNotification(notif) {
+export function showNotification(message) {
+  const notif = translated(message);
   if (!notif || !notif.title) return;
   const isError = notif.kind === 'error';
   const live = document.getElementById('toast');
@@ -114,6 +116,7 @@ function focusSignature() {
   const { settings: st, quickMenu: qm, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
   return JSON.stringify([
     [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
+    state.arrange && state.arrange.moves,
     [qm.open, qm.page, qm.zone, qm.index],
     [st.mode, st.page, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
@@ -175,6 +178,7 @@ export function withFeedback(action, run) {
   const menu = state.quickMenu.open;
   const launching = state.launching;
   run();
+  if (isHolding()) return; // rien n'a encore été fait : le son viendra au relâchement
   if (state.launching && !launching) feedback('launch');
   else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
   else if (action === 'confirm' || typing || focusSignature() !== before) feedback(FEEDBACK_OF[action] || 'move', HOW[action]);

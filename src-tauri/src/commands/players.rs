@@ -33,6 +33,16 @@ pub(crate) fn remove_player(id: String, state: State<'_, AppState>) -> Result<Pe
     Ok(left)
 }
 
+/// How the player who plays arranged the home screen and the media apps.
+#[tauri::command]
+pub(crate) fn save_layout(layout: settings::Layout, state: State<'_, AppState>) -> Result<(), String> {
+    change(&state, |s| {
+        s.layout = layout.cleaned();
+        Ok(())
+    })
+    .map(drop)
+}
+
 #[tauri::command]
 pub(crate) fn save_game_meta(
     player_id: String,

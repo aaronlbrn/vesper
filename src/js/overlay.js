@@ -1,11 +1,13 @@
 /* Fenêtre overlay transparente : reçoit les notifications Rust et les affiche en haut à droite */
-import { closeNotification, pushNotification } from './notifications.js';
+import { closeNotification, pushNotification, translated } from './notifications.js';
+import { reloadPrefs } from './prefs.js';
 
 const stack = document.getElementById('overlayStack');
 
 // Par-dessus un jeu, seuls les succès sonnent : le reste se lit d'un coup d'œil
 function show(notif) {
-  pushNotification(stack, notif);
+  reloadPrefs(); // la langue se change dans l'autre fenêtre
+  pushNotification(stack, translated(notif));
   if (notif.kind === 'trophy' && !localStorage.getItem('vesper.night') && !localStorage.getItem('vesper.muted')) {
     window.VesperSounds.play('trophy', { always: true });
   }

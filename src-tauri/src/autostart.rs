@@ -8,6 +8,9 @@ const RUN_ONCE_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run
 #[cfg(windows)]
 const DESK_VALUE_NAME: &str = "VesperBureau";
 
+/// Not `--desktop`, which Sunshine also uses: at the opening of a session, going to the TV comes first.
+pub const DESK_BACK: &str = "--desk-back";
+
 /// How Vesper starts when Windows logs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutostartMode {
@@ -16,16 +19,17 @@ pub enum AutostartMode {
     Tray,
     /// Starts directly in fullscreen in the foreground (`--foreground`).
     Foreground,
+    /// Same, then goes to the TV (`--tv`).
+    Tv,
 }
 
 impl AutostartMode {
-    pub fn from_flags(start_with_windows: bool, start_in_foreground: bool) -> Self {
-        if !start_with_windows {
-            Self::Disabled
-        } else if start_in_foreground {
-            Self::Foreground
-        } else {
-            Self::Tray
+    pub fn from_flags(start_with_windows: bool, start_in_foreground: bool, start_on_tv: bool) -> Self {
+        match (start_with_windows, start_in_foreground, start_on_tv) {
+            (false, ..) => Self::Disabled,
+            (true, false, _) => Self::Tray,
+            (true, true, false) => Self::Foreground,
+            (true, true, true) => Self::Tv,
         }
     }
 
@@ -34,6 +38,7 @@ impl AutostartMode {
             Self::Disabled => None,
             Self::Tray => Some("--tray"),
             Self::Foreground => Some("--foreground"),
+            Self::Tv => Some("--tv"),
         }
     }
 }
@@ -42,11 +47,11 @@ pub fn parse_run_command(command: Option<&str>) -> AutostartMode {
     let Some(cmd) = command.map(str::trim).filter(|s| !s.is_empty()) else {
         return AutostartMode::Disabled;
     };
-    if cmd
-        .split_whitespace()
-        .any(|tok| tok.eq_ignore_ascii_case("--tray"))
-    {
+    let has = |flag: &str| cmd.split_whitespace().any(|tok| tok.eq_ignore_ascii_case(flag));
+    if has("--tray") {
         AutostartMode::Tray
+    } else if has("--tv") {
+        AutostartMode::Tv
     } else {
         AutostartMode::Foreground
     }
@@ -94,13 +99,83 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 pub fn give_desk_back_at_next_start(enabled: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
-        set_command(RUN_ONCE_SUBKEY, DESK_VALUE_NAME, enabled.then_some("--desktop"))
+        set_command(RUN_ONCE_SUBKEY, DESK_VALUE_NAME, enabled.then_some(DESK_BACK))
     }
     #[cfg(not(windows))]
     {
         let _ = enabled;
         Ok(())
     }
+}
+
+#[cfg(windows)]
+const EXPLORER_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize";
+/// Windows holds back the applications of the session until it is idle. At 0, it opens them at once.
+#[cfg(windows)]
+const DELAYS: [&str; 2] = ["StartupDelayInMSec", "WaitForIdleState"];
+
+/// Does Windows open the applications of the session without waiting?
+pub fn opens_at_once() -> bool {
+    #[cfg(windows)]
+    {
+        no_delay(EXPLORER_SUBKEY)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Holds for every application of the session, not only Vesper.
+pub fn set_opens_at_once(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        set_no_delay(EXPLORER_SUBKEY, enabled)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn no_delay(subkey: &str) -> bool {
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    DELAYS
+        .iter()
+        .all(|name| crate::stores::win_reg::read_dword(HKEY_CURRENT_USER, subkey, name) == Some(0))
+}
+
+#[cfg(windows)]
+fn set_no_delay(subkey: &str, enabled: bool) -> Result<(), String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD};
+
+    let zero = 0u32;
+    let subkey = HSTRING::from(subkey);
+    for name in DELAYS {
+        let name = HSTRING::from(name);
+        let result = unsafe {
+            if enabled {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    &subkey,
+                    &name,
+                    REG_DWORD.0,
+                    Some((&raw const zero).cast()),
+                    size_of::<u32>() as u32,
+                )
+            } else {
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, &subkey, &name)
+            }
+        };
+        if result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND {
+            return Err("Windows a refusé de changer l’attente au démarrage.".to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Registers Vesper with this argument, or removes it.
@@ -192,19 +267,36 @@ mod tests {
             parse_run_command(Some(r#""C:\Program Files\Vesper\vesper.exe""#)),
             AutostartMode::Foreground
         );
+        assert_eq!(
+            parse_run_command(Some(r#""C:\Program Files\Vesper\vesper.exe" --tv"#)),
+            AutostartMode::Tv
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_wait_at_startup_can_be_turned_off_and_back_on() {
+        use windows::core::w;
+        use windows::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
+        const TEST: &str = "Software\\VesperTestDemarrage";
+        assert!(set_no_delay(TEST, false).is_ok(), "rien à enlever");
+        assert!(!no_delay(TEST));
+        let turned_off = set_no_delay(TEST, true).is_ok() && no_delay(TEST);
+        let restored = set_no_delay(TEST, false).is_ok() && !no_delay(TEST);
+        let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w!("Software\\VesperTestDemarrage")) };
+        assert!(turned_off && restored);
     }
 
     #[test]
     fn maps_profile_flags_to_autostart_mode() {
-        assert_eq!(AutostartMode::from_flags(false, false), AutostartMode::Disabled);
-        assert_eq!(AutostartMode::from_flags(false, true), AutostartMode::Disabled);
-        assert_eq!(AutostartMode::from_flags(true, false), AutostartMode::Tray);
-        assert_eq!(
-            AutostartMode::from_flags(true, true),
-            AutostartMode::Foreground
-        );
+        assert_eq!(AutostartMode::from_flags(false, false, false), AutostartMode::Disabled);
+        assert_eq!(AutostartMode::from_flags(false, true, true), AutostartMode::Disabled);
+        assert_eq!(AutostartMode::from_flags(true, false, true), AutostartMode::Tray);
+        assert_eq!(AutostartMode::from_flags(true, true, false), AutostartMode::Foreground);
+        assert_eq!(AutostartMode::from_flags(true, true, true), AutostartMode::Tv);
         assert_eq!(AutostartMode::Disabled.cli_arg(), None);
         assert_eq!(AutostartMode::Tray.cli_arg(), Some("--tray"));
         assert_eq!(AutostartMode::Foreground.cli_arg(), Some("--foreground"));
+        assert_eq!(AutostartMode::Tv.cli_arg(), Some("--tv"));
     }
 }

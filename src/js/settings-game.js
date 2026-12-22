@@ -1,4 +1,5 @@
 /* Options d’un jeu */
+import { getAdminRows } from './admin-access.js';
 import { invokeBackend } from './backend.js';
 import { GAME_STATUSES } from './constants.js';
 import {
@@ -270,6 +271,7 @@ export function getGameSettings(game) {
       }
     });
   }
+  library.push(...getAdminRows(game));
   library.push({
     label: t('gameopt.hide_game'),
     hint: t('gameopt.hide_game_hint'),

@@ -3,6 +3,7 @@
 
 use crate::{gamepad, logs, playstation, AppState};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -18,6 +19,17 @@ const MAX_PENDING: usize = 5;
 const LOW_BATTERY: [u8; 2] = [10, 20];
 const LOW_BATTERY_REARM: u8 = 30;
 
+/// Texts of the interface, read in its language instead of `title` and `body`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslatedText {
+    pub title: String,
+    #[serde(default)]
+    pub body: Option<String>,
+    /// `pad`, the brand of the controller, also gives `{create}`
+    #[serde(default)]
+    pub vars: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OverlayNotification {
     /// Visual category: "info" | "success" | "warning" | "error" | "clip" | "battery" | "music" | "audio" | "update" | "pad" | "tv" | "trophy"
@@ -32,6 +44,8 @@ pub struct OverlayNotification {
     /// Stays until `close` is called with this name
     #[serde(default)]
     pub until_closed: Option<String>,
+    #[serde(default)]
+    pub text: Option<TranslatedText>,
 }
 
 impl OverlayNotification {
@@ -43,7 +57,18 @@ impl OverlayNotification {
             thumb: None,
             duration_ms: None,
             until_closed: None,
+            text: None,
         }
+    }
+
+    /// Without `body`, the one already given stays.
+    pub fn translated(mut self, title: &str, body: Option<&str>, vars: &[(&str, &str)]) -> Self {
+        self.text = Some(TranslatedText {
+            title: title.to_string(),
+            body: body.map(str::to_string),
+            vars: vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        });
+        self
     }
 
     pub fn until_closed(mut self, name: &str) -> Self {

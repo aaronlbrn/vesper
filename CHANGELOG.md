@@ -6,6 +6,11 @@ Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr
 
 ### Nouveautés
 - **Un seul curseur** : le même cadre dans toute l'interface, qui glisse d'un élément à l'autre.
+- **Ranger comme on veut** : maintenir ✕ / A environ 2 secondes sur une jaquette, puis la déplacer avec les flèches. Marche pour les favoris, les collections et les applications multimédia. L2 / R2 déplacent la rangée entière, △ remet l'ordre par défaut, ○ annule. Dans Réglages → Apparence : favoris en premier, favoris par nom, par date ou dans votre ordre. Chaque joueur garde sa disposition.
+- À l'accueil et dans Multimédia, un jeu ou une application s'ouvre donc quand on **relâche** le bouton.
+- **Toujours autoriser un jeu** : un jeu qui demande les droits administrateur peut être autorisé une fois pour toutes. Vesper le propose avant de le lancer, et la fenêtre de Windows, qui ignore les manettes PlayStation, ne revient plus. Se retire dans les Options du jeu. Pour les jeux lancés directement, pas ceux d'une boutique.
+- **Clips sans passer par le menu** : en jeu, deux appuis rapides sur Create / View gardent un clip, un appui long prend une capture d'écran, et `Ctrl + Alt + C` garde un clip au clavier. L'appui long enregistrait un clip jusqu'ici. Si les clips sont éteints, un message le dit et propose de les activer sur-le-champ. La visite du premier démarrage montre le geste, et le menu Clips le rappelle.
+- **Allumage** : l'assistant de premier démarrage propose d'ouvrir Vesper quand le PC s'allume, directement sur la télé s'il y en a une. Rien ne change sans un « Oui ». Un guide montre ensuite comment ouvrir Windows sans mot de passe, avec le risque que cela comporte : le mot de passe se tape dans la fenêtre de Windows, jamais dans Vesper. Tout se retrouve dans Réglages → Avancé → Démarrage et fin de partie, avec « Ouvrir sans attendre », qui supprime le délai que Windows impose aux applications.
 - **Accueil** : la première rangée s'appelle « Continuer » dès quatre jeux joués, puis viennent les « Jeux PC ». Sous le titre : « Hier · 12 h de jeu ». Plus rien n'est écrit deux fois, et les détails arrivent quand on s'arrête sur un jeu.
 - **Lancer un jeu** : sa jaquette grandit et devient l'écran de lancement.
 - **Fin de partie** : une grande carte montre la durée, les succès et ce qu'il reste de l'histoire. Create revoit le clip, ou marque le jeu comme terminé. Elle s'efface au premier geste.
@@ -16,7 +21,7 @@ Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr
 - **Fiche du jeu** refaite : jouer, votre partie, à propos. Plus aucun champ à remplir, tout ce qui se modifie est dans Options. L1 / R1 passent au jeu voisin, et le statut se choisit dans une liste.
 - **Lancement raté** : l'écran reste, dit pourquoi, et propose de réessayer ou d'ouvrir le lanceur.
 - **Manette perdue en jeu** : le message reste jusqu'à son retour.
-- **Premier démarrage** en deux questions : « Cette télé est-elle la bonne ? » et « Entendez-vous ce son ? ». « Régler moi-même » garde le détail.
+- **Premier démarrage** en trois questions : « Cette télé est-elle la bonne ? », « Entendez-vous ce son ? » et « Ouvrir Vesper quand le PC s'allume ? ». « Régler moi-même » garde le détail.
 - **Réglages** : 7 catégories au lieu de 11. Streaming, émulation, démarrage et comptes sont dans Avancé.
 - **Accessibilité** : très grande taille, contraste renforcé, animations, durée des messages, inversion de Croix et Rond.
 - **Moins de messages** : favori, statut, note ou minuteur se voient déjà à l'écran. Un seul message ordinaire à la fois, au-dessus de l'en-tête.

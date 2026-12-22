@@ -119,6 +119,9 @@ pub struct GlobalTvProfile {
     /// instead of staying silently in the system tray
     #[serde(default)]
     pub start_in_foreground: bool,
+    /// When opening in the foreground with Windows, go to the TV as well
+    #[serde(default)]
+    pub start_on_tv: bool,
     /// Behavior when launching a game while on Desktop: "ask" | "tv" | "desktop"
     #[serde(default = "default_desktop_launch_mode")]
     pub desktop_launch_mode: String,
@@ -210,6 +213,7 @@ impl Default for GlobalTvProfile {
             global_hotkeys_enabled: true,
             start_with_windows: false,
             start_in_foreground: false,
+            start_on_tv: false,
             desktop_launch_mode: default_desktop_launch_mode(),
             menu_sounds: true,
             menu_vibrations: true,
@@ -440,9 +444,42 @@ pub struct Player {
     /// Kept here only while someone else plays
     pub favorite_game_ids: Vec<String>,
     pub collections: Vec<Collection>,
+    pub layout: Layout,
 }
 
 const MAX_PLAYERS: usize = 8;
+
+/// How a player arranged the home screen and the media apps. Empty = Vesper's own order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    /// Home rows, first to last; a row that is not listed keeps its usual place after them
+    pub rows: Vec<String>,
+    /// "" (last played) | "name" | "custom"
+    pub favorites_sort: String,
+    /// Row id ("favorites", "media", a collection) -> ids in the chosen order
+    pub orders: HashMap<String, Vec<String>>,
+}
+
+impl Layout {
+    /// The page sends it whole: nothing endless or repeated may reach the settings file.
+    pub fn cleaned(mut self) -> Self {
+        fn unique(ids: &mut Vec<String>, max: usize) {
+            let mut seen = std::collections::HashSet::new();
+            ids.retain(|id| !id.trim().is_empty() && id.len() <= 512 && seen.insert(id.clone()));
+            ids.truncate(max);
+        }
+        unique(&mut self.rows, 200);
+        if !matches!(self.favorites_sort.as_str(), "name" | "custom") {
+            self.favorites_sort.clear();
+        }
+        self.orders.retain(|_, ids| {
+            unique(ids, 5000);
+            !ids.is_empty()
+        });
+        self
+    }
+}
 
 /// What a player wrote about a game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -513,6 +550,9 @@ pub struct PersistedState {
     pub igdb: IgdbAccount,
     #[serde(default)]
     pub collections: Vec<Collection>,
+    /// Of the player who plays, like the two above
+    #[serde(default)]
+    pub layout: Layout,
     #[serde(default)]
     pub players: Vec<Player>,
     /// Empty: the owner
@@ -594,7 +634,7 @@ impl PersistedState {
             None if full => {
                 return Err(format!("Vesper garde {MAX_PLAYERS} joueurs au plus."));
             }
-            None => self.players.push(Player { name, color, favorite_game_ids: Vec::new(), collections: Vec::new(), ..player }),
+            None => self.players.push(Player { name, color, favorite_game_ids: Vec::new(), collections: Vec::new(), layout: Layout::default(), ..player }),
         }
         Ok(())
     }
@@ -610,22 +650,26 @@ impl PersistedState {
         let leaving = self.active_player().to_string();
         let favorites = std::mem::take(&mut self.favorite_game_ids);
         let collections = std::mem::take(&mut self.collections);
+        let layout = std::mem::take(&mut self.layout);
         match self.players.iter_mut().find(|p| p.id == leaving) {
             Some(p) => {
                 p.favorite_game_ids = favorites;
                 p.collections = collections;
+                p.layout = layout;
             }
             None => self.players.insert(0, Player {
                 id: leaving,
                 name: "Joueur".to_string(),
                 favorite_game_ids: favorites,
                 collections,
+                layout,
                 ..Default::default()
             }),
         }
         if let Some(p) = self.players.iter_mut().find(|p| p.id == id) {
             self.favorite_game_ids = std::mem::take(&mut p.favorite_game_ids);
             self.collections = std::mem::take(&mut p.collections);
+            self.layout = std::mem::take(&mut p.layout);
         }
         self.active_player = id.to_string();
         Ok(())
@@ -860,6 +904,28 @@ mod tests {
         assert_eq!(s.active_player(), OWNER);
         assert_eq!(s.favorite_game_ids, ["a"]);
         assert_eq!(s.players.len(), 1);
+    }
+
+    #[test]
+    fn the_layout_follows_the_player_and_is_cleaned() {
+        let mut s = PersistedState::default();
+        s.save_player(Player { id: "p2".into(), name: "Deux".into(), ..Default::default() }).unwrap();
+        let sent = Layout {
+            rows: vec!["favorites".into(), "recent".into(), "favorites".into(), " ".into()],
+            favorites_sort: "autre".into(),
+            orders: HashMap::from([("favorites".into(), vec!["b".into(), "a".into(), "b".into()]), ("media".into(), vec![])]),
+        };
+        s.layout = sent.cleaned();
+        assert_eq!(s.layout.rows, ["favorites", "recent"]);
+        assert_eq!(s.layout.favorites_sort, "");
+        assert_eq!(s.layout.orders.len(), 1);
+        assert_eq!(s.layout.orders["favorites"], ["b", "a"]);
+
+        let mine = s.layout.clone();
+        s.switch_player("p2").unwrap();
+        assert_eq!(s.layout, Layout::default());
+        s.switch_player(OWNER).unwrap();
+        assert_eq!(s.layout, mine);
     }
 
     #[test]

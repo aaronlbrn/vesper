@@ -28,11 +28,20 @@ export function loadPrefs(stored) {
   return loaded;
 }
 
-let stored = null;
-try {
-  stored = JSON.parse(localStorage.getItem(KEY));
-} catch (_) {}
-export const prefs = loadPrefs(stored);
+function readStored() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY));
+  } catch (_) {
+    return null;
+  }
+}
+
+export const prefs = loadPrefs(readStored());
+
+/** Pour une fenêtre qui n'est pas celle des réglages */
+export function reloadPrefs() {
+  Object.assign(prefs, loadPrefs(readStored()));
+}
 
 export function setPref(key, value) {
   prefs[key] = value;

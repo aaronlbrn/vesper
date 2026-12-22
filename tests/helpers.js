@@ -80,10 +80,16 @@ await settle();
 export const emit = (name, payload) => listeners[name]({ payload });
 export const chosen = () => window.document.querySelector('#gameRail .poster.selected');
 
+/** Un appui court : enfoncé puis relâché */
+export function tap(action) {
+  dispatchControllerAction(action, 'playstation');
+  if (action === 'confirm' || action === 'cancel') dispatchControllerAction(`${action}_up`, 'playstation');
+}
+
 /** Appuie sur des boutons de la manette, assez lentement pour que rien ne soit pris pour un défilement */
 export async function press(...actions) {
   for (const action of actions) {
     await new Promise((resolve) => setTimeout(resolve, 210));
-    dispatchControllerAction(action, 'playstation');
+    tap(action);
   }
 }

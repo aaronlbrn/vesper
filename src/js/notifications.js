@@ -1,4 +1,5 @@
 /* Notifications style PlayStation 5 (partagées entre le menu principal et l’overlay en jeu) */
+import { t } from './i18n.js';
 
 const NOTIF_ICONS = {
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
@@ -24,6 +25,14 @@ function escapeText(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+/** Un message du moteur qui donne des clés (`text`) s'affiche dans la langue de Vesper */
+export function translated(notif) {
+  if (!notif || !notif.text) return notif;
+  const { title, body, vars = {} } = notif.text;
+  const names = { ...vars, create: vars.pad === 'playstation' ? 'Create' : t('padhelp.xbox.create') };
+  return { ...notif, title: t(title, names), body: body ? t(body, names) : notif.body, text: null };
 }
 
 export function pushNotification(stackEl, notif) {

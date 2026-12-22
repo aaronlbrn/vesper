@@ -53,6 +53,24 @@ test('chaque clé t(...) et data-i18n utilisée dans l’interface existe dans f
   assert.deepEqual(missing, [], `clés manquantes dans fr.js : ${missing.join(', ')}`);
 });
 
+test('chaque texte que le moteur demande à traduire existe dans fr.js', () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.rs')) {
+        for (const call of fs.readFileSync(full, 'utf8').matchAll(/\.translated\(([^;]*?)\)/g)) {
+          found.push(...[...call[1].matchAll(/"([a-z0-9_]+\.[a-z0-9_.]+)"/g)].map((m) => m[1]));
+        }
+      }
+    }
+  };
+  walk(path.resolve('src-tauri/src'));
+  assert.ok(found.length >= 6, 'les messages de clip sont traduits');
+  assert.deepEqual(found.filter((key) => !(key in DICTIONARIES.fr)), []);
+});
+
 test('changement de langue, normalisation et interpolation fonctionnent', () => {
   assert.equal(normalizeLocaleCode('en-US'), 'en');
   assert.equal(normalizeLocaleCode('pt_BR'), 'pt');

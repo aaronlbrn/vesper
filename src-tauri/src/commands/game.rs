@@ -138,6 +138,50 @@ pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Resul
     }
 }
 
+fn direct_launch(game_id: &str, state: &AppState) -> Result<Option<(String, stores::ExecutableLaunch)>, String> {
+    let (title, target) = {
+        let lib = state.library.lock().map_err(|_| "Library lock poisoned".to_string())?;
+        let game = lib
+            .games
+            .iter()
+            .find(|g| g.id == game_id)
+            .ok_or_else(|| format!("Jeu introuvable dans la bibliothèque : {game_id}"))?;
+        (game.title.clone(), game.launch_target.clone())
+    };
+    match target {
+        stores::LaunchTarget::Executable { path, args, working_dir } => {
+            stores::resolve_executable(&path, &args, working_dir.as_deref()).map(|launch| Some((title, launch)))
+        }
+        // Its store starts it, and answers to Windows
+        stores::LaunchTarget::ProtocolUri { .. } => Ok(None),
+    }
+}
+
+/// Will Windows ask for permission before this game, and was it given once for all?
+#[tauri::command(async)]
+pub(crate) fn admin_access(game_id: String, state: State<'_, AppState>) -> Result<admin_games::AdminAccess, String> {
+    Ok(direct_launch(&game_id, &state)?.map(|(_, launch)| admin_games::access(&game_id, &launch)).unwrap_or_default())
+}
+
+/// Windows asks here, and no more when the game starts. Not allowed: it asks again each time.
+#[tauri::command]
+pub(crate) async fn set_admin_access(game_id: String, allowed: bool, app: AppHandle) -> Result<admin_games::AdminAccess, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some((title, launch)) = direct_launch(&game_id, &app.state::<AppState>())? else {
+            return Err("Ce jeu est lancé par sa boutique : c’est elle qui demande les droits.".to_string());
+        };
+        if allowed {
+            admin_games::allow(&game_id, &title, &launch)?;
+        } else {
+            admin_games::forget(&game_id)?;
+        }
+        logs::info(format!("Droits administrateur de {title} : {allowed}"));
+        Ok(admin_games::access(&game_id, &launch))
+    })
+    .await
+    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+}
+
 /// Returns false when the game is still there, e.g. because it asks whether to save.
 #[tauri::command]
 pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
@@ -567,7 +611,7 @@ pub(crate) async fn launch_installed_game(
         haptics::reset_dualsense_effects();
         logs::info(format!("Lancement de {title} ({game_id}), {action:?}"));
         over_game::note_window_before_launch(&app);
-        let resolved_exe = match launch_game_target(&target) {
+        let resolved_exe = match launch_game_target(&target, &game_id) {
             Ok(exe) => exe,
             Err(launch_err) => {
                 logs::error(format!("Lancement de {title} impossible : {launch_err}"));

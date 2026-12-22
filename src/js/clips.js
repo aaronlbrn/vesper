@@ -21,15 +21,23 @@ export function clipLength() {
 
 export function getClipItems() {
   const { clips_enabled: enabled } = state.globalProfile;
+  // Le geste est rappelé là où on cherche les clips : la fois suivante, plus besoin du menu
+  const { create } = padLabels();
+  const shortcut = state.usingPad ? t('clips.shortcut_pad', { create }) : t('clips.shortcut_kb');
   return [
     enabled
-      ? { label: t('clips.save'), sub: t('clips.save_sub', { length: clipLength() }), keepOpen: true, run: saveClip }
+      ? { label: t('clips.save'), sub: `${t('clips.save_sub', { length: clipLength() })} · ${shortcut}`, keepOpen: true, run: saveClip }
       : {
           label: t('clips.enable'),
-          sub: t('clips.enable_sub'),
+          sub: `${t('clips.enable_sub')} · ${shortcut}`,
           run: () => openSettings('global', 'clips')
         },
-    { label: t('clips.take_screenshot'), sub: t('clips.take_screenshot_sub'), toGame: true, run: takeScreenshot },
+    {
+      label: t('clips.take_screenshot'),
+      sub: state.usingPad ? t('clips.shortcut_image_pad', { create }) : t('clips.take_screenshot_sub'),
+      toGame: true,
+      run: takeScreenshot
+    },
     { label: t('clips.view_all'), sub: t('quick.clips_sub'), run: openClips }
   ];
 }

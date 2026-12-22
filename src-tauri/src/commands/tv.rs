@@ -153,10 +153,12 @@ pub(crate) fn save_global_profile(
     let old_mode = autostart::AutostartMode::from_flags(
         guard.global_profile.start_with_windows,
         guard.global_profile.start_in_foreground,
+        guard.global_profile.start_on_tv,
     );
     let new_mode = autostart::AutostartMode::from_flags(
         profile.start_with_windows,
         profile.start_in_foreground,
+        profile.start_on_tv,
     );
     if old_mode != new_mode {
         autostart::set_autostart_mode(new_mode)?;

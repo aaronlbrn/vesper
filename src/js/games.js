@@ -1,4 +1,5 @@
 /* Jeux affichés : rangées, filtres, recherche et tri */
+import { inOrder } from './arrange.js';
 import { durationsOf } from './durations.js';
 import { normalizeText } from './format.js';
 import { getGameStatus } from './game-hub.js';
@@ -67,6 +68,7 @@ export const HOME_ROW_LIMIT = 24;
 
 // Un affichage demande les rangées plusieurs fois : elles ne sont calculées qu'une fois
 let homeRows = null;
+let rowIds = [];
 
 export function forgetHomeRows() {
   homeRows = null;
@@ -80,6 +82,21 @@ export function getHomeRows() {
   return homeRows;
 }
 
+/** Toutes les rangées dans l'ordre affiché, même vides : elles gardent leur place pour plus tard */
+export function homeRowIds() {
+  getHomeRows();
+  return rowIds;
+}
+
+const byChoice = (rowId, list) => inOrder(list, state.layout.orders[rowId]);
+
+function favoriteGames(games) {
+  const list = games.filter((g) => isFavorite(g.id));
+  const { favorites_sort: sort } = state.layout;
+  if (sort === 'name') return list.sort(byTitle);
+  return sort === 'custom' ? byChoice('favorites', list) : list;
+}
+
 // Rangées de l'accueil : « Continuer » d'abord, puis tout le reste. Limitées à 24 éléments + carte « Tout voir » si la rangée en compte davantage
 function buildHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
@@ -89,16 +106,19 @@ function buildHomeRows() {
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
   const first =
     recent.length < HOME_CONTINUE_MIN
-      ? [{ id: 'main', label: t('home.row.main'), games: [...recent, ...others] }]
+      ? [
+          { id: 'recent', games: [] },
+          { id: 'main', label: t('home.row.main'), games: [...recent, ...others] }
+        ]
       : [
           { id: 'recent', label: t('home.row.continue'), games: recent, total: main.length },
           { id: 'main', label: t('home.row.pc'), games: main.filter((g) => !isEmulated(g)).sort(byTitle) }
         ];
   const raw = [
     ...first,
-    { id: 'favorites', label: t('home.row.favorites'), games: groupMinecraft(games.filter((g) => isFavorite(g.id))) },
-    ...(localCoop.length ? [{ id: 'local_coop', label: t('home.row.couch'), games: groupMinecraft(localCoop) }] : []),
-    ...state.collections.map((c) => ({ id: c.id, label: c.name, games: groupMinecraft(games.filter((g) => c.game_ids.includes(g.id))) }))
+    { id: 'favorites', label: t('home.row.favorites'), games: groupMinecraft(favoriteGames(games)) },
+    { id: 'local_coop', label: t('home.row.couch'), games: groupMinecraft(localCoop) },
+    ...state.collections.map((c) => ({ id: c.id, label: c.name, games: groupMinecraft(byChoice(c.id, games.filter((g) => c.game_ids.includes(g.id)))) }))
   ];
   const consoles = new Map();
   games.filter(isEmulated).forEach((g) => {
@@ -112,12 +132,16 @@ function buildHomeRows() {
     { id: 'pass-new', kind: 'pass', label: t('pass.row_new'), games: newPassGames() },
     { id: 'pass-leaving', kind: 'pass', label: t('pass.row_leaving'), games: leavingPassGames() }
   );
-  return raw
+  const rows = inOrder(raw, state.layout.rows);
+  rowIds = rows.map((row) => row.id);
+  // Pendant qu'on range, tous les jeux d'une rangée sont là
+  const limit = state.arrange ? Infinity : HOME_ROW_LIMIT;
+  return rows
     .filter((row) => row.games.length)
     .map(({ total, ...row }) => ({
       ...row,
       totalCount: total || row.games.length,
-      games: row.games.slice(0, HOME_ROW_LIMIT)
+      games: row.games.slice(0, limit)
     }));
 }
 
