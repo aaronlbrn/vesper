@@ -409,7 +409,7 @@ pub(crate) async fn launch_installed_game(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
 
-        let (target, install_dir, title, store_name, is_manual, is_emulated) = {
+        let (target, install_dir, title, store_name, is_manual, is_emulated, is_minecraft) = {
             let lib = state
                 .library
                 .lock()
@@ -426,6 +426,7 @@ pub(crate) async fn launch_installed_game(
                 g.store_name.clone(),
                 g.store_id == "manual",
                 emulation::is_emulated(&g.store_id),
+                g.store_id == "prism",
             )
         };
 
@@ -559,6 +560,7 @@ pub(crate) async fn launch_installed_game(
         let watch_target = match resolved_exe {
             // The game is a file of another folder: only the emulator can be followed
             Some(exe_path) if is_emulated => WatchTarget::ExactExe(exe_path),
+            Some(exe_path) if is_minecraft => WatchTarget::JavaOf(exe_path),
             Some(ref exe_path) => choose_watch_target(
                 exe_path,
                 explicit_manual_install_dir.as_deref(),

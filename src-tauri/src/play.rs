@@ -265,6 +265,7 @@ fn add_time(seconds: &mut Duration, elapsed: Duration) {
 pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget) {
     let (WatchTarget::Folder(path)
     | WatchTarget::ExactExe(path)
+    | WatchTarget::JavaOf(path)
     | WatchTarget::Process { exe: path, .. }) = &target;
     if path.trim().is_empty() {
         return; // nothing tells what the game is

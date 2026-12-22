@@ -4,6 +4,7 @@ import { normalizeText } from './format.js';
 import { getGameStatus } from './game-hub.js';
 import { renderStage } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
+import { isRunning } from './launch.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, storeNames } from './owned.js';
 import { OWNER, state } from './state.js';
@@ -27,6 +28,16 @@ function getSearchWords() {
 }
 
 export const isEmulated = (game) => game.store_id.startsWith('emu-');
+
+// Les versions de Minecraft partagent la même image et le même logo : seul leur nom les distingue
+const MINECRAFT_LAUNCHERS = { lunar: 'Lunar', prism: 'Prism' };
+
+export function minecraftVersion(game) {
+  const launcher = MINECRAFT_LAUNCHERS[game.store_id];
+  if (!launcher) return null;
+  return { launcher, version: game.title.replace(/^Minecraft /, '').replace(/ \(Lunar\)$/, '') };
+}
+
 // Un comparateur gardé : le recréer à chaque comparaison coûte dix fois plus sur une grande bibliothèque
 let collator = { locale: null, compare: null };
 
@@ -36,6 +47,16 @@ export function compareText(a, b) {
     collator = { locale, compare: new Intl.Collator(locale, { numeric: true, sensitivity: 'base' }).compare };
   }
   return collator.compare(a, b);
+}
+
+/** Une seule jaquette pour toutes les versions de Minecraft de la liste, gardées dans `versions` : la dernière jouée
+    d'abord. La jaquette vaut pour celle-ci, ou pour celle qui tourne */
+export function groupMinecraft(list) {
+  const versions = list.filter(minecraftVersion).sort((a, b) => lastPlayed(b) - lastPlayed(a));
+  if (versions.length < 2) return list;
+  const first = list.find(minecraftVersion);
+  const shown = { ...(versions.find(isRunning) || versions[0]), versions };
+  return list.filter((g) => g === first || !minecraftVersion(g)).map((g) => (g === first ? shown : g));
 }
 
 const byTitle = (a, b) => compareText(a.title, b.title);
@@ -60,14 +81,15 @@ export function getHomeRows() {
 // Rangées de l'accueil : limitées à 24 éléments + carte « Tout voir » si la rangée en compte davantage
 function buildHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
-  const recent = games.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
-  const others = games.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
+  const main = groupMinecraft(games);
+  const recent = main.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
+  const others = main.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
   const raw = [
     { id: 'main', label: t('home.row.main'), games: [...recent, ...others] },
-    { id: 'favorites', label: t('home.row.favorites'), games: games.filter((g) => isFavorite(g.id)) },
-    ...(localCoop.length ? [{ id: 'local_coop', label: t('home.row.couch'), games: localCoop }] : []),
-    ...state.collections.map((c) => ({ id: c.id, label: c.name, games: games.filter((g) => c.game_ids.includes(g.id)) }))
+    { id: 'favorites', label: t('home.row.favorites'), games: groupMinecraft(games.filter((g) => isFavorite(g.id))) },
+    ...(localCoop.length ? [{ id: 'local_coop', label: t('home.row.couch'), games: groupMinecraft(localCoop) }] : []),
+    ...state.collections.map((c) => ({ id: c.id, label: c.name, games: groupMinecraft(games.filter((g) => c.game_ids.includes(g.id))) }))
   ];
   const consoles = new Map();
   games.filter(isEmulated).forEach((g) => {
@@ -194,6 +216,8 @@ export function getVisibleItems() {
   if (!home && words.length) {
     list = list.filter(matchesSearch);
   }
+  // Dans l'onglet de leur lanceur, et pour les sélectionner, les versions restent séparées
+  if (!home && !state.batchMode && !minecraftVersion({ store_id: state.activeFilter, title: '' })) list = groupMinecraft(list);
 
   const items = list.map((g) => itemOf('game', g));
   if (seeAll) items.push(seeAll);

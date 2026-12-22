@@ -5,7 +5,7 @@ import { padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatMoment, formatPlayed } from './format.js';
-import { forgetHomeRows, getVisibleItems } from './games.js';
+import { forgetHomeRows, getVisibleItems, minecraftVersion } from './games.js';
 import { forgetPlaces, renderStage, selectGame } from './home.js';
 import { t } from './i18n.js';
 import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
@@ -207,9 +207,21 @@ export function closeLaunchModeModal() {
   document.getElementById('launchModeModal').classList.remove('open');
 }
 
-// Où lancer le jeu, ou quelle boutique l'installe
+// Où lancer le jeu, quelle boutique l'installe, ou quelle version de Minecraft
 function launchChoices({ kind, game }) {
   if (kind === 'store') return storeCopies(game).map((copy) => ({ title: copy.store_name, run: () => installOwnedGame(copy) }));
+  if (kind === 'version') {
+    return game.versions.map((g) => {
+      const { version, launcher } = minecraftVersion(g);
+      const last = lastPlayed(g);
+      return {
+        title: `Minecraft ${version}`,
+        text: last > 0 ? t('launch.last_played', { moment: formatMoment(last) }) : '',
+        badge: launcher,
+        run: () => launchGame(g)
+      };
+    });
+  }
   const disp = findDisplay(state.globalProfile.target_display);
   const dispName = disp ? disp.label.split(' — ')[0] : t('settings.cat.tv');
   return [
@@ -246,8 +258,8 @@ export function renderLaunchModeModal() {
   const body = document.getElementById('launchModeModalBody');
   const lm = state.launchModeModal;
   const install = lm.kind === 'store';
-  const title = t(install ? 'owned.choose_title' : 'launch.mode.title', { title: lm.game.title });
-  const sub = t(install ? 'owned.choose_sub' : 'launch.mode.sub');
+  const title = lm.kind === 'version' ? t('minecraft.choose_title') : t(install ? 'owned.choose_title' : 'launch.mode.title', { title: lm.game.title });
+  const sub = lm.kind === 'version' ? t('minecraft.choose_sub') : t(install ? 'owned.choose_sub' : 'launch.mode.sub');
   document.getElementById('launchModeModal').setAttribute('aria-label', title);
 
   body.innerHTML = `
@@ -280,6 +292,8 @@ export function renderLaunchModeModal() {
     btn.onclick = () => confirmLaunchModeChoice(Number(btn.getAttribute('data-launch-choice')));
   });
   document.getElementById('btnLaunchChoiceCancel').onclick = closeLaunchModeModal;
+  // Avec beaucoup de versions, la liste défile
+  body.querySelector('.focused-row').scrollIntoView({ block: 'nearest' });
   refreshGlyphs();
 }
 
@@ -294,6 +308,7 @@ export async function activatePrimaryAction() {
   }
 
   if (current.kind === 'owned') await installMissingGame(current.game);
+  else if (current.game.versions && !isRunning(current.game)) openLaunchModeModal('version', current.game);
   else await launchGame(current.game);
 }
 

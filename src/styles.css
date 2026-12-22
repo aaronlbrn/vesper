@@ -988,6 +988,28 @@ html.has-game-accent .poster.selected {
   font-variant-numeric: tabular-nums;
 }
 
+.poster-version {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  padding: 2.6rem 0.7rem 0.6rem;
+  background: linear-gradient(transparent, rgba(8, 10, 14, 0.92) 55%);
+  font-size: 1rem;
+  text-align: left;
+}
+
+.poster-version b {
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .poster-update i {
   display: block;
   height: 0.35rem;
@@ -5363,6 +5385,7 @@ html[data-density='tv'] :is(
   .poster-check,
   .poster-name,
   .poster-update,
+  .poster-version,
   .see-all-label,
   .row-tab,
   .hero-meta,

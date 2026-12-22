@@ -19,10 +19,12 @@ import {
   getHomeRows,
   getVisibleGames,
   getVisibleItems,
+  groupMinecraft,
   hasActiveLibraryFilters,
   homeRowIndex,
   isFavorite,
-  isSortedByName
+  isSortedByName,
+  minecraftVersion
 } from './games.js';
 import { focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
 import { getIntlLocale, t } from './i18n.js';
@@ -31,7 +33,7 @@ import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavori
 import { nextCardIndex } from './navigation.js';
 import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
-import { playedSeconds } from './play-time.js';
+import { lastPlayed, playedSeconds } from './play-time.js';
 import { prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { openQuickMenu } from './quick-menu.js';
@@ -282,7 +284,7 @@ export function getStoreFilters() {
   const favorites = visible.filter((g) => isFavorite(g.id)).length;
   const missing = getMissingGames().length;
   return [
-    { id: 'all', label: t('home.filter_all_count', { count: visible.length }) },
+    { id: 'all', label: t('home.filter_all_count', { count: groupMinecraft(visible).length }) },
     { id: 'favorites', label: t('home.filter_favorites_count', { count: favorites }) },
     ...state.stores
       .filter((s) => s.count > 0 || s.id === state.activeFilter)
@@ -325,7 +327,9 @@ const places = {};
 
 /** Le jeu choisi reste celui-ci, où qu'il soit dans la liste affichée */
 export function selectGame(id) {
-  const index = getVisibleItems().findIndex((item) => item.game && item.game.id === id);
+  const index = getVisibleItems().findIndex(
+    ({ game }) => game && (game.id === id || (game.versions && game.versions.some((v) => v.id === id)))
+  );
   if (index >= 0) state.selectedIndex = index;
   return index >= 0;
 }
@@ -645,7 +649,8 @@ function renderHero(current) {
   if (favBtnEl) favBtnEl.style.display = '';
   const hubBtnEl = document.getElementById('btnGameHub');
   if (hubBtnEl) hubBtnEl.style.display = '';
-  const name = current.game.title;
+  const { versions } = current.game;
+  const name = versions ? 'Minecraft' : current.game.title;
   // Le logo remplace le nom ; dans la bibliothèque le nom reste en texte, sur une ligne
   const logoSrc = state.screen === 'home' ? current.game.logo_data_url : null;
 
@@ -659,7 +664,13 @@ function renderHero(current) {
     logo.removeAttribute('src');
   }
 
-  store.textContent = current.game.store_name;
+  const minecraft = minecraftVersion(current.game);
+  if (versions) {
+    const last = lastPlayed(current.game) && t('minecraft.last_played', { version: `${minecraft.launcher} ${minecraft.version}` });
+    store.textContent = [t('minecraft.versions', { count: versions.length }), last].filter(Boolean).join(' · ');
+  } else {
+    store.textContent = `${minecraft && logoSrc ? `Minecraft ${minecraft.version} · ` : ''}${current.game.store_name}`;
+  }
   document.getElementById('heroOverrideTag').hidden = !effectivePresetForGame(current.game.id).hasCustom;
   const starting = state.launching && state.launching.id === current.game.id;
   document.getElementById('btnPlayLabel').textContent = starting
@@ -950,7 +961,7 @@ function posterBadgesHtml(game) {
   const goal = times ? times.main || times.extra || 0 : 0;
   const left = goal - played;
   const timeBadge =
-    played >= 300 && left >= 1800
+    played >= 300 && left >= 1800 && !minecraftVersion(game)
       ? `<span class="poster-time-left mono">~${escapeHtml(formatPlayed(left))}</span>`
       : '';
   return `${topBadge}${timeBadge}`;
@@ -960,7 +971,9 @@ function cardHtml(item, idx) {
   if (item.kind === 'see-all') {
     return `<button type="button" class="poster poster-see-all" data-idx="${idx}" data-see-all="${escapeHtml(item.rowId)}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('home.see_all_aria', { count: item.count }))}"><span class="see-all-count mono">+${item.count}</span><span class="see-all-label">${escapeHtml(t('home.see_all_btn'))}</span></button>`;
   }
-  const name = item.game.title;
+  const { versions } = item.game;
+  const count = versions && t('minecraft.versions', { count: versions.length });
+  const name = versions ? `Minecraft, ${count}` : item.game.title;
   const picture = item.cover
     ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
     : `<span class="poster-name">${escapeHtml(name)}</span>`;
@@ -971,9 +984,12 @@ function cardHtml(item, idx) {
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
     : '';
   const badges = posterBadgesHtml(item.game);
+  const minecraft = item.cover && minecraftVersion(item.game);
+  const label = versions ? `<b>${escapeHtml(count)}</b>` : minecraft && `<b>${escapeHtml(minecraft.version)}</b><span>${minecraft.launcher}</span>`;
+  const version = minecraft ? `<span class="poster-version" aria-hidden="true">${label}</span>` : '';
   const checked = state.batchMode && state.batchSelectedIds.has(item.game.id);
   const batch = state.batchMode ? `<span class="poster-check ${checked ? 'checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>` : '';
-  return `<button type="button" class="poster ${checked ? 'batch-selected' : ''}" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${badges}${star}${batch}</button>`;
+  return `<button type="button" class="poster ${checked ? 'batch-selected' : ''}" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${version}${badges}${star}${batch}</button>`;
 }
 
 export function openSeeAll(item) {

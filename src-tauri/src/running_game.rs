@@ -110,8 +110,9 @@ fn largest(windows: &[(isize, i64)]) -> isize {
 /// Asks the game to close, like its own close button. Returns whether it did: it may be asking to save.
 pub fn close(target: &WatchTarget) -> bool {
     let pids = find_game_pids(target);
-    for (handle, _) in native::windows_of(&pids) {
-        native::ask_to_close(handle);
+    let windows = native::windows_of(&pids);
+    for (handle, _) in &windows {
+        native::ask_to_close(*handle);
     }
     if stays_in_tray(target) {
         // Time to leave by itself, when its settings say so
@@ -121,6 +122,14 @@ pub fn close(target: &WatchTarget) -> bool {
             pids.into_iter().for_each(native::terminate);
         }
     }
+    if wait_for_exit(target) {
+        return true;
+    }
+    let pids = find_game_pids(target);
+    if !is_stuck_without_window(target, !windows.is_empty(), !native::windows_of(&pids).is_empty()) {
+        return false;
+    }
+    pids.into_iter().for_each(native::terminate);
     wait_for_exit(target)
 }
 
@@ -140,6 +149,13 @@ pub fn kill(target: &WatchTarget) -> Result<(), String> {
     } else {
         Err("Windows a refusé de fermer ce jeu : fermez-le depuis le jeu lui-même.".to_string())
     }
+}
+
+/// Minecraft 1.8 in Lunar Client loses its window when Windows asks it to close, and runs on without it.
+fn is_stuck_without_window(target: &WatchTarget, had_window: bool, has_window: bool) -> bool {
+    let is_lunar = matches!(target, WatchTarget::Folder(dir)
+        if dir.to_ascii_lowercase().ends_with(r"\.lunarclient"));
+    is_lunar && had_window && !has_window
 }
 
 fn wait_for_exit(target: &WatchTarget) -> bool {
@@ -620,6 +636,18 @@ mod tests {
         assert!(stays_in_tray(&exe(r"C:\Programs\Stremio\stremio-shell-ng.exe")));
         assert!(!stays_in_tray(&exe(r"C:\Plex\Plex.exe")));
         assert!(!stays_in_tray(&WatchTarget::Folder(r"C:\Games\Stremio".to_string())));
+    }
+
+    #[test]
+    fn only_lunar_client_is_ended_once_its_window_has_gone() {
+        let lunar = WatchTarget::Folder(r"C:\Users\Alice\.lunarclient".to_string());
+        assert!(is_stuck_without_window(&lunar, true, false));
+        // It may be saving, or asking something
+        assert!(!is_stuck_without_window(&lunar, true, true));
+        // Still starting: nothing tells that it is stuck
+        assert!(!is_stuck_without_window(&lunar, false, false));
+        let other = WatchTarget::Folder(r"C:\Games\Hades".to_string());
+        assert!(!is_stuck_without_window(&other, true, false));
     }
 
     #[test]

@@ -211,7 +211,9 @@ fn keep_games_full(app: AppHandle) {
 
 /// Emulators and shared folders are followed by their file: their windows have menus, and are left alone.
 fn front_is_the_game(state: &AppState) -> bool {
-    let Some(target @ switcher::WatchTarget::Folder(_)) = state.watchdog.running_target() else {
+    let Some(target @ (switcher::WatchTarget::Folder(_) | switcher::WatchTarget::JavaOf(_))) =
+        state.watchdog.running_target()
+    else {
         return false;
     };
     running_game::process_path(running_game::front_pid()).is_some_and(|path| {

@@ -134,7 +134,7 @@ fn locate_multimc_exe(instances_dir: &Path) -> Option<PathBuf> {
 }
 
 /// An instance is often named after its version alone ("26.3"): Minecraft is then missing from its name.
-fn shown_title(name: &str) -> String {
+pub(super) fn shown_title(name: &str) -> String {
     let version = name.split([' ', '-', '_']).next().unwrap_or_default();
     let is_version = version.contains('.')
         && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));

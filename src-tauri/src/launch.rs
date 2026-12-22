@@ -17,6 +17,8 @@ const SETTLED: Duration = Duration::from_millis(1200);
 /// Games replace their first window: they are still followed for a moment once in front.
 const FOLLOW_UP: Duration = Duration::from_secs(12);
 const SLOW_AFTER: Duration = Duration::from_secs(25);
+/// Lunar Client updates itself first, then Minecraft takes about twenty seconds to open a window.
+const LUNAR_SLOW_AFTER: Duration = Duration::from_secs(60);
 const REFUSED_AFTER: Duration = Duration::from_secs(8);
 /// Games restart themselves: gone for that long, it has closed.
 const GONE_AFTER: Duration = Duration::from_secs(15);
@@ -188,9 +190,18 @@ enum Step {
     Stop(LaunchState),
 }
 
+fn slow_after(game_id: &str) -> Duration {
+    if game_id.starts_with("lunar:") {
+        LUNAR_SLOW_AFTER
+    } else {
+        SLOW_AFTER
+    }
+}
+
 /// Decides what to do, from what is seen at each moment.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Follower {
+    slow_after: Duration,
     told: Option<LaunchState>,
     was_running: bool,
     gone_since: Option<Duration>,
@@ -203,6 +214,19 @@ struct Follower {
 }
 
 impl Follower {
+    fn new(slow_after: Duration) -> Self {
+        Self {
+            slow_after,
+            told: None,
+            was_running: false,
+            gone_since: None,
+            window: None,
+            front_since: None,
+            behind_since: None,
+            shown: None,
+        }
+    }
+
     fn step(&mut self, now: Duration, seen: Seen) -> Step {
         if now >= GIVE_UP_AFTER {
             return Step::Stop(LaunchState::Ended);
@@ -223,7 +247,7 @@ impl Follower {
         let Some(window) = self.ready_window(now, seen.window) else {
             self.front_since = None;
             self.behind_since = None;
-            if now >= SLOW_AFTER {
+            if now >= self.slow_after {
                 return self.tell(LaunchState::Slow);
             }
             return Step::Wait;
@@ -294,7 +318,8 @@ const LAUNCHERS: &[&str] = &[
     "ubisoftconnect", "upc", "uplay", "uplaywebcore", "battle.net", "riotclientservices", "riotclientux",
     "riotclient", "galaxyclient", "galaxyclient helper", "launcher", "rockstargameslauncher", "socialclubhelper",
     "xboxpcapp", "gamingservicesui", "applicationframehost", "explorer", "easyanticheat", "easyanticheat_eos",
-    "start_protected_game", "beservice", "consent", "conhost", "cmd",
+    "start_protected_game", "beservice", "consent", "conhost", "cmd", "prismlauncher", "multimc",
+    "lunar client",
 ];
 
 /// Where launchers ask to sign in
@@ -365,6 +390,7 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
     let unknown = match &target {
         WatchTarget::Folder(path)
         | WatchTarget::ExactExe(path)
+        | WatchTarget::JavaOf(path)
         | WatchTarget::Process { exe: path, .. } => path.trim().is_empty(),
     };
     // A game that cannot be recognised must not stay hidden
@@ -382,7 +408,7 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
         }
 
         let start = Instant::now();
-        let mut follower = Follower::default();
+        let mut follower = Follower::new(slow_after(&game_id));
         loop {
             thread::sleep(POLL);
             if !is_current() {
@@ -477,6 +503,12 @@ pub(crate) fn is_shell(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Default for Follower {
+        fn default() -> Self {
+            Self::new(SLOW_AFTER)
+        }
+    }
 
     #[test]
     fn the_launch_screen_hides_launchers_until_the_game_is_ready() {
@@ -599,6 +631,17 @@ mod tests {
     }
 
     #[test]
+    fn lunar_client_has_more_time_before_it_is_called_slow() {
+        let mut f = Follower::new(slow_after("lunar:2fda-18"));
+        let launcher = seen(None, InFront::Launcher);
+        assert_eq!(f.step(at(45_000), launcher), Step::Wait);
+        assert_eq!(f.step(at(60_000), launcher), Step::Tell(LaunchState::Slow));
+
+        let mut f = Follower::new(slow_after("steam:1"));
+        assert_eq!(f.step(at(25_000), launcher), Step::Tell(LaunchState::Slow));
+    }
+
+    #[test]
     fn a_game_that_closes_at_once_has_failed() {
         let mut f = Follower::default();
         let running = Seen {
@@ -621,7 +664,11 @@ mod tests {
         assert!(is_launcher(r"C:\Program Files (x86)\Steam\steam.exe"));
         assert!(is_launcher(r"A:\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
         assert!(!is_launcher(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert!(is_launcher(r"C:\Users\Alice\AppData\Local\Programs\lunarclient\Lunar Client.exe"));
+        assert!(!is_launcher(r"C:\Users\Alice\.lunarclient\jre\81e7\zulu25\bin\javaw.exe"));
         assert!(accepts_pointer(r"C:\Program Files (x86)\Steam\steamwebhelper.exe"));
+        // Its window opens before Minecraft, and may ask to sign in
+        assert!(accepts_pointer(r"C:\Program Files\PrismLauncher\prismlauncher.exe"));
         assert!(!accepts_pointer(r"A:\Jeux\EasyAntiCheat\EasyAntiCheat_EOS.exe"));
         assert!(!accepts_pointer(r"A:\Epic Games\Fortnite\FortniteClient-Win64-Shipping.exe"));
         assert!(is_shell(r"C:\Windows\explorer.exe"));

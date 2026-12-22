@@ -8,6 +8,7 @@ pub mod heroic;
 pub mod hoyoplay;
 pub mod itch;
 mod launcher_common;
+pub mod lunar;
 pub mod manual;
 pub mod minecraft;
 pub mod owned;
@@ -131,9 +132,9 @@ impl DetectedGame {
 }
 
 /// Same as `DetectedGame::search_title`, when only the id and the title are at hand.
-/// A Minecraft instance has the name its player gave it ("26.3"), which no shop knows.
+/// A Minecraft instance or profile is named after its version or by its player, which no shop knows.
 pub fn search_title<'a>(game_id: &str, title: &'a str) -> &'a str {
-    if game_id.starts_with("prism:") {
+    if game_id.starts_with("prism:") || game_id.starts_with("lunar:") {
         "Minecraft"
     } else {
         title
@@ -180,6 +181,7 @@ pub fn registered_connectors() -> Vec<Box<dyn StoreConnector>> {
         Box::new(rockstar::RockstarConnector),
         Box::new(hoyoplay::HoYoPlayConnector),
         Box::new(minecraft::PrismConnector),
+        Box::new(lunar::LunarConnector),
     ]
 }
 
@@ -261,6 +263,15 @@ fn drop_resold_games(detected: &mut Vec<DetectedGame>, already_found: &[Detected
                     || process_path_matches_folder(&dir, &other.install_dir)
             })
     });
+}
+
+/// The running game is known by its title, and Prism may have the same version of Minecraft as Lunar.
+fn tell_minecrafts_apart(detected: &mut [DetectedGame], already_found: &[DetectedGame]) {
+    for game in detected.iter_mut().filter(|g| g.store_id == "lunar") {
+        if already_found.iter().any(|other| other.title == game.title) {
+            game.title.push_str(" (Lunar)");
+        }
+    }
 }
 
 /// Adds what Vesper knows about a game to what its shop says.
@@ -357,6 +368,7 @@ pub fn scan_all_stores(
         if connector.id() != "manual" {
             drop_resold_games(&mut detected, &all_games);
         }
+        tell_minecrafts_apart(&mut detected, &all_games);
 
         for game in &mut detected {
             complete_game(game, &hidden_set, local_last_played, &mut details);
@@ -858,6 +870,26 @@ mod tests {
         drop_resold_games(&mut detected, &found);
         let ids: Vec<&str> = detected.iter().map(|g| g.id.as_str()).collect();
         assert_eq!(ids, ["ea:2", "ea:3"]);
+    }
+
+    #[test]
+    fn the_same_minecraft_in_two_launchers_has_two_titles() {
+        let found = [
+            sample_game("prism:26.3", "prism", "Prism Launcher", "Minecraft 26.3"),
+            sample_game("steam:1", "steam", "Steam", "Skyblock"),
+        ];
+        let mut detected = vec![
+            sample_game("lunar:a", "lunar", "Lunar Client", "Minecraft 26.3"),
+            sample_game("lunar:b", "lunar", "Lunar Client", "Minecraft 1.8.9"),
+        ];
+        tell_minecrafts_apart(&mut detected, &found);
+        let titles: Vec<&str> = detected.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["Minecraft 26.3 (Lunar)", "Minecraft 1.8.9"]);
+
+        // Same game sold by two shops: not concerned
+        let mut epic = vec![sample_game("epic:1", "epic", "Epic Games", "Skyblock")];
+        tell_minecrafts_apart(&mut epic, &found);
+        assert_eq!(epic[0].title, "Skyblock");
     }
 
     #[test]

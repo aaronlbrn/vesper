@@ -647,6 +647,8 @@ pub enum WatchTarget {
     /// One process Vesper started itself, when other copies of the same program must be left alone:
     /// the browser of a media app is often the one used every day.
     Process { pid: u32, exe: String },
+    /// The Java started by this launcher: Minecraft has no program of its own in its folder.
+    JavaOf(String),
 }
 
 const WATCHDOG_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
@@ -856,7 +858,34 @@ pub fn process_path_matches_target(process_path: &str, target: &WatchTarget) -> 
         }
         // A path alone does not tell which copy it is
         WatchTarget::Process { .. } => false,
+        WatchTarget::JavaOf(_) => is_java(process_path),
     }
+}
+
+fn is_java(process_path: &str) -> bool {
+    matches!(crate::launch::stem(process_path).as_str(), "java" | "javaw")
+}
+
+/// Java processes started by this launcher, among `(pid, parent, path)`. Some Java only start another one.
+fn java_started_by(processes: &[(u32, u32, String)], launcher: &str) -> Vec<u32> {
+    let launcher = normalize_windows_path(launcher);
+    let mut parents: Vec<u32> = processes
+        .iter()
+        .filter(|(_, _, path)| normalize_windows_path(path) == launcher)
+        .map(|(pid, ..)| *pid)
+        .collect();
+    let mut found = Vec::new();
+    while !parents.is_empty() {
+        parents = processes
+            .iter()
+            .filter(|(pid, parent, path)| {
+                parents.contains(parent) && !found.contains(pid) && is_java(path)
+            })
+            .map(|(pid, ..)| *pid)
+            .collect();
+        found.extend(&parents);
+    }
+    found
 }
 
 /// Crash reporters, updaters and the like sit in the game folder too, and may outlive the game.
@@ -879,6 +908,11 @@ pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
                     .is_some_and(|path| normalize_windows_path(&path) == normalize_windows_path(exe));
             return if same { vec![*pid] } else { Vec::new() };
         }
+        WatchTarget::JavaOf(launcher) => {
+            let mut processes = Vec::new();
+            each_process(|pid, parent, path| processes.push((pid, parent, path.to_string())));
+            return java_started_by(&processes, launcher);
+        }
     };
     if path.trim().is_empty() {
         return Vec::new();
@@ -890,8 +924,19 @@ pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
 }
 
 /// Processes whose executable path is accepted, Vesper excepted.
-#[cfg(windows)]
 pub(crate) fn pids_where(accept: impl Fn(&str) -> bool) -> Vec<u32> {
+    let mut pids = Vec::new();
+    each_process(|pid, _, path| {
+        if accept(path) {
+            pids.push(pid);
+        }
+    });
+    pids
+}
+
+/// Gives the number, the parent and the path of each process, Vesper excepted.
+#[cfg(windows)]
+fn each_process(mut look: impl FnMut(u32, u32, &str)) {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -903,10 +948,9 @@ pub(crate) fn pids_where(accept: impl Fn(&str) -> bool) -> Vec<u32> {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
-    let mut pids = Vec::new();
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return pids;
+            return;
         };
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
@@ -929,9 +973,7 @@ pub(crate) fn pids_where(accept: impl Fn(&str) -> bool) -> Vec<u32> {
                         .is_ok()
                         {
                             let proc_path = String::from_utf16_lossy(&buf[..len as usize]);
-                            if accept(&proc_path) {
-                                pids.push(pid);
-                            }
+                            look(pid, entry.th32ParentProcessID, &proc_path);
                         }
                         let _ = CloseHandle(handle);
                     }
@@ -943,13 +985,10 @@ pub(crate) fn pids_where(accept: impl Fn(&str) -> bool) -> Vec<u32> {
         }
         let _ = CloseHandle(snap);
     }
-    pids
 }
 
 #[cfg(not(windows))]
-pub(crate) fn pids_where(_accept: impl Fn(&str) -> bool) -> Vec<u32> {
-    Vec::new()
-}
+fn each_process(_look: impl FnMut(u32, u32, &str)) {}
 
 #[cfg(windows)]
 pub(crate) fn is_pid_alive(pid: u32) -> bool {
@@ -1010,6 +1049,49 @@ mod tests {
         assert!(reused.is_empty());
         assert!(gone.is_empty());
         assert!(other_alive);
+    }
+
+    /// Java sits outside the folder of the instance, and each instance may have its own.
+    #[test]
+    fn minecraft_is_the_java_started_by_its_launcher() {
+        let prism = r"C:\Users\Alice\AppData\Local\Programs\PrismLauncher\prismlauncher.exe";
+        let java = r"C:\Users\Alice\AppData\Roaming\PrismLauncher\java\java-runtime-epsilon\bin\javaw.exe";
+        let process = |pid, parent, path: &str| (pid, parent, path.to_string());
+        let mut all = vec![
+            // Oracle's java.exe only starts the real one; the order is not the one of the starts
+            process(31, 30, r"C:\Program Files\Java\jdk-25\bin\java.exe"),
+            process(10, 4, &prism.to_uppercase()),
+            process(20, 10, java),
+            process(21, 10, r"C:\Windows\System32\conhost.exe"),
+            process(30, 10, r"C:\Program Files\Common Files\Oracle\Java\javapath\java.exe"),
+            process(40, 5, java),
+        ];
+        assert_eq!(java_started_by(&all, prism), vec![20, 30, 31]);
+        all.retain(|(pid, ..)| *pid != 10);
+        assert!(java_started_by(&all, prism).is_empty());
+
+        let target = WatchTarget::JavaOf(prism.to_string());
+        assert!(process_path_matches_target(java, &target));
+        assert!(!process_path_matches_target(prism, &target));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn processes_come_with_the_one_that_started_them() {
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut parent = 0;
+        each_process(|pid, started_by, _| {
+            if pid == child.id() {
+                parent = started_by;
+            }
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(parent, std::process::id());
     }
 
     #[test]
