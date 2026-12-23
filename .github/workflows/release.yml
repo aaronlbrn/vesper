@@ -71,3 +71,12 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
+
+      # Après l'installateur : l'annonce ne part que si la version est téléchargeable.
+      # Un souci avec Discord n'annule pas la version.
+      - name: Announce the version on Discord
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: node .github/discord-release.mjs
