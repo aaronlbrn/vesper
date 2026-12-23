@@ -19,13 +19,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
 
+      # No cache: GitHub never lends one tag's cache to the next, so it only filled the 10 GB limit
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
       - run: npm ci
       - run: npm test
