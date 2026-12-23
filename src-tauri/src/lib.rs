@@ -1343,6 +1343,8 @@ pub fn run() {
             commands::media_apps::media_apps_list,
             commands::media_apps::launch_media_app,
             commands::media_apps::save_media_app_url,
+            commands::media_apps::save_media_site,
+            commands::media_apps::remove_media_site,
             commands::system::overlay_ready,
             commands::media_apps::app_keyboard_ready,
             commands::media_apps::app_keyboard_input,

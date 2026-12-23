@@ -476,7 +476,9 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
 }
 
 /* Sa place reste prise : rien ne bouge en dessous quand on commence à ranger */
-.arranging .details-peek {
+.arranging .details-peek,
+/* L1 / R1 choisissent un autre jeu pendant qu'on range, ils ne changent plus d'écran */
+.arranging .screen-tabs .bumper-hint {
   visibility: hidden;
 }
 
@@ -5436,6 +5438,20 @@ body.handheld-mode .setup-panel {
 
 .media-url {
   width: 26rem;
+}
+
+.media-name {
+  width: 15rem;
+}
+
+.media-poster.is-hidden .poster-img {
+  filter: grayscale(1) brightness(0.55);
+}
+
+/* On range les applications, pas ce qui vient après elles */
+.arranging .media-add,
+.arranging .media-poster.is-hidden {
+  visibility: hidden;
 }
 
 /* Bibliothèque : filtres combinables, saut A–Z, sélection par lot, virtualisation et carte « Tout voir » */

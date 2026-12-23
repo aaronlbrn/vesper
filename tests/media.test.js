@@ -5,6 +5,9 @@ import { calls, emit, errors, press, replies, settle, state } from './helpers.js
 after(() => setTimeout(() => process.exit(), 50));
 
 const { showScreen } = await import('../src/js/home.js');
+const { siteName } = await import('../src/js/media-apps.js');
+
+globalThis.Event = window.Event;
 
 const app = (id, name, control, extra) => ({
   id, name, control, tagline: '', accent: '#fff', url: `https://${id}`, default_url: `https://${id}`,
@@ -24,6 +27,18 @@ const posters = () => [...stage().querySelectorAll('.poster')];
 const chosen = () => stage().querySelector('.poster.selected .poster-name').textContent;
 const backdrop = () => document.querySelector('.backdrop-img.active').getAttribute('src');
 const called = (cmd) => calls.filter((c) => c.cmd === cmd);
+const names = () => posters().map((p) => p.querySelector('.poster-name, .see-all-label').textContent);
+const title = () => stage().querySelector('.hero-title').textContent;
+const label = (btn) => {
+  const glyph = stage().querySelector(`.hero-actions [data-pad-btn="${btn}"]`);
+  return glyph && glyph.parentElement.textContent.trim();
+};
+function openAt(index) {
+  state.layout.hidden_media = [];
+  state.mediaApps.index = index;
+  showScreen('home');
+  showScreen('media');
+}
 
 test('l’onglet est dans l’en-tête, et L1 / R1 font le tour des écrans', async () => {
   assert.equal(document.querySelector('[data-screen="media"]').textContent, 'Multimédia');
@@ -81,8 +96,8 @@ test('passer d’une jaquette à l’autre sonne comme les jeux, et le bord auss
 test('des jaquettes comme les jeux : une image chacune, gardée d’un déplacement à l’autre', async () => {
   state.mediaApps.index = 0;
   showScreen('media');
-  assert.equal(posters().length, LIST.length);
-  const images = posters().map((p) => p.querySelector('.poster-img').getAttribute('src'));
+  assert.equal(posters().length, LIST.length + 1, 'et une case pour ajouter');
+  const images = posters().slice(0, -1).map((p) => p.querySelector('.poster-img').getAttribute('src'));
   assert.equal(new Set(images).size, LIST.length, 'chaque application a la sienne');
   const [first] = posters();
   await press('right');
@@ -131,8 +146,10 @@ test('au bout, le choix ne sort pas de la liste, et Haut mène à l’en-tête',
   assert.equal(chosen(), 'YouTube TV');
   await press('left', 'down');
   assert.equal(chosen(), 'YouTube TV');
-  await press('right', 'right', 'right', 'right', 'right');
+  await press('right', 'right', 'right');
   assert.equal(chosen(), 'Jellyfin');
+  await press('right', 'right');
+  assert.equal(title(), 'Ajouter un site');
   await press('up');
   assert.equal(state.zone, 'header', 'une seule rangée : Haut sort toujours');
 });
@@ -141,7 +158,7 @@ test('les boutons des jeux ne touchent pas au jeu resté derrière', async () =>
   const before = called('set_game_favorite').length;
   state.mediaApps.index = 0;
   showScreen('media');
-  await press('west', 'north', 'create', 'lt', 'rt', 'scroll_down');
+  await press('north', 'create', 'lt', 'rt', 'scroll_down');
   assert.equal(called('set_game_favorite').length, before);
   assert.equal(state.settings.mode, null);
   assert.equal(state.gameHub.open, false);
@@ -168,6 +185,162 @@ test('l’adresse du serveur se tape avec le clavier à l’écran', async () =>
   assert.equal(document.getElementById('mediaUrl'), null, 'Rond annule');
   assert.equal(called('save_media_app_url').length, 1);
   assert.equal(state.screen, 'media');
+});
+
+test('Carré masque une application, Create annule', async () => {
+  openAt(0);
+  assert.equal(label('west'), 'Masquer');
+  await press('west');
+  assert.deepEqual(names(), ['Plex', 'Netflix', 'Jellyfin', 'Ajouter']);
+  assert.equal(chosen(), 'Plex', 'la suivante prend sa place');
+  assert.deepEqual(called('save_layout').at(-1).args.layout.hidden_media, ['youtube_tv']);
+  await press('create');
+  assert.deepEqual(names(), ['YouTube TV', 'Plex', 'Netflix', 'Jellyfin', 'Ajouter']);
+  assert.equal(chosen(), 'YouTube TV');
+  assert.deepEqual(called('save_layout').at(-1).args.layout.hidden_media, []);
+});
+
+test('la dernière case montre les applications masquées, et Croix les remet', async () => {
+  openAt(0);
+  await press('west', 'west', 'right', 'right');
+  assert.equal(title(), 'Ajouter un site');
+  assert.equal(label('north'), 'Applications masquées (2)');
+  await press('north');
+  assert.deepEqual(names(), ['Netflix', 'Jellyfin', 'YouTube TV', 'Plex', 'Ajouter']);
+  assert.equal(chosen(), 'YouTube TV', 'la première masquée est choisie');
+  assert.equal(label('west'), null);
+  assert.equal(label('confirm'), 'Afficher');
+  const launches = called('launch_media_app').length;
+  await press('confirm');
+  assert.equal(called('launch_media_app').length, launches, 'Croix la remet, sans l’ouvrir');
+  assert.deepEqual(state.layout.hidden_media, ['plex']);
+  assert.equal(chosen(), 'YouTube TV');
+  assert.equal(label('confirm'), 'Ouvrir');
+  await press('cancel');
+  showScreen('media');
+  assert.deepEqual(names(), ['YouTube TV', 'Netflix', 'Jellyfin', 'Ajouter'], 'cachées de nouveau à la visite suivante');
+});
+
+test('tout masquer laisse la case Ajouter', async () => {
+  openAt(0);
+  await press('west', 'west', 'west', 'west');
+  assert.deepEqual(names(), ['Ajouter']);
+  assert.equal(title(), 'Ajouter un site');
+  await press('west', 'left', 'right');
+  assert.equal(title(), 'Ajouter un site');
+  openAt(0);
+});
+
+const ARTE = app('site-1', 'Arte', 'mouse', { url: 'https://arte.tv', default_url: 'https://arte.tv', tagline: 'arte.tv', custom: true });
+
+test('ajouter un site à la manette : l’adresse, puis un nom déjà proposé', async () => {
+  replies.save_media_site = () => [...LIST, ARTE];
+  openAt(LIST.length);
+  await press('confirm');
+  assert.equal(window.VesperKeyboard.isOpen(), true);
+  const type = (id, value) => {
+    const input = document.getElementById(id);
+    input.value = value;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  type('mediaUrl', 'arte.tv');
+  await press('menu');
+  assert.equal(window.VesperKeyboard.isOpen(), true, 'le clavier reste pour le nom');
+  assert.equal(document.getElementById('mediaName').value, 'Arte');
+  await press('menu');
+  await settle();
+  assert.deepEqual(called('save_media_site').at(-1).args, { site: { id: '', name: 'Arte', url: 'arte.tv' } });
+  assert.equal(window.VesperKeyboard.isOpen(), false);
+  assert.equal(chosen(), 'Arte');
+  assert.ok(stage().querySelector('.hero-meta').textContent.includes('arte.tv'));
+});
+
+test('dans une adresse, la grande touche tape un point ; dans un nom, un espace', async () => {
+  replies.media_apps_list = LIST;
+  openAt(LIST.length);
+  await settle();
+  await press('confirm', 'confirm', 'north');
+  assert.equal(document.getElementById('mediaUrl').value, 'a.');
+  assert.equal(document.querySelector('.vk-key-space').textContent, '.');
+  await press('menu', 'north');
+  assert.equal(document.getElementById('mediaName').value.at(-1), ' ');
+  assert.notEqual(document.querySelector('.vk-key-space').textContent, '.');
+  await press('cancel');
+});
+
+test('une adresse refusée se corrige sans tout retaper', async () => {
+  replies.save_media_site = () => Promise.reject('Adresse incomplète');
+  replies.media_apps_list = [...LIST, ARTE];
+  openAt(0);
+  await settle();
+  openAt(LIST.length + 1);
+  await press('confirm');
+  document.getElementById('mediaUrl').value = 'arte';
+  await press('menu', 'menu');
+  await settle();
+  assert.equal(window.VesperKeyboard.isOpen(), true);
+  assert.equal(document.getElementById('mediaUrl').value, 'arte');
+  assert.ok(document.getElementById('mediaUrl').classList.contains('typing'));
+  assert.deepEqual(errors.splice(0), ['save_media_site : Adresse incomplète']);
+  await press('cancel');
+  assert.equal(document.getElementById('mediaUrl'), null);
+  assert.equal(state.screen, 'media');
+});
+
+test('un site ajouté se modifie, ou se retire après confirmation', async () => {
+  openAt(LIST.length);
+  await settle();
+  assert.equal(chosen(), 'Arte');
+  assert.equal(label('north'), 'Modifier');
+  assert.equal(label('west'), 'Retirer');
+  await press('north');
+  assert.equal(document.getElementById('mediaUrl').value, 'https://arte.tv');
+  replies.save_media_site = ({ site }) => [...LIST, { ...ARTE, name: site.name }];
+  await press('menu');
+  const name = document.getElementById('mediaName');
+  assert.equal(name.value, 'Arte', 'un nom déjà choisi reste');
+  name.value = 'Arte Concert';
+  await press('menu');
+  await settle();
+  assert.equal(called('save_media_site').at(-1).args.site.id, 'site-1');
+  assert.equal(chosen(), 'Arte Concert');
+
+  replies.remove_media_site = LIST;
+  replies.media_apps_list = LIST;
+  await press('west');
+  assert.equal(state.confirmModal.open, true);
+  assert.equal(called('remove_media_site').length, 0);
+  document.getElementById('btnConfirmOk').click();
+  await settle();
+  assert.deepEqual(called('remove_media_site').at(-1).args, { id: 'site-1' });
+  assert.deepEqual(names(), ['YouTube TV', 'Plex', 'Netflix', 'Jellyfin', 'Ajouter']);
+});
+
+test('le nom proposé vient de l’adresse', () => {
+  for (const [address, name] of [
+    ['www.arte.tv', 'Arte'],
+    ['https://www.bbc.co.uk/iplayer', 'Bbc'],
+    ['tv.sfr.fr', 'Sfr'],
+    ['192.168.1.20:8096', '192.168.1.20'],
+    ['nas:8096', 'Nas'],
+    ['', ''],
+    ['https://', '']
+  ]) {
+    assert.equal(siteName(address), name, address);
+  }
+});
+
+test('ranger ne touche ni la case Ajouter, ni les applications masquées', async () => {
+  openAt(LIST.length);
+  const { startHold, startArrange, finishArrange } = await import('../src/js/arrange.js');
+  assert.equal(startHold(), false, 'rien à ranger sur la case Ajouter');
+  openAt(LIST.length - 1);
+  startArrange();
+  await press('right');
+  assert.deepEqual(names(), ['YouTube TV', 'Plex', 'Netflix', 'Jellyfin', 'Ajouter']);
+  posters().at(-1).click();
+  assert.equal(chosen(), 'Jellyfin');
+  finishArrange(false);
 });
 
 test('la télécommande n’est pas annoncée comme une souris', () => {

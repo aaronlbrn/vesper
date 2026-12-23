@@ -1,7 +1,7 @@
 {
   "name": "vesper",
   "private": true,
-  "version": "0.12.1",
+  "version": "0.12.2",
   "type": "module",
   "description": "Lightweight Desktop-to-TV switcher and 10-foot game launcher for Windows",
   "scripts": {

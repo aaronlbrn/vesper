@@ -93,7 +93,7 @@ export const state = {
   manualGames: [],
   hiddenGameIds: [],
   favoriteGameIds: [],
-  layout: { rows: [], favorites_sort: '', orders: {} }, // rangées et ordres choisis, voir arrange.js
+  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [] }, // rangées et ordres choisis, voir arrange.js
   adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.js
   arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }
   watchedFolders: [],
@@ -144,7 +144,7 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.12.1', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.12.2', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
@@ -153,7 +153,7 @@ export const state = {
   emptyFocus: 0, // bouton choisi quand il n'y a aucun jeu à afficher
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux) | 'media' (media-apps.js)
-  mediaApps: { index: 0, list: [], editing: false }, // editing : l'adresse du serveur est en train d'être tapée
+  mediaApps: { index: 0, list: [], editing: false, showHidden: false }, // editing : une adresse est en train d'être tapée
   zone: 'cards', // 'cards' | 'header'
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js

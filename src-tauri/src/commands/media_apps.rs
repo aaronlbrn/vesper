@@ -1,7 +1,10 @@
 //! Tauri commands for the PS5-style Multimedia tab.
 
-use crate::media_apps::{launch_media_app_process, list_media_apps, sanitize_media_url, MediaAppItem};
+use crate::media_apps::{
+    forget_site, launch_media_app_process, list_media_apps, put_site, sanitize_media_url, still_open, MediaAppItem,
+};
 use crate::pointer::PointerProfile;
+use crate::settings::MediaSite;
 use crate::switcher::WatchTarget;
 use crate::{discord_rpc, logs, settings, AppState, ExternalGame};
 use std::sync::atomic::Ordering;
@@ -10,13 +13,43 @@ use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub fn media_apps_list(state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, String> {
-    let urls = state
-        .persisted
-        .lock()
-        .map_err(crate::lang::technical)?
-        .media_app_urls
-        .clone();
-    Ok(list_media_apps(&urls))
+    let (urls, sites) = {
+        let p = state.persisted.lock().map_err(crate::lang::technical)?;
+        (p.media_app_urls.clone(), p.media_sites.clone())
+    };
+    Ok(list_media_apps(&urls, &sites))
+}
+
+/// Adds a website to the media apps, or changes the one that has this id.
+#[tauri::command]
+pub fn save_media_site(site: MediaSite, state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let mut persisted = state.persisted.lock().map_err(crate::lang::technical)?;
+    put_site(&mut persisted.media_sites, site, format!("site-{now}"))?;
+    settings::save_state(&persisted)?;
+    Ok(list_media_apps(&persisted.media_app_urls, &persisted.media_sites))
+}
+
+/// Takes a website away, and forgets its sign-in.
+#[tauri::command]
+pub async fn remove_media_site(id: String, state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, String> {
+    let (left, removed) = {
+        let mut persisted = state.persisted.lock().map_err(crate::lang::technical)?;
+        let place = persisted.media_sites.iter().position(|s| s.id == id);
+        if let Some(place) = place {
+            if still_open(&id).is_some() {
+                return Err(tr!("Fermez d’abord {app}.", app = persisted.media_sites[place].name));
+            }
+            persisted.media_sites.remove(place);
+            settings::save_state(&persisted)?;
+        }
+        (list_media_apps(&persisted.media_app_urls, &persisted.media_sites), place.is_some())
+    };
+    // Only an id of the list ever becomes a folder to delete
+    if removed {
+        let _ = tauri::async_runtime::spawn_blocking(move || forget_site(&id)).await;
+    }
+    Ok(left)
 }
 
 #[tauri::command]
@@ -36,7 +69,7 @@ pub fn save_media_app_url(
         persisted.media_app_urls.insert(app_id, clean);
     }
     settings::save_state(&persisted)?;
-    Ok(list_media_apps(&persisted.media_app_urls))
+    Ok(list_media_apps(&persisted.media_app_urls, &persisted.media_sites))
 }
 
 #[tauri::command]
@@ -45,17 +78,17 @@ pub async fn launch_media_app(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let (urls, global_profile) = {
+    let (urls, sites, global_profile) = {
         let p = state
             .persisted
             .lock()
             .map_err(crate::lang::technical)?;
-        (p.media_app_urls.clone(), p.global_profile.clone())
+        (p.media_app_urls.clone(), p.media_sites.clone(), p.global_profile.clone())
     };
 
     crate::over_game::note_window_before_launch(&app);
     let launched = tauri::async_runtime::spawn_blocking(move || {
-        launch_media_app_process(&app_id, &urls)
+        launch_media_app_process(&app_id, &urls, &sites)
     })
     .await
     .map_err(|e| crate::lang::technical(format!("Lancement multimédia interrompu : {e}")))??;
@@ -125,10 +158,15 @@ pub async fn launch_media_app(
         crate::commands::game::bring_game_back(&app);
     }
 
-    discord_rpc::set_media(&launched.name);
+    // A site chosen by the user is nobody else's business: neither Discord nor the problem report names it
+    if !launched.custom {
+        discord_rpc::set_media(&launched.name);
+    }
     logs::info(format!(
         "Multimédia : {} lancé (PID {}, manette={})",
-        launched.name, launched.pid, launched.control
+        if launched.custom { "site ajouté" } else { &launched.name },
+        launched.pid,
+        launched.control
     ));
     Ok(launched.name)
 }

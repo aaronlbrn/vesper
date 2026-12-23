@@ -57,7 +57,7 @@ En quittant, chaque écran et chaque réglage du Bureau retrouve sa place. Et su
 
 ### Tous vos jeux, une seule bibliothèque
 
-Steam, Epic Games, Xbox et Game Pass, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page.
+Steam, Epic Games, Xbox et Game Pass, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page, où vous pouvez **ajouter vos propres sites** et masquer ce qui ne vous sert pas.
 
 ![La bibliothèque : les jaquettes de toutes les boutiques](docs/images/bibliotheque.jpg)
 
@@ -126,6 +126,7 @@ Les principaux :
 | Changer de rangée ou de boutique | L2 / R2 | <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> |
 | Défiler vite (de lettre en lettre si la bibliothèque est triée par nom) | Stick droit | <kbd>Maj</kbd> <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> dans la bibliothèque |
 | Ranger l'accueil, les favoris ou le multimédia | Maintenir ✕ / A 2 secondes sur une jaquette | Maintenir <kbd>Entrée</kbd> |
+| Masquer une application multimédia | □ / X | <kbd>F</kbd> |
 | Prendre une capture en jeu | Maintenir Create / View 1 seconde | |
 | Volume dans une application multimédia | L2 / R2 | Touches de volume |
 | Clavier à l'écran dans une application multimédia | R3 pour l'ouvrir ou le fermer, Options pour valider | |

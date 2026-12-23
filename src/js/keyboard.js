@@ -181,6 +181,7 @@
     value: '',
     maxLength: null,
     secret: false,
+    space: ' ', // un point dans une adresse, qui n'a jamais d'espace
     layout: 'azerty',
     page: 'letters',
     uppercase: false,
@@ -353,8 +354,8 @@
           btn.setAttribute('aria-pressed', onSymbols ? 'true' : 'false');
           if (onSymbols) classes.push('is-active');
         } else if (key.type === 'space') {
-          btn.textContent = l.space;
-          btn.setAttribute('aria-label', l.space);
+          btn.textContent = spaceLabel(l);
+          btn.setAttribute('aria-label', spaceLabel(l));
         } else if (key.type === 'backspace') {
           btn.textContent = l.back;
           btn.setAttribute('aria-label', l.back);
@@ -384,7 +385,7 @@
     if (lbLabelEl) lbLabelEl.textContent = l.shift;
     if (rbLabelEl) rbLabelEl.textContent = state.page === 'symbols' ? l.letters : l.symbols;
     if (westLabelEl) westLabelEl.textContent = l.back;
-    if (northLabelEl) northLabelEl.textContent = l.space;
+    if (northLabelEl) northLabelEl.textContent = spaceLabel(l);
     if (menuLabelEl) menuLabelEl.textContent = l.confirm;
     if (cancelLabelEl) cancelLabelEl.textContent = l.close;
     if (cancelBtnEl) cancelBtnEl.setAttribute('aria-label', l.closeAria);
@@ -487,13 +488,17 @@
     if (cb) cb();
   }
 
+  function spaceLabel(l) {
+    return state.space === '.' ? '.' : l.space;
+  }
+
   function activateCurrent() {
     const key = currentRows()[state.row][state.col];
     if (!key) return;
     if (key.type === 'char') {
       insertChar(charForKey(key));
     } else if (key.type === 'space') {
-      insertChar(' ');
+      insertChar(state.space);
     } else if (key.type === 'backspace') {
       deleteChar();
     } else if (key.type === 'shift') {
@@ -519,6 +524,7 @@
     state.value = opts.value != null ? String(opts.value) : '';
     state.maxLength = parseMaxLength(opts.maxLength);
     state.secret = Boolean(opts.secret);
+    state.space = opts.address ? '.' : ' ';
     state.onKey = typeof opts.onKey === 'function' ? opts.onKey : null;
     state.onInput = typeof opts.onInput === 'function' ? opts.onInput : null;
     state.onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
@@ -580,7 +586,7 @@
         deleteChar();
         return true;
       case 'north':
-        insertChar(' ');
+        insertChar(state.space);
         return true;
       case 'lb':
         toggleUppercase();

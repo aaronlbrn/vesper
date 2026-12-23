@@ -14,7 +14,7 @@ import { openLayer } from './tab-focus.js';
 
 export const HOLD_MS = 1800;
 
-export const emptyLayout = () => ({ rows: [], favorites_sort: '', orders: {} });
+export const emptyLayout = () => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [] });
 
 /** Ceux dont la place est choisie d'abord, dans cet ordre ; les autres ensuite, comme ils étaient */
 export function inOrder(list, ids, idOf = (item) => item.id) {
@@ -24,7 +24,7 @@ export function inOrder(list, ids, idOf = (item) => item.id) {
   return list.slice().sort((a, b) => place(a) - place(b));
 }
 
-function saveLayout() {
+export function saveLayout() {
   if (!hasTauri) return;
   invokeBackend('save_layout', { layout: state.layout }).catch((err) => showToast(String(err), true));
 }
@@ -37,7 +37,7 @@ const chosenItem = () => getVisibleItems()[state.selectedIndex];
 
 function canHold() {
   if (state.arrange || state.zone !== 'cards' || state.busyMessage || state.launching || openLayer()) return false;
-  if (state.screen === 'media') return !state.mediaApps.editing;
+  if (state.screen === 'media') return !state.mediaApps.editing && place() < getMediaApps().length;
   const item = state.screen === 'home' && chosenItem();
   return Boolean(item && item.game);
 }
@@ -76,13 +76,23 @@ export function releaseHold() {
 
 /* Déplacer */
 
-/** Les favoris, les collections et les applications ont un ordre à soi ; les autres rangées se classent seules */
+const homeRow = () => {
+  const rows = getHomeRows();
+  return rows[homeRowIndex(rows)];
+};
+
+/** Les dernières parties et le Game Pass suivent des dates : l'ordre de ces rangées change tout seul */
+const isFixed = (row) => row.id === 'recent' || row.kind === 'pass';
+
 function movableRow() {
   if (state.screen === 'media') return 'media';
-  const rows = getHomeRows();
-  const row = rows[homeRowIndex(rows)];
-  return row && (row.id === 'favorites' || state.collections.some((c) => c.id === row.id)) ? row.id : null;
+  const row = homeRow();
+  return row && !isFixed(row) ? row.id : null;
 }
+
+/** Les favoris, les collections et les applications gardent leur ordre en entier : un nouveau va à la fin.
+    Ailleurs, seul le début est choisi. La suite reste classée par nom, et un nouveau jeu y trouve sa place */
+const isWhole = (row) => row === 'media' || row === 'favorites' || state.collections.some((c) => c.id === row);
 
 /** Une entrée par jaquette : les versions de Minecraft n'en font qu'une */
 function shownIds() {
@@ -112,6 +122,7 @@ export function startArrange() {
   // La rangée affichée reste celle-ci quand elle change de place
   if (state.screen === 'home' && rows.length) state.homeRowId = rows[homeRowIndex(rows)].id;
   renderStage();
+  if (!movableRow()) showToast(t('arrange.fixed_row', { row: homeRow().label }));
 }
 
 export function finishArrange(keep = true) {
@@ -154,16 +165,28 @@ function moveCard(delta) {
   const from = place();
   const to = from + delta;
   const ids = shownIds();
+  const known = layout.orders[row] || [];
+  const placed = ids.filter((game) => game.some((id) => known.includes(id))).length;
   [ids[from], ids[to]] = [ids[to], ids[from]];
   const shown = ids.flat();
   // Un jeu désinstallé pour un temps retrouvera à peu près sa place
-  const away = (layout.orders[row] || []).filter((id) => !shown.includes(id));
-  layout.orders[row] = [...shown, ...away];
+  const away = known.filter((id) => !shown.includes(id));
+  const chosen = isWhole(row) ? shown : ids.slice(0, Math.max(placed, from + 1, to + 1)).flat();
+  layout.orders[row] = [...chosen, ...away];
   if (row === 'favorites') layout.favorites_sort = 'custom';
   if (state.screen === 'media') state.mediaApps.index = to;
   else state.selectedIndex = to;
   state.arrange.moves++;
   slide(renderStage, from, to);
+}
+
+/** Prendre une autre jaquette sans sortir du rangement */
+function pickCard(delta) {
+  const next = Math.max(0, Math.min(shownIds().length - 1, place() + delta));
+  if (next === place()) return;
+  if (state.screen === 'media') state.mediaApps.index = next;
+  else state.selectedIndex = next;
+  renderStage();
 }
 
 function moveRow(delta) {
@@ -200,6 +223,8 @@ function resetArrange() {
 
 export function arrangeAction(action) {
   if (action === 'left' || action === 'right') moveCard(action === 'right' ? 1 : -1);
+  else if (action === 'lb' || action === 'scroll_up') pickCard(-1);
+  else if (action === 'rb' || action === 'scroll_down') pickCard(1);
   else if (action === 'lt' || action === 'rt') moveRow(action === 'rt' ? 1 : -1);
   else if (action === 'north') resetArrange();
   else if (action === 'confirm') finishArrange();
@@ -254,6 +279,7 @@ export const rowArrowHtml = (action, shown) =>
 export function arrangeHints() {
   return [
     ...(canMove(-1) || canMove(1) ? [['dpad', t(state.screen === 'media' ? 'arrange.move_app' : 'arrange.move_game')]] : []),
+    ...(movableRow() && shownIds().length > 2 ? [['lb rb', t(state.screen === 'media' ? 'arrange.pick_app' : 'arrange.pick')]] : []),
     ...(state.screen === 'home' && getHomeRows().length > 1 ? [['lt rt', t('arrange.move_row')]] : [])
   ];
 }
@@ -270,6 +296,7 @@ export function arrangeClick(target) {
   const card = target.closest('.tv-stage .poster');
   if (card) {
     const index = railCards().indexOf(card);
+    if (index >= shownIds().length) return true; // au bout du multimédia : la case Ajouter
     if (state.screen === 'media') state.mediaApps.index = index;
     else state.selectedIndex = index;
     renderStage();

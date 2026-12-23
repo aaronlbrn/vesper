@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 use crate::pointer::PointerProfile;
+use crate::settings::MediaSite;
 use crate::switcher::{pids_where, process_path_matches_target, WatchTarget};
 use std::collections::HashMap;
 use std::env;
@@ -38,6 +39,8 @@ pub struct MediaAppItem {
     pub native_path: Option<String>,
     /// See `control_of`
     pub control: &'static str,
+    /// Added by the user: see `MediaSite`
+    pub custom: bool,
 }
 
 /// How the controller drives an app. `None`: installed apps are left to handle it themselves.
@@ -58,12 +61,12 @@ fn control_of(spec: &MediaAppSpec, installed: bool) -> &'static str {
     }
 }
 
-struct MediaAppSpec {
-    id: &'static str,
-    name: &'static str,
+struct MediaAppSpec<'a> {
+    id: &'a str,
+    name: &'a str,
     tagline: &'static str,
     accent: &'static str,
-    default_url: &'static str,
+    default_url: &'a str,
     configurable_url: bool,
     tv_user_agent: bool,
     /// Driven by Vesper even when installed: see `PointerProfile::AppRemote`
@@ -235,7 +238,89 @@ pub fn sanitize_media_url(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-pub fn list_media_apps(custom_urls: &HashMap<String, String>) -> Vec<MediaAppItem> {
+/// The address of a site as people say it: `arte.tv` is enough.
+pub fn site_url(raw: &str) -> Result<String, String> {
+    let typed = raw.trim();
+    let incomplete = || tr!("Adresse incomplète. Exemple : arte.tv");
+    let full = if typed.contains("://") {
+        typed.to_string()
+    } else {
+        let host = typed.split(['/', ':', '?', '#']).next().unwrap_or_default();
+        let at_home = !host.contains('.') || host.parse::<std::net::Ipv4Addr>().is_ok();
+        if !host.contains('.') && host != "localhost" && !typed.contains(':') {
+            return Err(incomplete());
+        }
+        format!("{}://{typed}", if at_home { "http" } else { "https" })
+    };
+    let clean = sanitize_media_url(&full)?;
+    tauri::Url::parse(&clean).map_err(|_| incomplete())?;
+    Ok(clean)
+}
+
+fn site_host(url: &str) -> String {
+    let host = tauri::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    host.strip_prefix("www.").map(str::to_string).unwrap_or(host)
+}
+
+/// Changes the site that has this id, or adds it under `new_id`.
+pub fn put_site(sites: &mut Vec<MediaSite>, site: MediaSite, new_id: String) -> Result<(), String> {
+    let url = site_url(&site.url)?;
+    let name: String = site.name.trim().chars().take(60).collect();
+    if name.is_empty() {
+        return Err(tr!("Donnez un nom à ce site."));
+    }
+    match sites.iter_mut().find(|known| known.id == site.id) {
+        Some(known) => *known = MediaSite { id: site.id, name, url },
+        None => sites.push(MediaSite { id: new_id, name, url }),
+    }
+    Ok(())
+}
+
+const SITE_COLORS: [&str; 8] = ["#3b6fe0", "#c2415d", "#2f8f6b", "#8a55d0", "#c9702b", "#2a8ca8", "#b0408f", "#6b7a2f"];
+
+fn site_spec(site: &MediaSite) -> MediaAppSpec<'_> {
+    let sum: usize = site_host(&site.url).bytes().map(usize::from).sum();
+    MediaAppSpec {
+        id: &site.id,
+        name: &site.name,
+        tagline: "",
+        accent: SITE_COLORS[sum % SITE_COLORS.len()],
+        default_url: &site.url,
+        configurable_url: false,
+        tv_user_agent: false,
+        keys_when_installed: false,
+        native_candidates: &[],
+        native_args: &[],
+    }
+}
+
+/// The sign-in and the cookies of a site no longer wanted.
+pub fn forget_site(id: &str) {
+    if let Err(err) = std::fs::remove_dir_all(media_profile_dir(id)) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            crate::logs::error(format!("Site retiré, connexion non effacée : {err}"));
+        }
+    }
+}
+
+pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite]) -> Vec<MediaAppItem> {
+    let added = sites.iter().map(|site| {
+        let spec = site_spec(site);
+        MediaAppItem {
+            id: site.id.clone(),
+            name: site.name.clone(),
+            tagline: site_host(&site.url),
+            accent: spec.accent.to_string(),
+            url: site.url.clone(),
+            default_url: site.url.clone(),
+            configurable_url: false,
+            installed: false,
+            control: control_of(&spec, false),
+            launch_kind: "web".to_string(),
+            native_path: None,
+            custom: true,
+        }
+    });
     CATALOG
         .iter()
         .map(|spec| {
@@ -261,8 +346,10 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>) -> Vec<MediaAppIte
                     "web".to_string()
                 },
                 native_path: native.map(|p| p.to_string_lossy().into_owned()),
+                custom: false,
             }
         })
+        .chain(added)
         .collect()
 }
 
@@ -275,12 +362,14 @@ pub struct LaunchedMediaApp {
     pub in_browser: bool,
     /// Its window was still there: nothing was started
     pub already_open: bool,
+    /// Added by the user: its name stays on this PC
+    pub custom: bool,
 }
 
 /// Browser processes opened for each app, to come back to them instead of opening a second window
-static OPENED: Mutex<Option<HashMap<&'static str, (u32, String)>>> = Mutex::new(None);
+static OPENED: Mutex<Option<HashMap<String, (u32, String)>>> = Mutex::new(None);
 
-fn still_open(app_id: &str) -> Option<(u32, String)> {
+pub fn still_open(app_id: &str) -> Option<(u32, String)> {
     let opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
     let (pid, exe) = opened.as_ref()?.get(app_id)?.clone();
     let target = crate::switcher::WatchTarget::Process {
@@ -336,10 +425,14 @@ fn running_pid(child: &mut Child, exe: &Path) -> u32 {
 pub fn launch_media_app_process(
     app_id: &str,
     custom_urls: &HashMap<String, String>,
+    sites: &[MediaSite],
 ) -> Result<LaunchedMediaApp, String> {
+    let site = sites.iter().find(|s| s.id == app_id).map(site_spec);
+    let custom = site.is_some();
     let spec = CATALOG
         .iter()
         .find(|s| s.id == app_id)
+        .or(site.as_ref())
         .ok_or_else(|| crate::lang::technical(format!("Application multimédia inconnue : {app_id}")))?;
 
     // 1. Prefer native desktop application when installed
@@ -363,6 +456,7 @@ pub fn launch_media_app_process(
             pad_profile: pad_profile(spec, true),
             in_browser: false,
             already_open: false,
+            custom,
         });
     }
 
@@ -376,6 +470,7 @@ pub fn launch_media_app_process(
             pad_profile: pad_profile(spec, false),
             in_browser: true,
             already_open: true,
+            custom,
         });
     }
 
@@ -421,7 +516,7 @@ pub fn launch_media_app_process(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_default()
-        .insert(spec.id, (child.id(), exe_path.clone()));
+        .insert(spec.id.to_string(), (child.id(), exe_path.clone()));
     Ok(LaunchedMediaApp {
         name: spec.name.to_string(),
         pid: child.id(),
@@ -430,6 +525,7 @@ pub fn launch_media_app_process(
         pad_profile: pad_profile(spec, false),
         in_browser: true,
         already_open: false,
+        custom,
     })
 }
 
@@ -460,7 +556,7 @@ mod tests {
 
     #[test]
     fn catalog_contains_expected_living_room_apps() {
-        let apps = list_media_apps(&HashMap::new());
+        let apps = list_media_apps(&HashMap::new(), &[]);
         let ids: Vec<&str> = apps.iter().map(|a| a.id.as_str()).collect();
         for expected in [
             "youtube_tv",
@@ -477,7 +573,7 @@ mod tests {
 
     #[test]
     fn each_app_says_how_the_controller_drives_it() {
-        let apps = list_media_apps(&HashMap::new());
+        let apps = list_media_apps(&HashMap::new(), &[]);
         let control = |id: &str| apps.iter().find(|a| a.id == id).unwrap().control;
         assert_eq!(control("youtube_tv"), "remote");
         assert_eq!(control("netflix"), "mouse");
@@ -530,8 +626,47 @@ mod tests {
     fn applies_custom_url_override() {
         let mut urls = HashMap::new();
         urls.insert("jellyfin".to_string(), "http://192.168.1.50:8096".to_string());
-        let apps = list_media_apps(&urls);
+        let apps = list_media_apps(&urls, &[]);
         let jf = apps.iter().find(|a| a.id == "jellyfin").unwrap();
         assert_eq!(jf.url, "http://192.168.1.50:8096");
+    }
+
+    #[test]
+    fn a_site_is_typed_as_people_say_it() {
+        assert_eq!(site_url(" arte.tv ").unwrap(), "https://arte.tv");
+        assert_eq!(site_url("www.france.tv/series").unwrap(), "https://www.france.tv/series");
+        assert_eq!(site_url("http://example.com").unwrap(), "http://example.com");
+        // At home, there is no certificate
+        assert_eq!(site_url("192.168.1.20:8096").unwrap(), "http://192.168.1.20:8096");
+        assert_eq!(site_url("nas:5000/video").unwrap(), "http://nas:5000/video");
+        assert_eq!(site_url("localhost").unwrap(), "http://localhost");
+        for wrong in ["", "  ", "arte", "arte tv", "javascript:alert(1)", "file:///C:/Windows", "https://"] {
+            assert!(site_url(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_site_is_added_then_changed() {
+        let site = |id: &str, name: &str, url: &str| MediaSite { id: id.into(), name: name.into(), url: url.into() };
+        let mut sites = Vec::new();
+        put_site(&mut sites, site("", " Arte ", "arte.tv"), "site-1".into()).unwrap();
+        assert_eq!(sites, [site("site-1", "Arte", "https://arte.tv")]);
+        put_site(&mut sites, site("site-1", "Arte Concert", "arte.tv/concert"), "site-2".into()).unwrap();
+        assert_eq!(sites, [site("site-1", "Arte Concert", "https://arte.tv/concert")]);
+        // The id becomes a folder name: only Vesper chooses it
+        put_site(&mut sites, site("..\\autre", "Nom", "example.com"), "site-3".into()).unwrap();
+        assert_eq!(sites[1].id, "site-3");
+        assert!(put_site(&mut sites, site("", " ", "arte.tv"), "site-4".into()).is_err());
+        assert_eq!(sites.len(), 2);
+    }
+
+    #[test]
+    fn a_site_follows_the_apps_and_is_driven_like_a_mouse() {
+        let sites = [MediaSite { id: "site-1".into(), name: "Arte".into(), url: "https://www.arte.tv/fr".into() }];
+        let apps = list_media_apps(&HashMap::new(), &sites);
+        assert_eq!(apps.len(), CATALOG.len() + 1);
+        let arte = apps.last().unwrap();
+        assert_eq!((arte.name.as_str(), arte.tagline.as_str(), arte.control), ("Arte", "arte.tv", "mouse"));
+        assert!(arte.custom && !apps[0].custom);
     }
 }

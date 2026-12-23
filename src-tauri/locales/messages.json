@@ -351,5 +351,35 @@
   "Téléchargement terminé": ["Download finished", "Descarga terminada", "Download abgeschlossen", "Download completato", "Download concluído", "Загрузка завершена", "ダウンロード完了", "下载完成"],
   "Page des téléchargements indisponible pour cette boutique ({other}).": ["The downloads page is not available for this store ({other}).", "La página de descargas no está disponible para esta tienda ({other}).", "Die Download-Seite ist für diesen Store nicht verfügbar ({other}).", "La pagina dei download non è disponibile per questo store ({other}).", "A página de downloads não está disponível para esta loja ({other}).", "Страница загрузок недоступна для этого магазина ({other}).", "このストアのダウンロードページは利用できません（{other}）。", "此商店的下载页面不可用（{other}）。"],
   "Appareil {address}": ["Device {address}", "Dispositivo {address}", "Gerät {address}", "Dispositivo {address}", "Dispositivo {address}", "Устройство {address}", "デバイス {address}", "设备 {address}"],
-  "Jeu": ["Game", "Juego", "Spiel", "Gioco", "Jogo", "Игра", "ゲーム", "游戏"]
+  "Jeu": ["Game", "Juego", "Spiel", "Gioco", "Jogo", "Игра", "ゲーム", "游戏"],
+  "Adresse incomplète. Exemple : arte.tv": [
+    "Incomplete address. Example: arte.tv",
+    "Dirección incompleta. Ejemplo: arte.tv",
+    "Unvollständige Adresse. Beispiel: arte.tv",
+    "Indirizzo incompleto. Esempio: arte.tv",
+    "Endereço incompleto. Exemplo: arte.tv",
+    "Неполный адрес. Пример: arte.tv",
+    "アドレスが不完全です。例：arte.tv",
+    "地址不完整。例如：arte.tv"
+  ],
+  "Donnez un nom à ce site.": [
+    "Give this site a name.",
+    "Ponle un nombre a este sitio.",
+    "Gib dieser Website einen Namen.",
+    "Dai un nome a questo sito.",
+    "Dê um nome a este site.",
+    "Дайте этому сайту название.",
+    "このサイトに名前を付けてください。",
+    "请为此网站命名。"
+  ],
+  "Fermez d’abord {app}.": [
+    "Close {app} first.",
+    "Cierra primero {app}.",
+    "Schließe zuerst {app}.",
+    "Chiudi prima {app}.",
+    "Feche {app} primeiro.",
+    "Сначала закройте {app}.",
+    "先に{app}を閉じてください。",
+    "请先关闭 {app}。"
+  ]
 }

@@ -103,21 +103,22 @@ function buildHomeRows() {
   const main = groupMinecraft(games);
   const recent = main.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
   const others = main.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
+  const pc = (list) => ({ id: 'main', games: byChoice('main', list) });
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
   const first =
     recent.length < HOME_CONTINUE_MIN
       ? [
           { id: 'recent', games: [] },
-          { id: 'main', label: t('home.row.main'), games: [...recent, ...others] }
+          { ...pc([...recent, ...others]), label: t('home.row.main') }
         ]
       : [
           { id: 'recent', label: t('home.row.continue'), games: recent, total: main.length },
-          { id: 'main', label: t('home.row.pc'), games: main.filter((g) => !isEmulated(g)).sort(byTitle) }
+          { ...pc(main.filter((g) => !isEmulated(g)).sort(byTitle)), label: t('home.row.pc') }
         ];
   const raw = [
     ...first,
     { id: 'favorites', label: t('home.row.favorites'), games: groupMinecraft(favoriteGames(games)) },
-    { id: 'local_coop', label: t('home.row.couch'), games: groupMinecraft(localCoop) },
+    { id: 'local_coop', label: t('home.row.couch'), games: groupMinecraft(byChoice('local_coop', localCoop)) },
     ...state.collections.map((c) => ({ id: c.id, label: c.name, games: groupMinecraft(byChoice(c.id, games.filter((g) => c.game_ids.includes(g.id)))) }))
   ];
   const consoles = new Map();
@@ -127,7 +128,7 @@ function buildHomeRows() {
   });
   const order = (row) => state.stores.findIndex((s) => s.id === row.id);
   raw.push(...Array.from(consoles.values()).sort((a, b) => order(a) - order(b)));
-  consoles.forEach((row) => row.games.sort(byTitle));
+  consoles.forEach((row) => (row.games = byChoice(row.id, row.games.sort(byTitle))));
   raw.push(
     { id: 'pass-new', kind: 'pass', label: t('pass.row_new'), games: newPassGames() },
     { id: 'pass-leaving', kind: 'pass', label: t('pass.row_leaving'), games: leavingPassGames() }

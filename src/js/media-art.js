@@ -31,18 +31,25 @@ const ART = {
   crunchyroll: { from: '#ff8a2b', to: '#b83a00', mark: logo('crunchyroll', '#fff'), echo: logo('crunchyroll', '#fff'), veil: 0.15, tilt: -20 }
 };
 
+/** Une application sans logo : l'initiale de son nom, en petit et en très grand */
+function letterArt(letter, accent) {
+  const safe = letter.replace(/[<>&"']/g, '');
+  const mark = `<text x="12" y="19.4" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="700" font-size="21" fill="#fff">${safe}</text>`;
+  return { from: accent, to: '#0b0d11', mark, echo: mark, veil: 0.1, tilt: -12 };
+}
+
 const at = (shape, x, y, size, tilt = 0) =>
   `<g transform="translate(${x} ${y}) rotate(${tilt}) scale(${size / 24}) translate(-12 -12)">${shape}</g>`;
 
-function scene(id, accent, width, height, shapes) {
-  const art = ART[id] || { from: accent, to: '#0b0d11' };
+function scene({ id, accent, letter = '' }, width, height, shapes) {
+  const art = ART[id] || letterArt(letter, accent);
   const [ink, inkEnd] = art.ink || ['#fff', '#fff'];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
       <radialGradient id="bg" cx="0.3" cy="0.12" r="1.05"><stop offset="0" stop-color="${art.from}"/><stop offset="1" stop-color="${art.to}"/></radialGradient>
       <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${ink}"/><stop offset="1" stop-color="${inkEnd}"/></linearGradient>
     </defs>
-    <rect width="${width}" height="${height}" fill="url(#bg)"/>${ART[id] ? shapes(art) : ''}
+    <rect width="${width}" height="${height}" fill="url(#bg)"/>${shapes(art)}
   </svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
@@ -62,18 +69,18 @@ const POSTER_ECHO = {
 };
 
 /** Jaquette 2:3 */
-export function mediaPoster({ id, accent }) {
-  return once(`poster:${id}`, () =>
-    scene(id, accent, 400, 600, (art) => {
-      const [x, y, size] = POSTER_ECHO[id] || [310, 470, 620];
+export function mediaPoster(app) {
+  return once(`poster:${app.id}:${app.accent}:${app.letter}`, () =>
+    scene(app, 400, 600, (art) => {
+      const [x, y, size] = POSTER_ECHO[app.id] || [310, 470, 620];
       return `<g opacity="${art.veil}">${at(art.echo, x, y, size, art.tilt)}</g>${at(art.mark, 200, 250, 200)}`;
     })
   );
 }
 
 /** Fond plein écran 16:9 : le logo à droite, le titre se lit à gauche */
-export function mediaBackdrop({ id, accent }) {
-  return once(`fond:${id}`, () =>
-    scene(id, accent, 1920, 1080, (art) => `<g opacity="${Math.max(art.veil, 0.22)}">${at(art.echo, 1420, 600, 1250, art.tilt)}</g>`)
+export function mediaBackdrop(app) {
+  return once(`fond:${app.id}:${app.accent}:${app.letter}`, () =>
+    scene(app, 1920, 1080, (art) => `<g opacity="${Math.max(art.veil, 0.22)}">${at(art.echo, 1420, 600, 1250, art.tilt)}</g>`)
   );
 }

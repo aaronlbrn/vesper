@@ -155,6 +155,7 @@ export function openKeyboardFor(input, { onConfirm, onClose } = {}) {
     value: input.value,
     maxLength: input.maxLength > 0 ? input.maxLength : null,
     secret: input.type === 'password',
+    address: input.getAttribute('inputmode') === 'url',
     onInput: (value) => {
       input.value = value;
       input.scrollLeft = input.scrollWidth;

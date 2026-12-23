@@ -9,6 +9,7 @@ const { applyPlayers } = await js('players');
 const { getHomeRows } = await js('games');
 const { getMediaApps } = await js('media-apps');
 const { getLayoutRows, HOLD_MS, inOrder, startArrange } = await js('arrange');
+const { t } = await js('i18n');
 const $ = (sel) => window.document.querySelector(sel);
 
 const rows = () => getHomeRows().map((row) => row.id);
@@ -146,14 +147,102 @@ test('L2 et R2 déplacent la rangée, « Par défaut » la remet à sa place', (
   assert.ok(saved()[0].rows.includes('recent'), 'une rangée vide garde aussi sa place');
 });
 
-test('une rangée classée par Vesper ne change pas l’ordre de ses jeux', () => {
+const gamesOf = (id) => getHomeRows().find((row) => row.id === id).games.map((g) => g.id);
+
+function withGames(games, run) {
+  const usual = state.games;
+  state.games = games;
+  try {
+    renderStage();
+    run();
+  } finally {
+    if (state.arrange) tap('cancel');
+    state.games = usual;
+    renderStage();
+  }
+}
+
+test('« Jeux PC » se range aussi, et un nouveau jeu y prend sa place par nom', () => {
+  openRow('main');
+  assert.deepEqual(gamesOf('main').slice(0, 4), ['steam:1', 'steam:2', 'steam:3', 'steam:4']);
+  startArrange();
+  assert.ok($('#cursor .is-right'));
+  tap('right');
+  tap('right');
+  assert.deepEqual(gamesOf('main').slice(0, 4), ['steam:2', 'steam:3', 'steam:1', 'steam:4']);
+  tap('confirm');
+  assert.deepEqual(saved()[0].orders.main, ['steam:2', 'steam:3', 'steam:1'], 'les jeux d’après restent classés par nom');
+  assert.equal(saved()[0].favorites_sort, '');
+
+  withGames([...state.games, { ...state.games[1], id: 'steam:new', title: 'Jeu 4 bis' }], () => {
+    assert.deepEqual(gamesOf('main').slice(0, 6), ['steam:2', 'steam:3', 'steam:1', 'steam:4', 'steam:new', 'steam:5']);
+  });
+
   openRow('main');
   startArrange();
-  const before = getHomeRows().find((r) => r.id === 'main').games.map((g) => g.id);
   tap('right');
-  assert.deepEqual(getHomeRows().find((r) => r.id === 'main').games.map((g) => g.id), before);
-  assert.equal($('#cursor .arrange-arrow'), null);
-  tap('cancel');
+  assert.deepEqual(state.layout.orders.main, ['steam:3', 'steam:2', 'steam:1'], 'un jeu déjà placé le reste');
+  tap('north');
+  assert.deepEqual(gamesOf('main').slice(0, 3), ['steam:1', 'steam:2', 'steam:3']);
+});
+
+test('les consoles et « À deux » se rangent aussi', () => {
+  const coop = { details: { local_coop: true } };
+  const snes = state.games.find((g) => g.id === 'emu-snes:9');
+  const games = [
+    ...state.games.map((g) => (['steam:2', 'steam:3'].includes(g.id) ? { ...g, ...coop } : g)),
+    { ...snes, id: 'emu-snes:10', title: 'Jeu 10' }
+  ];
+  withGames(games, () => {
+    for (const [row, before] of [['emu-snes', ['emu-snes:9', 'emu-snes:10']], ['local_coop', ['steam:2', 'steam:3']]]) {
+      openRow(row);
+      assert.deepEqual(gamesOf(row), before);
+      startArrange();
+      tap('right');
+      assert.deepEqual(gamesOf(row), before.toReversed());
+      tap('confirm');
+    }
+  });
+});
+
+test('« Continuer » suit les dernières parties : ses jaquettes ne bougent pas, et Vesper dit pourquoi', () => {
+  const played = state.games.map((g, i) => ({ ...g, last_played_unix: i < 5 ? 900 - i : 0 }));
+  withGames(played, () => {
+    openRow('recent');
+    const before = gamesOf('recent');
+    assert.equal(before.length, 5);
+    $('#toast').textContent = '';
+    startArrange();
+    assert.equal($('#toast').textContent, t('arrange.fixed_row', { row: t('home.row.continue') }));
+    tap('right');
+    assert.deepEqual(gamesOf('recent'), before);
+    assert.equal($('#cursor .arrange-arrow'), null);
+    const usual = rows();
+    tap('rt');
+    assert.notDeepEqual(rows(), usual, 'la rangée, elle, se déplace');
+  });
+});
+
+test('L1 et R1 prennent une autre jaquette, même après les 24 de l’accueil', () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...state.games[1], id: `steam:m${i}`, title: `Jeu ${100 + i}` }));
+  withGames(many, () => {
+    openRow('main');
+    startArrange();
+    assert.match($('#stageHints').textContent, new RegExp(t('arrange.pick')));
+    tap('lb');
+    assert.equal(state.selectedIndex, 0, 'rien avant la première');
+    for (let i = 0; i < 45; i++) tap('rb');
+    assert.equal(state.selectedIndex, 39);
+    assert.equal(gamesOf('main')[39], 'steam:m39', 'choisir ne déplace rien');
+    tap('scroll_up');
+    assert.equal(state.selectedIndex, 38);
+    tap('scroll_down');
+    for (let i = 0; i < 39; i++) tap('left');
+    assert.equal(gamesOf('main')[0], 'steam:m39');
+    tap('confirm');
+    assert.equal(saved().length, 1);
+    assert.equal(chosen().dataset.idx, '0');
+  });
 });
 
 test('un nouveau favori va à la fin, un favori parti retrouve sa place', () => {

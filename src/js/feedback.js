@@ -117,6 +117,7 @@ function focusSignature() {
   return JSON.stringify([
     [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
     state.arrange && state.arrange.moves,
+    [state.layout.hidden_media.length, state.mediaApps.showHidden, state.mediaApps.editing],
     [qm.open, qm.page, qm.zone, qm.index],
     [st.mode, st.page, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],

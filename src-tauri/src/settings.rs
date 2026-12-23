@@ -404,6 +404,15 @@ impl IgdbAccount {
     }
 }
 
+/// Website added to the media apps, opened in full screen like them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSite {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+}
+
 /// Row of the home screen made by the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -456,8 +465,10 @@ pub struct Layout {
     pub rows: Vec<String>,
     /// "" (last played) | "name" | "custom"
     pub favorites_sort: String,
-    /// Row id ("favorites", "media", a collection) -> ids in the chosen order
+    /// Row id ("favorites", "main", "media", a console, a collection) -> ids in the chosen order
     pub orders: HashMap<String, Vec<String>>,
+    /// Media apps this player does not want to see
+    pub hidden_media: Vec<String>,
 }
 
 impl Layout {
@@ -469,6 +480,7 @@ impl Layout {
             ids.truncate(max);
         }
         unique(&mut self.rows, 200);
+        unique(&mut self.hidden_media, 200);
         if !matches!(self.favorites_sort.as_str(), "name" | "custom") {
             self.favorites_sort.clear();
         }
@@ -542,6 +554,8 @@ pub struct PersistedState {
     /// Media app id -> custom URL (e.g. Jellyfin local server)
     #[serde(default)]
     pub media_app_urls: HashMap<String, String>,
+    #[serde(default)]
+    pub media_sites: Vec<MediaSite>,
     #[serde(default)]
     pub retro_account: RetroAccount,
     #[serde(default)]
@@ -914,12 +928,14 @@ mod tests {
             rows: vec!["favorites".into(), "recent".into(), "favorites".into(), " ".into()],
             favorites_sort: "autre".into(),
             orders: HashMap::from([("favorites".into(), vec!["b".into(), "a".into(), "b".into()]), ("media".into(), vec![])]),
+            hidden_media: vec!["netflix".into(), "netflix".into(), "".into()],
         };
         s.layout = sent.cleaned();
         assert_eq!(s.layout.rows, ["favorites", "recent"]);
         assert_eq!(s.layout.favorites_sort, "");
         assert_eq!(s.layout.orders.len(), 1);
         assert_eq!(s.layout.orders["favorites"], ["b", "a"]);
+        assert_eq!(s.layout.hidden_media, ["netflix"]);
 
         let mine = s.layout.clone();
         s.switch_player("p2").unwrap();

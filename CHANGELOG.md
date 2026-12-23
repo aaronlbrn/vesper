@@ -2,6 +2,17 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.12.2] — Vos sites dans le multimédia, et des jaquettes à ranger partout
+
+### Nouveautés
+- **Multimédia : ajouter vos sites**. La dernière case, « Ajouter », demande une adresse (`arte.tv` suffit) et propose un nom. Le site s'ouvre en plein écran, la manette sert de souris, et sa connexion est gardée à part. △ / Y le modifie, □ / X le retire et oublie sa connexion.
+- **Multimédia : masquer une application** avec □ / X. Elle se retrouve dans la même dernière case. Chaque joueur masque les siennes.
+- **Clavier à l'écran** : dans une adresse, la grande touche tape un point au lieu d'un espace.
+
+### Correctifs
+- **Ranger les jaquettes dans toutes les rangées** : « Jeux PC », « Soirée Canapé » et les consoles se rangent maintenant comme les favoris. Les jeux déplacés passent devant, les autres restent classés par nom. « Continuer » et le Game Pass suivent toujours leurs dates, et Vesper le dit au lieu de ne rien faire.
+- **Pendant le rangement**, L1 / R1 ou le stick droit choisissent un autre jeu, sans ressortir. On atteint aussi ceux qui viennent après les 24 premiers.
+
 ## [0.12.1] — Premier démarrage simple, neuf langues et signaler un problème
 
 ### Nouveautés

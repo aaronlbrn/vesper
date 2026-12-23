@@ -55,7 +55,7 @@ import { momentTaken } from './moments.js';
 import { closeNotification } from './notifications.js';
 import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
-import { editMediaUrl } from './media-apps.js';
+import { mediaNorth, mediaWest } from './media-apps.js';
 import { loadOwnedGames } from './owned.js';
 import { checkPassPlan, loadPassGames } from './game-pass.js';
 import { loadPlayTime } from './play-time.js';
@@ -654,11 +654,11 @@ export function bindEvents() {
     } else if (e.key.toLowerCase() === 'y') {
       if (state.screen === 'media') {
         e.preventDefault();
-        editMediaUrl();
+        mediaNorth();
       } else openSettings('game');
     } else if (e.key.toLowerCase() === 'f') {
       e.preventDefault();
-      withFeedback('west', () => toggleSelectedFavorite());
+      withFeedback('west', () => (state.screen === 'media' ? mediaWest() : toggleSelectedFavorite()));
     } else if (e.key.toLowerCase() === 'i' || e.key.toLowerCase() === 'h') {
       e.preventDefault();
       withFeedback('confirm', () => openGameHub());

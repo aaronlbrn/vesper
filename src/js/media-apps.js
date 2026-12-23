@@ -1,7 +1,8 @@
-/* Onglet Multimédia façon PS5 : YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll */
+/* Onglet Multimédia façon PS5 : YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll et vos sites */
 import { applyGameAmbilight } from './ambilight.js';
-import { arrangeButtonsHtml, arrangeHints, inOrder } from './arrange.js';
+import { arrangeButtonsHtml, arrangeHints, inOrder, saveLayout } from './arrange.js';
 import { invokeBackend } from './backend.js';
+import { openConfirmModal } from './confirm.js';
 import { closeKeyboard, openKeyboardFor, padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor } from './format.js';
@@ -33,11 +34,17 @@ const DEFAULT_MEDIA_APPS = [
 
 const CONTROL_KEYS = { remote: 'media.control.remote', mouse: 'media.control.mouse', app: 'media.control.app' };
 
-export function getMediaApps() {
-  return inOrder(state.mediaApps.list.length ? state.mediaApps.list : DEFAULT_MEDIA_APPS, state.layout.orders.media);
-}
+const isHidden = (app) => state.layout.hidden_media.includes(app.id);
+const allApps = () => inOrder(state.mediaApps.list.length ? state.mediaApps.list : DEFAULT_MEDIA_APPS, state.layout.orders.media);
 
-const chosenApp = () => getMediaApps()[state.mediaApps.index];
+/** Celles qu'on voit et qu'on range */
+export const getMediaApps = () => allApps().filter((app) => !isHidden(app));
+
+// La dernière case : ajouter un site, et retrouver les applications masquées
+const ADD = { id: '+', accent: '#2f56cc' };
+
+const railItems = () => [...getMediaApps(), ...(state.mediaApps.showHidden ? allApps().filter(isHidden) : []), ADD];
+const chosenApp = () => railItems()[state.mediaApps.index] || ADD; // la liste a pu raccourcir
 
 /** Relu à chaque visite : une application a pu être installée entre-temps */
 export async function loadMediaApps() {
@@ -52,9 +59,10 @@ export async function loadMediaApps() {
 
 // Les jaquettes ne sont redessinées que si la liste change : sinon, l'agrandissement ne serait pas animé
 function renderPosters(rail, apps) {
-  const key = apps.map((app) => app.id).join('|');
+  const keyOf = (app) => `${app.id} ${app.name || ''}`;
+  const key = apps.map(keyOf).join('|');
   const cards = [...rail.querySelectorAll('.poster')];
-  const moved = apps.map((app) => cards.find((card) => card.dataset.app === app.id));
+  const moved = apps.map((app) => cards.find((card) => card.dataset.app === keyOf(app)));
   if (rail.dataset.apps !== key && cards.length === apps.length && moved.every(Boolean)) {
     rail.dataset.apps = key;
     placeCards(rail, moved);
@@ -62,17 +70,66 @@ function renderPosters(rail, apps) {
   } else if (rail.dataset.apps !== key) {
     rail.dataset.apps = key;
     rail.innerHTML = apps
-      .map(
-        (app, idx) =>
-          `<button type="button" class="poster media-poster" data-media-idx="${idx}" data-app="${escapeHtml(app.id)}" role="option" aria-selected="false" tabindex="-1"><img class="poster-img" src="${escapeHtml(mediaPoster({ id: app.id, accent: safeColor(app.accent) }))}" alt="" decoding="async" /><span class="poster-name">${escapeHtml(app.name)}</span></button>`
-      )
+      .map((app, idx) => {
+        const attrs = `data-media-idx="${idx}" data-app="${escapeHtml(keyOf(app))}" role="option" aria-selected="false" tabindex="-1"`;
+        if (app === ADD) {
+          return `<button type="button" class="poster poster-see-all media-add" ${attrs}><span class="see-all-count" aria-hidden="true">+</span><span class="see-all-label">${escapeHtml(t('header.add'))}</span></button>`;
+        }
+        return `<button type="button" class="poster media-poster" ${attrs}><img class="poster-img" src="${escapeHtml(mediaPoster(lookOf(app)))}" alt="" decoding="async" /><span class="poster-name">${escapeHtml(app.name)}</span></button>`;
+      })
       .join('');
   }
   rail.querySelectorAll('.poster').forEach((card, idx) => {
+    card.classList.toggle('is-hidden', apps[idx] !== ADD && isHidden(apps[idx]));
     const selected = idx === state.mediaApps.index;
     card.classList.toggle('selected', selected);
     card.setAttribute('aria-selected', String(selected));
   });
+}
+
+// Un site ajouté n'a pas de logo : l'initiale de son nom le remplace
+const lookOf = (app) => ({ id: app.id, accent: safeColor(app.accent), letter: app.custom ? [...app.name][0].toUpperCase() : '' });
+
+const button = (id, glyph, label, main) =>
+  `<button type="button" class="${main ? 'btn-play' : 'btn-secondary'}" id="${id}"><span class="pad-glyph" data-pad-btn="${glyph}"${main ? ' data-pad-theme="on-light"' : ''}></span><span>${escapeHtml(label)}</span></button>`;
+
+const field = (id, value, placeholder, label) =>
+  `<input type="text" id="${id}" class="library-search ${id === 'mediaName' ? 'media-name' : 'media-url'}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(label)}"${id === 'mediaName' ? ' maxlength="60"' : ' inputmode="url"'} autocomplete="off" spellcheck="false" />`;
+
+/** Titre, ligne du dessous et boutons de ce qui est choisi */
+function heroOf(app) {
+  const { editing } = state.mediaApps;
+  const form = (fields) => `${fields}
+    <button type="button" class="btn-play" id="btnSaveMediaUrl">${escapeHtml(t('media.url_save'))}</button>
+    <button type="button" class="btn-secondary" id="btnCancelMediaUrl">${escapeHtml(t('common.cancel'))}</button>`;
+  const siteForm = ({ url = '', name = '' }) =>
+    form(field('mediaUrl', url, 'arte.tv', t('media.site_url')) + field('mediaName', name, t('profile.name'), t('media.site_name')));
+
+  if (app === ADD) {
+    const count = allApps().filter(isHidden).length;
+    return {
+      title: t('media.add_site'),
+      meta: [t('media.add_site_note')],
+      actions: editing
+        ? siteForm({})
+        : button('btnMediaMain', 'confirm', t('header.add'), true) +
+          (count && !state.mediaApps.showHidden ? button('btnMediaNorth', 'north', t('media.hidden_apps', { count })) : '')
+    };
+  }
+  const tagline = MEDIA_TAGLINE_KEYS[app.id] ? t(MEDIA_TAGLINE_KEYS[app.id]) : app.tagline || '';
+  const control = t(CONTROL_KEYS[app.control] || CONTROL_KEYS.app);
+  if (isHidden(app)) {
+    return { title: app.name, meta: [t('media.hidden')], actions: button('btnMediaMain', 'confirm', t('pass.show'), true) };
+  }
+  let actions =
+    button('btnMediaMain', 'confirm', t('quick.card.open'), true) +
+    (app.custom || app.configurable_url ? button('btnMediaNorth', 'north', t(app.custom ? 'media.edit' : 'media.server_url')) : '') +
+    button('btnMediaWest', 'west', t(app.custom ? 'library.folders.remove_btn' : 'home.batch.hide'));
+  if (state.arrange) actions = arrangeButtonsHtml();
+  else if (editing) {
+    actions = app.custom ? siteForm(app) : form(field('mediaUrl', app.url || app.default_url, app.default_url, t('media.url_aria', { name: app.name })));
+  }
+  return { title: app.name, meta: [tagline, control], actions };
 }
 
 export function renderMediaStage() {
@@ -81,15 +138,16 @@ export function renderMediaStage() {
   stage.hidden = state.screen !== 'media';
   if (stage.hidden) {
     media.editing = false;
+    media.showHidden = false;
     return;
   }
   // Redessiner le champ perdrait ce qui est en train d'être tapé
   if (media.editing && document.getElementById('mediaUrl')) return;
 
-  const apps = getMediaApps();
+  const apps = railItems();
   media.index = Math.max(0, Math.min(media.index, apps.length - 1));
   const current = chosenApp();
-  const look = { id: current.id, accent: safeColor(current.accent) };
+  const look = lookOf(current);
   stage.classList.toggle('editing', media.editing);
   const rail = document.getElementById('mediaRail');
   renderPosters(rail, apps);
@@ -97,30 +155,11 @@ export function renderMediaStage() {
   showBackdrop(mediaBackdrop(look));
   applyGameAmbilight({ id: `media:${current.id}`, cover_data_url: mediaPoster(look) });
 
-  const tagline = MEDIA_TAGLINE_KEYS[current.id] ? t(MEDIA_TAGLINE_KEYS[current.id]) : current.tagline || '';
-  const control = t(CONTROL_KEYS[current.control] || CONTROL_KEYS.app);
-  const actions = state.arrange
-    ? arrangeButtonsHtml()
-    : media.editing
-    ? `<input type="text" id="mediaUrl" class="library-search media-url" value="${escapeHtml(current.url || current.default_url)}" placeholder="${escapeHtml(current.default_url)}" aria-label="${escapeHtml(t('media.url_aria', { name: current.name }))}" autocomplete="off" spellcheck="false" />
-       <button type="button" class="btn-play" id="btnSaveMediaUrl">${escapeHtml(t('media.url_save'))}</button>
-       <button type="button" class="btn-secondary" id="btnCancelMediaUrl">${escapeHtml(t('common.cancel'))}</button>`
-    : `<button type="button" class="btn-play" id="btnLaunchMediaApp">
-         <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-         <span>${escapeHtml(t('quick.card.open'))}</span>
-       </button>
-       ${
-         current.configurable_url
-           ? `<button type="button" class="btn-secondary" id="btnConfigMediaUrl">
-                <span class="pad-glyph" data-pad-btn="north"></span>
-                <span>${escapeHtml(t('media.server_url'))}</span>
-              </button>`
-           : ''
-       }`;
+  const { title, meta, actions } = heroOf(current);
   document.getElementById('mediaHero').innerHTML = `
     <div class="hero-main">
-      <h1 class="hero-title">${escapeHtml(current.name)}</h1>
-      <p class="hero-meta"><span>${escapeHtml(tagline)}</span><span class="media-control">${escapeHtml(control)}</span></p>
+      <h1 class="hero-title">${escapeHtml(title)}</h1>
+      <p class="hero-meta">${meta.map((text, i) => `<span${i ? ' class="media-control"' : ''}>${escapeHtml(text)}</span>`).join('')}</p>
       <div class="hero-actions">${actions}</div>
     </div>`;
   refreshGlyphs();
@@ -129,9 +168,10 @@ export function renderMediaStage() {
     const el = document.getElementById(id);
     if (el) el.onclick = run;
   };
-  on('btnLaunchMediaApp', launchMediaApp);
-  on('btnConfigMediaUrl', editMediaUrl);
-  on('btnSaveMediaUrl', saveMediaUrl);
+  on('btnMediaMain', launchMediaApp);
+  on('btnMediaNorth', mediaNorth);
+  on('btnMediaWest', mediaWest);
+  on('btnSaveMediaUrl', save);
   on('btnCancelMediaUrl', stopEditing);
   rail.onclick = (e) => {
     const card = e.target.closest('.poster');
@@ -158,7 +198,7 @@ export function moveMediaSelection(direction) {
   if (direction === 'up') return false;
   const { index } = state.mediaApps;
   const next = index + (direction === 'right') - (direction === 'left');
-  if (next !== index && next >= 0 && next < getMediaApps().length) showApp(next);
+  if (next !== index && next >= 0 && next < railItems().length) showApp(next);
   return true;
 }
 
@@ -166,17 +206,19 @@ export function mediaHints() {
   if (state.arrange) return arrangeHints();
   const current = chosenApp();
   return [
-    ['confirm', t('quick.card.open')],
-    ['confirm', t('arrange.hold')],
-    ...(current && current.configurable_url ? [['north', t('media.server_url_short')]] : []),
+    // Ouvrir, masquer et modifier montrent déjà leur bouton, juste à côté
+    ...(current !== ADD && !isHidden(current) ? [['confirm', t('arrange.hold')]] : []),
     ['cancel', t('nav.games')],
     ['menu', t('header.settings')]
   ];
 }
 
+/** Croix / A : ouvrir, remettre une application masquée, ou ajouter un site */
 export async function launchMediaApp() {
   const app = chosenApp();
   if (state.mediaApps.editing || !app) return;
+  if (app === ADD) return startEditing();
+  if (isHidden(app)) return setHidden(app, false);
   if (!hasTauri) {
     showToast(t('media.preview_open', { name: app.name }));
     return;
@@ -195,36 +237,127 @@ function stopEditing() {
   showApp(state.mediaApps.index);
 }
 
-/** Adresse du serveur Plex ou Jellyfin */
-export function editMediaUrl() {
-  const app = chosenApp();
-  if (!app || !app.configurable_url || state.mediaApps.editing) return;
-  state.mediaApps.editing = true;
+/* Masquer, afficher, ajouter, modifier, retirer */
+
+const showAppById = (id) => showApp(Math.max(0, railItems().findIndex((app) => app.id === id)));
+
+function setHidden(app, hidden) {
+  const { layout } = state;
+  layout.hidden_media = layout.hidden_media.filter((id) => id !== app.id).concat(hidden ? app.id : []);
+  saveLayout();
+  if (!hidden) return showAppById(app.id);
   showApp(state.mediaApps.index);
-  const input = document.getElementById('mediaUrl');
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.key === 'Enter') saveMediaUrl();
-    else stopEditing();
+  showToast(t('media.hidden_toast', { name: app.name }), false, {
+    actionLabel: t('common.cancel'),
+    onAction: () => setHidden(app, false)
   });
-  if (state.usingPad) openKeyboardFor(input, { onConfirm: saveMediaUrl, onClose: stopEditing });
+}
+
+/** Carré / X : masquer une application, ou retirer un site ajouté */
+export function mediaWest() {
+  const app = chosenApp();
+  if (state.mediaApps.editing || app === ADD || isHidden(app)) return;
+  if (!app.custom) return setHidden(app, true);
+  openConfirmModal({
+    title: t('media.remove_title', { name: app.name }),
+    message: t('media.remove_message'),
+    confirmLabel: t('library.folders.remove_btn'),
+    onConfirm: async () => {
+      try {
+        state.mediaApps.list = (await invokeBackend('remove_media_site', { id: app.id })) || [];
+        showApp(state.mediaApps.index);
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    }
+  });
+}
+
+/** Triangle / Y : l'adresse d'un serveur ou d'un site, ou les applications masquées */
+export function mediaNorth() {
+  const { mediaApps: media } = state;
+  const app = chosenApp();
+  if (media.editing || media.showHidden && app === ADD) return;
+  if (app === ADD) {
+    const hidden = allApps().find(isHidden);
+    if (!hidden) return;
+    media.showHidden = true;
+    showAppById(hidden.id);
+  } else if ((app.custom || app.configurable_url) && !isHidden(app)) startEditing();
+}
+
+/** Nom proposé pour un site : « www.arte.tv » donne « Arte » */
+export function siteName(address) {
+  let host;
+  try {
+    host = new URL(address.includes('://') ? address : `https://${address}`).hostname.replace(/^www\./, '');
+  } catch (_) {
+    return ''; // pas encore une adresse
+  }
+  if (/^[\d.]+$/.test(host)) return host;
+  const name = host.replace(/(\.(co|com|org|net|gov|ac))?\.[^.]+$/, '').split('.').at(-1);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+function typeIn(input, onConfirm) {
+  if (state.usingPad) openKeyboardFor(input, { onConfirm, onClose: stopEditing });
   else {
     input.focus();
     input.select();
   }
 }
 
-async function saveMediaUrl() {
+/** Adresse du serveur Plex ou Jellyfin, ou adresse et nom d'un site */
+function startEditing() {
+  state.mediaApps.editing = true;
+  showApp(state.mediaApps.index);
+  const url = document.getElementById('mediaUrl');
+  const name = document.getElementById('mediaName');
+  for (const input of [url, name].filter(Boolean)) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Enter') save();
+      else stopEditing();
+    });
+  }
+  if (name) {
+    // Le nom suit l'adresse tant qu'on ne l'a pas choisi soi-même
+    let mine = Boolean(name.value);
+    name.addEventListener('input', () => (mine = Boolean(name.value.trim())));
+    url.addEventListener('input', () => mine || (name.value = siteName(url.value.trim())));
+  }
+  askAddress();
+}
+
+function askAddress() {
+  const name = document.getElementById('mediaName');
+  typeIn(document.getElementById('mediaUrl'), name ? () => typeIn(name, save) : save);
+}
+
+async function save() {
   const app = chosenApp();
   const url = document.getElementById('mediaUrl').value.trim();
+  const name = document.getElementById('mediaName');
+  const known = allApps().map((other) => other.id);
+  let id = app.id;
   try {
-    if (hasTauri) state.mediaApps.list = (await invokeBackend('save_media_app_url', { appId: app.id, url })) || [];
-    else app.url = url || app.default_url;
-    showToast(t('media.url_saved', { name: app.name }), false, { kind: 'success' });
+    if (name) {
+      const site = { id: app.custom ? app.id : '', name: name.value.trim() || siteName(url), url };
+      state.mediaApps.list = (await invokeBackend('save_media_site', { site })) || [];
+      const added = allApps().find((other) => !known.includes(other.id));
+      if (added) id = added.id;
+      showToast(t('media.site_saved', { name: site.name }), false, { kind: 'success' });
+    } else {
+      if (hasTauri) state.mediaApps.list = (await invokeBackend('save_media_app_url', { appId: app.id, url })) || [];
+      else app.url = url || app.default_url;
+      showToast(t('media.url_saved', { name: app.name }), false, { kind: 'success' });
+    }
     stopEditing();
+    showAppById(id);
   } catch (err) {
     showToast(String(err), true);
+    if (state.mediaApps.editing) askAddress(); // rien de ce qui est tapé n'est perdu
   }
 }

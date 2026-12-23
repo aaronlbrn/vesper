@@ -28,7 +28,7 @@ import {
 } from './launch.js';
 import { libraryModalAction } from './library.js';
 import { quickMenuBack, quickMenuCyclePopover, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
-import { editMediaUrl } from './media-apps.js';
+import { mediaNorth, mediaWest } from './media-apps.js';
 import { sessionEndAction } from './session-end.js';
 import { openSettings, settingsAction } from './settings.js';
 import { prefs } from './prefs.js';
@@ -182,8 +182,9 @@ function runPadAction(action) {
     return;
   }
 
-  if (state.screen === 'media' && state.zone === 'cards' && action === 'north') {
-    editMediaUrl();
+  if (state.screen === 'media' && state.zone === 'cards' && (action === 'north' || action === 'west')) {
+    if (action === 'north') mediaNorth();
+    else mediaWest();
     return;
   }
 
