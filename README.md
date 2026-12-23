@@ -1,171 +1,175 @@
 <div align="center">
 
+**English** · [Français](docs/README.fr.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [Italiano](docs/README.it.md) · [Português](docs/README.pt.md) · [Русский](docs/README.ru.md) · [日本語](docs/README.ja.md) · [中文](docs/README.zh.md)
+
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="branding/vesper/logo-vertical-fond-sombre.svg">
   <img src="branding/vesper/logo-vertical.svg" alt="Vesper" width="210">
 </picture>
 
-### Votre PC Windows devient une console.
+### Your Windows PC becomes a console.
 
-Une manette, et tous vos jeux au même endroit.<br>
-Sur l'écran de votre bureau ou sur la télé du salon : c'est vous qui choisissez.
+One controller, and all your games in one place.<br>
+On your desk monitor or on the living room TV: you choose.
 
 <br>
 
-<a href="https://github.com/aaronlbrn/vesper/releases/latest"><img src="docs/images/installer-pour-windows.svg" alt="Installer pour Windows" height="80"></a>
+<a href="https://github.com/aaronlbrn/vesper/releases/latest"><img src="docs/images/install-en.svg" alt="Install for Windows" height="80"></a>
 
 <br>
 
 [![Version](https://img.shields.io/github/v/release/aaronlbrn/vesper?label=version&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases/latest)
-![Windows 10 et 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
-![9 langues](https://img.shields.io/badge/langues-9-0d1840?style=flat-square)
-![Sans télémétrie](https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-ff6a3d?style=flat-square)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
+![9 languages](https://img.shields.io/badge/languages-9-0d1840?style=flat-square)
+![No telemetry](https://img.shields.io/badge/telemetry-none-ff6a3d?style=flat-square)
 
-[Ce que fait Vesper](#ce-que-fait-vesper) · [Installation](#installation) · [Raccourcis](#raccourcis) · [Vie privée](#vie-privée) · [Nouveautés](CHANGELOG.md)
+[What Vesper does](#what-vesper-does) · [Installation](#installation) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [What's new](CHANGELOG.md)
 
 </div>
 
 <br>
 
-![L'accueil de Vesper sur l'écran du PC : une rangée de jeux et le jeu choisi en grand](docs/images/accueil.jpg)
+![The Vesper home screen on a PC monitor: a row of games, with the selected game shown large](docs/images/home.jpg)
 
-## Ce que fait Vesper
+## What Vesper does
 
-### Une vraie console, même à votre bureau
+### A real console, even at your desk
 
-**Pas besoin de télé.** Vesper s'ouvre en plein écran sur l'écran de votre PC, et Windows se fait oublier : vous prenez la manette, vous choisissez un jeu, vous jouez.
+**No TV needed.** Vesper opens full screen on your PC monitor and Windows gets out of the way: pick up the controller, choose a game, play.
 
-- **Le bouton PS ou Xbox** ouvre le Centre de contrôle, par-dessus le jeu comme par-dessus le Bureau.
-- **À la fin d'une partie**, une carte montre sa durée, vos succès et ce qu'il reste de l'histoire.
-- **Les sons, les vibrations, la musique d'ambiance** et les images en grand sont les mêmes que sur une télé.
-- **Dès l'allumage du PC**, si vous le voulez, Vesper s'ouvre tout seul.
+- **The PS or Xbox button** opens the Control Center, over your game or over the desktop.
+- **When you finish playing**, a card shows how long you played, your achievements and how much of the story is left.
+- **Sounds, vibration, ambient music** and large artwork are the same as on a TV.
+- **As soon as the PC turns on**, if you like, Vesper opens by itself.
 
-Vos écrans et vos réglages ne bougent pas. Au premier démarrage, répondez **« Je n'ai pas de télé »** : elle disparaît des menus. Vous pourrez toujours changer d'avis dans les Réglages.
+Your monitors and settings stay as they are. On first launch, answer **"I don't have a TV"** and it disappears from the menus. You can always change your mind in Settings.
 
-### Et la télé, quand vous en avez envie
+### And the TV, whenever you feel like it
 
-**Options + Rond** sur PlayStation, **Menu + B** sur Xbox : l'image et le son passent sur la télé, avec la bonne résolution, les bons hertz et le HDR. Au lancement d'un jeu, Vesper peut aussi demander **« Télé ou Bureau ? »** et retenir votre réponse.
+**Options + Circle** on PlayStation, **Menu + B** on Xbox: picture and sound move to the TV, with the right resolution, refresh rate and HDR. When you launch a game, Vesper can also ask **where you want to play** and remember your answer.
 
-En quittant, chaque écran et chaque réglage du Bureau retrouve sa place. Et sur la télé, même la veille est celle d'une console : le PC s'y endort et s'y réveille.
+When you leave, every monitor and every desktop setting goes back to its place. On the TV, even sleep works like a console: the PC falls asleep there and wakes up there.
 
-| Vous jouez… | Ce que fait Vesper |
+| You play… | What Vesper does |
 | --- | --- |
-| **À votre bureau** | Tout se passe sur l'écran du PC, rien ne bascule |
-| **Sur la télé** | L'image et le son y passent, puis le Bureau revient tel quel |
-| **Les deux** | Vous choisissez à chaque jeu, ou une fois pour toutes |
-| **Sur une console portable** | Écran tactile, luminosité et batterie : ROG Ally, Legion Go, MSI Claw |
+| **At your desk** | Everything happens on the PC monitor, nothing switches |
+| **On the TV** | Picture and sound move there, then your desktop comes back as it was |
+| **Both** | You choose for each game, or once and for all |
+| **On a handheld** | Touch screen, brightness and battery: ROG Ally, Legion Go, MSI Claw |
 
-### Tous vos jeux, une seule bibliothèque
+### All your games in one library
 
-Steam, Epic Games, Xbox et Game Pass, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page, où vous pouvez **ajouter vos propres sites** et masquer ce qui ne vous sert pas.
+Steam, Epic Games, Xbox and Game Pass, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, your emulators, and the games you add by hand. Netflix, YouTube, Plex and others have their own page too, where you can **add your own sites** and hide what you don't use.
 
-![La bibliothèque : les jaquettes de toutes les boutiques](docs/images/bibliotheque.jpg)
+![The library: cover art from every store](docs/images/library.jpg)
 
-### Tout se fait à la manette
+### Everything works with the controller
 
-PlayStation ou Xbox, sans clavier ni souris. Un clavier s'affiche à l'écran quand il en faut un, et la manette sert de souris dans les boutiques. La barre lumineuse de la DualSense prend la couleur du jeu.
+PlayStation or Xbox, no keyboard or mouse. A keyboard appears on screen when you need one, and the controller works as a mouse in the stores. The DualSense light bar takes the color of the game.
 
-### Le Centre de contrôle, par-dessus le jeu
+### The Control Center, over your game
 
-Le bouton **PS** ou **Xbox** ouvre un menu sans quitter la partie : son de chaque application, musique, Bluetooth, batterie de la manette, clips, prochains succès, autre jeu.
+The **PS** or **Xbox** button opens a menu without leaving the game: volume for each app, music, Bluetooth, controller battery, clips, next achievements, switching games.
 
-![Le Centre de contrôle ouvert pendant une partie](docs/images/centre-de-controle.jpg)
+![The Control Center open during a game](docs/images/control-center.jpg)
 
-### Il se souvient de vos parties
+### It remembers where you were
 
-Temps de jeu, durée de l'histoire, succès, note, dernière image : Vesper montre où vous en étiez. En fin d'année, le **Bilan** résume vos jeux dans une image à partager.
+Playtime, story length, achievements, notes, last picture: Vesper shows you where you left off. At the end of the year, the **Year in Review** sums up your games in a picture you can share.
 
-![La fiche d'un jeu : temps de jeu et prochain succès](docs/images/fiche.jpg)
+![A game's page: playtime and next achievement](docs/images/game-hub.jpg)
 
-<sub>Les jeux de ces images sont inventés et dessinés pour l'occasion.</sub>
+<sub>The games in these pictures are made up and drawn for the occasion.</sub>
 
-### Et aussi
+### And more
 
-- **Plusieurs joueurs** : chacun ses favoris, ses notes et son accueil.
-- **Mode nuit** et **musique du soir**, pour jouer sans réveiller la maison.
-- **Accessibilité** : très grande taille, contraste renforcé, animations réduites, Croix et Rond inversés.
-- **9 langues** : français, English, español, Deutsch, italiano, português, русский, 日本語, 中文.
+- **Several players**: each with their own favorites, notes and home screen.
+- **Night Mode** and **Evening Music**, to play without waking up the house.
+- **Accessibility**: very large size, high contrast, reduced motion, swapped Cross and Circle.
+- **9 languages**: English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文.
 
 ## Installation
 
-1. **[Téléchargez la dernière version](https://github.com/aaronlbrn/vesper/releases/latest)** : le fichier qui finit par `x64-setup.exe`.
-2. **Ouvrez-le.** Il s'installe pour votre compte, sans droits administrateur.
-3. **Répondez aux questions** du premier démarrage : la manette, la télé si vous en avez une, et l'ouverture avec le PC si vous la voulez.
+1. **[Download the latest version](https://github.com/aaronlbrn/vesper/releases/latest)**: the file ending in `x64-setup.exe`.
+2. **Open it.** It installs for your account only, without administrator rights.
+3. **Answer the questions** on first launch: the controller, the TV if you have one, and opening with the PC if you want it.
 
-Les versions suivantes s'installent toutes seules, quand vous quittez Vesper.
+Later versions install by themselves when you close Vesper.
 
 > [!NOTE]
-> Windows peut afficher « Windows a protégé votre ordinateur » : l'installateur n'a pas encore de signature payante. Choisissez **Informations complémentaires**, puis **Exécuter quand même**. Ne téléchargez Vesper que depuis cette page.
+> Windows may show "Windows protected your PC": the installer doesn't have a paid signature yet. Choose **More info**, then **Run anyway**. Only download Vesper from this page.
 
-**Il vous faut** Windows 10 ou 11 en 64 bits. Une manette est conseillée, mais le clavier et la souris marchent aussi. La télé est facultative.
+**You need** Windows 10 or 11, 64-bit. A controller is recommended, but keyboard and mouse work too. The TV is optional.
 
-## Raccourcis
+## Shortcuts
 
-Les principaux :
+The main ones:
 
-| Action | Manette | Clavier |
+| Action | Controller | Keyboard |
 | --- | --- | --- |
-| Ouvrir le Centre de contrôle | **PS** / **Xbox** | <kbd>Échap</kbd> depuis l'accueil |
-| Passer sur la télé | **Options + Rond** / **Menu + B**, depuis le Bureau | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
-| Quitter la télé, même sans image | Maintenir **PS** / **Xbox** 5 secondes, puis relâcher | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Garder un clip en jeu | **Create** / **View** deux fois | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
-| Réglages | **Options** / **Menu** | <kbd>M</kbd> |
+| Open the Control Center | **PS** / **Xbox** | <kbd>Esc</kbd> from the home screen |
+| Switch to the TV | **Options + Circle** / **Menu + B**, from the desktop | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
+| Leave the TV, even with no picture | Hold **PS** / **Xbox** for 5 seconds, then release | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
+| Save a clip during a game | **Create** / **View** twice | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Settings | **Options** / **Menu** | <kbd>M</kbd> |
 
 <details>
-<summary><b>Tous les autres raccourcis</b></summary>
+<summary><b>All the other shortcuts</b></summary>
 
 <br>
 
-| Action | Manette | Clavier |
+| Action | Controller | Keyboard |
 | --- | --- | --- |
-| Ouvrir la Fiche du jeu | Bas, depuis l'accueil | <kbd>I</kbd> ou <kbd>↓</kbd> |
-| Favori | □ / X | <kbd>F</kbd> |
-| Rechercher | L3 (clic du stick gauche) | <kbd>/</kbd> ou <kbd>Ctrl</kbd> <kbd>F</kbd> |
-| Filtres de la bibliothèque | R3 (clic du stick droit) | <kbd>T</kbd> |
-| Changer d'écran (Jeux, Bibliothèque, Multimédia) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
-| Changer de rangée ou de boutique | L2 / R2 | <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> |
-| Défiler vite (de lettre en lettre si la bibliothèque est triée par nom) | Stick droit | <kbd>Maj</kbd> <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> dans la bibliothèque |
-| Ranger l'accueil, les favoris ou le multimédia | Maintenir ✕ / A 2 secondes sur une jaquette | Maintenir <kbd>Entrée</kbd> |
-| Masquer une application multimédia | □ / X | <kbd>F</kbd> |
-| Prendre une capture en jeu | Maintenir Create / View 1 seconde | |
-| Volume dans une application multimédia | L2 / R2 | Touches de volume |
-| Clavier à l'écran dans une application multimédia | R3 pour l'ouvrir ou le fermer, Options pour valider | |
-| Télécommande dans YouTube TV | Croix ou stick gauche, ✕ valider, ○ retour, □ pause | |
-| Plein écran | | <kbd>F11</kbd> |
+| Open the Game Hub | Down, from the home screen | <kbd>I</kbd> or <kbd>↓</kbd> |
+| Favorite | □ / X | <kbd>F</kbd> |
+| Search | L3 (press the left stick) | <kbd>/</kbd> or <kbd>Ctrl</kbd> <kbd>F</kbd> |
+| Library filters | R3 (press the right stick) | <kbd>T</kbd> |
+| Change screen (Games, Library, Media) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
+| Change row or store | L2 / R2 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
+| Scroll fast (letter by letter if the library is sorted by name) | Right stick | <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> in the library |
+| Arrange the home screen, favorites or media | Hold ✕ / A for 2 seconds on a cover | Hold <kbd>Enter</kbd> |
+| Hide a media app | □ / X | <kbd>F</kbd> |
+| Take a screenshot during a game | Hold Create / View for 1 second | |
+| Volume in a media app | L2 / R2 | Volume keys |
+| On-screen keyboard in a media app | R3 to open or close it, Options to confirm | |
+| Remote control in YouTube TV | D-pad or left stick, ✕ confirm, ○ back, □ pause | |
+| Full screen | | <kbd>F11</kbd> |
 
 </details>
 
-## Vie privée
+## Privacy
 
-- **Aucun compte Vesper, aucune statistique envoyée.** Vos jeux, vos temps de jeu, vos notes et vos images restent sur votre PC.
-- **Internet sert** aux images et aux fiches des jeux, à vos succès, aux paroles des chansons et aux mises à jour.
-- **Les services en plus** (Spotify, SteamGridDB, IGDB, RetroAchievements) ne servent que si vous les ajoutez. Leurs clés sont chiffrées sur votre PC.
+- **No Vesper account, no statistics sent.** Your games, playtime, notes and pictures stay on your PC.
+- **The internet is used** for game artwork and details, your achievements, song lyrics and updates.
+- **Extra services** (Spotify, SteamGridDB, IGDB, RetroAchievements) are only used if you add them. Their keys are encrypted on your PC.
 
-## Un problème, une idée ?
+## A problem, an idea?
 
-Dans Vesper, **Réglages → Avancé → Signaler un problème** prépare un rapport sans nom, sans e-mail et sans clé. Vous le relisez avant de l'envoyer.
+In Vesper, **Settings → Advanced → Report a problem** prepares a report with no name, no e-mail and no key. You can read it before sending it.
 
-[Signaler un problème](https://github.com/aaronlbrn/vesper/issues/new?template=probleme.yml) · [Proposer une idée](https://github.com/aaronlbrn/vesper/issues/new?template=idee.yml)
+[Report a problem](https://github.com/aaronlbrn/vesper/issues/new?template=probleme.yml) · [Suggest an idea](https://github.com/aaronlbrn/vesper/issues/new?template=idee.yml)
 
-## Développement
+## Development
 
-Vesper est fait avec [Tauri 2](https://tauri.app), en Rust et en JavaScript sans framework. Il faut **Node.js 22** ou plus récent, **Rust stable** et **WebView2**, déjà présent dans Windows 11.
+Vesper is made with [Tauri 2](https://tauri.app), in Rust and framework-free JavaScript. You need **Node.js 22** or later, **stable Rust** and **WebView2**, already included in Windows 11.
 
 ```powershell
-npm install      # installer les dépendances
-npm run dev      # lancer Vesper en développement
-npm test         # tous les tests, interface et Rust
-npm run build    # créer l'installateur
+npm install      # install the dependencies
+npm run dev      # run Vesper in development
+npm test         # all the tests, interface and Rust
+npm run build    # build the installer
 ```
 
-| Dossier | Contenu |
+| Folder | Contents |
 | --- | --- |
-| [`src/`](src) | L'interface : écrans, manette, langues, styles |
-| [`src-tauri/src/`](src-tauri/src) | Le moteur Windows : écrans, son, manettes, boutiques, temps de jeu, clips |
-| [`tests/`](tests) | Les tests de l'interface |
-| [`branding/vesper/`](branding/vesper) | Le logo et l'ours |
+| [`src/`](src) | The interface: screens, controller, languages, styles |
+| [`src-tauri/src/`](src-tauri/src) | The Windows engine: displays, sound, controllers, stores, playtime, clips |
+| [`tests/`](tests) | The interface tests |
+| [`branding/vesper/`](branding/vesper) | The logo and the bear |
 
-L'historique complet est dans le [CHANGELOG](CHANGELOG.md).
+The full history is in the [CHANGELOG](CHANGELOG.md).
 
 <br>
 

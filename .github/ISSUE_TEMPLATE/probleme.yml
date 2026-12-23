@@ -1,28 +1,28 @@
-name: Signaler un problème / Report a problem
-description: Quelque chose ne marche pas dans Vesper / Something does not work in Vesper
+name: Report a problem / Signaler un problème
+description: Something does not work in Vesper / Quelque chose ne marche pas dans Vesper
 labels: [bug]
 body:
   - type: textarea
     id: description
     attributes:
-      label: Que s’est-il passé ? / What happened?
-      description: Ce que vous faisiez, ce que vous attendiez, ce que vous avez vu. / What you were doing, what you expected, what you saw.
+      label: What happened? / Que s’est-il passé ?
+      description: What you were doing, what you expected, what you saw. / Ce que vous faisiez, ce que vous attendiez, ce que vous avez vu.
     validations:
       required: true
   - type: textarea
     id: rapport
     attributes:
-      label: Rapport de Vesper / Vesper report
+      label: Vesper report / Rapport de Vesper
       description: |
-        Dans Vesper : Réglages → Avancé → Signaler un problème, puis collez ici (Ctrl + V). Relisez-le : cette page est publique.
         In Vesper: Settings → Advanced → Report a problem, then paste here (Ctrl + V). Read it first: this page is public.
+        Dans Vesper : Réglages → Avancé → Signaler un problème, puis collez ici (Ctrl + V). Relisez-le : cette page est publique.
       render: text
   - type: dropdown
     id: manette
     attributes:
-      label: Manette / Controller
+      label: Controller / Manette
       options:
         - Xbox
         - PlayStation
-        - Autre / Other
-        - Aucune / None
+        - Other / Autre
+        - None / Aucune

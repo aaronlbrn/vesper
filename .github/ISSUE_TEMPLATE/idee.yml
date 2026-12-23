@@ -1,11 +1,11 @@
-name: Proposer une idée / Suggest an idea
-description: Une nouveauté ou un changement dans Vesper / Something new or different in Vesper
+name: Suggest an idea / Proposer une idée
+description: Something new or different in Vesper / Une nouveauté ou un changement dans Vesper
 labels: [enhancement]
 body:
   - type: textarea
     id: idee
     attributes:
-      label: Votre idée / Your idea
-      description: Ce que vous aimeriez faire, et à quel moment cela vous manque. / What you would like to do, and when you miss it.
+      label: Your idea / Votre idée
+      description: What you would like to do, and when you miss it. / Ce que vous aimeriez faire, et à quel moment cela vous manque.
     validations:
       required: true

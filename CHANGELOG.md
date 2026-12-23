@@ -1,205 +1,205 @@
 # Changelog — Vesper
 
-Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
+This project follows semantic versioning ([SemVer](https://semver.org/)).
 
-## [0.12.3] — Statut Discord, et une vingtaine de défauts réglés
+## [0.12.3] — Discord status, and twenty or so bugs fixed
 
-### Nouveautés
-- **Statut Discord** au choix (Réglages → Jeux et stockage) : Vesper dans les menus puis le jeu, seulement les jeux, ou rien.
-- **Volume de la musique d'ambiance** : il se règle dès le premier démarrage, à l'oreille, puis dans Réglages → Son. À zéro, elle se tait.
+### New
+- **Discord status**, your choice (Settings → Games and storage): Vesper in the menus and then the game, only games, or nothing.
+- **Ambient music volume**: set it by ear on first launch, then in Settings → Sound. At zero, the music stops.
 
-### Correctifs
-- **« Vous en étiez là »** : la dernière image de la partie est une petite vignette, à l'accueil et dans la Fiche. L'image du jeu reste en fond et sa bande-annonce revient : l'affichage du jeu ne se mêle plus aux menus de Vesper.
-- **« Joue à Vesper » s'efface quand un jeu démarre** : Discord montre alors le jeu lui-même, avec son propre statut. Pour un jeu émulé, que Discord ne connaît pas, Vesper donne son nom et sa console.
-- **Vesper rangé près de l'horloge** ne s'affiche plus sur Discord : il n'apparaît que quand ses menus sont à l'écran.
-- **Internet derrière un antivirus ou en entreprise** : Vesper suit maintenant les certificats de Windows. Jaquettes, succès et mises à jour arrivent là où elles échouaient.
-- **Jaquettes et fiches manquantes** : quand Steam demande de ralentir, Vesper attend et redemande, au lieu d'abandonner. Une bande-annonce qui n'a pas répondu est redemandée elle aussi.
-- **« Reprendre » dans tous les modes** : le jeu ouvert se retrouve à l'accueil sur une console portable et au Bureau. Sur une console portable, Vesper prévient avant d'en ouvrir un deuxième.
-- **Clips muets** : brancher un casque pendant une partie ne coupe plus le son des clips.
-- **Jeu installé ou retiré ailleurs** : la bibliothèque se met à jour en revenant dans Vesper ou au réveil du PC, sans « Actualiser ».
-- **Mises à jour** : Vesper les cherche une fois par jour, et plus seulement à l'ouverture. Jamais pendant un jeu.
-- **Disque presque plein** : l'alerte arrive sans avoir ouvert Stockage.
-- **Batterie faible** : un seul seuil partout, 20 %.
-- **Désinstaller Vesper** retire aussi son ouverture automatique et les jeux « toujours autorisés ». Une mise à jour, elle, ne touche à rien.
-- **Clavier polonais ou US international** : `AltGr + C` écrit de nouveau « ć » ou « © ». Vesper laisse au clavier les raccourcis dont il se sert pour écrire, et le dit dans les Réglages.
-- **Au bout d'une liste**, une direction maintenue s'arrête, un nouvel appui fait le tour. Les menus ne défilent plus sans fin.
-- **« Où voulez-vous jouer ? »** : un seul « Annuler », et seulement ce qui a été choisi pour ce jeu au lieu de « Hz natifs · HDR Inchangé ». La fenêtre de confirmation montre le bouton qui annule.
-- **Âge conseillé** : une pastille simple (« 16+ ») remplace les logos PEGI, réservés aux éditeurs.
-- **Textes** : plus de « 3 jeu(x) masqué(s) », des nombres justes dans chaque langue, moins de jargon, et les derniers mots français des autres langues traduits.
-- **Horloge** sur 12 heures pour l'anglais des États-Unis (9:05 PM).
-- **Bibliothèque et profil** : les onglets de boutiques s'effacent au bord au lieu d'être coupés net, et la liste du profil tient dans l'écran.
-- **Stockage** : Gauche ne ferme plus la page par erreur.
+### Fixed
+- **"You left off here"**: the last picture of your game is now a small thumbnail, on the home screen and in the Game Hub. The game's artwork stays in the background and its trailer is back, so the game's own display no longer mixes with Vesper's menus.
+- **"Playing Vesper" goes away when a game starts**: Discord then shows the game itself, with its own status. For an emulated game, which Discord doesn't know, Vesper gives its name and console.
+- **Vesper sitting next to the clock** no longer shows on Discord: it only appears when its menus are on screen.
+- **Internet behind an antivirus or a company network**: Vesper now follows Windows certificates. Cover art, achievements and updates arrive where they used to fail.
+- **Missing cover art and game details**: when Steam asks to slow down, Vesper waits and asks again instead of giving up. A trailer that didn't answer is requested again too.
+- **"Resume" in every mode**: the running game is on the home screen on a handheld and on the desktop too. On a handheld, Vesper warns you before opening a second one.
+- **Silent clips**: plugging in a headset during a game no longer cuts the sound of your clips.
+- **Games installed or removed elsewhere**: the library updates when you come back to Vesper or when the PC wakes up, without "Refresh".
+- **Updates**: Vesper checks once a day, not only when it opens. Never during a game.
+- **Disk almost full**: the warning appears even if you haven't opened Storage.
+- **Low battery**: a single threshold everywhere, 20%.
+- **Uninstalling Vesper** also removes its automatic start and the "always allowed" games. An update doesn't touch any of it.
+- **Polish and US International keyboards**: `AltGr + C` types "ć" or "©" again. Vesper leaves the keyboard the shortcuts it needs for typing, and says so in Settings.
+- **At the end of a list**, holding a direction stops there, and pressing again goes back around. Menus no longer scroll forever.
+- **"Where would you like to play?"**: a single "Cancel", and only what you chose for this game instead of "Native Hz · HDR Unchanged". The confirmation window shows which button cancels.
+- **Age rating**: a simple badge ("16+") replaces the PEGI logos, which are reserved for publishers.
+- **Wording**: correct plurals in every language, less jargon, and the last French words in the other languages are translated.
+- **12-hour clock** for US English (9:05 PM).
+- **Library and profile**: store tabs fade at the edge instead of being cut off, and the profile list fits on the screen.
+- **Storage**: Left no longer closes the page by mistake.
 
-## [0.12.2] — Vos sites dans le multimédia, et des jaquettes à ranger partout
+## [0.12.2] — Your own sites in Media, and cover art you can arrange everywhere
 
-### Nouveautés
-- **Multimédia : ajouter vos sites**. La dernière case, « Ajouter », demande une adresse (`arte.tv` suffit) et propose un nom. Le site s'ouvre en plein écran, la manette sert de souris, et sa connexion est gardée à part. △ / Y le modifie, □ / X le retire et oublie sa connexion.
-- **Multimédia : masquer une application** avec □ / X. Elle se retrouve dans la même dernière case. Chaque joueur masque les siennes.
-- **Clavier à l'écran** : dans une adresse, la grande touche tape un point au lieu d'un espace.
+### New
+- **Media: add your own sites**. The last tile, "Add", asks for an address (`arte.tv` is enough) and suggests a name. The site opens full screen, the controller works as a mouse, and its sign-in is kept separate. △ / Y edits it, □ / X removes it and forgets its sign-in.
+- **Media: hide an app** with □ / X. You will find it again in that same last tile. Each player hides their own.
+- **On-screen keyboard**: in an address, the big key types a dot instead of a space.
 
-### Correctifs
-- **Ranger les jaquettes dans toutes les rangées** : « Jeux PC », « Soirée Canapé » et les consoles se rangent maintenant comme les favoris. Les jeux déplacés passent devant, les autres restent classés par nom. « Continuer » et le Game Pass suivent toujours leurs dates, et Vesper le dit au lieu de ne rien faire.
-- **Pendant le rangement**, L1 / R1 ou le stick droit choisissent un autre jeu, sans ressortir. On atteint aussi ceux qui viennent après les 24 premiers.
+### Fixed
+- **Arrange cover art in every row**: "PC Games", "Couch night" and consoles can now be arranged like favorites. The games you move come first, the others stay sorted by name. "Continue" and Game Pass still follow their dates, and Vesper says so instead of doing nothing.
+- **While arranging**, L1 / R1 or the right stick picks another game without leaving. You can also reach those after the first 24.
 
-## [0.12.1] — Premier démarrage simple, neuf langues et signaler un problème
+## [0.12.1] — Simple first launch, nine languages and problem reports
 
-### Nouveautés
-- **Premier démarrage, manette d'abord** : sans manette reliée, l'assistant demande d'en allumer une, montre les boutons à maintenir pour l'associer en Bluetooth et la cherche tout seul. Les manettes Xbox récentes passent par la page Bluetooth de Windows, qu'un bouton ouvre.
-- **L'accueil n'attend plus** : vos jeux s'affichent dès l'ouverture, tels qu'ils étaient la dernière fois. La recherche des nouveaux se fait derrière, sans déplacer votre choix.
-- **Batterie des manettes Xbox** : son niveau s'affiche, avec une alerte quand elle est presque vide.
-- **Signaler un problème** (Réglages → Avancé) : Vesper copie un rapport sans nom, sans e-mail et sans clé, puis ouvre la page où le coller. Rien ne part sans vous.
+### New
+- **First launch, controller first**: with no controller connected, the assistant asks you to turn one on, shows which buttons to hold to pair it over Bluetooth, and looks for it by itself. Recent Xbox controllers go through the Windows Bluetooth page, one button away.
+- **The home screen no longer waits**: your games appear as soon as Vesper opens, just as they were last time. New ones are searched for in the background, without moving your selection.
+- **Xbox controller battery**: its level is shown, with a warning when it is almost empty.
+- **Report a problem** (Settings → Advanced): Vesper copies a report with no name, no e-mail and no key, then opens the page where you can paste it. Nothing is sent without you.
 
-### Correctifs
-- **Vesper parle votre langue partout** : les messages sur la manette, la télé, le Bluetooth, les mises à jour et les erreurs restaient en français dans les huit autres langues. L'icône près de l'horloge et les fenêtres de Windows sont traduites aussi.
-- **Très grande taille** : le Centre de contrôle et le profil ne sortent plus de l'écran, dans les neuf langues.
-- **Son sur un ampli ou une barre de son** : Vesper trouve la bonne sortie même si elle ne porte pas le nom de la télé. S'il hésite, il demande une fois et retient la réponse.
+### Fixed
+- **Vesper speaks your language everywhere**: messages about the controller, the TV, Bluetooth, updates and errors stayed in French in the eight other languages. The icon next to the clock and the Windows dialogs are translated too.
+- **Very large size**: the Control Center and the profile no longer run off the screen, in all nine languages.
+- **Sound through an amplifier or a soundbar**: Vesper finds the right output even if it isn't named after the TV. If it isn't sure, it asks once and remembers the answer.
 
-## [0.12.0] — Feeling console, veille sur la télé & musique du soir
+## [0.12.0] — Console feel, sleep on the TV and evening music
 
-### Nouveautés
-- **Un seul curseur** : le même cadre dans toute l'interface, qui glisse d'un élément à l'autre.
-- **Ranger comme on veut** : maintenir ✕ / A environ 2 secondes sur une jaquette, puis la déplacer avec les flèches. Marche pour les favoris, les collections et les applications multimédia. L2 / R2 déplacent la rangée entière, △ remet l'ordre par défaut, ○ annule. Dans Réglages → Apparence : favoris en premier, favoris par nom, par date ou dans votre ordre. Chaque joueur garde sa disposition.
-- À l'accueil et dans Multimédia, un jeu ou une application s'ouvre donc quand on **relâche** le bouton.
-- **Toujours autoriser un jeu** : un jeu qui demande les droits administrateur peut être autorisé une fois pour toutes. Vesper le propose avant de le lancer, et la fenêtre de Windows, qui ignore les manettes PlayStation, ne revient plus. Se retire dans les Options du jeu. Pour les jeux lancés directement, pas ceux d'une boutique.
-- **Clips sans passer par le menu** : en jeu, deux appuis rapides sur Create / View gardent un clip, un appui long prend une capture d'écran, et `Ctrl + Alt + C` garde un clip au clavier. L'appui long enregistrait un clip jusqu'ici. Si les clips sont éteints, un message le dit et propose de les activer sur-le-champ. La visite du premier démarrage montre le geste, et le menu Clips le rappelle.
-- **Veille sur la télé, comme une console** : le PC s'endort et se réveille sur la télé, que la veille vienne de Vesper, de Windows ou du bouton du PC. Fermer Vesper rend le Bureau. Si Windows ne voit plus la télé au réveil, le Bureau revient, puis Vesper retourne sur la télé dès qu'elle est rallumée, sauf si le clavier ou la souris a servi entre-temps.
-- **Sortie de secours à la manette** : sur la télé, maintenir PS / Guide 5 secondes puis relâcher rend le Bureau, même sans image. La manette vibre quand c'est assez long.
-- Le guide « Ouvrir Windows sans mot de passe » dit aussi si Windows redemande la connexion à la sortie de veille.
-- **Allumage** : l'assistant de premier démarrage propose d'ouvrir Vesper quand le PC s'allume, directement sur la télé s'il y en a une. Rien ne change sans un « Oui ». Un guide montre ensuite comment ouvrir Windows sans mot de passe, avec le risque que cela comporte : le mot de passe se tape dans la fenêtre de Windows, jamais dans Vesper. Tout se retrouve dans Réglages → Avancé → Démarrage et fin de partie, avec « Ouvrir sans attendre », qui supprime le délai que Windows impose aux applications.
-- **Accueil** : la première rangée s'appelle « Continuer » dès quatre jeux joués, puis viennent les « Jeux PC ». Sous le titre : « Hier · 12 h de jeu ». Plus rien n'est écrit deux fois, et les détails arrivent quand on s'arrête sur un jeu.
-- **Lancer un jeu** : sa jaquette grandit et devient l'écran de lancement.
-- **Fin de partie** : une grande carte montre la durée, les succès et ce qu'il reste de l'histoire. Create revoit le clip, ou marque le jeu comme terminé. Elle s'efface au premier geste.
-- **Centre de contrôle** : hors jeu, il propose de continuer le dernier jeu ou d'en choisir un autre, et prévient si la manette ou un disque arrive au bout. En jeu, une seule carte pour la partie en cours.
-- **Game Pass**, pour les abonnés seulement : Vesper lit la formule dans l'application Xbox, sans compte ni clé à donner. Les jeux PC qu'elle contient ont leur onglet ; les nouveautés et les départs sont à l'accueil, avec leur date. Vesper prévient quand un jeu installé va partir. *Installer* ouvre la page du jeu dans l'app Xbox. Se masque dans Réglages → Jeux et stockage.
-- **« Vous en étiez là »** : Vesper garde la dernière image de chaque partie et la montre à l'accueil, avec votre note. Elle reste sur ce PC, et se coupe dans Réglages → Jeux et stockage.
-- **Note de fin de partie** : □ sur la carte de fin écrit où vous en étiez, sans ouvrir la Fiche.
-- **Fiche du jeu** refaite : jouer, votre partie, à propos. Plus aucun champ à remplir, tout ce qui se modifie est dans Options. L1 / R1 passent au jeu voisin, et le statut se choisit dans une liste.
-- **Lancement raté** : l'écran reste, dit pourquoi, et propose de réessayer ou d'ouvrir le lanceur.
-- **Manette perdue en jeu** : le message reste jusqu'à son retour.
-- **Premier démarrage** en trois questions : « Cette télé est-elle la bonne ? », « Entendez-vous ce son ? » et « Ouvrir Vesper quand le PC s'allume ? ». « Régler moi-même » garde le détail.
-- **Réglages** : 7 catégories au lieu de 11. Streaming, émulation, démarrage et comptes sont dans Avancé.
-- **Accessibilité** : très grande taille, contraste renforcé, animations, durée des messages, inversion de Croix et Rond.
-- **Moins de messages** : favori, statut, note ou minuteur se voient déjà à l'écran. Un seul message ordinaire à la fois, au-dessus de l'en-tête.
-- Dates dites simplement : « hier », « il y a 3 jours ».
-- **Musique du soir** : de 20 h à 8 h, l'accueil joue une ambiance plus lente, plus grave et plus discrète, avec quelques notes de piano feutré. En journée, la musique habituelle ne change pas. L'une s'efface pendant que l'autre arrive. Pour garder toujours la même : Réglages → Son → Musique du soir.
-- **« Toujours faire ce choix »** dans la fenêtre « Télé ou Bureau » : la question n'est posée qu'une fois. Se change dans Réglages → Avancé → Démarrage et fin de partie.
-- **Le mode nuit s'arrête tout seul à 8 h** et rend le volume, même si le PC était éteint. Pendant un jeu ou une musique, il attend. Le Centre de contrôle montre jusqu'à quand il dure.
-- **Version de Vesper** écrite discrètement en bas des Réglages.
+### New
+- **One single cursor**: the same frame across the whole interface, gliding from one item to the next.
+- **Arrange things your way**: hold ✕ / A for about 2 seconds on a cover, then move it with the arrows. Works for favorites, collections and media apps. L2 / R2 move the whole row, △ restores the default order, ○ cancels. In Settings → Appearance: favorites first, favorites by name, by date or in your own order. Each player keeps their own layout.
+- On the home screen and in Media, a game or an app therefore opens when you **release** the button.
+- **Always allow a game**: a game that asks for administrator rights can be allowed once and for all. Vesper offers it before launching, and the Windows prompt, which ignores PlayStation controllers, doesn't come back. You can undo it in the game's Options. For games launched directly, not those from a store.
+- **Clips without going through the menu**: in a game, two quick presses on Create / View save a clip, a long press takes a screenshot, and `Ctrl + Alt + C` saves a clip from the keyboard. Until now, the long press saved a clip. If clips are off, a message says so and offers to turn them on right away. The first-launch tour shows the gesture, and the Clips menu reminds you of it.
+- **Sleep on the TV, like a console**: the PC goes to sleep and wakes up on the TV, whether sleep comes from Vesper, from Windows or from the PC's button. Closing Vesper gives the desktop back. If Windows no longer sees the TV when waking up, the desktop comes back, then Vesper returns to the TV as soon as it is turned on again, unless the keyboard or mouse has been used in the meantime.
+- **Emergency exit with the controller**: on the TV, hold PS / Guide for 5 seconds and release to get the desktop back, even with no picture. The controller vibrates once you have held it long enough.
+- The "Open Windows without a password" guide also says whether Windows asks you to sign in again after sleep.
+- **Power on**: the first-launch assistant offers to open Vesper when the PC turns on, straight on the TV if there is one. Nothing changes without a "Yes". A guide then shows how to open Windows without a password, and the risk that comes with it: the password is typed in the Windows dialog, never in Vesper. It's all in Settings → Advanced → Startup and end of game, along with "Open without waiting", which removes the delay Windows imposes on apps.
+- **Home screen**: the first row is called "Continue" once you have played four games, followed by "PC Games". Under the title: "Yesterday · 12h played". Nothing is written twice anymore, and details appear when you stop on a game.
+- **Launching a game**: its cover grows and becomes the launch screen.
+- **End of a game**: a large card shows how long you played, your achievements and how much of the story is left. Create plays the clip back, or marks the game as completed. It goes away at your first move.
+- **Control Center**: outside a game, it offers to continue the last game or pick another one, and warns you if the controller or a disk is running low. In a game, a single card for the current session.
+- **Game Pass**, for subscribers only: Vesper reads your plan in the Xbox app, with no account or key to provide. The PC games it includes have their own tab; new arrivals and departures are on the home screen, with their dates. Vesper warns you when an installed game is about to leave. *Install* opens the game's page in the Xbox app. You can hide it in Settings → Games and storage.
+- **"You left off here"**: Vesper keeps the last picture of each game and shows it on the home screen, with your note. It stays on this PC, and can be turned off in Settings → Games and storage.
+- **End-of-game note**: □ on the end card writes down where you were, without opening the Game Hub.
+- **Game Hub** redesigned: play, your game, about. No more fields to fill in, everything you can change is in Options. L1 / R1 go to the next game, and the status is picked from a list.
+- **Failed launch**: the screen stays, says why, and offers to try again or open the launcher.
+- **Controller lost during a game**: the message stays until it comes back.
+- **First launch** in three questions: "Is this the right TV?", "Can you hear this sound?" and "Open Vesper when the PC turns on?". "Set it up myself" keeps the details.
+- **Settings**: 7 categories instead of 11. Streaming, emulation, startup and accounts are in Advanced.
+- **Accessibility**: very large size, high contrast, animations, how long messages stay, swapped Cross and Circle.
+- **Fewer messages**: favorite, status, rating and timer can already be seen on screen. Only one ordinary message at a time, above the header.
+- Dates in plain words: "yesterday", "3 days ago".
+- **Evening Music**: from 8 PM to 8 AM, the home screen plays a slower, deeper and quieter ambience, with a few notes of felt piano. During the day, the usual music doesn't change. One fades out while the other comes in. To always keep the same one: Settings → Sound → Evening Music.
+- **"Always do this"** in the "TV or Desktop" window: the question is only asked once. Change it in Settings → Advanced → Startup and end of game.
+- **Night Mode ends by itself at 8 AM** and gives the volume back, even if the PC was off. During a game or music, it waits. The Control Center shows until when it lasts.
+- **Vesper's version** is discreetly written at the bottom of Settings.
 
-### Correctifs
-- PS puis Accueil ferme aussi la Fiche, les filtres, la recherche et la sélection par lot.
-- PS pendant le Bilan de l'année ou « Qui joue ? » : le menu s'ouvre devant, plus derrière.
-- Manette branchée : plus aucun nom de touche du clavier, dès le démarrage et par-dessus un jeu.
-- Badges et étoile en bas des jaquettes : ils ne cachent plus le nom des jeux.
-- ○ à l'accueil revient au premier jeu, puis à la première rangée, au lieu d'ouvrir le Centre de contrôle.
-- Seules les résolutions et fréquences annoncées par l'écran sont proposées.
-- Les messages ont la même icône dans toutes les langues.
-- Accueil fluide avec beaucoup de jeux : à 1 500 jeux, chaque déplacement prend 10 ms au lieu de 56.
-- Chercher depuis l'accueil trouve tous les jeux, même si un filtre était resté dans la Bibliothèque. Dans la Bibliothèque, une recherche vide propose « Chercher dans tous les jeux ».
-- Quitter Vesper quand une mise à jour est prête l'installe sans fenêtre, et Vesper ne se rouvre plus tout seul. Rien ne s'installe pendant que le PC s'éteint.
-- Appuyer deux fois sur Valider dans la fenêtre « Télé ou Bureau » ne provoque plus d'erreur.
+### Fixed
+- PS then Home also closes the Game Hub, filters, search and batch selection.
+- PS during the Year in Review or "Who's Playing?": the menu opens in front, no longer behind.
+- Controller connected: no more keyboard key names, from startup and over a game.
+- Badges and star at the bottom of the covers: they no longer hide the game's name.
+- ○ on the home screen goes back to the first game, then to the first row, instead of opening the Control Center.
+- Only the resolutions and refresh rates reported by the screen are offered.
+- Messages have the same icon in every language.
+- Smooth home screen with many games: with 1,500 games, each move takes 10 ms instead of 56.
+- Searching from the home screen finds every game, even if a filter was left on in the Library. In the Library, an empty search offers "Search All Games".
+- Closing Vesper when an update is ready installs it without a window, and Vesper no longer reopens by itself. Nothing is installed while the PC is shutting down.
+- Pressing Confirm twice in the "TV or Desktop" window no longer causes an error.
 
-## [0.11.0] — Lunar Client, une seule jaquette Minecraft & sélecteur de jeux
+## [0.11.0] — Lunar Client, a single Minecraft cover and a game switcher
 
-### Nouveautés
-- **Sélecteur** (bouton PS) : vos 5 derniers jeux s'y trouvent. En choisir un ferme le jeu ouvert, après confirmation, et lance l'autre au même endroit.
-- **Lunar Client** : ses profils sont dans la bibliothèque et se lancent sans passer par la fenêtre de Lunar.
-- **Minecraft** : une seule jaquette pour toutes les versions, de Lunar comme de Prism. *Jouer* demande laquelle, la dernière jouée en premier. Une version mise en favori garde sa propre jaquette dans cette rangée.
-- **« À installer »** : un jeu présent dans plusieurs boutiques n'a plus qu'une jaquette, et Vesper demande laquelle l'installe. R3 n'affiche qu'une boutique.
+### New
+- **Switcher** (PS button): your last 5 games are there. Picking one closes the running game, after confirmation, and launches the other in the same place.
+- **Lunar Client**: its profiles are in the library and launch without going through the Lunar window.
+- **Minecraft**: a single cover for every version, from Lunar as well as Prism. *Play* asks which one, last played first. A version marked as a favorite keeps its own cover in that row.
+- **"To install"**: a game you own in several stores now has a single cover, and Vesper asks which one should install it. R3 shows only one store.
 
-### Correctifs
-- Prism Launcher / MultiMC : Vesper reconnaît enfin que Minecraft tourne. Le temps de jeu est compté, l'écran de lancement s'efface, et le bouton PS permet d'y revenir ou de le fermer.
-- Prism Launcher / MultiMC : une instance nommée d'après sa version (« 26.3 ») s'affiche « Minecraft 26.3 » et trouve ses images, sa description et ses durées.
-- En-tête : le nombre de filtres actifs ne pousse plus l'image de profil hors de l'écran.
+### Fixed
+- Prism Launcher / MultiMC: Vesper finally recognizes that Minecraft is running. Playtime is counted, the launch screen goes away, and the PS button lets you go back to it or close it.
+- Prism Launcher / MultiMC: an instance named after its version ("26.3") is shown as "Minecraft 26.3" and finds its artwork, description and lengths.
+- Header: the number of active filters no longer pushes the profile picture off the screen.
 
-## [0.10.1] — Clavier dans les applications, jeux Epic et GOG à installer
+## [0.10.1] — Keyboard in apps, Epic and GOG games to install
 
-### Nouveautés
-- **Clavier à l'écran dans les applications multimédia** : R3 l'ouvre par-dessus Netflix, Stremio ou YouTube TV, dans la disposition de votre langue.
-- **Volume** : L2 / R2 le règlent dans YouTube TV, Stremio et les sites.
-- **« À installer »** montre aussi vos jeux Epic Games et GOG. Epic est lu dans son lanceur, GOG dans GOG Galaxy, sans compte ni clé à donner.
-- **Discord** : « Joue à… » fonctionne sans identifiant à saisir, avec l'icône de Vesper.
+### New
+- **On-screen keyboard in media apps**: R3 opens it over Netflix, Stremio or YouTube TV, in your language's layout.
+- **Volume**: L2 / R2 change it in YouTube TV, Stremio and websites.
+- **"To install"** also shows your Epic Games and GOG games. Epic is read from its launcher, GOG from GOG Galaxy, with no account or key to provide.
+- **Discord**: "Playing…" works without any ID to enter, with Vesper's icon.
 
-### Correctifs
-- Les messages de Vesper s'affichent de nouveau par-dessus les jeux et les applications.
+### Fixed
+- Vesper's messages show over games and apps again.
 
-## [0.10.0] — Multimédia à la manette, jeux à installer & nouvelle identité
+## [0.10.0] — Media with the controller, games to install and a new identity
 
-### Nouveautés
-- **Nouvelle identité** : un ours-manette bleu nuit, une icône Windows nette de 16 à 256 px et un écran de démarrage où l'ours s'éveille sous les étoiles. Le logo et le nom affichés en haut à gauche se masquent séparément dans Apparence.
-- **Onglet « À installer »** : les jeux Steam possédés mais absents du PC, sans clé ni compte à saisir. *Installer* ouvre la fenêtre de Steam, la progression s'affiche sur la jaquette. La recherche les trouve aussi.
-- **Minuteur de fin de soirée** (Centre de contrôle → Alimentation) : veille ou arrêt après un délai, à la fin du jeu ou des téléchargements, avec un avertissement annulable.
-- **Onglet « Multimédia »** : YouTube TV, Netflix, Twitch, Plex, Jellyfin… depuis l'en-tête ou avec L1 / R1, en jaquettes comme les jeux. YouTube TV se pilote à la manette comme avec une télécommande (croix ou stick, ✕ valider, ○ retour, □ pause) ; les autres sites gardent la souris à la manette.
-- **Mêmes boutons partout** : L1 / R1 change d'écran, L2 / R2 change de rangée ou de boutique. Le saut A–Z passe sur le stick droit.
-- **En-tête** : icônes à la place des textes, l'aide du bas nomme le bouton choisi, l'horloge reste toujours visible.
-- **Manette** : L3 cherche, R3 ouvre les filtres, le stick droit défile vite.
-- **Taille des textes « Automatique »** : plus grande en mode Télé, normale au Bureau.
+### New
+- **New identity**: a midnight blue controller-bear, a Windows icon that is sharp from 16 to 256 px, and a startup screen where the bear wakes up under the stars. The logo and the name at the top left can be hidden separately in Appearance.
+- **"To install" tab**: Steam games you own that aren't on the PC, with no key or account to enter. *Install* opens the Steam window, and progress is shown on the cover. Search finds them too.
+- **End-of-evening timer** (Control Center → Power): sleep or shut down after a delay, at the end of the game or of the downloads, with a warning you can cancel.
+- **"Media" tab**: YouTube TV, Netflix, Twitch, Plex, Jellyfin… from the header or with L1 / R1, as covers just like games. YouTube TV is controlled with the controller like a remote (D-pad or stick, ✕ confirm, ○ back, □ pause); other sites keep the controller as a mouse.
+- **Same buttons everywhere**: L1 / R1 change screen, L2 / R2 change row or store. The A–Z jump moves to the right stick.
+- **Header**: icons instead of text, the help at the bottom names the selected button, and the clock is always visible.
+- **Controller**: L3 searches, R3 opens the filters, the right stick scrolls fast.
+- **"Automatic" text size**: larger in TV mode, normal on the desktop.
 
-### Correctifs
-- « Jouer » dans la Fiche lance toujours le jeu de la Fiche.
-- Favoris, jaquettes, statuts et téléchargements s'affichent tout de suite dans les grandes bibliothèques.
-- Chaque écran garde sa position ; l'accueil reste fluide avec des centaines de jeux.
-- YouTube TV : vignettes nettes et vidéos jusqu'en 4K à 60 images par seconde, au lieu de 720p.
-- YouTube TV s'ouvre dans Chrome : Edge affichait le site pour ordinateur.
-- Vesper garde son plein écran après la fermeture d'un jeu ou d'une application depuis le Centre de contrôle.
-- Stremio s'ouvre en plein écran et se pilote avec une DualSense en Bluetooth : stick droit pour le curseur, ✕ clic, stick gauche pour défiler, croix pour choisir, ○ retour, □ pause, △ plein écran. Il ne recevait rien d'elle, même avec sa propre prise en charge activée.
-- Bouton PS : *Fermer* et *Reprendre* sont proposés aussi pour les applications multimédias installées, et fermer Stremio l'arrête vraiment au lieu de le cacher près de l'horloge.
-- Multimédia : passer d'une jaquette à l'autre fait le même son que dans les jeux.
-- Stremio s'ouvre de nouveau : sa nouvelle version refusait une option de lancement. Une application qui s'arrête aussitôt est maintenant signalée.
-- Fermer une application multimédia depuis Vesper ne touche plus aux autres fenêtres du navigateur.
-- Jaquettes coupées en taille Salon, et textes restés en français dans les autres langues.
+### Fixed
+- "Play" in the Game Hub always launches the game you are looking at.
+- Favorites, covers, statuses and downloads show right away in large libraries.
+- Each screen keeps its position; the home screen stays smooth with hundreds of games.
+- YouTube TV: sharp thumbnails and videos up to 4K at 60 frames per second, instead of 720p.
+- YouTube TV opens in Chrome: Edge showed the desktop site.
+- Vesper stays full screen after closing a game or an app from the Control Center.
+- Stremio opens full screen and can be controlled with a DualSense over Bluetooth: right stick for the cursor, ✕ click, left stick to scroll, D-pad to choose, ○ back, □ pause, △ full screen. It received nothing from it, even with its own support turned on.
+- PS button: *Close* and *Resume* are also offered for installed media apps, and closing Stremio really stops it instead of hiding it next to the clock.
+- Media: moving from one cover to the next makes the same sound as in games.
+- Stremio opens again: its new version refused a launch option. An app that stops right away is now reported.
+- Closing a media app from Vesper no longer touches the browser's other windows.
+- Covers cut off in Living Room size, and text left in French in the other languages.
 
-## [0.9.1] — Barre lumineuse DualSense & bouton « Mettre à jour »
+## [0.9.1] — DualSense light bar and "Update" button
 
-### Nouveautés
-- **Bouton « Mettre à jour »** dans l'en-tête, à gauche de *Passer sur la Télé* / *Rendre au Bureau*, dès qu'une nouvelle version est prête. Traduit dans les 9 langues.
+### New
+- **"Update" button** in the header, to the left of *Switch to TV* / *Return to Desktop*, as soon as a new version is ready. Translated into all 9 languages.
 
-### Correctifs
-- Barre lumineuse de la DualSense : elle prend enfin la couleur de la jaquette choisie, avec des teintes plus vives, et répond mieux en Bluetooth.
+### Fixed
+- DualSense light bar: it finally takes the color of the selected cover, with brighter shades, and responds better over Bluetooth.
 
-## [0.9.0] — Internationalisation (9 langues), nouvelles boutiques PC & allègement
+## [0.9.0] — Nine languages, new PC stores and a lighter app
 
-### Nouveautés
-- **Vesper en 9 langues** : Français, English, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文. La langue se change en direct dans *Réglages → Apparence et ambiance*, et l'installateur est traduit aussi.
-- **Clavier à l'écran** en AZERTY, QWERTY, QWERTZ et cyrillique.
-- **Descriptions et succès dans votre langue** pour Steam, Microsoft Store, GOG Galaxy, Xbox et Epic.
-- **5 nouvelles boutiques PC** : itch.io, Amazon Games, Heroic, HoYoPlay et Prism Launcher / MultiMC. Les raccourcis ajoutés à la main dans Steam sont lus aussi.
-- **Mises à jour automatiques**, signées, depuis GitHub.
-- **Installateur plus léger** : les 6 images de démonstration sont retirées (environ 4 Mo).
+### New
+- **Vesper in 9 languages**: English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文. The language changes live in *Settings → Appearance and ambience*, and the installer is translated too.
+- **On-screen keyboard** in AZERTY, QWERTY, QWERTZ and Cyrillic.
+- **Descriptions and achievements in your language** for Steam, Microsoft Store, GOG Galaxy, Xbox and Epic.
+- **5 new PC stores**: itch.io, Amazon Games, Heroic, HoYoPlay and Prism Launcher / MultiMC. Shortcuts added by hand in Steam are read too.
+- **Automatic updates**, signed, from GitHub.
+- **Lighter installer**: the 6 demo pictures are gone (about 4 MB).
 
-## [0.8.0] — Immersion console, stockage, temps de jeu multi-launchers & plein écran auto
+## [0.8.0] — Console immersion, storage, playtime from every launcher and automatic full screen
 
-### Nouveautés
-- **Centre de contrôle PS5** : Cartes d'activité en jeu (*Session en cours* et *Prochains succès*), changement de tiroirs au `L1`/`R1` et curseurs de volume glissables à la souris.
-- **Audio & DualSense** : barre lumineuse RGB synchronisée avec la couleur dominante du jeu sélectionné (Ambilight), retours haptiques dédiés (`launch`, `trophy`, `limit`), ambiances sonores par jeu (aperçu vidéo en fondu ou musique locale `theme.mp3`/`.ogg`) et micro-détails sonores.
-- **Durées HowLongToBeat / IGDB** : table intégrée (~420 jeux PC, console et Pokémon), recherche assouplie (éditions, chiffres romains), jauge de progression temps joué vs durée et badges de statut / 100 % sur les jaquettes.
-- **Données riches sans clé API** : compatibilité manette, coop locale (rangée *Soirée Canapé*), note Metacritic, avis Steam, galerie de captures officielles (Steam & Microsoft Store) et lecteur de bande-annonce dans la Fiche.
-- **Stockage** : vue dédiée dans les Réglages avec camembert interactif par disque et taille locale de chaque jeu.
-- **Temps de jeu multi-launchers** : agrégation en lecture seule depuis Steam, GOG Galaxy 2.0 (GOG, Epic, EA, Xbox, Ubisoft, Rockstar), Xbox App, Playnite, Ryujinx et RetroArch.
-- **Profil & partage** : bilan de sortie de partie, export PNG du Bilan de l'année, notation personnelle (1–5 ★) et *Mur des jeux finis*.
-- **Démarrage console** : lancement automatique en plein écran + option **Ouvrir au premier plan au démarrage du PC** (`--foreground`) dans *Réglages → Lancement*.
+### New
+- **PS5-style Control Center**: activity cards in a game (*Current session* and *Next achievements*), switching panels with `L1`/`R1`, and volume sliders you can drag with the mouse.
+- **Audio and DualSense**: RGB light bar matching the main color of the selected game (Ambilight), dedicated vibrations (`launch`, `trophy`, `limit`), a soundscape for each game (fading video preview or local `theme.mp3`/`.ogg` music) and small sound details.
+- **HowLongToBeat / IGDB lengths**: a built-in table (~420 PC, console and Pokémon games), a more flexible search (editions, Roman numerals), a progress bar comparing time played with the game's length, and status / 100% badges on covers.
+- **Rich details without an API key**: controller support, local co-op (*Couch night* row), Metacritic score, Steam reviews, official screenshot gallery (Steam and Microsoft Store) and a trailer player in the Game Hub.
+- **Storage**: a dedicated view in Settings with an interactive pie chart for each disk and the local size of each game.
+- **Playtime from every launcher**: read-only totals from Steam, GOG Galaxy 2.0 (GOG, Epic, EA, Xbox, Ubisoft, Rockstar), Xbox App, Playnite, Ryujinx and RetroArch.
+- **Profile and sharing**: end-of-game summary, PNG export of the Year in Review, personal rating (1–5 ★) and *Completed Games Wall*.
+- **Console-like startup**: automatic full-screen launch and an option to **open in the foreground when the PC starts** (`--foreground`) in *Settings → Launch*.
 
-### Correctifs ergonomiques
-- Navigation fluide dans la Fiche (retour à l'Accueil avec `Haut` en haut de fiche, accès au bas complet à la manette, pas de saut de défilement lors des rafraîchissements en arrière-plan).
-- Bordures de sélection non coupées sur l'Accueil et la Bibliothèque, titre des Réglages fixe avec barre de défilement visible, et glyphe directionnel mis en évidence dans les astuces.
+### Fixed
+- Smooth navigation in the Game Hub (back to the home screen with `Up` at the top, full access to the bottom with the controller, no scroll jumps during background refreshes).
+- Selection borders are no longer cut off on the home screen and in the Library, the Settings title stays fixed with a visible scroll bar, and the direction glyph stands out in the tips.
 
-## [0.7.0] — Modes Bureau/Portable, succès multi-boutiques & fiabilité
-- Modes Bureau seul et Console portable (Handheld), menu rapide flottant sur le Bureau, succès GOG / Epic / Xbox / RetroAchievements, Bluetooth, Discord Rich Presence, auto-updater, filet de sécurité télé et parité clavier/souris.
+## [0.7.0] — Desktop and handheld modes, achievements from several stores and reliability
+- Desktop-only and handheld modes, a floating quick menu on the desktop, GOG / Epic / Xbox / RetroAchievements achievements, Bluetooth, Discord Rich Presence, auto-updater, a TV safety net, and keyboard and mouse on par with the controller.
 
-## [0.6.0] — Menu par-dessus le jeu & Streaming Moonlight
-- Centre de contrôle transparent par-dessus les jeux sans injection, profil Streaming (Sunshine/Moonlight) avec écran virtuel dédié et Fiche de jeu complète.
+## [0.6.0] — Menu over the game and Moonlight streaming
+- See-through Control Center over games without injection, a Streaming profile (Sunshine/Moonlight) with its own virtual display, and a complete Game Hub.
 
-## [0.5.0] — Confort console
-- Clips vidéo et captures matériels Windows, suivi du temps de jeu, mises à jour en direct, mixeur audio par application, vibrations et souris à la manette.
+## [0.5.0] — Console comfort
+- Video clips and screenshots using Windows hardware, playtime tracking, live updates, a volume mixer for each app, vibration, and the controller as a mouse.
 
-## [0.4.0] — Émulation & Musique
-- Scanner de jeux émulés par console, lecteur Spotify/GSMTC avec paroles synchronisées et protocole d'illustrations à la demande `vesper-art`.
+## [0.4.0] — Emulation and music
+- Emulated game scanner by console, Spotify/GSMTC player with synced lyrics, and the on-demand artwork protocol `vesper-art`.
 
-## [0.3.0] — Multi-boutiques & Bibliothèque
-- Détection Steam, Epic, Xbox, GOG, EA App, Ubisoft, Battle.net, Riot, Rockstar, jeux manuels, dossiers surveillés et vue Bibliothèque en grille.
+## [0.3.0] — Several stores and a library
+- Detection of Steam, Epic, Xbox, GOG, EA App, Ubisoft, Battle.net, Riot, Rockstar and manual games, watched folders, and a grid Library view.
 
-## [0.2.0] — Veille Télé & assistant
-- Veille dans la zone de notification (`--tray`), réveil par bouton PS / Guide, profils télé par jeu et assistant de premier démarrage.
+## [0.2.0] — TV standby and assistant
+- Standby in the notification area (`--tray`), wake-up with the PS / Guide button, TV profiles for each game and a first-launch assistant.
 
-## [0.1.0] — Base initiale
-- Premières fondations de Vesper : bascule Bureau ↔ Téléviseur et lanceur 10-foot Windows en Tauri v2 + Rust.
+## [0.1.0] — First foundations
+- The first foundations of Vesper: Desktop ↔ TV switching and a 10-foot launcher for Windows, in Tauri v2 + Rust.
