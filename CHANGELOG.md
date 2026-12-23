@@ -2,6 +2,11 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
+## [Unreleased]
+
+### Changed
+- **Covers stay in place**: on the home screen and in Media, only the frame moves from game to game. The row slides only when you get close to the edge of the screen.
+
 ## [0.13.0] — Good night, your own pictures, and screens that slide
 
 ### New

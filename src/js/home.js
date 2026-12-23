@@ -563,13 +563,26 @@ export function renderStage() {
   refreshGlyphs();
 }
 
+/** Première jaquette visible. La rangée reste immobile tant que le choix et ses deux voisines tiennent à l'écran */
+export function railFirst(first, index, count, fits) {
+  const peek = fits >= 3 ? 1 : 0;
+  const lowest = index + peek - fits + 1;
+  const highest = index - peek;
+  return Math.max(0, Math.min(Math.max(lowest, Math.min(first, highest)), count - fits));
+}
+
 /** Calculé et non mesuré : les jaquettes changent de largeur pendant l'animation */
 export function scrollRail(rail, index, behavior = isMovingFast() || prefersReducedMotion() ? 'instant' : 'smooth') {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const railStyle = getComputedStyle(rail);
   const step =
     (parseFloat(railStyle.getPropertyValue('--card')) + parseFloat(railStyle.getPropertyValue('--card-gap'))) * rem;
-  const left = Math.max(0, index - 1) * step;
+  const room = rail.clientWidth - 2 * parseFloat(railStyle.paddingLeft) + parseFloat(railStyle.getPropertyValue('--card-gap')) * rem;
+  const fits = Math.max(1, Math.floor(room / step) || 1);
+  // Pendant un défilement, on part de là où la rangée s'arrêtera
+  const moving = railGoal && railGoal.rail === rail && performance.now() < railGoal.until;
+  const first = Math.round((moving ? railGoal.left : rail.scrollLeft) / step) || 0;
+  const left = railFirst(first, index, rail.querySelectorAll('.poster').length, fits) * step;
   railGoal = { rail, left, until: performance.now() + 700 };
   rail.scrollTo({ left, behavior });
 }

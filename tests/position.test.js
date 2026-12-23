@@ -4,7 +4,7 @@ import { chosen, dispatchControllerAction, emit, errors, press, replies, settle,
 
 after(() => setTimeout(() => process.exit(), 50));
 
-const { showScreen, renderStage, openSeeAll } = await import('../src/js/home.js');
+const { showScreen, renderStage, openSeeAll, railFirst } = await import('../src/js/home.js');
 const { openGameHub, closeGameHub } = await import('../src/js/game-hub.js');
 const name = () => chosen().getAttribute('aria-label');
 const small = state.games;
@@ -164,3 +164,15 @@ test('dans l’en-tête, les aides parlent de l’en-tête', async () => {
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));
+
+test('la rangée reste immobile tant que le choix tient à l’écran', () => {
+  const walk = (first, indexes) => indexes.map((i) => (first = railFirst(first, i, 12, 6)));
+  // Vers la droite : rien ne bouge avant l'avant-dernière jaquette visible
+  assert.deepEqual(walk(0, [0, 1, 2, 3, 4, 5, 6]), [0, 0, 0, 0, 0, 1, 2]);
+  // Au bout, la dernière jaquette se cale à droite, sans vide
+  assert.deepEqual(walk(4, [9, 10, 11]), [5, 6, 6]);
+  // Au retour, elle ne repart qu'en approchant du bord gauche
+  assert.deepEqual(walk(6, [10, 9, 8, 7, 6, 5]), [6, 6, 6, 6, 5, 4]);
+  assert.equal(railFirst(5, 1, 3, 6), 0, 'une rangée courte ne défile jamais');
+  assert.equal(railFirst(0, 3, 12, 2), 2, 'écran très étroit : le choix reste visible');
+});
