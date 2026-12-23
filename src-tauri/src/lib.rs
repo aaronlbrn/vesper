@@ -43,6 +43,7 @@ pub mod power;
 pub mod power_timer;
 pub mod running_game;
 pub mod report;
+pub mod rest;
 pub mod secrets;
 pub mod settings;
 pub mod sign_in;
@@ -783,7 +784,7 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
         over_game::can_show_behind(app, game)
     };
     let title = active_game.map(|(title, _, _)| title);
-    over_game::prepare();
+    over_game::prepare(app);
     let _ = app.emit(
         "vesper://guide-over-game",
         GuideEvent {
@@ -1150,6 +1151,9 @@ pub fn run() {
                 std::process::exit(0);
             }
             let _ = tray::setup_tray(app.handle());
+            if let Some(win) = app.get_webview_window("tv") {
+                rest::follow(&win);
+            }
             discord_rpc::start(app.handle());
             if start_in_tray {
                 if let Some(win) = app.get_webview_window("tv") {

@@ -9,6 +9,7 @@ import { hasTauri, state } from './state.js';
 import { openLayer } from './tab-focus.js';
 
 export const WHATS_NEW = {
+  '0.14.1': [],
   '0.14.0': ['whatsnew.transfer', 'whatsnew.browser', 'whatsnew.uninstall', 'whatsnew.tv_margin'],
   '0.13.1': [],
   '0.13.0': ['whatsnew.good_night', 'whatsnew.own_pictures', 'whatsnew.moment_full', 'whatsnew.pegi'],

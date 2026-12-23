@@ -2,6 +2,11 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
+## [0.14.1] — Lighter in the background
+
+### Fixed
+- **Much less memory used in the background**: ten seconds after Vesper is minimized or hidden near the clock, it goes to rest and gives its memory back to your games. It still opens at once with the controller.
+
 ## [0.14.0] — Change PC without starting over, and a finer console feel
 
 ### New

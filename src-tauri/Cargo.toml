@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "0.14.0"
+version = "0.14.1"
 description = "Desktop-to-TV switcher and 10-foot game launcher for Windows"
 edition = "2021"
 
@@ -25,6 +25,7 @@ minisign-verify = "0.3"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
 windows-core = "0.62"
 windows-future = "0.3"
 windows = { version = "0.62", features = [

@@ -87,8 +87,11 @@ fn is_behind(app: &AppHandle, game: isize) -> bool {
 }
 
 /// To be called before telling the interface to become see-through.
-pub fn prepare() {
+pub fn prepare(app: &AppHandle) {
     READY.store(false, Ordering::SeqCst);
+    if let Some(win) = app.get_webview_window("tv") {
+        crate::rest::wake(&win);
+    }
 }
 
 /// The interface has drawn its menu without its background.
