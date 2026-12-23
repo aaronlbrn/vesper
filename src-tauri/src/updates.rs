@@ -643,6 +643,15 @@ impl UpdateTracker {
             }
         }
 
+        // The `.item` files are missing on some PCs
+        for (_, raw) in epic_launcher::installed_manifests(data_dir) {
+            if let Ok(Some(item)) = parse_epic_item_entry(&raw) {
+                if !item.is_incomplete && !installed.iter().any(|i| i.app_name == item.app_name) {
+                    installed.push(item);
+                }
+            }
+        }
+
         let mut found: HashMap<String, GameUpdate> = HashMap::new();
         for (app_name, app) in self.epic_log.poll(data_dir, now_wall) {
             let entry = self.epic_catalog.get(&app.item_id);

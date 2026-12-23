@@ -9,7 +9,7 @@
 
 use crate::covers::{normalize_alnum, url_encode};
 use crate::settings::{data_dir, write_atomic, EpicAccount, RetroAccount, XboxAccount};
-use crate::stores::{epic::locate_epic_manifest_dirs, image_file_to_data_url, steam::locate_steam_root, DetectedGame};
+use crate::stores::{epic::installed_manifests, image_file_to_data_url, steam::locate_steam_root, DetectedGame};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -2023,39 +2023,27 @@ pub fn check_epic_account(account: &EpicAccount) -> Result<String, String> {
 fn installed_epic_sandboxes(library: &[DetectedGame]) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for dir in locate_epic_manifest_dirs() {
-        let Ok(entries) = fs::read_dir(&dir) else {
+    for (_, raw) in installed_manifests() {
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("item") {
-                continue;
-            }
-            let Ok(raw) = fs::read_to_string(&path) else {
-                continue;
-            };
-            let Ok(v) = serde_json::from_str::<Value>(&raw) else {
-                continue;
-            };
-            let Some(sandbox) = v["CatalogNamespace"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            let Some(app_name) = v["AppName"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            if !seen.insert(sandbox.to_string()) {
-                continue;
-            }
-            let lib_id = format!("epic:{app_name}");
-            let title = library
-                .iter()
-                .find(|g| g.id == lib_id)
-                .map(|g| g.title.clone())
-                .or_else(|| v["DisplayName"].as_str().map(str::to_string))
-                .unwrap_or_else(|| app_name.to_string());
-            out.push((sandbox.to_string(), lib_id, title));
+        let Some(sandbox) = v["CatalogNamespace"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(app_name) = v["AppName"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !seen.insert(sandbox.to_string()) {
+            continue;
         }
+        let lib_id = format!("epic:{app_name}");
+        let title = library
+            .iter()
+            .find(|g| g.id == lib_id)
+            .map(|g| g.title.clone())
+            .or_else(|| v["DisplayName"].as_str().map(str::to_string))
+            .unwrap_or_else(|| app_name.to_string());
+        out.push((sandbox.to_string(), lib_id, title));
     }
     out
 }
