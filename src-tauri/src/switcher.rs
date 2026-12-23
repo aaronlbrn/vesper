@@ -977,6 +977,17 @@ pub(crate) fn pids_where(accept: impl Fn(&str) -> bool) -> Vec<u32> {
     pids
 }
 
+/// The process started by `parent`, even when `parent` has left since.
+pub(crate) fn child_of(parent: u32) -> Option<u32> {
+    let mut found = None;
+    each_process(|pid, from, _| {
+        if from == parent {
+            found = found.or(Some(pid));
+        }
+    });
+    found
+}
+
 /// Gives the number, the parent and the path of each process, Vesper excepted.
 #[cfg(windows)]
 fn each_process(mut look: impl FnMut(u32, u32, &str)) {

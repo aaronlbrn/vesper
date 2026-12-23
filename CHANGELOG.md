@@ -9,6 +9,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### Changed
 - **Covers stay in place**: on the home screen and in Media, only the frame moves from game to game. The row slides only when you get close to the edge of the screen.
+- **Media opens in your default browser**: Chrome, Edge, Firefox, Brave, Vivaldi or Opera. You sign in once more to each site if it isn't Edge. YouTube TV does the same when the browser can show its TV interface; with Edge or Firefox, it opens in Chrome, Brave, Vivaldi or Opera instead.
 
 ## [0.13.0] — Good night, your own pictures, and screens that slide
 

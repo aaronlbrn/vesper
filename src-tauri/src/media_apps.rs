@@ -1,7 +1,7 @@
 //! PS5-style living-room Multimedia apps (YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll).
 //!
 //! Automatically detects native desktop installations when present and otherwise launches a clean
-//! borderless fullscreen `--app` window (Edge or Chrome) with an isolated per-app profile so
+//! borderless fullscreen window of the default browser with an isolated per-app profile so
 //! logins persist and Vesper can track/resume/close the app cleanly via the PS/Guide button.
 
 use serde::Serialize;
@@ -214,14 +214,112 @@ const CHROME: &[&str] = &[
     "%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe",
 ];
 
-/// Edge has its own list of identities per site and ignores `--user-agent` on youtube.com, which then
-/// sends the desktop site: a TV interface needs Chrome.
+const OTHER_CHROMIUM: &[&str] = &[
+    "%PROGRAMFILES%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    "%PROGRAMFILES(X86)%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    "%LOCALAPPDATA%\\Vivaldi\\Application\\vivaldi.exe",
+    "%PROGRAMFILES%\\Vivaldi\\Application\\vivaldi.exe",
+    "%LOCALAPPDATA%\\Programs\\Opera\\opera.exe",
+    "%LOCALAPPDATA%\\Programs\\Opera GX\\opera.exe",
+];
+
+fn browser_name(exe: &Path) -> String {
+    crate::launch::stem(&exe.to_string_lossy())
+}
+
+/// The program Windows opens web links with.
+#[cfg(windows)]
+fn default_browser() -> Option<PathBuf> {
+    use windows::core::{w, PWSTR};
+    use windows::Win32::UI::Shell::{AssocQueryStringW, ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE};
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as u32;
+    unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_EXECUTABLE,
+            w!("https"),
+            w!("open"),
+            Some(PWSTR(path.as_mut_ptr())),
+            &mut len,
+        )
+    }
+    .ok()
+    .ok()?;
+    let end = path.iter().position(|&c| c == 0)?;
+    Some(PathBuf::from(String::from_utf16_lossy(&path[..end]))).filter(|exe| exe.is_file())
+}
+
+#[cfg(not(windows))]
+fn default_browser() -> Option<PathBuf> {
+    None
+}
+
+/// The default browser, or an installed one when it is unknown to Vesper or cannot show a TV interface: Firefox
+/// takes no `--user-agent`, and Edge ignores it on youtube.com, which then sends the desktop site.
 fn pick_browser(
     tv_user_agent: bool,
+    default: Option<PathBuf>,
     mut find: impl FnMut(&str) -> Option<PathBuf>,
 ) -> Option<PathBuf> {
+    let suits = |exe: &PathBuf| {
+        let name = browser_name(exe);
+        crate::launch::is_browser(&name) && !(tv_user_agent && matches!(name.as_str(), "msedge" | "firefox"))
+    };
     let edge = if tv_user_agent { &[][..] } else { EDGE };
-    edge.iter().chain(CHROME).find_map(|path| find(path))
+    default
+        .filter(suits)
+        .or_else(|| edge.iter().chain(CHROME).chain(OTHER_CHROMIUM).find_map(|path| find(path)))
+}
+
+/// Browsers cannot read each other's profiles. The plain name goes to the browser Vesper always used before
+/// it followed the default one, so that its sign-ins are still there.
+fn profile_name(app_id: &str, tv_user_agent: bool, browser: &Path) -> String {
+    let name = browser_name(browser);
+    if name == if tv_user_agent { "chrome" } else { "msedge" } {
+        app_id.to_string()
+    } else {
+        format!("{app_id}.{name}")
+    }
+}
+
+/// Without it a new Firefox profile opens its welcome pages over the site.
+const FIREFOX_PREFS: &str = r#"user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("datareporting.policy.firstRunURL", "");
+user_pref("termsofuse.bypassNotification", true);
+user_pref("media.eme.enabled", true);
+"#;
+
+/// The site alone, in full screen, with a profile of its own.
+fn site_command(browser: &Path, url: &str, profile: &Path) -> Command {
+    let mut cmd = Command::new(browser);
+    if browser_name(browser) == "firefox" {
+        cmd.args(["-no-remote", "-profile"]).arg(profile).args(["-kiosk", url]);
+    } else {
+        cmd.arg(format!("--app={url}"))
+            .arg("--start-fullscreen")
+            .arg("--no-first-run")
+            .arg("--no-default-browser-check")
+            .arg("--disable-features=Translate")
+            .arg(format!("--user-data-dir={}", profile.display()));
+    }
+    cmd
+}
+
+/// Firefox starts through a first process that hands over to the real one and leaves.
+fn firefox_pid(child: &mut Child) -> u32 {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return crate::switcher::child_of(child.id()).unwrap_or(child.id());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    child.id()
 }
 
 /// Validates a custom media app URL (only `http://` or `https://`).
@@ -299,13 +397,25 @@ fn site_spec(site: &MediaSite) -> MediaAppSpec<'_> {
     }
 }
 
-/// The sign-in and the cookies of a site no longer wanted.
+/// The sign-in and the cookies of a site no longer wanted, in every browser it was opened with.
 pub fn forget_site(id: &str) {
-    if let Err(err) = std::fs::remove_dir_all(media_profile_dir(id)) {
+    if let Err(err) = forget_profiles(&media_profiles(), id) {
         if err.kind() != std::io::ErrorKind::NotFound {
             crate::logs::error(format!("Site retiré, connexion non effacée : {err}"));
         }
     }
+}
+
+fn forget_profiles(base: &Path, id: &str) -> std::io::Result<()> {
+    let of_browser = format!("{id}.");
+    for entry in std::fs::read_dir(base)?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == id || name.starts_with(&of_browser) {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite]) -> Vec<MediaAppItem> {
@@ -386,11 +496,11 @@ pub fn still_open(app_id: &str) -> Option<(u32, String)> {
     (!crate::switcher::find_game_pids(&target).is_empty()).then_some((pid, exe))
 }
 
-fn media_profile_dir(app_id: &str) -> PathBuf {
+fn media_profiles() -> PathBuf {
     let base = env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(env::temp_dir);
-    base.join("com.vesper.tv").join("media-profiles").join(app_id)
+    base.join("com.vesper.tv").join("media-profiles")
 }
 
 /// The new Stremio stops with an error on any option it does not know, `--fullscreen` included.
@@ -481,8 +591,8 @@ pub fn launch_media_app_process(
         });
     }
 
-    // 2. Otherwise launch a dedicated borderless fullscreen Edge/Chrome app window
-    let browser = pick_browser(spec.tv_user_agent, |path| find_native_exe(&[path])).ok_or_else(|| {
+    // 2. Otherwise launch a dedicated borderless fullscreen browser window
+    let browser = pick_browser(spec.tv_user_agent, default_browser(), |path| find_native_exe(&[path])).ok_or_else(|| {
         if spec.tv_user_agent {
             tr!("{app} a besoin de Google Chrome : Edge ouvre le site pour ordinateur.", app = spec.name)
         } else {
@@ -496,16 +606,14 @@ pub fn launch_media_app_process(
         .map(String::as_str)
         .unwrap_or(spec.default_url);
     let clean_url = sanitize_media_url(url)?;
-    let profile_dir = media_profile_dir(spec.id);
+    let profile_dir = media_profiles().join(profile_name(spec.id, spec.tv_user_agent, &browser));
     let _ = std::fs::create_dir_all(&profile_dir);
+    let firefox = browser_name(&browser) == "firefox";
+    if firefox {
+        let _ = std::fs::write(profile_dir.join("user.js"), FIREFOX_PREFS);
+    }
 
-    let mut cmd = Command::new(&browser);
-    cmd.arg(format!("--app={clean_url}"))
-        .arg("--start-fullscreen")
-        .arg("--no-first-run")
-        .arg("--no-default-browser-check")
-        .arg("--disable-features=Translate")
-        .arg(format!("--user-data-dir={}", profile_dir.display()));
+    let mut cmd = site_command(&browser, &clean_url, &profile_dir);
 
     if spec.tv_user_agent {
         cmd.arg(format!("--user-agent={YOUTUBE_TV_UA}"));
@@ -516,17 +624,18 @@ pub fn launch_media_app_process(
     } else {
         cmd.spawn()
     };
-    let child = started.map_err(|e| tr!("Impossible d’ouvrir {app} : {e}", app = spec.name, e))?;
+    let mut child = started.map_err(|e| tr!("Impossible d’ouvrir {app} : {e}", app = spec.name, e))?;
 
+    let pid = if firefox { firefox_pid(&mut child) } else { child.id() };
     let exe_path = browser.to_string_lossy().into_owned();
     OPENED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_default()
-        .insert(spec.id.to_string(), (child.id(), exe_path.clone()));
+        .insert(spec.id.to_string(), (pid, exe_path.clone()));
     Ok(LaunchedMediaApp {
         name: spec.name.to_string(),
-        pid: child.id(),
+        pid,
         exe_path,
         control,
         pad_profile: pad_profile(spec, false),
@@ -597,24 +706,99 @@ mod tests {
         assert!(YOUTUBE_TV_UA.contains("Cobalt/"), "{YOUTUBE_TV_UA}");
     }
 
+    /// The browser chosen on a PC that has `installed`, as the name of its program
+    fn chosen(tv: bool, default: Option<&str>, installed: &[&str]) -> Option<String> {
+        let default = default.map(|name| PathBuf::from(format!(r"D:\Mine\{name}.exe")));
+        let found = pick_browser(tv, default, |path| {
+            installed.iter().any(|name| path.ends_with(&format!("\\{name}.exe"))).then(|| PathBuf::from(path))
+        })?;
+        Some(crate::launch::stem(&found.to_string_lossy()))
+    }
+
     #[test]
-    fn youtube_tv_never_opens_in_edge() {
-        // Edge replaces the TV identity on youtube.com: the desktop site opens instead
-        let everything = |_: &str| Some(PathBuf::from("found"));
-        let only_edge = |path: &str| path.contains("Edge").then(|| PathBuf::from(path));
-        let only_chrome = |path: &str| path.contains("Chrome").then(|| PathBuf::from(path));
+    fn sites_open_in_the_default_browser() {
+        for name in ["firefox", "chrome", "brave", "vivaldi", "opera", "msedge"] {
+            assert_eq!(chosen(false, Some(name), &["msedge", "chrome"]).as_deref(), Some(name));
+        }
+        // Unknown to Vesper, or none: it could not be opened in full screen
+        assert_eq!(chosen(false, Some("openwith"), &["msedge", "chrome"]).as_deref(), Some("msedge"));
+        assert_eq!(chosen(false, None, &["chrome"]).as_deref(), Some("chrome"));
+        assert_eq!(chosen(false, None, &[]), None);
+    }
 
-        let mut asked = Vec::new();
-        pick_browser(true, |path| {
-            asked.push(path.to_string());
-            everything(path)
-        });
-        assert!(asked[0].contains("Chrome"), "{asked:?}");
-        assert!(pick_browser(true, only_edge).is_none());
-        assert!(pick_browser(true, only_chrome).is_some());
+    #[test]
+    fn youtube_tv_opens_in_the_default_browser_only_when_it_can() {
+        assert_eq!(chosen(true, Some("brave"), &["chrome"]).as_deref(), Some("brave"));
+        // Edge replaces the TV identity on youtube.com, Firefox has no such option
+        for name in ["msedge", "firefox"] {
+            assert_eq!(chosen(true, Some(name), &["msedge", "chrome"]).as_deref(), Some("chrome"));
+            assert_eq!(chosen(true, Some(name), &["msedge", "brave"]).as_deref(), Some("brave"));
+            assert_eq!(chosen(true, Some(name), &["msedge"]), None);
+        }
+    }
 
-        assert!(pick_browser(false, only_edge).is_some());
-        assert!(pick_browser(false, only_chrome).is_some());
+    #[test]
+    fn browsers_never_share_a_profile_and_known_sign_ins_are_kept() {
+        let folder = |tv, exe: &str| profile_name("app", tv, Path::new(exe));
+        assert_eq!(folder(false, r"C:\msedge.exe"), "app");
+        assert_eq!(folder(true, r"C:\chrome.exe"), "app");
+        assert_eq!(folder(false, r"C:\chrome.exe"), "app.chrome");
+        assert_eq!(folder(true, r"C:\brave.exe"), "app.brave");
+        assert_eq!(folder(false, r"C:\firefox.exe"), "app.firefox");
+    }
+
+    #[test]
+    fn a_forgotten_site_leaves_no_sign_in_in_any_browser() {
+        let base = env::temp_dir().join(format!("vesper-forget-{}", std::process::id()));
+        for name in ["site-1", "site-1.chrome", "site-1.firefox", "site-10", "site-10.chrome"] {
+            std::fs::create_dir_all(base.join(name)).unwrap();
+        }
+        forget_profiles(&base, "site-1").unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(left, ["site-10", "site-10.chrome"]);
+    }
+
+    #[test]
+    fn firefox_opens_full_screen_with_its_own_profile() {
+        let args = |exe: &str| -> Vec<String> {
+            let cmd = site_command(Path::new(exe), "https://arte.tv", Path::new("P"));
+            cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(args(r"C:\firefox.exe"), ["-no-remote", "-profile", "P", "-kiosk", "https://arte.tv"]);
+        assert!(args(r"C:\brave.exe").contains(&"--app=https://arte.tv".to_string()));
+    }
+
+    /// Opens Firefox for a few seconds (hidden, it does not hand over): `VESPER_FIREFOX=…\\firefox.exe cargo test -- --ignored the_firefox_followed`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn the_firefox_followed_is_the_one_that_stays_open() {
+        let exe = PathBuf::from(env::var_os("VESPER_FIREFOX").expect("VESPER_FIREFOX"));
+        let profile = env::temp_dir().join(format!("vesper-firefox-{}", std::process::id()));
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("user.js"), FIREFOX_PREFS).unwrap();
+        let mut child = site_command(&exe, "about:blank", &profile).spawn().unwrap();
+        let pid = firefox_pid(&mut child);
+        std::thread::sleep(Duration::from_secs(4));
+        let target = WatchTarget::Process { pid, exe: exe.to_string_lossy().into_owned() };
+        let open = crate::switcher::find_game_pids(&target);
+        let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
+        std::thread::sleep(Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(profile);
+        assert_eq!(open, [pid]);
+        assert_ne!(pid, child.id());
+    }
+
+    /// `cargo test -- --ignored --nocapture the_default_browser`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn the_default_browser_is_found() {
+        let found = default_browser();
+        println!("{found:?}");
+        assert!(found.is_some());
     }
 
     #[test]
