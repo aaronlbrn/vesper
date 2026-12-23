@@ -46,6 +46,9 @@ pub struct OverlayNotification {
     pub until_closed: Option<String>,
     #[serde(default)]
     pub text: Option<TranslatedText>,
+    /// Optional custom menu sound recipe (e.g. "padConnect", "padDisconnect")
+    #[serde(default)]
+    pub sound: Option<String>,
 }
 
 impl OverlayNotification {
@@ -58,7 +61,13 @@ impl OverlayNotification {
             duration_ms: None,
             until_closed: None,
             text: None,
+            sound: None,
         }
+    }
+
+    pub fn sound(mut self, name: impl Into<String>) -> Self {
+        self.sound = Some(name.into());
+        self
     }
 
     /// Without `body`, the one already given stays.

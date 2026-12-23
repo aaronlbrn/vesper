@@ -11,6 +11,7 @@ const LIGHTBAR_DEBOUNCE_MS = 120;
 let activeGameId = null;
 let lightbarTimer = null;
 let lastLightbarKey = '';
+let lastLedRgb = [125, 180, 255];
 
 function isCanvasSupported() {
   if (typeof document === 'undefined' || typeof Image !== 'function') return false;
@@ -116,22 +117,65 @@ function extractColorFromImage(img) {
   }
 }
 
+function activePlayerSlot() {
+  const idx = Array.isArray(state.players) ? state.players.findIndex((p) => p.id === state.profile.id) : -1;
+  return Math.min(4, Math.max(1, (idx >= 0 ? idx : 0) + 1));
+}
+
+function activeMuteLed() {
+  return state.night || Boolean(state.quickMenu && state.quickMenu.volume && state.quickMenu.volume.muted) ? 1 : 0;
+}
+
 export function syncDualSenseLightbar(r, g, b) {
+  const rawR = Math.max(0, Math.min(255, Math.round(r)));
+  const rawG = Math.max(0, Math.min(255, Math.round(g)));
+  const rawB = Math.max(0, Math.min(255, Math.round(b)));
+  lastLedRgb = [rawR, rawG, rawB];
   if (!hasTauri || state.globalProfile.dualsense_effects === false) return;
-  const rr = Math.max(0, Math.min(255, Math.round(r)));
-  const gg = Math.max(0, Math.min(255, Math.round(g)));
-  const bb = Math.max(0, Math.min(255, Math.round(b)));
-  const lowBattery = isLowBattery(state.padBattery);
-  const key = `${rr},${gg},${bb},${lowBattery ? 1 : 0}`;
+  const night = Boolean(state.night);
+  const rr = night ? Math.round(rawR * 0.16) : rawR;
+  const gg = night ? Math.round(rawG * 0.14) : rawG;
+  const bb = night ? Math.round(rawB * 0.10) : rawB;
+  const lowBattery = night ? false : isLowBattery(state.padBattery);
+  const playerSlot = activePlayerSlot();
+  const muteLed = activeMuteLed();
+  const key = `${rr},${gg},${bb},${lowBattery ? 1 : 0},${playerSlot},${muteLed}`;
   if (key === lastLightbarKey) return;
 
   if (lightbarTimer) clearTimeout(lightbarTimer);
   lightbarTimer = setTimeout(() => {
     lightbarTimer = null;
     lastLightbarKey = key;
-    invokeBackend('pad_dualsense_lightbar', { r: rr, g: gg, b: bb, lowBattery }).catch(() => {});
+    invokeBackend('pad_dualsense_lightbar', { r: rr, g: gg, b: bb, lowBattery, playerSlot, muteLed }).catch(() => {});
   }, LIGHTBAR_DEBOUNCE_MS);
   if (lightbarTimer && typeof lightbarTimer.unref === 'function') lightbarTimer.unref();
+}
+
+/** Réapplique immédiatement la barre lumineuse et les LEDs (changement de mode nuit, joueur ou muet) */
+export function refreshDualSenseLightbar() {
+  syncDualSenseLightbar(lastLedRgb[0], lastLedRgb[1], lastLedRgb[2]);
+}
+
+let playerFlashTimer = null;
+
+/** Bref éclat de la barre DualSense à la couleur du joueur lors d'un changement de profil (« Qui joue ? ») */
+export function flashPlayerLightbar(hexColor) {
+  if (!hasTauri || state.globalProfile.dualsense_effects === false || typeof hexColor !== 'string') return;
+  const m = hexColor.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return;
+  const raw = m[1];
+  const r = parseInt(raw.slice(0, 2), 16);
+  const g = parseInt(raw.slice(2, 4), 16);
+  const b = parseInt(raw.slice(4, 6), 16);
+  const prev = [...lastLedRgb];
+  const [ledR, ledG, ledB] = toLedRgb(r, g, b);
+  syncDualSenseLightbar(ledR, ledG, ledB);
+  clearTimeout(playerFlashTimer);
+  playerFlashTimer = setTimeout(() => {
+    playerFlashTimer = null;
+    syncDualSenseLightbar(prev[0], prev[1], prev[2]);
+  }, 1100);
+  if (playerFlashTimer && typeof playerFlashTimer.unref === 'function') playerFlashTimer.unref();
 }
 
 function parseRootAccentRgb() {

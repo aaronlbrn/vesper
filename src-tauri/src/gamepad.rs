@@ -792,6 +792,7 @@ fn listen(app: AppHandle) {
     let mut lt_repeat = HoldRepeat::default();
     let mut rt_repeat = HoldRepeat::default();
     let mut scroll_repeat = HoldRepeat::default();
+    let mut west_repeat = HoldRepeat::default();
     // Some unknown pads report something else than a stick there: it must first be seen at rest
     let mut scroll_ready = false;
     let mut last_wake: Option<Instant> = None;
@@ -868,10 +869,12 @@ fn listen(app: AppHandle) {
                     &app,
                     crate::overlay::OverlayNotification::new("pad", title)
                         .body(detail)
+                        .sound("padConnect")
                         .duration_ms(3800),
                 );
             } else if !cur.connected && prev.connected {
-                let told = crate::overlay::OverlayNotification::new("pad", tr!("Manette déconnectée"));
+                let told = crate::overlay::OverlayNotification::new("pad", tr!("Manette déconnectée"))
+                    .sound("padDisconnect");
                 // Whoever plays with the keyboard has no use for it
                 let needed = !fg
                     && crate::play::is_playing()
@@ -988,6 +991,7 @@ fn listen(app: AppHandle) {
             lt_repeat.suspend(lt_on.then_some("lt"));
             rt_repeat.suspend(rt_on.then_some("rt"));
             scroll_repeat.suspend(active_scroll);
+            west_repeat.suspend(prev.west.then_some("west"));
             continue;
         }
 
@@ -1015,10 +1019,9 @@ fn listen(app: AppHandle) {
             );
         }
 
-        let actions: [(&str, bool, bool); 11] = [
+        let actions: [(&str, bool, bool); 10] = [
             ("confirm", cur.confirm, prev.confirm),
             ("cancel", cur.cancel, prev.cancel),
-            ("west", cur.west, prev.west),
             ("north", cur.north, prev.north),
             ("lb", cur.lb, prev.lb),
             ("rb", cur.rb, prev.rb),
@@ -1066,6 +1069,7 @@ fn listen(app: AppHandle) {
             (lt_repeat.update(lt_on.then_some("lt"), now), lt_repeat.is_repeating()),
             (rt_repeat.update(rt_on.then_some("rt"), now), rt_repeat.is_repeating()),
             (scroll_repeat.update(active_scroll, now), scroll_repeat.is_repeating()),
+            (west_repeat.update(cur.west.then_some("west"), now), west_repeat.is_repeating()),
         ]
         .into_iter()
         .filter_map(|(action, repeat)| Some((action?, repeat)))

@@ -1,3 +1,9 @@
+@property --live-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #7db4ff;
+}
+
 :root {
   --bg: #0b0d11;
   --bg-rgb: 11 13 17;
@@ -5,6 +11,7 @@
   --surface-rgb: 20 24 32;
   --accent: #7db4ff;
   --accent-rgb: 125 180 255;
+  --live-accent: var(--accent);
   --surface-hover: color-mix(in srgb, var(--surface), white 5%);
   --line: rgba(255, 255, 255, 0.09);
   --line-strong: rgba(255, 255, 255, 0.22);
@@ -17,11 +24,21 @@
   --alert: #e05252;
   --alert-bg: rgba(224, 82, 82, 0.15);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Matières unifiées (panneaux vitrés, cartes surélevées, filet spéculaire 1 px et grain anti-banding OLED) */
+  --glass-panel: linear-gradient(160deg, color-mix(in srgb, var(--surface), white 4%) 0%, rgb(var(--surface-rgb) / 0.9) 100%);
+  --glass-card: linear-gradient(155deg, color-mix(in srgb, var(--surface) 88%, white 6%), rgb(var(--surface-rgb) / 0.86));
+  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --oled-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
   /* Le curseur, le même partout : cadre clair teinté par le jeu choisi, et ce qu'il entoure s'éclaire un peu */
-  --focus-line: color-mix(in srgb, var(--ink) 74%, var(--game-accent, var(--accent)) 26%);
+  --focus-line: color-mix(in srgb, var(--ink) 74%, var(--live-accent) 26%);
   --focus-fill: rgba(255, 255, 255, 0.15);
   --focus-width: 0.2rem;
   --focus-gap: 0.2rem;
+  transition: --live-accent 0.5s var(--ease);
+}
+
+html.has-game-accent {
+  --live-accent: var(--game-accent);
 }
 
 *,
@@ -75,10 +92,15 @@ html.high-contrast {
   background: var(--bg);
 }
 
-.high-contrast :is(.btn-secondary, .hub-tile, .hub-pill, .hero-status-pill, .hero-meta-pill, .quick-card, .poster-badge) {
-  background-color: var(--surface);
+.high-contrast :is(.btn-secondary, .hub-tile, .hub-pill, .hero-status-pill, .hero-meta-pill, .quick-card, .poster-badge, .session-card, .setup-panel, .settings-picker-panel, .hub-picker-panel, .filter-drawer-panel, .vesper-keyboard) {
+  background: var(--surface);
   border: 1px solid var(--line-strong);
   color: var(--ink);
+  backdrop-filter: none;
+}
+
+.high-contrast :is(.backdrop-scrim, .hub-scrim, .setup-screen, .who-screen)::before {
+  display: none;
 }
 
 html,
@@ -145,6 +167,18 @@ button:focus-visible {
   transition: background-color 0.3s ease;
 }
 
+/* Micro-grain anti-banding 8 bits sur les grands dégradés TV OLED */
+:is(.backdrop-scrim, .hub-scrim, .setup-screen, .who-screen)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--oled-grain);
+  background-repeat: repeat;
+  opacity: 0.045;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
 .backdrop.dimmed .backdrop-scrim {
   background-color: rgb(var(--bg-rgb) / 0.78);
 }
@@ -158,6 +192,14 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   padding: 1.9rem var(--stage-x) 2.4rem;
+  transition: transform 0.28s var(--ease), opacity 0.22s var(--ease);
+}
+
+/* Continuité spatiale Accueil → Fiche : la scène glisse doucement vers le haut */
+body.hub-open .tv-stage {
+  transform: translateY(-2.2rem) scale(0.985);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tv-header {
@@ -180,6 +222,26 @@ button:focus-visible {
 .brand-bear {
   width: 2.9rem;
   height: 2.9rem;
+}
+
+.brand-bear-eyes-awake,
+.brand-bear-eyes-asleep {
+  transform-origin: 256px 274px;
+  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
+}
+
+.brand-bear-eyes-asleep {
+  opacity: 0;
+}
+
+/* Mode nuit : l'ours de l'en-tête ferme doucement les yeux */
+html.night .brand-bear-eyes-awake {
+  opacity: 0;
+  transform: scaleY(0.12);
+}
+
+html.night .brand-bear-eyes-asleep {
+  opacity: 0.9;
 }
 
 /* Le p descend sous la ligne : on recentre sur les lettres */
@@ -300,6 +362,27 @@ html[data-brand='logo'] .brand-name {
   }
 }
 
+.screen-tabs {
+  position: relative;
+}
+
+.screen-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -0.15rem;
+  height: 0.18rem;
+  border-radius: 999px;
+  background: var(--live-accent);
+  box-shadow: 0 0 0.75rem color-mix(in srgb, var(--live-accent) 70%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.26s var(--ease), width 0.26s var(--ease), opacity 0.2s ease;
+}
+
+.screen-tab-indicator.ready {
+  opacity: 1;
+}
+
 .screen-tab {
   font-size: 1.3rem;
   font-weight: 500;
@@ -308,7 +391,7 @@ html[data-brand='logo'] .brand-name {
   margin-left: -0.7rem;
   margin-right: 0.9rem;
   border-radius: 0.6rem;
-  transition: color 0.18s ease;
+  transition: color 0.18s ease, transform 0.12s var(--ease);
 }
 
 .bumper-hint + .screen-tab {
@@ -322,6 +405,56 @@ html[data-brand='logo'] .brand-name {
 
 .screen-tab.active {
   font-weight: 700;
+}
+
+/* Égaliseur discret dans l'en-tête sur la télé lorsqu'une musique tourne en fond */
+.header-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.16rem;
+  height: 1.1rem;
+  padding: 0.15rem 0.35rem;
+  margin-right: 0.45rem;
+  border-radius: 0.4rem;
+  color: var(--live-accent);
+  transition: background 0.16s ease, transform 0.12s var(--ease);
+}
+
+.header-eq[hidden] {
+  display: none;
+}
+
+.header-eq:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.header-eq i {
+  display: block;
+  width: 0.18rem;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: eq-bounce 0.9s ease-in-out infinite alternate;
+}
+
+.header-eq i:nth-child(2) {
+  animation-delay: -0.35s;
+  animation-duration: 0.72s;
+}
+
+.header-eq i:nth-child(3) {
+  animation-delay: -0.6s;
+  animation-duration: 1.05s;
+}
+
+@keyframes eq-bounce {
+  from {
+    transform: scaleY(0.28);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 
 .header-btn {
@@ -397,7 +530,29 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
   inset: calc(-1 * (var(--focus-width) + var(--focus-gap)));
   border: var(--focus-width) solid var(--focus-line);
   border-radius: calc(var(--r, 0px) + var(--focus-width) + var(--focus-gap));
-  box-shadow: 0 0 1.5rem rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.4);
+  box-shadow: 0 0 1.45rem color-mix(in srgb, var(--live-accent) 40%, transparent);
+  transition: transform 0.1s var(--ease), border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+/* Respiration lumineuse discrète une fois le curseur posé */
+.cursor.on:not(.holding):not(.pressing)::before {
+  animation: cursor-breathe 2.6s ease-in-out infinite alternate;
+}
+
+@keyframes cursor-breathe {
+  from {
+    box-shadow: 0 0 1.25rem color-mix(in srgb, var(--live-accent) 34%, transparent);
+  }
+  to {
+    box-shadow: 0 0 2.05rem color-mix(in srgb, var(--live-accent) 56%, transparent);
+  }
+}
+
+/* Validation : bref éclat lumineux et léger ressort */
+.cursor.pressing::before {
+  transform: scale(0.985);
+  border-color: #ffffff;
+  box-shadow: 0 0 2.3rem color-mix(in srgb, var(--live-accent) 72%, white 28%);
 }
 
 /* Bouton maintenu : la barre se remplit, puis la jaquette peut être déplacée */
@@ -419,6 +574,33 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
 @keyframes hold-fill {
   to {
     transform: scaleX(1);
+  }
+}
+
+/* Pastille « Ranger… » qui paraît dès 0,3 s au-dessus de la jauge de maintien */
+.cursor-hold-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translate(-50%, 0.25rem);
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(10, 13, 20, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 0.35rem 1rem rgba(0, 0, 0, 0.6);
+  animation: hold-pill-in 0.2s var(--ease) 0.3s forwards;
+}
+
+@keyframes hold-pill-in {
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
   }
 }
 
@@ -468,6 +650,14 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
 
 .arranging .poster:not(.selected) {
   filter: brightness(0.6);
+}
+
+/* Décrochage physique en mode rangement : la jaquette se soulève du rail */
+.arranging .poster.selected {
+  transform: translate3d(0, -0.55rem, 0) scale(1.18);
+  box-shadow:
+    0 2.1rem 4.2rem rgba(0, 0, 0, 0.82),
+    0 0 2.8rem color-mix(in srgb, var(--live-accent) 54%, transparent);
 }
 
 .arranging .poster.selected::after {
@@ -688,8 +878,10 @@ body:has(#tvCheck.open) .cursor {
   max-height: calc(88dvh / 1.35);
   overflow-y: auto;
   scrollbar-width: thin;
-  background: var(--surface);
+  background: var(--glass-panel);
   border: 1px solid var(--line-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58), var(--rim-light);
+  backdrop-filter: blur(24px) saturate(1.3);
   border-radius: 0.9rem;
   padding: 2rem;
   display: flex;
@@ -1190,7 +1382,36 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
   height: 3.3rem;
   border-radius: 1.65rem;
   font-size: 1.1rem;
-  transition: background 0.18s ease;
+  transition: background 0.18s ease, transform 0.12s var(--ease);
+}
+
+/* Retour tactile à l'enfoncement (souris :active et manette .is-pressed) */
+:is(
+  .btn-play,
+  .btn-secondary,
+  .header-btn,
+  .avatar-btn,
+  .screen-tab,
+  .store-tab,
+  .row-tab,
+  .setup-choice,
+  .set-row,
+  .set-category,
+  .pick-option,
+  .quick-row,
+  .hub-tile,
+  .hub-shot-card,
+  .filter-drawer-row
+):is(:active, .is-pressed):not(:disabled) {
+  transform: scale(0.965);
+}
+
+.quick-dock-btn:is(:active, .is-pressed) {
+  transform: scale(1.04);
+}
+
+.quick-card:is(:active, .is-pressed) {
+  transform: translateY(-0.1rem) scale(0.985);
 }
 
 .btn-play {
@@ -1474,6 +1695,23 @@ html:not(.with-pad) .pad-only {
   will-change: transform;
 }
 
+/* Reflet biseauté subtil sur le bord supérieur de la jaquette choisie */
+.poster::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.24s var(--ease);
+}
+
+.poster.selected::before {
+  opacity: 1;
+}
+
 .poster::after {
   content: '';
   position: absolute;
@@ -1484,12 +1722,55 @@ html:not(.with-pad) .pad-only {
   opacity: 0;
 }
 
+/* Hiérarchie de profondeur sur le rail d'accueil : les voisines reculent légèrement */
+.tv-stage:not(.library-mode):not(.arranging) .poster:not(.selected) {
+  filter: brightness(0.84) saturate(0.92);
+}
+
+.tv-stage:not(.library-mode):not(.arranging) .poster.selected {
+  filter: brightness(1.04);
+}
+
+/* Décalage subtil des jaquettes à l'arrivée d'une rangée L2 / R2 */
+.game-rail.row-stagger .poster {
+  animation: row-card-in 0.26s var(--ease) both;
+}
+.game-rail.row-stagger .poster:nth-child(2) { animation-delay: 16ms; }
+.game-rail.row-stagger .poster:nth-child(3) { animation-delay: 32ms; }
+.game-rail.row-stagger .poster:nth-child(4) { animation-delay: 48ms; }
+.game-rail.row-stagger .poster:nth-child(5) { animation-delay: 64ms; }
+.game-rail.row-stagger .poster:nth-child(6) { animation-delay: 80ms; }
+.game-rail.row-stagger .poster:nth-child(7) { animation-delay: 96ms; }
+.game-rail.row-stagger .poster:nth-child(8) { animation-delay: 112ms; }
+
+@keyframes row-card-in {
+  from {
+    opacity: 0.35;
+    translate: 0 0.55rem;
+  }
+  to {
+    opacity: 1;
+    translate: none;
+  }
+}
+
 .poster.selected {
   z-index: 3;
   transform: translate3d(0, -0.2rem, 0) scale(1.13);
   box-shadow:
     0 1.45rem 3.1rem rgba(0, 0, 0, 0.72),
-    0 0 2.4rem rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.36);
+    0 0 2.4rem color-mix(in srgb, var(--live-accent) 36%, transparent);
+}
+
+/* Enfoncement immédiat (0 ms) dès que le doigt appuie sur une jaquette */
+.poster.selected:is(:active, .is-pressed, .is-holding) {
+  transform: translate3d(0, 0, 0) scale(1.09);
+  transition-duration: 0.12s;
+}
+
+.library-mode .poster.selected:is(:active, .is-pressed) {
+  transform: translate3d(0, -0.05rem, 0) scale(1.02);
+  transition-duration: 0.12s;
 }
 
 .poster.selected::after {
@@ -1531,6 +1812,11 @@ html:not(.with-pad) .pad-only {
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: opacity 0.2s var(--ease);
+}
+
+.poster-img.is-loading {
+  opacity: 0;
 }
 
 /* En bas de la jaquette : le nom du jeu est presque toujours en haut */
@@ -1636,14 +1922,33 @@ html:not(.with-pad) .pad-only {
   display: none;
 }
 
-/* Sans image : le nom du jeu */
+/* Sans image : dégradé sobre dérivé du titre + nom de la boutique discret */
+.poster.is-fallback {
+  background:
+    radial-gradient(120% 90% at 15% 10%, hsl(var(--poster-hue, 220) 42% 32% / 0.72), transparent 70%),
+    linear-gradient(160deg, hsl(var(--poster-hue, 220) 30% 20%), hsl(var(--poster-hue, 220) 26% 10%));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .poster-name {
   position: absolute;
   inset: auto 0 0;
-  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 2.2rem 0.9rem 0.9rem;
+  background: linear-gradient(transparent, rgba(6, 8, 12, 0.72) 55%);
   font-size: 1.05rem;
   font-weight: 600;
   line-height: 1.25;
+}
+
+.poster-fallback-store {
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(245, 246, 248, 0.62);
 }
 
 /* Conteneur jaquettes + index A–Z latéral en Bibliothèque */
@@ -1706,7 +2011,7 @@ html[data-density='tv'] .library-mode .game-rail {
   transform: translate3d(0, -0.22rem, 0) scale(1.06);
   box-shadow:
     0 1.15rem 2.5rem rgba(0, 0, 0, 0.65),
-    0 0 1.8rem rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.3);
+    0 0 1.8rem color-mix(in srgb, var(--live-accent) 30%, transparent);
 }
 
 /* Accueil : une rangée à la fois, L2 / R2 pour en changer */
@@ -1729,6 +2034,32 @@ html[data-density='tv'] .library-mode .game-rail {
   gap: 0.3rem;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.row-tabs.more-before {
+  --before: 2.2rem;
+}
+
+.row-tabs.more-after {
+  --after: 2.2rem;
+}
+
+.row-tabs:is(.more-before, .more-after) {
+  mask-image: linear-gradient(90deg, transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent);
+}
+
+.row-counter {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+  letter-spacing: 0.04em;
+  opacity: 0.82;
+}
+
+.hero-note-input {
+  width: min(34rem, 100%);
 }
 
 .row-tab {
@@ -1862,17 +2193,27 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 .poster-ghost {
-  opacity: 0.6;
-  animation: ghost-breath 1.6s ease-in-out infinite alternate;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0.04) 24%,
+    rgba(255, 255, 255, 0.11) 48%,
+    rgba(255, 255, 255, 0.04) 72%
+  );
+  background-size: 240% 100%;
+  animation: ghost-shimmer 1.6s linear infinite;
 }
 
 .reduced-motion .poster-ghost {
   animation: none;
+  background: rgba(255, 255, 255, 0.06);
 }
 
-@keyframes ghost-breath {
+@keyframes ghost-shimmer {
+  from {
+    background-position: 120% 0;
+  }
   to {
-    opacity: 0.25;
+    background-position: -120% 0;
   }
 }
 
@@ -1886,8 +2227,8 @@ html[data-density='tv'] .library-mode .game-rail {
   justify-content: flex-end;
   padding: 2.2rem 3.25rem 1.85rem;
   background:
-    radial-gradient(ellipse 75% 55% at 50% 100%, rgba(28, 72, 148, 0.24), transparent 72%),
-    linear-gradient(180deg, rgba(6, 9, 15, 0.36) 0%, rgba(6, 9, 16, 0.62) 55%, rgba(5, 7, 13, 0.88) 100%);
+    radial-gradient(ellipse 75% 55% at 50% 100%, color-mix(in srgb, var(--live-accent) 22%, transparent), transparent 72%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.36) 0%, rgb(var(--bg-rgb) / 0.62) 55%, rgb(var(--bg-rgb) / 0.9) 100%);
   backdrop-filter: blur(10px);
   visibility: hidden;
   opacity: 0;
@@ -2007,7 +2348,7 @@ html[data-density='tv'] .library-mode .game-rail {
   width: min(33rem, 92vw);
   padding: 1.35rem 1.35rem 1.25rem;
   border-radius: 1.45rem;
-  background: linear-gradient(160deg, rgba(24, 30, 44, 0.92), rgb(var(--surface-rgb) / 0.92));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface), white 4%) 0%, rgb(var(--surface-rgb) / 0.92) 100%);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 24px 64px rgba(0, 0, 0, 0.62),
@@ -2056,7 +2397,7 @@ html[data-density='tv'] .library-mode .game-rail {
   justify-content: flex-end;
   text-align: left;
   overflow: hidden;
-  background: linear-gradient(155deg, rgba(28, 35, 50, 0.84), rgb(var(--surface-rgb) / 0.88));
+  background: linear-gradient(155deg, color-mix(in srgb, var(--surface) 88%, white 8%), rgb(var(--surface-rgb) / 0.88));
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
     0 16px 38px rgba(0, 0, 0, 0.45),
@@ -2125,7 +2466,7 @@ html[data-density='tv'] .library-mode .game-rail {
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #82beff;
+  color: var(--accent);
   margin-bottom: 0.35rem;
 }
 
@@ -2169,7 +2510,7 @@ html[data-density='tv'] .library-mode .game-rail {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), #9ad0ff);
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, white));
 }
 
 /* En-tête et lignes des tiroirs flottants PS5 */
@@ -2190,7 +2531,7 @@ html[data-density='tv'] .library-mode .game-rail {
   height: 2.3rem;
   border-radius: 50%;
   background: rgb(var(--accent-rgb) / 0.16);
-  color: #8cc4ff;
+  color: var(--accent);
 }
 
 .quick-pop-icon svg {
@@ -2324,7 +2665,7 @@ html[data-density='tv'] .library-mode .game-rail {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), #dbeeff);
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, white));
   transition: width 0.12s linear;
 }
 
@@ -2349,7 +2690,7 @@ html[data-density='tv'] .library-mode .game-rail {
   gap: 0.75rem;
   padding: 0.7rem 1.25rem;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(24, 30, 44, 0.86), rgb(var(--bg-rgb) / 0.9));
+  background: linear-gradient(180deg, rgb(var(--surface-rgb) / 0.88), rgb(var(--bg-rgb) / 0.9));
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 18px 44px rgba(0, 0, 0, 0.55),
@@ -2400,7 +2741,7 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .quick-dock-btn.is-active {
   background: rgb(var(--accent-rgb) / 0.22);
-  border-color: rgba(128, 189, 255, 0.65);
+  border-color: rgb(var(--accent-rgb) / 0.65);
   color: #ffffff;
 }
 
@@ -2458,8 +2799,8 @@ html[data-density='tv'] .library-mode .game-rail {
   height: 1.15rem;
   padding: 0 0.25rem;
   border-radius: 999px;
-  background: #2f88ff;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--bg);
   font-size: 0.68rem;
   font-weight: 700;
   display: inline-flex;
@@ -2859,6 +3200,7 @@ html[data-density='tv'] .library-mode .game-rail {
   padding: 0.25rem;
   border-radius: 1rem;
   background: rgba(255, 255, 255, 0.22);
+  transition: background-color 0.24s var(--ease);
 }
 
 .switch::after {
@@ -2868,6 +3210,8 @@ html[data-density='tv'] .library-mode .game-rail {
   height: 1.5rem;
   border-radius: 50%;
   background: #ffffff;
+  box-shadow: 0 0.12rem 0.35rem rgba(0, 0, 0, 0.35);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .set-row[aria-checked='true'] > .switch {
@@ -2931,7 +3275,10 @@ html[data-density='tv'] .library-mode .game-rail {
   display: flex;
   flex-direction: column;
   padding: 4rem 2rem 2rem;
-  background: var(--surface);
+  background: var(--glass-panel);
+  border-left: 1px solid var(--line-strong);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.5), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.3);
   transform: translateX(2rem);
   transition: transform 0.22s var(--ease);
 }
@@ -3200,17 +3547,25 @@ body:has(.quick-menu.open) .notif-stack {
   top: 5.5rem;
 }
 
-/* Écran de lancement d'un jeu */
+/* Visionneuse de clips et captures : fondu + léger zoom */
 .clip-viewer {
   position: fixed;
   inset: 0;
   z-index: 55;
   background: #000;
-  display: none;
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.975);
+  pointer-events: none;
+  transition: opacity 0.24s var(--ease), transform 0.26s var(--ease), visibility 0.24s;
 }
 
 .clip-viewer.open {
-  display: block;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
 .clip-viewer video,
@@ -3374,7 +3729,7 @@ body:has(.quick-menu.open) .notif-stack {
   inset: 0;
   width: 40%;
   border-radius: inherit;
-  background: rgb(var(--game-accent-rgb, var(--accent-rgb)));
+  background: var(--live-accent);
   animation: launch-pulse 1.5s ease-in-out infinite alternate;
 }
 
@@ -3395,9 +3750,10 @@ body:has(.quick-menu.open) .notif-stack {
   z-index: 70;
   width: min(29rem, calc(100vw - 4rem));
   border-radius: 1.2rem;
-  background: rgb(var(--surface-rgb));
+  background: var(--glass-panel);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 1.6rem 4rem rgba(0, 0, 0, 0.6);
+  box-shadow: 0 1.6rem 4rem rgba(0, 0, 0, 0.6), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.35);
   overflow: hidden;
   visibility: hidden;
   opacity: 0;
@@ -3446,9 +3802,53 @@ html.over-game .session-card {
   line-height: 1.1;
 }
 
+.session-card.open .session-time {
+  animation: session-pop 0.45s var(--ease) 0.1s both;
+}
+
+@keyframes session-pop {
+  from {
+    opacity: 0;
+    transform: translateY(0.45rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .session-trophies {
   font-weight: 600;
   color: #f2c14e;
+}
+
+.session-milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  padding: 0.24rem 0.68rem;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #ffd978;
+  background: rgba(242, 193, 78, 0.14);
+  border: 1px solid rgba(242, 193, 78, 0.32);
+}
+
+/* Passage de profil (« Qui joue ? ») : bref voile teinté à la couleur du joueur */
+.profile-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(75% 75% at 50% 42%, color-mix(in srgb, var(--profile-color, var(--accent)) 36%, transparent), transparent 72%);
+  transition: opacity 0.24s var(--ease);
+}
+
+.profile-veil.active {
+  opacity: 1;
 }
 
 .session-note {
@@ -4412,7 +4812,7 @@ html.over-game .quick-menu {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: var(--bg);
+  background: rgb(var(--bg-rgb) / 0.42);
   opacity: 0;
   pointer-events: none;
   transform: translateY(1.2rem);
@@ -4436,13 +4836,66 @@ html.over-game .quick-menu {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transform: translateY(calc(var(--hub-scroll, 0) * -3.2rem)) scale(calc(1 + var(--hub-scroll, 0) * 0.05));
+  filter: brightness(calc(1 - var(--hub-scroll, 0) * 0.28));
+  will-change: transform;
 }
 
 /* Rien qu'une jaquette : agrandie, elle ne sert que de couleur */
 .hub-backdrop.is-soft img {
   opacity: 0.4;
-  filter: blur(18px) saturate(1.15);
-  transform: scale(1.08);
+  filter: blur(18px) saturate(1.15) brightness(calc(1 - var(--hub-scroll, 0) * 0.24));
+  transform: translateY(calc(var(--hub-scroll, 0) * -2rem)) scale(1.08);
+}
+
+/* Barre collante discrète qui descend quand le titre du hero sort de l'écran */
+.hub-sticky-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  padding: 0.9rem 3.4rem;
+  background: var(--glass-panel);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(24px) saturate(1.35);
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease), transform 0.26s var(--ease);
+}
+
+.game-hub.is-scrolled .hub-sticky-bar {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.hub-sticky-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-sticky-logo {
+  max-height: 2.35rem;
+  max-width: 14rem;
+  object-fit: contain;
+}
+
+.hub-sticky-bar .btn-play {
+  height: 2.65rem;
+  min-width: auto;
+  padding: 0 1.3rem;
+  font-size: 1rem;
 }
 
 .hub-scrim {
@@ -4549,10 +5002,13 @@ html.over-game .quick-menu {
   min-height: 11rem;
   padding: 1.2rem 1.4rem;
   border-radius: 1rem;
-  background: rgb(var(--surface-rgb) / 0.9);
+  background: var(--glass-card);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34), var(--rim-light);
+  backdrop-filter: blur(18px) saturate(1.2);
   text-align: left;
   overflow: hidden;
-  transition: background 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s var(--ease);
 }
 
 button.hub-tile:hover,
@@ -4737,7 +5193,10 @@ button.hub-tile.focused-row {
   max-height: 86vh;
   padding: 1.8rem 1.2rem 1.2rem;
   border-radius: 1.2rem;
-  background: var(--surface);
+  background: var(--glass-panel);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.3);
   overflow-y: auto;
 }
 
@@ -4787,6 +5246,11 @@ button.hub-tile.focused-row {
   font-size: 3rem;
   color: rgba(255, 255, 255, 0.5);
   text-shadow: 0 0.1rem 0.9rem rgba(0, 0, 0, 0.7);
+  transition: opacity 0.46s var(--ease);
+}
+
+.rest-screen #restClock.fading {
+  opacity: 0;
 }
 
 /* Bonne nuit : la mise en veille, avec cinq secondes pour annuler */
@@ -4824,6 +5288,57 @@ button.hub-tile.focused-row {
   justify-content: center;
   text-align: center;
   text-shadow: 0 0.1rem 1rem rgba(0, 0, 0, 0.7);
+}
+
+.good-night-bear {
+  width: 6.4rem;
+  height: 6.4rem;
+  margin-bottom: 1.2rem;
+  filter: drop-shadow(0 0.5rem 1.4rem rgba(0, 0, 0, 0.55));
+}
+
+.good-night-bear .gn-body {
+  fill: #2f56cc;
+}
+
+.good-night-bear .gn-screen {
+  fill: #ffffff;
+  transition: fill 0.8s var(--ease);
+}
+
+.good-night-bear .gn-cross {
+  fill: #0d1840;
+}
+
+.good-night-bear .gn-button {
+  fill: #ff6a3d;
+}
+
+.good-night-bear .gn-awake {
+  transform-origin: 256px 274px;
+  transition: opacity 0.6s var(--ease), transform 0.65s var(--ease);
+}
+
+.good-night-bear .gn-asleep {
+  fill: none;
+  stroke: #7f9bea;
+  stroke-width: 20;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 0.55s var(--ease) 0.15s;
+}
+
+.good-night.asleep .good-night-bear .gn-screen {
+  fill: #0a1233;
+}
+
+.good-night.asleep .good-night-bear .gn-awake {
+  opacity: 0;
+  transform: scaleY(0.08);
+}
+
+.good-night.asleep .good-night-bear .gn-asleep {
+  opacity: 1;
 }
 
 .good-night-body h2 {
@@ -4897,20 +5412,28 @@ html.no-pointer * {
   cursor: none !important;
 }
 
-/* Bilan de l'année */
+/* Bilan de l'année : fondu + léger zoom */
 .year-review {
   position: fixed;
   inset: 0;
   z-index: 70;
-  display: none;
+  display: flex;
   flex-direction: column;
   padding: 2rem 3.25rem 2.2rem;
   background: var(--bg);
   overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.975);
+  pointer-events: none;
+  transition: opacity 0.26s var(--ease), transform 0.28s var(--ease), visibility 0.26s;
 }
 
 .year-review.open {
-  display: flex;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
 .year-back {
@@ -5050,6 +5573,22 @@ html.no-pointer * {
   height: 0.7rem;
   border-radius: 0.35rem;
   background: var(--ink);
+  transform-origin: left;
+  animation: year-bar-x 0.55s var(--ease) both;
+}
+
+.year-top li:nth-child(2) em { animation-delay: 55ms; }
+.year-top li:nth-child(3) em { animation-delay: 110ms; }
+.year-top li:nth-child(4) em { animation-delay: 165ms; }
+.year-top li:nth-child(5) em { animation-delay: 220ms; }
+
+@keyframes year-bar-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .year-top strong {
@@ -5080,6 +5619,29 @@ html.no-pointer * {
   min-height: 0.25rem;
   border-radius: 0.5rem 0.5rem 0 0;
   background: rgba(255, 255, 255, 0.3);
+  transform-origin: bottom;
+  animation: year-bar-y 0.5s var(--ease) both;
+}
+
+.year-months > div:nth-child(2) i { animation-delay: 32ms; }
+.year-months > div:nth-child(3) i { animation-delay: 64ms; }
+.year-months > div:nth-child(4) i { animation-delay: 96ms; }
+.year-months > div:nth-child(5) i { animation-delay: 128ms; }
+.year-months > div:nth-child(6) i { animation-delay: 160ms; }
+.year-months > div:nth-child(7) i { animation-delay: 192ms; }
+.year-months > div:nth-child(8) i { animation-delay: 224ms; }
+.year-months > div:nth-child(9) i { animation-delay: 256ms; }
+.year-months > div:nth-child(10) i { animation-delay: 288ms; }
+.year-months > div:nth-child(11) i { animation-delay: 320ms; }
+.year-months > div:nth-child(12) i { animation-delay: 352ms; }
+
+@keyframes year-bar-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 
 .year-months .is-best {
@@ -5163,18 +5725,24 @@ html.no-pointer * {
   justify-content: flex-end;
 }
 
-/* Mode nuit : tout l'écran un peu plus sombre */
-html.night::after {
+/* Mode nuit : tout l'écran s'assombrit d'un voile chaud en fondu doux */
+html::after {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(4, 3, 0, 0.42);
+  background: rgba(12, 7, 0, 0.44);
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 0.8s var(--ease);
+}
+
+html.night::after {
+  opacity: 1;
 }
 
 html.night.over-game::after {
-  display: none;
+  opacity: 0;
 }
 
 /* Fond de l'accueil selon le réglage */
@@ -5212,9 +5780,97 @@ html[data-backdrop='color'] .backdrop-scrim {
   transition: opacity 0.7s var(--ease);
 }
 
+/* Teinte horaire / saisonnière subtile du ciel étoilé */
+.boot[data-sky='dawn'] {
+  background: radial-gradient(90% 80% at 50% 100%, rgba(164, 108, 152, 0.24), transparent 64%), #0f1942;
+}
+
+.boot[data-sky='day'] {
+  background: radial-gradient(85% 75% at 50% 15%, rgba(72, 124, 232, 0.22), transparent 65%), #0d1840;
+}
+
+.boot[data-sky='dusk'] {
+  background: radial-gradient(90% 80% at 65% 95%, rgba(140, 82, 178, 0.24), transparent 65%), #101438;
+}
+
+.boot[data-sky='night'] {
+  background: radial-gradient(80% 70% at 50% 25%, rgba(36, 62, 148, 0.2), transparent 68%), #070d26;
+}
+
+.boot[data-season='winter'] {
+  background-blend-mode: screen;
+}
+
 .boot.leaving {
   opacity: 0;
   pointer-events: none;
+}
+
+/* Chorégraphie d'arrivée de l'accueil lorsque le démarrage s'efface */
+.backdrop.backdrop-arriving .backdrop-img.active {
+  animation: boot-bg-settle 0.68s var(--ease) both;
+}
+
+@keyframes boot-bg-settle {
+  from {
+    transform: scale(1.055);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.tv-stage.stage-arriving .tv-header {
+  animation: boot-header-in 0.42s var(--ease) both;
+}
+
+@keyframes boot-header-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.7rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tv-stage.stage-arriving .game-rail .poster {
+  animation: boot-poster-in 0.46s var(--ease) both;
+}
+
+.tv-stage.stage-arriving .game-rail .poster:nth-child(2) { animation-delay: 24ms; }
+.tv-stage.stage-arriving .game-rail .poster:nth-child(3) { animation-delay: 48ms; }
+.tv-stage.stage-arriving .game-rail .poster:nth-child(4) { animation-delay: 72ms; }
+.tv-stage.stage-arriving .game-rail .poster:nth-child(5) { animation-delay: 96ms; }
+.tv-stage.stage-arriving .game-rail .poster:nth-child(6) { animation-delay: 120ms; }
+.tv-stage.stage-arriving .game-rail .poster:nth-child(7) { animation-delay: 144ms; }
+.tv-stage.stage-arriving .game-rail .poster:nth-child(8) { animation-delay: 168ms; }
+
+@keyframes boot-poster-in {
+  from {
+    opacity: 0;
+    translate: 0 1.2rem;
+  }
+  to {
+    opacity: 1;
+    translate: none;
+  }
+}
+
+.tv-stage.stage-arriving main.hero {
+  animation: boot-hero-in 0.48s var(--ease) 0.1s both;
+}
+
+@keyframes boot-hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.9rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 html.over-game .boot {
@@ -5340,12 +5996,12 @@ html.over-game .boot {
   }
 }
 
-/* « Qui joue ? » */
+/* « Qui joue ? » : fondu + léger zoom */
 .who-screen {
   position: fixed;
   inset: 0;
   z-index: 72;
-  display: none;
+  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -5353,10 +6009,18 @@ html.over-game .boot {
   background:
     radial-gradient(90% 70% at 50% 110%, rgb(var(--accent-rgb) / 0.24), transparent 70%),
     var(--bg);
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.975);
+  pointer-events: none;
+  transition: opacity 0.26s var(--ease), transform 0.28s var(--ease), visibility 0.26s;
 }
 
 .who-screen.open {
-  display: flex;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
 .who-screen h1 {
@@ -5469,9 +6133,34 @@ html.over-game .boot {
   position: absolute;
   left: 3.25rem;
   bottom: 2.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
   font-size: 1.3rem;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.56);
   text-shadow: 0 0.1rem 0.6rem rgba(0, 0, 0, 0.8);
+}
+
+.rest-sub {
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.rest-status {
+  position: absolute;
+  right: 3.25rem;
+  bottom: 2.4rem;
+  max-width: 42vw;
+  font-size: 0.98rem;
+  color: rgba(255, 255, 255, 0.45);
+  text-shadow: 0 0.1rem 0.6rem rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rest-status[hidden] {
+  display: none;
 }
 
 /* Bouton Centre de contrôle dans l'en-tête & batterie PC */
@@ -6000,9 +6689,10 @@ body.handheld-mode .setup-panel {
   gap: 1rem;
   padding: 1.5rem 1.7rem;
   border-radius: 1.25rem;
-  background: rgb(var(--surface-rgb) / 0.96);
+  background: var(--glass-panel);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.3);
 }
 
 .filter-drawer-head {
@@ -6250,21 +6940,26 @@ html[data-density='tv'] .library-mode .hero-title {
    Vague 1 + Immersion Console : Ambilight, Hero, Badges, Launch, Hub, Stockage
    ========================================================================== */
 
-html.has-game-accent .backdrop-scrim::after {
+.backdrop-scrim::after {
   content: '';
   position: absolute;
   inset: 0;
   background: radial-gradient(
     ellipse 62% 52% at 24% 78%,
-    rgb(var(--game-accent-rgb) / 0.16),
+    color-mix(in srgb, var(--live-accent) 16%, transparent),
     transparent 72%
   );
   pointer-events: none;
-  transition: opacity 0.45s var(--ease);
+  opacity: 0;
+  transition: opacity 0.5s var(--ease);
+}
+
+html.has-game-accent .backdrop-scrim::after {
+  opacity: 1;
 }
 
 html.has-game-accent .btn-play {
-  box-shadow: 0 0.55rem 2rem rgb(var(--game-accent-rgb) / 0.28);
+  box-shadow: 0 0.55rem 2rem color-mix(in srgb, var(--live-accent) 28%, transparent);
 }
 
 /* Chorégraphie d'entrée du Hero à chaque changement de jeu */
@@ -6321,8 +7016,8 @@ html.has-game-accent .btn-play {
 }
 
 .hero-meta-pill.is-pad {
-  border-color: rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.45);
-  color: color-mix(in srgb, var(--ink) 72%, var(--game-accent, var(--accent)) 28%);
+  border-color: color-mix(in srgb, var(--live-accent) 45%, transparent);
+  color: color-mix(in srgb, var(--ink) 72%, var(--live-accent) 28%);
 }
 
 .hero-meta-pill.is-coop {
@@ -6381,7 +7076,7 @@ html.has-game-accent .btn-play {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--game-accent, var(--accent));
+  background: var(--live-accent);
   transition: width 0.35s var(--ease);
 }
 
@@ -6404,10 +7099,50 @@ html.has-game-accent .btn-play {
 }
 
 .poster-badge.is-gold {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(135deg, rgba(242, 193, 78, 0.94), rgba(217, 146, 38, 0.94));
   color: #161105;
   border-color: rgba(255, 232, 160, 0.65);
   box-shadow: 0 2px 10px rgba(242, 193, 78, 0.38);
+}
+
+/* Reflet doré lent sur la pastille 100 % lors de la sélection */
+.poster-badge.is-gold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 25%, rgba(255, 255, 255, 0.62) 50%, transparent 75%);
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+.poster.selected .poster-badge.is-gold::after {
+  animation: gold-glint 0.85s var(--ease) 0.15s forwards;
+}
+
+@keyframes gold-glint {
+  to {
+    transform: translateX(130%);
+  }
+}
+
+/* Rebond d'étoile à l'ajout en favori */
+.btn-fav-star.star-pop {
+  animation: star-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes star-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.38);
+    filter: drop-shadow(0 0 0.55rem rgba(246, 202, 91, 0.95));
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .poster-badge.is-playing {
@@ -6455,7 +7190,7 @@ html.has-game-accent .btn-play {
 
 .launch-recap {
   margin-top: 1.35rem;
-  max-width: 44rem;
+  max-width: 48rem;
   padding: 0.9rem 1.35rem;
   border-radius: 0.85rem;
   background: rgba(11, 14, 22, 0.72);
@@ -6465,6 +7200,30 @@ html.has-game-accent .btn-play {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
+}
+
+.launch-recap.has-thumb {
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  gap: 1.1rem;
+  padding: 0.75rem 1.2rem 0.75rem 0.75rem;
+}
+
+.launch-recap-thumb {
+  width: 8.5rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.launch-recap-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .launch-note {
@@ -6482,8 +7241,8 @@ html.has-game-accent .btn-play {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  background: rgb(var(--game-accent-rgb, var(--accent-rgb)) / 0.22);
-  color: var(--game-accent, var(--accent));
+  background: color-mix(in srgb, var(--live-accent) 22%, transparent);
+  color: var(--live-accent);
 }
 
 .launch-meta {

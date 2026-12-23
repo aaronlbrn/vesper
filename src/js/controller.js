@@ -11,6 +11,7 @@ import {
   changeScreen,
   changeTab,
   confirmFocus,
+  editMomentNote,
   filterDrawerAction,
   goBack,
   moveSelection,
@@ -51,6 +52,8 @@ export function dispatchControllerAction(pressed, brand, held = false) {
     if (action === 'confirm_up') releaseHold();
     return;
   }
+  // Maintien de □ (Effacer en continu) : actif uniquement sur le clavier à l'écran
+  if (action === 'west' && held && !window.VesperKeyboard.isOpen()) return;
   if (brand && state.detectedPadBrand !== brand) {
     state.detectedPadBrand = brand;
     refreshGlyphs();
@@ -206,6 +209,7 @@ function runPadAction(action) {
     else openSettings('game');
   } else if (action === 'west') {
     if (state.zone === 'header') openSearch();
+    else if (state.zone === 'moment') editMomentNote();
     else if (state.screen === 'library' && state.batchMode) runBatchAction('favorite');
     else toggleSelectedFavorite();
   } else if (action === 'create') openGameHub();

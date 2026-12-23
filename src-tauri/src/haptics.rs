@@ -4,14 +4,15 @@
 //! Linux `drivers/hid/hid-playstation.c`. Rumble reports set only the motor bits, so they never
 //! alter lightbars, player LEDs, mute LEDs or adaptive triggers.
 //!
-//! The optional DualSense menu effect (lightbar colour) uses its own report, and is given back as
-//! soon as Vesper leaves the foreground. The adaptive triggers are never touched.
+//! The optional DualSense menu effects (lightbar colour with smooth RGB fade, low-battery breathing,
+//! player indicator LEDs, and mute LED) use their own reports and are given back as soon as Vesper
+//! leaves the foreground. The adaptive triggers are never touched.
 
 use crate::playstation::{ActivePadInfo, Model, Transport};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const PS_OUTPUT_CRC32_SEED: u8 = 0xA2;
 
@@ -22,8 +23,12 @@ const DS_OUTPUT_REPORT_BT_SIZE: usize = 78;
 const DS_OUTPUT_TAG: u8 = 0x10;
 /// `DS_OUTPUT_VALID_FLAG0_COMPATIBLE_VIBRATION (0x01) | DS_OUTPUT_VALID_FLAG0_HAPTICS_SELECT (0x02)`.
 const DS_VALID_FLAG0_RUMBLE_ONLY: u8 = 0x03;
+/// `DS_OUTPUT_VALID_FLAG1_MIC_MUTE_LED_CONTROL_ENABLE`.
+const DS_VALID_FLAG1_MUTE_LED: u8 = 0x01;
 /// `DS_OUTPUT_VALID_FLAG1_LIGHTBAR_CONTROL_ENABLE`.
 const DS_VALID_FLAG1_LIGHTBAR: u8 = 0x04;
+/// `DS_OUTPUT_VALID_FLAG1_PLAYER_INDICATOR_CONTROL_ENABLE`.
+const DS_VALID_FLAG1_PLAYER_LEDS: u8 = 0x10;
 /// `DS_OUTPUT_VALID_FLAG2_LIGHTBAR_SETUP_CONTROL_ENABLE`.
 const DS_VALID_FLAG2_LIGHTBAR_SETUP: u8 = 0x02;
 /// `DS_OUTPUT_LIGHTBAR_SETUP_LIGHT_OUT`.
@@ -34,16 +39,24 @@ const DS_COMMON_USB: usize = 1;
 const DS_COMMON_BT: usize = 3;
 const DS_COMMON_LEN: usize = 47;
 const DS_VALID_FLAG1: usize = 1;
+const DS_MUTE_LED: usize = 8;
 const DS_VALID_FLAG2: usize = 38;
 const DS_LIGHTBAR_SETUP: usize = 41;
+const DS_PLAYER_LEDS: usize = 43;
 const DS_LIGHTBAR_RED: usize = 44;
 
 type Rgb = (u8, u8, u8);
 /// Colour left on the lightbar when Vesper gives the controller back.
 const DS_NEUTRAL_RGB: Rgb = (125, 180, 255);
 const DS_LOW_BATTERY_RGB: Rgb = (255, 140, 20);
+const DS_LOW_BATTERY_DIM_RGB: Rgb = (78, 36, 4);
 /// How often the worker checks that Vesper is still in front while effects are wanted.
 const EFFECTS_POLL: Duration = Duration::from_millis(250);
+/// Cadence during smooth RGB transitions or low-battery amber breathing.
+const EFFECTS_ANIM_POLL: Duration = Duration::from_millis(40);
+/// Max channel delta per animation step (~6–8 steps for a full 255 transition = ~240 ms).
+const RGB_FADE_STEP: u8 = 36;
+const LOW_BATTERY_CYCLE_MS: f32 = 2400.0;
 
 const DS4_OUTPUT_REPORT_USB: u8 = 0x05;
 const DS4_OUTPUT_REPORT_USB_SIZE: usize = 32;
@@ -245,6 +258,51 @@ enum DsEffect {
     /// Over Bluetooth the firmware keeps the lightbar to itself until it is told to let go.
     LightbarSetup,
     Lightbar(Rgb),
+    /// 5 white LEDs under the touchpad (bitmask in bits 0..5).
+    PlayerLeds(u8),
+    /// Orange mic mute LED: 0 = off, 1 = solid, 2 = pulsing.
+    MuteLed(u8),
+}
+
+/// Bitmask for the 5 DualSense player LEDs (matches Linux `hid-playstation.c` patterns).
+pub(crate) fn player_led_mask(slot: u8) -> u8 {
+    match slot {
+        1 => 0x04,
+        2 => 0x0A,
+        3 => 0x15,
+        4 => 0x1B,
+        _ => 0x00,
+    }
+}
+
+/// Moves one channel smoothly towards `target` by at most `max_step`.
+fn step_channel(from: u8, to: u8, max_step: u8) -> u8 {
+    if from < to {
+        from.saturating_add(max_step).min(to)
+    } else {
+        from.saturating_sub(max_step).max(to)
+    }
+}
+
+/// One animation step between two RGB colours for smooth DualSense lightbar fades.
+fn step_rgb(from: Rgb, to: Rgb) -> Rgb {
+    (
+        step_channel(from.0, to.0, RGB_FADE_STEP),
+        step_channel(from.1, to.1, RGB_FADE_STEP),
+        step_channel(from.2, to.2, RGB_FADE_STEP),
+    )
+}
+
+/// Smooth sine-wave breathing amber for low battery (`phase_ms` wraps every `LOW_BATTERY_CYCLE_MS`).
+fn low_battery_pulse_rgb(phase_ms: u64) -> Rgb {
+    let t = (phase_ms as f32 % LOW_BATTERY_CYCLE_MS) / LOW_BATTERY_CYCLE_MS;
+    let wave = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
+    let lerp = |a: u8, b: u8| -> u8 { (f32::from(a) + (f32::from(b) - f32::from(a)) * wave).round() as u8 };
+    (
+        lerp(DS_LOW_BATTERY_DIM_RGB.0, DS_LOW_BATTERY_RGB.0),
+        lerp(DS_LOW_BATTERY_DIM_RGB.1, DS_LOW_BATTERY_RGB.1),
+        lerp(DS_LOW_BATTERY_DIM_RGB.2, DS_LOW_BATTERY_RGB.2),
+    )
 }
 
 impl DsEffect {
@@ -259,6 +317,14 @@ impl DsEffect {
             Self::Lightbar((r, g, b)) => {
                 c[DS_VALID_FLAG1] = DS_VALID_FLAG1_LIGHTBAR;
                 c[DS_LIGHTBAR_RED..DS_LIGHTBAR_RED + 3].copy_from_slice(&[r, g, b]);
+            }
+            Self::PlayerLeds(mask) => {
+                c[DS_VALID_FLAG1] = DS_VALID_FLAG1_PLAYER_LEDS;
+                c[DS_PLAYER_LEDS] = mask & 0x1F;
+            }
+            Self::MuteLed(mode) => {
+                c[DS_VALID_FLAG1] = DS_VALID_FLAG1_MUTE_LED;
+                c[DS_MUTE_LED] = mode.min(2);
             }
         }
         c
@@ -423,10 +489,25 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DsEffects {
     rgb: Option<Rgb>,
+    low_battery_pulse: bool,
+    player_leds: Option<u8>,
+    mute_led: Option<u8>,
 }
 
 impl DsEffects {
-    const NONE: Self = Self { rgb: None };
+    const NONE: Self = Self {
+        rgb: None,
+        low_battery_pulse: false,
+        player_leds: None,
+        mute_led: None,
+    };
+
+    fn is_empty(self) -> bool {
+        self.rgb.is_none()
+            && !self.low_battery_pulse
+            && self.player_leds.is_none()
+            && self.mute_led.is_none()
+    }
 }
 
 /// What a controller was really given, to be undone later.
@@ -438,20 +519,28 @@ struct AppliedEffects {
 
 /// Brings `pad` to the `wanted` effects, sending only what changes. A controller that is no longer
 /// the active one, or for which nothing is wanted any more, gets its neutral state back first.
-/// Failed writes are not recorded, so they are tried again next time.
-fn reconcile_effects<F>(
+/// When `smooth` is true and a previous RGB was already set on the same pad, moves one smooth step
+/// towards `wanted.rgb`. Failed writes are not recorded, so they are tried again next time.
+fn reconcile_effects_step<F>(
     applied: &mut Option<AppliedEffects>,
     pad: Option<ActivePadInfo>,
     wanted: DsEffects,
+    smooth: bool,
     mut send: F,
 ) where
     F: FnMut(&ActivePadInfo, DsEffect) -> Result<(), ()>,
 {
-    let pad = pad.filter(|_| wanted != DsEffects::NONE);
+    let pad = pad.filter(|_| !wanted.is_empty());
     let kept = |a: &AppliedEffects| pad.as_ref().is_some_and(|p| p.path == a.pad.path);
     if let Some(old) = applied.take_if(|a| !kept(a)) {
         if old.effects.rgb.is_some() {
             let _ = send(&old.pad, DsEffect::Lightbar(DS_NEUTRAL_RGB));
+        }
+        if old.effects.mute_led.is_some_and(|m| m != 0) {
+            let _ = send(&old.pad, DsEffect::MuteLed(0));
+        }
+        if old.effects.player_leds.is_some() {
+            let _ = send(&old.pad, DsEffect::PlayerLeds(player_led_mask(1)));
         }
     }
     let Some(pad) = pad else {
@@ -462,19 +551,52 @@ fn reconcile_effects<F>(
         pad,
         effects: DsEffects::NONE,
     });
-    if let Some(rgb) = wanted.rgb.filter(|_| current.effects.rgb != wanted.rgb) {
+    if let Some(target_rgb) = wanted.rgb.filter(|_| current.effects.rgb != wanted.rgb) {
+        let next_rgb = match (smooth, current.effects.rgb) {
+            (true, Some(from)) => step_rgb(from, target_rgb),
+            _ => target_rgb,
+        };
         let needs_setup =
             current.effects.rgb.is_none() && current.pad.transport == Transport::Bluetooth;
         let ready = !needs_setup || send(&current.pad, DsEffect::LightbarSetup).is_ok();
-        if ready && send(&current.pad, DsEffect::Lightbar(rgb)).is_ok() {
-            current.effects.rgb = Some(rgb);
+        if ready && send(&current.pad, DsEffect::Lightbar(next_rgb)).is_ok() {
+            current.effects.rgb = Some(next_rgb);
         }
     }
+    if let Some(mask) = wanted
+        .player_leds
+        .filter(|_| current.effects.player_leds != wanted.player_leds)
+    {
+        if send(&current.pad, DsEffect::PlayerLeds(mask)).is_ok() {
+            current.effects.player_leds = Some(mask);
+        }
+    }
+    if let Some(mode) = wanted
+        .mute_led
+        .filter(|_| current.effects.mute_led != wanted.mute_led)
+    {
+        if send(&current.pad, DsEffect::MuteLed(mode)).is_ok() {
+            current.effects.mute_led = Some(mode);
+        }
+    }
+}
+
+#[cfg(test)]
+fn reconcile_effects<F>(
+    applied: &mut Option<AppliedEffects>,
+    pad: Option<ActivePadInfo>,
+    wanted: DsEffects,
+    send: F,
+) where
+    F: FnMut(&ActivePadInfo, DsEffect) -> Result<(), ()>,
+{
+    reconcile_effects_step(applied, pad, wanted, false, send);
 }
 
 static DS_EFFECTS_ENABLED: AtomicBool = AtomicBool::new(true);
 static DS_WANTED: Mutex<DsEffects> = Mutex::new(DsEffects::NONE);
 static DS_APPLIED: Mutex<Option<AppliedEffects>> = Mutex::new(None);
+static PULSE_ORIGIN: OnceLock<Instant> = OnceLock::new();
 
 fn ds_wanted() -> std::sync::MutexGuard<'static, DsEffects> {
     DS_WANTED.lock().unwrap_or_else(|e| e.into_inner())
@@ -486,26 +608,30 @@ fn ds_applied() -> std::sync::MutexGuard<'static, Option<AppliedEffects>> {
 
 /// Effects to show right now: none when they are disabled or when Vesper is not in front.
 fn effects_allowed_now() -> DsEffects {
-    let wanted = *ds_wanted();
-    let allowed = wanted != DsEffects::NONE
+    let mut wanted = *ds_wanted();
+    let allowed = !wanted.is_empty()
         && DS_EFFECTS_ENABLED.load(Ordering::Relaxed)
         && crate::gamepad::is_vesper_foreground();
-    if allowed {
-        wanted
-    } else {
-        DsEffects::NONE
+    if !allowed {
+        return DsEffects::NONE;
     }
+    if wanted.low_battery_pulse {
+        let elapsed = PULSE_ORIGIN.get_or_init(Instant::now).elapsed().as_millis() as u64;
+        wanted.rgb = Some(low_battery_pulse_rgb(elapsed));
+    }
+    wanted
 }
 
 /// Runs on the worker only, so that no caller ever waits for a controller.
 fn sync_effects() {
     let wanted = effects_allowed_now();
-    let pad = if wanted == DsEffects::NONE {
+    let pad = if wanted.is_empty() {
         None
     } else {
         crate::playstation::active_pad().filter(|p| p.model == Model::DualSense)
     };
-    reconcile_effects(&mut ds_applied(), pad, wanted, |pad, effect| {
+    let smooth = !wanted.low_battery_pulse;
+    reconcile_effects_step(&mut ds_applied(), pad, wanted, smooth, |pad, effect| {
         let res = native::write_ps_report(pad, |seq| {
             build_ds_effect_report(effect, pad.transport, seq, pad.output_report_len)
         });
@@ -518,8 +644,23 @@ fn sync_effects() {
 
 /// `None` when nothing has to be watched: the worker then sleeps until it is asked something.
 fn effects_poll() -> Option<Duration> {
-    let wanted = DS_EFFECTS_ENABLED.load(Ordering::Relaxed) && *ds_wanted() != DsEffects::NONE;
-    (wanted || ds_applied().is_some()).then_some(EFFECTS_POLL)
+    let wanted = *ds_wanted();
+    let active = DS_EFFECTS_ENABLED.load(Ordering::Relaxed) && !wanted.is_empty();
+    let applied = ds_applied();
+    if !active && applied.is_none() {
+        return None;
+    }
+    let animating = active
+        && crate::gamepad::is_vesper_foreground()
+        && (wanted.low_battery_pulse
+            || applied
+                .as_ref()
+                .is_some_and(|a| a.effects.rgb.is_some() && a.effects.rgb != wanted.rgb));
+    Some(if animating {
+        EFFECTS_ANIM_POLL
+    } else {
+        EFFECTS_POLL
+    })
 }
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
@@ -695,15 +836,32 @@ pub fn is_dualsense_effects_enabled() -> bool {
     DS_EFFECTS_ENABLED.load(Ordering::Relaxed)
 }
 
-/// Colour the lightbar takes while Vesper is in front (warm amber when the battery is low).
-/// Does not block: the worker writes it, and applies it to a controller connected later too.
-pub fn set_dualsense_lightbar(r: u8, g: u8, b: u8, low_battery_pulse: bool) {
+/// Colour the lightbar takes while Vesper is in front (breathing amber when the battery is low),
+/// plus optional player indicator LEDs (1..=4) and mic mute LED (0 = off, 1 = solid, 2 = pulse).
+/// Does not block: the worker fades smoothly and applies to a controller connected later too.
+pub fn set_dualsense_lightbar(
+    r: u8,
+    g: u8,
+    b: u8,
+    low_battery_pulse: bool,
+    player_slot: Option<u8>,
+    mute_led: Option<u8>,
+) {
     let rgb = if low_battery_pulse {
         DS_LOW_BATTERY_RGB
     } else {
         (r, g, b)
     };
-    want_effects(|wanted| wanted.rgb = Some(rgb));
+    want_effects(|wanted| {
+        wanted.rgb = Some(rgb);
+        wanted.low_battery_pulse = low_battery_pulse;
+        if let Some(slot) = player_slot {
+            wanted.player_leds = Some(player_led_mask(slot));
+        }
+        if let Some(mode) = mute_led {
+            wanted.mute_led = Some(mode.min(2));
+        }
+    });
 }
 
 /// Forgets the effects asked for and gives the controller back: neutral lightbar.
@@ -1190,6 +1348,7 @@ mod tests {
         let bt = pad("bt", Transport::Bluetooth);
         let wanted = DsEffects {
             rgb: Some((1, 2, 3)),
+            ..DsEffects::NONE
         };
         let mut applied = None;
         let mut run = |pad: Option<&ActivePadInfo>, wanted, works: bool| {
@@ -1226,5 +1385,78 @@ mod tests {
         // Vesper leaves the foreground: given back once
         assert_eq!(run(Some(&bt), DsEffects::NONE, true), [to("bt", neutral)]);
         assert!(run(None, DsEffects::NONE, true).is_empty());
+    }
+
+    #[test]
+    fn dualsense_smooth_fade_pulse_player_and_mute_leds() {
+        // Player LEDs & mute LED offsets follow Linux hid-playstation.c
+        let p2 = build_ds_effect_report(DsEffect::PlayerLeds(player_led_mask(2)), Transport::Usb, 0, 0);
+        assert_only(&p2, &[(0, 0x02), (2, 0x10), (44, 0x0A)]);
+        let mute = build_ds_effect_report(DsEffect::MuteLed(1), Transport::Usb, 0, 0);
+        assert_only(&mute, &[(0, 0x02), (2, 0x01), (9, 0x01)]);
+
+        // Smooth fade steps cleanly towards target without overshooting
+        assert_eq!(step_rgb((0, 100, 250), (200, 100, 10)), (36, 100, 214));
+        assert_eq!(step_rgb((190, 100, 20), (200, 100, 10)), (200, 100, 10));
+
+        // Low-battery breathing amber cycles between dim and bright
+        let low = low_battery_pulse_rgb(0);
+        let peak = low_battery_pulse_rgb((LOW_BATTERY_CYCLE_MS / 2.0) as u64);
+        assert_eq!(low, DS_LOW_BATTERY_DIM_RGB);
+        assert_eq!(peak, DS_LOW_BATTERY_RGB);
+
+        // Smooth reconcile moves one step per tick, and restores mute/player LEDs on exit
+        let usb = ActivePadInfo {
+            path: "usb".to_string(),
+            model: Model::DualSense,
+            transport: Transport::Usb,
+            output_report_len: 0,
+        };
+        let mut applied = None;
+        let mut sent = Vec::new();
+        let first = DsEffects {
+            rgb: Some((0, 0, 0)),
+            low_battery_pulse: false,
+            player_leds: Some(player_led_mask(2)),
+            mute_led: Some(1),
+        };
+        reconcile_effects_step(&mut applied, Some(usb.clone()), first, true, |_, eff| {
+            sent.push(eff);
+            Ok(())
+        });
+        assert_eq!(
+            sent,
+            vec![
+                DsEffect::Lightbar((0, 0, 0)),
+                DsEffect::PlayerLeds(0x0A),
+                DsEffect::MuteLed(1)
+            ]
+        );
+
+        sent.clear();
+        let next = DsEffects {
+            rgb: Some((100, 0, 0)),
+            ..first
+        };
+        reconcile_effects_step(&mut applied, Some(usb.clone()), next, true, |_, eff| {
+            sent.push(eff);
+            Ok(())
+        });
+        assert_eq!(sent, vec![DsEffect::Lightbar((36, 0, 0))]);
+
+        // Leaving foreground resets lightbar, clears mute LED and restores player 1 LED
+        sent.clear();
+        reconcile_effects_step(&mut applied, None, DsEffects::NONE, true, |_, eff| {
+            sent.push(eff);
+            Ok(())
+        });
+        assert_eq!(
+            sent,
+            vec![
+                DsEffect::Lightbar(DS_NEUTRAL_RGB),
+                DsEffect::MuteLed(0),
+                DsEffect::PlayerLeds(0x04)
+            ]
+        );
     }
 }

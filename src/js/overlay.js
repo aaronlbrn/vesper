@@ -4,9 +4,23 @@ import { reloadPrefs } from './prefs.js';
 
 const stack = document.getElementById('overlayStack');
 
+function syncThemeVars() {
+  try {
+    const raw = localStorage.getItem('vesper.theme_vars');
+    if (!raw) return;
+    const { accent, accentRgb, surfaceRgb, bgRgb } = JSON.parse(raw);
+    const root = document.documentElement;
+    if (accent) root.style.setProperty('--accent', accent);
+    if (accentRgb) root.style.setProperty('--accent-rgb', accentRgb);
+    if (surfaceRgb) root.style.setProperty('--surface-rgb', surfaceRgb);
+    if (bgRgb) root.style.setProperty('--bg-rgb', bgRgb);
+  } catch (_) {}
+}
+
 // Par-dessus un jeu, seuls les succès sonnent : le reste se lit d'un coup d'œil
 function show(notif) {
   reloadPrefs(); // la langue se change dans l'autre fenêtre
+  syncThemeVars();
   pushNotification(stack, translated(notif));
   if (notif.kind === 'trophy' && !localStorage.getItem('vesper.night') && !localStorage.getItem('vesper.muted')) {
     window.VesperSounds.play('trophy', { always: true });

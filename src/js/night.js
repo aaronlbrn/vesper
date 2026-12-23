@@ -1,4 +1,5 @@
 /* Mode nuit : volume réduit de moitié, menus muets et interface assombrie, jusqu'au matin */
+import { refreshDualSenseLightbar } from './ambilight.js';
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { renderQuickMenu } from './quick-menu.js';
@@ -36,6 +37,7 @@ export async function checkNight(now = Date.now()) {
 
 function show() {
   document.documentElement.classList.toggle('night', Boolean(state.night));
+  refreshDualSenseLightbar();
 }
 
 function remember() {

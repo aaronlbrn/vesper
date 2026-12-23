@@ -1,16 +1,18 @@
 /* Joueurs de ce PC : « Qui joue ? », changer, ajouter, supprimer */
+import { flashPlayerLightbar, refreshDualSenseLightbar } from './ambilight.js';
 import { emptyLayout } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { PROFILE_COLORS } from './constants.js';
 import { padHintsHtml } from './controller-help.js';
-import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml } from './format.js';
+import { playSound, refreshGlyphs, showToast } from './feedback.js';
+import { escapeHtml, safeColor } from './format.js';
 import { applyGameMeta } from './game-meta.js';
 import { avatarHtml } from './header.js';
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
 import { loadMoments } from './moments.js';
+import { prefersReducedMotion } from './prefs.js';
 import { openSettings, renderSettings } from './settings.js';
 import { OWNER, hasTauri, rememberProfile, state } from './state.js';
 import { applyTheme } from './theme.js';
@@ -45,12 +47,43 @@ export function applyPlayers(settings) {
     state.selectedIndex = 0;
   }
   applyTheme();
+  refreshDualSenseLightbar();
+}
+
+let profileVeilTimer = null;
+
+/** Bref voile teinté à la couleur du joueur, accord de son thème et flash DualSense */
+export function playProfileTransition(profile) {
+  if (!profile) return;
+  const color = safeColor(profile.color || PROFILE_COLORS[0].value);
+  playSound('open');
+  flashPlayerLightbar(color);
+  if (typeof document === 'undefined' || prefersReducedMotion()) return;
+  let veil = document.getElementById('profileVeil');
+  if (!veil) {
+    veil = document.createElement('div');
+    veil.id = 'profileVeil';
+    veil.className = 'profile-veil';
+    veil.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(veil);
+  }
+  veil.style.setProperty('--profile-color', color);
+  veil.classList.remove('active');
+  void veil.offsetWidth;
+  veil.classList.add('active');
+  clearTimeout(profileVeilTimer);
+  profileVeilTimer = setTimeout(() => {
+    profileVeilTimer = null;
+    veil.classList.remove('active');
+  }, 420);
+  if (profileVeilTimer && typeof profileVeilTimer.unref === 'function') profileVeilTimer.unref();
 }
 
 export async function switchPlayer(id) {
   if (id !== state.profile.id) {
     applyPlayers(await invokeBackend('switch_player', { id }));
     loadMoments();
+    playProfileTransition(state.profile);
     const greeting = t('players.hello', { name: state.profile.name });
     showToast(greeting, false, { kind: 'success', title: greeting });
   }

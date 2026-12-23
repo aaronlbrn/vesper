@@ -1,5 +1,5 @@
 /* Écrans Jeux et Bibliothèque : jaquettes, fond et déplacements */
-import { playGameTheme, setAmbienceDucked, stopGameTheme } from './ambience.js';
+import { playGameTheme, setAmbienceDucked, stopGameTheme, syncAmbienceVeil } from './ambience.js';
 import { applyGameAmbilight, clearGameAmbilight } from './ambilight.js';
 import { startLibrary } from './app.js';
 import { arrangeHints, renderArrange, rowArrowHtml } from './arrange.js';
@@ -8,10 +8,10 @@ import { GAME_STATUSES, LIBRARY_SORTS } from './constants.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame } from './displays.js';
 import { durationsOf } from './durations.js';
-import { refreshGlyphs, showToast } from './feedback.js';
+import { refreshGlyphs, sayDone, showToast } from './feedback.js';
 import { capitalize, escapeHtml, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
 import { closeGameHub, gameClipsFor, getGameMeta, getGameStatus, openGameHub } from './game-hub.js';
-import { getGameRating, renderStarsText } from './game-meta.js';
+import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
 import {
   clearLibraryFilters,
   clearSearch,
@@ -69,18 +69,7 @@ function canPlayGameAudio() {
   return true;
 }
 
-export function stopBackdropVideo() {
-  clearTimeout(videoPreviewTimer);
-  videoPreviewTimer = null;
-  clearInterval(videoAudioFadeTimer);
-  videoAudioFadeTimer = null;
-  videoPreviewGameId = null;
-  videoPreviewToken += 1;
-  stopGameTheme();
-  setAmbienceDucked(false);
-  const video = document.getElementById('bgVideo');
-  if (!video) return;
-  video.classList.remove('active');
+function disposeBackdropVideo(video) {
   video.muted = true;
   if (video.getAttribute('src')) {
     try {
@@ -91,6 +80,53 @@ export function stopBackdropVideo() {
       if (typeof video.load === 'function') video.load();
     } catch (_) {}
   }
+}
+
+export function stopBackdropVideo(instant = false) {
+  clearTimeout(videoPreviewTimer);
+  videoPreviewTimer = null;
+  clearInterval(videoAudioFadeTimer);
+  videoAudioFadeTimer = null;
+  videoPreviewGameId = null;
+  videoPreviewToken += 1;
+  stopGameTheme(instant);
+  setAmbienceDucked(false);
+  const video = document.getElementById('bgVideo');
+  if (!video) return;
+  video.classList.remove('active');
+  const shouldFadeOut =
+    !instant &&
+    !video.muted &&
+    !video.paused &&
+    typeof video.volume === 'number' &&
+    video.volume > 0.01 &&
+    Boolean(video.getAttribute('src'));
+  if (!shouldFadeOut) {
+    disposeBackdropVideo(video);
+    return;
+  }
+  const token = videoPreviewToken;
+  const startVol = video.volume;
+  const startAt = Date.now();
+  const durationMs = 180;
+  videoAudioFadeTimer = setInterval(() => {
+    if (token !== videoPreviewToken) {
+      clearInterval(videoAudioFadeTimer);
+      videoAudioFadeTimer = null;
+      return;
+    }
+    const progress = Math.min(1, (Date.now() - startAt) / durationMs);
+    const remaining = (1 - progress) * (1 - progress);
+    try {
+      video.volume = Math.max(0, startVol * remaining);
+    } catch (_) {}
+    if (progress >= 1) {
+      clearInterval(videoAudioFadeTimer);
+      videoAudioFadeTimer = null;
+      disposeBackdropVideo(video);
+    }
+  }, 16);
+  if (videoAudioFadeTimer && typeof videoAudioFadeTimer.unref === 'function') videoAudioFadeTimer.unref();
 }
 
 function fadeVideoAudioIn(video, token) {
@@ -104,22 +140,24 @@ function fadeVideoAudioIn(video, token) {
   }
   setAmbienceDucked(true);
   const target = 0.28;
-  let step = 0;
+  const startAt = Date.now();
+  const durationMs = 720;
   videoAudioFadeTimer = setInterval(() => {
     if (token !== videoPreviewToken || !canPlayGameAudio()) {
       clearInterval(videoAudioFadeTimer);
       videoAudioFadeTimer = null;
       return;
     }
-    step += 1;
+    const progress = Math.min(1, (Date.now() - startAt) / durationMs);
+    const eased = progress * progress * (3 - 2 * progress);
     try {
-      video.volume = Math.min(target, (step / 12) * target);
+      video.volume = Math.min(target, eased * target);
     } catch (_) {}
-    if (step >= 12) {
+    if (progress >= 1) {
       clearInterval(videoAudioFadeTimer);
       videoAudioFadeTimer = null;
     }
-  }, 60);
+  }, 16);
   if (videoAudioFadeTimer && typeof videoAudioFadeTimer.unref === 'function') videoAudioFadeTimer.unref();
 }
 
@@ -252,9 +290,12 @@ export function showBackdrop(src) {
   backdropTimer = setTimeout(() => swapBackdrop(src), 220);
 }
 
+let backdropToken = 0;
+
 function swapBackdrop(src) {
   const a = document.getElementById('bgA');
   const b = document.getElementById('bgB');
+  const token = ++backdropToken;
   if (!src) {
     a.classList.remove('active');
     b.classList.remove('active');
@@ -263,10 +304,35 @@ function swapBackdrop(src) {
   const next = state.bgSlotA ? b : a;
   const prev = state.bgSlotA ? a : b;
   if (prev.getAttribute('src') === src && prev.classList.contains('active')) return;
-  next.setAttribute('src', src);
-  next.classList.add('active');
-  prev.classList.remove('active');
-  state.bgSlotA = !state.bgSlotA;
+
+  const commit = () => {
+    if (token !== backdropToken) return;
+    next.classList.add('active');
+    prev.classList.remove('active');
+    state.bgSlotA = !state.bgSlotA;
+  };
+  const clearBroken = () => {
+    if (token !== backdropToken) return;
+    next.classList.remove('active');
+    prev.classList.remove('active');
+  };
+
+  if (next.getAttribute('src') !== src) next.setAttribute('src', src);
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+  // Image déjà décodée en cache (ou jsdom) : fondu immédiat ; sinon attendre decode() pour éviter le flash noir
+  if (isJsdom || (next.complete && next.naturalWidth > 0)) {
+    commit();
+    return;
+  }
+  if (typeof next.decode === 'function') {
+    next.decode().then(commit, () => {
+      if (next.naturalWidth > 0) commit();
+      else clearBroken();
+    });
+  } else {
+    next.onload = commit;
+    next.onerror = clearBroken;
+  }
 }
 
 // Onglets affichés : les boutiques sans jeu restent cachées, sauf celle déjà ouverte
@@ -456,7 +522,7 @@ export function slideIn(delta, selectors) {
   sliding = selectors.map((sel) => document.querySelector(sel).animate(frames, { duration: SLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
 }
 
-function renderRowNames() {
+function renderRowNames(items = []) {
   const rows = state.screen === 'home' ? getHomeRows() : [];
   const index = homeRowIndex(rows);
   document.getElementById('rowName').hidden = !rows.length;
@@ -475,6 +541,16 @@ function renderRowNames() {
   }
   const active = tabs.querySelector('.active');
   if (active) tabs.scrollLeft = active.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
+  tabs.onscroll = showMoreTabs;
+  showMoreTabs({ currentTarget: tabs });
+
+  const counter = document.getElementById('rowCounter');
+  if (counter) {
+    const gamesCount = items.filter((it) => it.kind === 'game').length;
+    const showCount = state.screen === 'home' && gamesCount > 1 && state.selectedIndex < gamesCount;
+    counter.hidden = !showCount;
+    if (showCount) counter.textContent = `${state.selectedIndex + 1} / ${gamesCount}`;
+  }
 }
 
 export function chooseHomeRow(id) {
@@ -482,6 +558,8 @@ export function chooseHomeRow(id) {
   const delta = rows.findIndex((r) => r.id === id) - homeRowIndex(rows);
   if (delta) changeHomeRow(delta);
 }
+
+let rowStaggerTimer = null;
 
 // L2 / R2 à l'accueil. Chaque rangée se souvient de son jeu
 export function changeHomeRow(delta) {
@@ -495,6 +573,17 @@ export function changeHomeRow(delta) {
   state.selectedIndex = state.rowIndexes[next.id] || 0;
   renderStage();
   slideIn(delta, ['#gameRail']);
+  if (!isMovingFast() && !prefersReducedMotion()) {
+    const rail = document.getElementById('gameRail');
+    if (rail) {
+      rail.classList.remove('row-stagger');
+      void rail.offsetWidth;
+      rail.classList.add('row-stagger');
+      clearTimeout(rowStaggerTimer);
+      rowStaggerTimer = setTimeout(() => rail.classList.remove('row-stagger'), 340);
+      if (rowStaggerTimer && typeof rowStaggerTimer.unref === 'function') rowStaggerTimer.unref();
+    }
+  }
   return true;
 }
 
@@ -519,7 +608,7 @@ export function renderStage() {
   const items = getVisibleItems();
   keepChoice(items);
   renderHeader();
-  renderRowNames();
+  renderRowNames(items);
 
   const library = state.screen === 'library';
   tvStage.classList.toggle('library-mode', library);
@@ -733,6 +822,39 @@ function openShownMoment() {
   if (current && current.kind === 'game') openMoment(current.game);
 }
 
+/** Éditer la note « Où j'en étais » directement depuis la vignette de l'accueil (□) */
+export function editMomentNote() {
+  const current = getVisibleItems()[state.selectedIndex];
+  const game = current && current.kind === 'game' ? current.game : null;
+  if (!game) return;
+  const el = document.getElementById('heroNote');
+  if (!el || el.hidden || document.getElementById('heroNoteInput')) return;
+  const note = getGameMeta(game.id).note || '';
+  el.dataset.shown = '';
+  el.innerHTML = `<input type="text" id="heroNoteInput" class="hub-note-input hero-note-input" maxlength="240" autocomplete="off" value="${escapeHtml(note)}" placeholder="${escapeHtml(t('hub.note_placeholder'))}" aria-label="${escapeHtml(t('hub.note'))}" />`;
+  const input = document.getElementById('heroNoteInput');
+  const cancel = () => {
+    el.dataset.shown = '';
+    renderStage();
+  };
+  const save = () => {
+    const next = input.value.trim().slice(0, 240);
+    saveGameMeta(game.id, { note: next });
+    sayDone(next ? t('hub.note_saved') : t('hub.note_cleared'));
+    el.dataset.shown = '';
+    renderStage();
+  };
+  input.onkeydown = (e) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Enter') save();
+    else cancel();
+  };
+  if (state.usingPad) openKeyboardFor(input, { onConfirm: save, onClose: cancel });
+  else input.focus();
+}
+
 function renderHero(current) {
   renderHeroNote(current);
   const logo = document.getElementById('heroLogo');
@@ -840,7 +962,11 @@ export function renderStageHints() {
   let hints;
   if (state.arrange) hints = arrangeHints();
   else if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
-  else if (state.zone === 'moment') hints = [['confirm', t('moment.open')], ['cancel', t('settings.back')], ['view', t('hero.hub')]];
+  else if (state.zone === 'moment') {
+    const cur = getVisibleItems()[state.selectedIndex];
+    const hasNote = Boolean(cur && cur.game && getGameMeta(cur.game.id).note);
+    hints = [['confirm', t('moment.open')], ['west', t(hasNote ? 'session.edit_note' : 'session.leave_note')], ['cancel', t('settings.back')], ['view', t('hero.hub')]];
+  }
   else if (state.screen === 'media') hints = mediaHints();
   else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
@@ -1050,6 +1176,30 @@ function moveCards(rail, keys) {
   return true;
 }
 
+// Teinte sobre et stable dérivée du titre pour les jeux sans jaquette
+export function fallbackHue(title) {
+  let hash = 2166136261;
+  for (const ch of String(title || '')) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % 360;
+}
+
+// Les jaquettes non encore en cache apparaissent en fondu doux (200 ms) au lieu de claquer
+function smoothPosterImages(rail) {
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+  if (isJsdom) return;
+  for (const img of rail.querySelectorAll('.poster-img')) {
+    if (img.complete || img.dataset.fadeBound) continue;
+    img.dataset.fadeBound = '1';
+    img.classList.add('is-loading');
+    const done = () => img.classList.remove('is-loading');
+    img.addEventListener('load', done, { once: true });
+    img.addEventListener('error', done, { once: true });
+  }
+}
+
 // Une jaquette, un favori ou un statut qui arrive ne change que sa carte
 function drawCards(rail, items, { virtual = false, first = 0, topPx = 0, bottomPx = 0 } = {}) {
   const cards = items.map((item, i) => cardHtml(item, first + i));
@@ -1064,6 +1214,7 @@ function drawCards(rail, items, { virtual = false, first = 0, topPx = 0, bottomP
     rail.innerHTML = `${spacer(topPx)}${cards.join('')}${spacer(bottomPx)}`;
   }
   renderedCards = { cards, frame, keys, view: shownChoice.view, virtual };
+  smoothPosterImages(rail);
 
   const old = rail.querySelector('.poster.selected');
   const chosen = cardAt(state.selectedIndex);
@@ -1118,16 +1269,19 @@ function cardHtml(item, idx) {
   const { versions } = item.game;
   const count = versions && t('minecraft.versions', { count: versions.length });
   const name = versions ? `Minecraft, ${count}` : item.game.title;
+  const fallback = !item.cover;
+  const fallbackStyle = fallback ? ` style="--poster-hue:${fallbackHue(name)}"` : '';
+  const storeTag = fallback && item.game.store_name ? `<small class="poster-fallback-store">${escapeHtml(item.game.store_name)}</small>` : '';
   const picture = item.cover
     ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
-    : `<span class="poster-name">${escapeHtml(name)}</span>`;
+    : `<span class="poster-name">${escapeHtml(name)}${storeTag}</span>`;
   if (item.kind === 'owned') {
-    return `<button type="button" class="poster poster-owned" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('owned.card_aria', { title: name }))}">${picture}<svg class="poster-get" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></button>`;
+    return `<button type="button" class="poster poster-owned ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('owned.card_aria', { title: name }))}">${picture}<svg class="poster-get" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></button>`;
   }
   if (item.kind === 'pass') {
     const until = passBadge(item.game);
     const mark = until || (onPassTab() || state.screen === 'home' ? '' : 'Game Pass');
-    return `<button type="button" class="poster" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('pass.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge">${escapeHtml(mark)}</span></span>`}</button>`;
+    return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('pass.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge">${escapeHtml(mark)}</span></span>`}</button>`;
   }
   const star = isFavorite(item.game.id)
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
@@ -1138,7 +1292,7 @@ function cardHtml(item, idx) {
   const version = minecraft ? `<span class="poster-version" aria-hidden="true">${label}</span>` : '';
   const checked = state.batchMode && state.batchSelectedIds.has(item.game.id);
   const batch = state.batchMode ? `<span class="poster-check ${checked ? 'checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>` : '';
-  return `<button type="button" class="poster ${checked ? 'batch-selected' : ''}" data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${version}${marks && `<span class="poster-marks">${marks}</span>`}${batch}</button>`;
+  return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''} ${checked ? 'batch-selected' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${version}${marks && `<span class="poster-marks">${marks}</span>`}${batch}</button>`;
 }
 
 export function openSeeAll(item) {
@@ -1465,6 +1619,7 @@ export function openFilterDrawer() {
   if (onOwnedTab() && ownedStores().length < 2) return; // une seule boutique : rien à filtrer
   if (state.screen !== 'library') showScreen('library');
   state.filterDrawer = { open: true, focusIndex: 0, picker: null };
+  syncAmbienceVeil();
   renderFilterDrawer();
 }
 
@@ -1472,6 +1627,7 @@ export function closeFilterDrawer() {
   if (!state.filterDrawer.open) return;
   state.filterDrawer.open = false;
   state.filterDrawer.picker = null;
+  syncAmbienceVeil();
   const el = document.getElementById('libraryFilterDrawer');
   if (el) {
     el.classList.remove('open');
@@ -1603,8 +1759,9 @@ export async function runBatchAction(action) {
   if (!ids.length) return;
   const targets = ids.map((id) => state.games.find((g) => g.id === id)).filter(Boolean);
   if (action === 'favorite') {
-    for (const game of targets) {
-      await setGameFavorite(game, !isFavorite(game.id));
+    for (let i = 0; i < targets.length; i++) {
+      const game = targets[i];
+      await setGameFavorite(game, !isFavorite(game.id), { silent: i > 0 });
     }
     state.batchMode = false;
     state.batchSelectedIds.clear();

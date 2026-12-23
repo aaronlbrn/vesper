@@ -1,7 +1,7 @@
 /* Ranger l'accueil et le multimédia : maintenir ✕ / A sur une jaquette, puis la déplacer */
 import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
-import { showToast, withFeedback } from './feedback.js';
+import { feedback, showToast, withFeedback } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { getHomeRows, getVisibleItems, homeRowIds, homeRowIndex } from './games.js';
 import { confirmFocus, renderStage, showScreen } from './home.js';
@@ -44,7 +44,26 @@ function canHold() {
 
 const showHold = (on) => {
   const ring = document.getElementById('cursor');
-  if (ring) ring.classList.toggle('holding', on);
+  if (ring) {
+    ring.classList.toggle('holding', on);
+    const existing = ring.querySelector('.cursor-hold-pill');
+    if (on) {
+      if (!existing && !state.arrange) {
+        const pill = document.createElement('span');
+        pill.className = 'cursor-hold-pill';
+        pill.textContent = t('arrange.hold_label');
+        ring.appendChild(pill);
+      }
+    } else if (existing) {
+      existing.remove();
+    }
+  }
+  document.querySelectorAll('.poster.is-holding').forEach((el) => el.classList.remove('is-holding'));
+  if (on) {
+    const rail = state.screen === 'media' ? '#mediaRail' : '#gameRail';
+    const card = document.querySelector(`${rail} .poster.selected`);
+    if (card) card.classList.add('is-holding');
+  }
 };
 
 export const isHolding = () => Boolean(hold);
@@ -65,6 +84,7 @@ export function startHold() {
     if (canHold()) withFeedback('menu', startArrange);
   }, HOLD_MS);
   showHold(true);
+  feedback('press');
   return true;
 }
 
@@ -189,6 +209,23 @@ function pickCard(delta) {
   renderStage();
 }
 
+/** Les onglets de rangées glissent l'un à la place de l'autre (FLIP) */
+function slideRows(render) {
+  const before = new Map(
+    [...document.querySelectorAll('#rowTabs .row-tab')].map((el) => [el.dataset.homeRow, el.getBoundingClientRect().left])
+  );
+  render();
+  if (prefersReducedMotion()) return;
+  for (const el of document.querySelectorAll('#rowTabs .row-tab')) {
+    const was = before.get(el.dataset.homeRow);
+    if (was == null || typeof el.animate !== 'function') continue;
+    const gap = was - el.getBoundingClientRect().left;
+    if (Math.abs(gap) > 0.5) {
+      el.animate([{ translate: `${gap}px` }, { translate: '0px' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    }
+  }
+}
+
 function moveRow(delta) {
   if (state.screen !== 'home') return;
   const rows = getHomeRows();
@@ -200,16 +237,23 @@ function moveRow(delta) {
   ids.splice(ids.indexOf(next.id) + (delta > 0 ? 1 : 0), 0, id);
   state.layout.rows = ids;
   state.arrange.moves++;
-  renderStage();
+  slideRows(renderStage);
 }
 
 function resetArrange() {
   const row = movableRow();
   const { layout } = state;
+  const snapshot = {
+    screen: state.screen,
+    layout: structuredClone(layout),
+    homeRowId: state.homeRowId,
+    index: place()
+  };
   const ids = row && shownIds()[place()];
   if (state.screen === 'home') layout.rows = [];
   if (row) delete layout.orders[row];
   if (row === 'favorites') layout.favorites_sort = '';
+  const changed = JSON.stringify(snapshot.layout) !== JSON.stringify(state.layout);
   // Le même jeu reste choisi
   if (ids) {
     if (state.screen === 'home') renderStage();
@@ -219,6 +263,22 @@ function resetArrange() {
   }
   state.arrange.moves++;
   renderStage();
+  if (changed) {
+    showToast(t('arrange.reset_toast'), false, {
+      actionLabel: t('common.cancel'),
+      onAction: () => {
+        state.layout = snapshot.layout;
+        if (snapshot.screen === 'media') state.mediaApps.index = snapshot.index;
+        else {
+          state.homeRowId = snapshot.homeRowId;
+          state.selectedIndex = snapshot.index;
+        }
+        if (state.arrange) state.arrange.moves++;
+        else saveLayout();
+        renderStage();
+      }
+    });
+  }
 }
 
 export function arrangeAction(action) {
@@ -227,6 +287,7 @@ export function arrangeAction(action) {
   else if (action === 'rb' || action === 'scroll_down') pickCard(1);
   else if (action === 'lt' || action === 'rt') moveRow(action === 'rt' ? 1 : -1);
   else if (action === 'north') resetArrange();
+  else if (action === 'create' && state.pendingUndo && Date.now() < state.pendingUndo.expires) state.pendingUndo.run();
   else if (action === 'confirm') finishArrange();
   else if (action === 'cancel') finishArrange(false);
 }

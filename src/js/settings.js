@@ -1,4 +1,5 @@
 /* Écran des réglages : catégories, lignes et panneau de choix */
+import { syncAmbienceVeil } from './ambience.js';
 import { ambienceVolumeHtml, nudgeAmbienceVolume } from './ambience-volume.js';
 import { invokeBackend } from './backend.js';
 import { closeViewer, getClipSettings, refreshClipStatus } from './clips.js';
@@ -95,6 +96,7 @@ export function openSettings(mode, rowId, initialCategory) {
   renderSettings();
   renderSettingsPicker();
   document.body.classList.add('settings-open');
+  syncAmbienceVeil();
   if (mode === 'global') {
     refreshHardware();
     refreshClipStatus();
@@ -112,10 +114,15 @@ export function openSettingsPage(page) {
 
 export function closeSettings() {
   closeViewer();
+  const prevPicker = state.settings.picker;
+  if (prevPicker && prevPicker.previewed && typeof prevPicker.cancelPreview === 'function') {
+    prevPicker.cancelPreview();
+  }
   state.settings.mode = null;
   state.settings.picker = null;
   document.getElementById('settingsPicker').classList.remove('open');
   document.body.classList.remove('settings-open');
+  syncAmbienceVeil();
   const view = document.getElementById('settingsView');
   if (view) {
     view.classList.remove('music-view', 'music-player-open', 'storage-view-open');
@@ -153,7 +160,14 @@ export function settingsHeadHtml() {
   return mode === 'game' ? title : `${title}<p>${escapeHtml(progress.source)}</p><p>${progressHtml(progress)}</p>`;
 }
 
-function settingsRowHtml(row, idx) {
+function settingsRowKey(row, idx, seen) {
+  const base = row.id ? `id:${row.id}` : `lbl:${row.label || idx}`;
+  const count = (seen.get(base) || 0) + 1;
+  seen.set(base, count);
+  return count === 1 ? base : `${base}#${count}`;
+}
+
+function settingsRowParts(row) {
   let end = '';
   if (row.toggle) {
     end = '<span class="switch" aria-hidden="true"></span>';
@@ -171,14 +185,80 @@ function settingsRowHtml(row, idx) {
   const thumb = shape
     ? `<span class="set-thumb ${shape}">${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" />` : ''}</span>`
     : '';
+  const inner = `${thumb}<span class="set-label">${escapeHtml(row.label)}${row.hint ? `<small>${escapeHtml(row.hint)}</small>` : ''}</span>${end}`;
+  return { inner };
+}
+
+function settingsRowHtml(row, idx, key) {
+  const { inner } = settingsRowParts(row);
   return `
-    <button type="button" class="set-row ${row.danger ? 'danger' : ''}" data-row="${idx}" ${
+    <button type="button" class="set-row ${row.danger ? 'danger' : ''}" data-row="${idx}" data-row-key="${escapeHtml(key)}" ${
       row.toggle ? `role="switch" aria-checked="${Boolean(row.value)}"` : ''
     }>
-      ${thumb}
-      <span class="set-label">${escapeHtml(row.label)}${row.hint ? `<small>${escapeHtml(row.hint)}</small>` : ''}</span>
-      ${end}
+      ${inner}
     </button>`;
+}
+
+// Met à jour les lignes en place dans la même catégorie pour préserver les transitions CSS (ex. .switch)
+function renderSettingsRows(rowsEl, st, category) {
+  if (category.player) {
+    rowsEl.dataset.view = '';
+    rowsEl.innerHTML = applePlayerHtml();
+    return;
+  }
+  if (category.storage) {
+    rowsEl.dataset.view = '';
+    rowsEl.innerHTML = storagePanelHtml();
+    return;
+  }
+  const viewKey = [st.mode, st.page || '', st.gameId || '', st.category, Boolean(category.example), category.note || ''].join('|');
+  const seen = new Map();
+  const keys = category.rows.map((row, idx) => settingsRowKey(row, idx, seen));
+  if (rowsEl.dataset.view !== viewKey) {
+    rowsEl.dataset.view = viewKey;
+    rowsEl.innerHTML =
+      (category.example ? exampleHtml() : '') +
+      (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
+      category.rows.map((row, idx) => settingsRowHtml(row, idx, keys[idx])).join('');
+    return;
+  }
+  const existing = new Map([...rowsEl.querySelectorAll(':scope > .set-row[data-row-key]')].map((el) => [el.dataset.rowKey, el]));
+  const prefixCount = rowsEl.querySelectorAll(':scope > .set-example, :scope > .set-note').length;
+  const kept = new Set();
+  const nodes = category.rows.map((row, idx) => {
+    const key = keys[idx];
+    const { inner } = settingsRowParts(row);
+    const prev = existing.get(key);
+    const sameToggle = prev && Boolean(row.toggle) === (prev.getAttribute('role') === 'switch');
+    if (sameToggle) {
+      kept.add(prev);
+      prev.dataset.row = String(idx);
+      prev.classList.toggle('danger', Boolean(row.danger));
+      if (row.toggle) prev.setAttribute('aria-checked', String(Boolean(row.value)));
+      if (prev.dataset.inner !== inner) {
+        prev.dataset.inner = inner;
+        // Conserver .switch intact quand seul aria-checked a changé
+        if (!row.toggle || !prev.querySelector(':scope > .switch') || prev.dataset.label !== `${row.label}|${row.hint || ''}`) {
+          prev.innerHTML = inner;
+          prev.dataset.label = `${row.label}|${row.hint || ''}`;
+        }
+      }
+      return prev;
+    }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = settingsRowHtml(row, idx, key).trim();
+    const el = tpl.content.firstElementChild;
+    el.dataset.inner = inner;
+    el.dataset.label = `${row.label}|${row.hint || ''}`;
+    return el;
+  });
+  for (const el of existing.values()) {
+    if (!kept.has(el)) el.remove();
+  }
+  nodes.forEach((node, i) => {
+    const at = rowsEl.children[prefixCount + i] || null;
+    if (at !== node) rowsEl.insertBefore(node, at);
+  });
 }
 
 // Accessibilité : du texte, une barre qui bouge et deux boutons, tels que Vesper les montre
@@ -222,13 +302,7 @@ export function renderSettings() {
           .map((c, idx) => `<button type="button" class="set-category" data-category="${idx}">${escapeHtml(c.label)}</button>`)
           .join('')
       : '';
-  document.getElementById('settingsRows').innerHTML = category.player
-    ? applePlayerHtml()
-    : category.storage
-      ? storagePanelHtml()
-      : (category.example ? exampleHtml() : '') +
-        (category.note ? `<p class="set-note">${escapeHtml(category.note)}</p>` : '') +
-        category.rows.map(settingsRowHtml).join('');
+  renderSettingsRows(document.getElementById('settingsRows'), st, category);
   document.getElementById('settingsBumpers').hidden = categories.length < 2;
   const version = document.getElementById('settingsVersion');
   version.hidden = st.mode !== 'global';
@@ -339,7 +413,10 @@ function openSettingsPicker(row) {
     artwork: row.artwork,
     index: kind === 'list' ? Math.max(0, row.options.findIndex((o) => o.value === row.value)) : 0,
     cols: kind === 'artwork' ? ARTWORK_KINDS[row.artwork].cols : 1,
-    images: row.images ? row.images() : null
+    images: row.images ? row.images() : null,
+    preview: typeof row.preview === 'function' ? row.preview : null,
+    cancelPreview: typeof row.cancelPreview === 'function' ? row.cancelPreview : null,
+    previewed: false
   };
   if (row.images) {
     picker.index = Math.max(0, picker.images.findIndex((i) => i.value === state.profile.avatar));
@@ -349,12 +426,25 @@ function openSettingsPicker(row) {
   if (kind === 'artwork' && !picker.images) loadArtworkChoices(picker);
 }
 
-export function closeSettingsPicker() {
+export function closeSettingsPicker(confirmed = false) {
   const { picker } = state.settings;
   state.settings.picker = null;
+  if (!confirmed && picker && picker.previewed && typeof picker.cancelPreview === 'function') {
+    picker.cancelPreview();
+  }
   renderSettingsPicker();
   // Réglé en direct : la ligne derrière montre encore l'ancien volume
   if (picker && picker.kind === 'level') renderSettings();
+}
+
+function previewSettingsPickerOption() {
+  const { picker, row: rowIndex } = state.settings;
+  if (!picker || picker.kind !== 'list' || !picker.preview) return;
+  const row = getSettingsRows()[rowIndex];
+  const option = row && row.options && row.options[picker.index];
+  if (!option) return;
+  picker.previewed = true;
+  picker.preview(option.value);
 }
 
 async function loadArtworkChoices(picker) {
@@ -479,8 +569,9 @@ export async function confirmSettingsPicker(index) {
   }
   if (picker.kind === 'list') {
     const option = row.options[index];
-    closeSettingsPicker();
-    if (!option || option.value === row.value) return;
+    const unchanged = !option || option.value === row.value;
+    closeSettingsPicker(!unchanged);
+    if (unchanged) return;
     if (!row.choose) {
       await changeSetting(() => row.set(option.value));
       return;
@@ -543,6 +634,7 @@ function moveSettingsPicker(action) {
   if (next < 0 || next > last) return;
   picker.index = next;
   focusSettingsPicker();
+  previewSettingsPickerOption();
 }
 
 // L2 / R2 dans une longue liste
@@ -554,6 +646,7 @@ function jumpSettingsRows(delta) {
     if (last < 0 || picker.kind === 'input') return;
     picker.index = Math.max(0, Math.min(last, picker.index + delta));
     focusSettingsPicker();
+    previewSettingsPickerOption();
   } else if (st.zone === 'rows' && !isMusicPlayerCategory()) {
     st.row = Math.max(0, Math.min(getSettingsRows().length - 1, st.row + delta));
     focusSettings();

@@ -102,6 +102,16 @@
     });
   }
 
+  const ADDRESS_ROW = withGeometry([
+    ['https://', '.com', '.fr', '.tv', '.org'].map((value) => ({
+      type: 'snippet',
+      value,
+      label: value,
+      span: 8,
+      cls: 'vk-key-snippet'
+    }))
+  ])[0];
+
   const NUMBER_ROW = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
   const COMMON_SYM_ROWS = [
     ['-', '_', '\'', '.', ',', ':', ';', '!', '?', '@'],
@@ -179,8 +189,10 @@
   const state = {
     open: false,
     value: '',
+    cursor: 0,
     maxLength: null,
     secret: false,
+    address: false,
     space: ' ', // un point dans une adresse, qui n'a jamais d'espace
     layout: 'azerty',
     page: 'letters',
@@ -190,6 +202,7 @@
     anchorX: LAYOUTS.azerty.letters[1][0].center,
     onKey: null, // chaque touche part tout de suite, sans texte gardé ici (app-keyboard.js)
     onInput: null,
+    onCursor: null,
     onConfirm: null,
     onClose: null
   };
@@ -207,7 +220,8 @@
 
   function currentRows() {
     const pages = LAYOUTS[state.layout] || LAYOUTS.azerty;
-    return pages[state.page];
+    const base = pages[state.page];
+    return state.address ? [ADDRESS_ROW, ...base] : base;
   }
 
   function charForKey(key) {
@@ -300,7 +314,14 @@
       state.col = c;
       state.anchorX = rows[r][c].center;
       updateFocus();
-      activateCurrent();
+      const sound = activateCurrent();
+      if (sound && window.VesperSounds && !document.documentElement.classList.contains('night')) {
+        let muted = false;
+        try {
+          muted = Boolean(localStorage.getItem('vesper.muted'));
+        } catch (_) {}
+        if (!muted) window.VesperSounds.play(sound);
+      }
     });
 
     foot.addEventListener('click', (e) => {
@@ -335,13 +356,16 @@
         btn.setAttribute('data-vk-col', String(cIdx));
 
         const classes = ['vk-key'];
-        if (key.type !== 'char') classes.push('vk-key-action');
+        if (key.type !== 'char' && key.type !== 'snippet') classes.push('vk-key-action');
         if (key.cls) classes.push(key.cls);
 
         const l = labels();
         if (key.type === 'char') {
           btn.textContent = charForKey(key);
           if (key.ariaLabel && currentLang() === 'fr') btn.setAttribute('aria-label', key.ariaLabel);
+        } else if (key.type === 'snippet') {
+          btn.textContent = key.label;
+          btn.setAttribute('aria-label', key.label);
         } else if (key.type === 'shift') {
           btn.textContent = l.shift;
           btn.setAttribute('aria-label', l.shiftAria);
@@ -446,9 +470,16 @@
       state.onKey({ text: ch });
       return;
     }
-    if (state.maxLength !== null && state.value.length >= state.maxLength) return;
-    state.value += ch;
-    if (state.onInput) state.onInput(state.value);
+    const pos = Math.max(0, Math.min(state.value.length, state.cursor));
+    let chunk = String(ch);
+    if (state.maxLength !== null) {
+      const room = state.maxLength - state.value.length;
+      if (room <= 0) return;
+      if (chunk.length > room) chunk = chunk.slice(0, room);
+    }
+    state.value = state.value.slice(0, pos) + chunk + state.value.slice(pos);
+    state.cursor = pos + chunk.length;
+    if (state.onInput) state.onInput(state.value, state.cursor);
   }
 
   function deleteChar() {
@@ -456,9 +487,22 @@
       state.onKey({ key: 'backspace' });
       return;
     }
-    if (state.value.length === 0) return;
-    state.value = state.value.slice(0, -1);
-    if (state.onInput) state.onInput(state.value);
+    const pos = Math.max(0, Math.min(state.value.length, state.cursor));
+    if (pos === 0) return;
+    state.value = state.value.slice(0, pos - 1) + state.value.slice(pos);
+    state.cursor = pos - 1;
+    if (state.onInput) state.onInput(state.value, state.cursor);
+  }
+
+  function moveCaret(delta) {
+    if (state.onKey) {
+      state.onKey({ key: delta < 0 ? 'left' : 'right' });
+      return;
+    }
+    const next = Math.max(0, Math.min(state.value.length, state.cursor + delta));
+    if (next === state.cursor) return;
+    state.cursor = next;
+    if (state.onCursor) state.onCursor(state.cursor);
   }
 
   function toggleUppercase() {
@@ -492,22 +536,58 @@
     return state.space === '.' ? '.' : l.space;
   }
 
+  function flashKey(el) {
+    if (!el) return;
+    el.classList.remove('vk-pressed');
+    void el.offsetWidth;
+    el.classList.add('vk-pressed');
+    const timer = setTimeout(() => el.classList.remove('vk-pressed'), 120);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  }
+
+  function keyButtonOfType(type) {
+    const rows = currentRows();
+    for (let r = 0; r < rows.length; r += 1) {
+      for (let c = 0; c < rows[r].length; c += 1) {
+        if (rows[r][c].type === type && keyButtons[r] && keyButtons[r][c]) return keyButtons[r][c];
+      }
+    }
+    return null;
+  }
+
+  function setSound(name) {
+    if (window.VesperKeyboard) window.VesperKeyboard.lastSound = name;
+    return name;
+  }
+
   function activateCurrent() {
     const key = currentRows()[state.row][state.col];
-    if (!key) return;
+    if (!key) return null;
+    const btn = keyButtons[state.row] && keyButtons[state.row][state.col];
+    flashKey(btn);
     if (key.type === 'char') {
       insertChar(charForKey(key));
+      return setSound('key');
+    } else if (key.type === 'snippet') {
+      insertChar(key.value);
+      return setSound('key');
     } else if (key.type === 'space') {
       insertChar(state.space);
+      return setSound('key');
     } else if (key.type === 'backspace') {
       deleteChar();
+      return setSound('backspace');
     } else if (key.type === 'shift') {
       toggleUppercase();
+      return setSound('tab');
     } else if (key.type === 'page') {
       togglePage();
+      return setSound('tab');
     } else if (key.type === 'confirm') {
       confirm();
+      return setSound('confirm');
     }
+    return null;
   }
 
   function parseMaxLength(raw) {
@@ -522,19 +602,22 @@
 
     state.open = true;
     state.value = opts.value != null ? String(opts.value) : '';
+    state.cursor = state.value.length;
     state.maxLength = parseMaxLength(opts.maxLength);
     state.secret = Boolean(opts.secret);
+    state.address = Boolean(opts.address);
     state.space = opts.address ? '.' : ' ';
     state.onKey = typeof opts.onKey === 'function' ? opts.onKey : null;
     state.onInput = typeof opts.onInput === 'function' ? opts.onInput : null;
+    state.onCursor = typeof opts.onCursor === 'function' ? opts.onCursor : null;
     state.onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
     state.onClose = typeof opts.onClose === 'function' ? opts.onClose : null;
     state.layout = layoutForLang(currentLang());
     state.page = 'letters';
     state.uppercase = false;
-    state.row = 1;
+    state.row = state.address ? 2 : 1;
     state.col = 0;
-    state.anchorX = currentRows()[1][0].center;
+    state.anchorX = currentRows()[state.row][0].center;
 
     renderKeys();
     rootEl.setAttribute('aria-hidden', 'false');
@@ -544,10 +627,13 @@
   function close() {
     state.open = false;
     state.value = '';
+    state.cursor = 0;
     state.maxLength = null;
     state.secret = false;
+    state.address = false;
     state.onKey = null;
     state.onInput = null;
+    state.onCursor = null;
     state.onConfirm = null;
     state.onClose = null;
 
@@ -566,36 +652,58 @@
     switch (action) {
       case 'up':
         moveVertical(-1);
+        setSound('move');
         return true;
       case 'down':
         moveVertical(1);
+        setSound('move');
         return true;
       case 'left':
         moveHorizontal(-1);
+        setSound('move');
         return true;
       case 'right':
         moveHorizontal(1);
+        setSound('move');
         return true;
       case 'confirm':
         activateCurrent();
         return true;
       case 'cancel':
         cancel();
+        setSound('back');
         return true;
       case 'west':
+        flashKey(keyButtonOfType('backspace'));
         deleteChar();
+        setSound('backspace');
         return true;
       case 'north':
+        flashKey(keyButtonOfType('space'));
         insertChar(state.space);
+        setSound('key');
         return true;
       case 'lb':
         toggleUppercase();
+        flashKey(keyButtonOfType('shift'));
+        setSound('tab');
         return true;
       case 'rb':
         togglePage();
+        flashKey(keyButtonOfType('page'));
+        setSound('tab');
+        return true;
+      case 'lt':
+        moveCaret(-1);
+        setSound('move');
+        return true;
+      case 'rt':
+        moveCaret(1);
+        setSound('move');
         return true;
       case 'menu':
         confirm();
+        setSound('confirm');
         return true;
       default:
         return false;
@@ -606,6 +714,7 @@
     open,
     close,
     isOpen,
-    handle
+    handle,
+    lastSound: null
   };
 })();

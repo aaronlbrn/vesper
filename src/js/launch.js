@@ -10,6 +10,7 @@ import { openGameHub } from './game-hub.js';
 import { forgetHomeRows, getVisibleItems, minecraftVersion } from './games.js';
 import { forgetPlaces, renderStage, selectGame } from './home.js';
 import { t } from './i18n.js';
+import { momentOf } from './moments.js';
 import { loopStep } from './navigation.js';
 import { openPassPage } from './game-pass.js';
 import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
@@ -201,6 +202,7 @@ function renderLaunchScreen() {
   screen.setAttribute('aria-hidden', String(!game));
   if (!game) return;
   const image = app ? app.image : game.hero_data_url || game.cover_data_url;
+  const moment = !app ? momentOf(game) : null;
   const note = (state.gameMeta[game.id] && state.gameMeta[game.id].note) || '';
   const played = playedSeconds(game.id);
   const last = lastPlayed(game);
@@ -212,10 +214,13 @@ function renderLaunchScreen() {
     app && state.usingPad ? t('media.way_back', { guide: padLabels().guide.replace(/^./, (c) => c.toUpperCase()) }) : null
   ].filter(Boolean);
   const recapHtml =
-    note || recapParts.length
-      ? `<div class="launch-recap">
-          ${note ? `<p class="launch-note"><span class="launch-note-label">${escapeHtml(t('launch.note_label'))}</span>${escapeHtml(note)}</p>` : ''}
-          ${recapParts.length ? `<p class="launch-meta">${escapeHtml(recapParts.join(' · '))}</p>` : ''}
+    moment || note || recapParts.length
+      ? `<div class="launch-recap ${moment ? 'has-thumb' : ''}">
+          ${moment ? `<img class="launch-recap-thumb" src="${escapeHtml(moment.url)}" alt="" />` : ''}
+          <div class="launch-recap-text">
+            ${note ? `<p class="launch-note"><span class="launch-note-label">${escapeHtml(t('launch.note_label'))}</span>${escapeHtml(note)}</p>` : ''}
+            ${recapParts.length ? `<p class="launch-meta">${escapeHtml(recapParts.join(' · '))}</p>` : ''}
+          </div>
         </div>`
       : '';
   const buttons = getLaunchChoices();

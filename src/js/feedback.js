@@ -2,7 +2,7 @@
 import { isHolding } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
-import { nudgeCursor } from './cursor.js';
+import { cursorTarget, nudgeCursor, pulsePress } from './cursor.js';
 import { renderHeader } from './header.js';
 import { formatTime } from './format.js';
 import { t } from './i18n.js';
@@ -29,6 +29,7 @@ export function showNotification(message) {
   }
   if (isError) feedback('error');
   else if (notif.kind === 'trophy') feedback('trophy');
+  else if (notif.sound && window.VesperSounds && window.VesperSounds.names.includes(notif.sound)) playSound(notif.sound);
   else playSound('notify');
   const stack = document.getElementById('notifStack');
   pushNotification(stack, {
@@ -101,7 +102,36 @@ export function showToast(msg, isError, extra) {
   }
 }
 
-const HAPTIC_OF = { tab: 'move', open: 'confirm', close: 'back', launch: 'launch', trophy: 'trophy', limit: 'limit' };
+const HAPTIC_OF = {
+  tab: 'move',
+  open: 'confirm',
+  close: 'back',
+  launch: 'launch',
+  trophy: 'trophy',
+  limit: 'limit',
+  favoriteOn: 'success',
+  favoriteOff: 'back',
+  press: 'move',
+  tick: 'move',
+  key: 'move',
+  backspace: 'back'
+};
+
+/** Hauteur du cran de curseur (volume, luminosité, ambiance) : monte doucement de 0 % à 100 % */
+export function sliderPitch(percent) {
+  const ratio = Math.max(0, Math.min(100, Number(percent) || 0)) / 100;
+  return 0.78 + ratio * 0.54;
+}
+
+let lastTickAt = 0;
+
+/** Petit cran sonore et haptique sur les curseurs, légèrement espacé pendant un glissé à la souris */
+export function sliderFeedback(percent, { throttleMs = 55 } = {}) {
+  const now = Date.now();
+  if (throttleMs > 0 && now - lastTickAt < throttleMs) return;
+  lastTickAt = now;
+  feedback('tick', { pitch: sliderPitch(percent) });
+}
 
 // Son et petite vibration des menus
 export function feedback(kind, how) {
@@ -161,6 +191,25 @@ const HOW = {
   rt: { pan: 0.4, pitch: 1.06 }
 };
 
+/** Panoramique stéréo calé sur la position horizontale réelle de l'élément choisi à l'écran */
+export function spatialPan(fallback = 0, el = cursorTarget().el) {
+  if (el && typeof el.getBoundingClientRect === 'function' && typeof window !== 'undefined' && window.innerWidth > 0) {
+    const rect = el.getBoundingClientRect();
+    if (rect && rect.width > 0) {
+      const norm = (rect.left + rect.width / 2) / window.innerWidth - 0.5;
+      return Math.max(-0.38, Math.min(0.38, Math.round(norm * 0.72 * 1000) / 1000));
+    }
+  }
+  return fallback;
+}
+
+function spatialHow(action) {
+  const base = HOW[action];
+  const pan = spatialPan(base && typeof base.pan === 'number' ? base.pan : 0);
+  if (!base && !pan) return undefined;
+  return { ...(base || {}), pan };
+}
+
 /** Sons qui ne viennent pas d'un bouton : arrivée sur la télé, notification */
 export function playSound(kind) {
   if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind);
@@ -176,17 +225,34 @@ const onGames = () =>
   !state.goodNight &&
   !state.launching;
 
+let feedbackClaimed = false;
+
+/** Une action déclenche son propre son / retour haptique (ex. favori) : éviter le double son de `withFeedback` */
+export function claimFeedback() {
+  feedbackClaimed = true;
+}
+
 export function withFeedback(action, run) {
   const before = focusSignature();
   const typing = window.VesperKeyboard.isOpen();
   const menu = state.quickMenu.open;
   const launching = state.launching;
+  feedbackClaimed = false;
+  if (typing) window.VesperKeyboard.lastSound = null;
   run();
-  if (isHolding()) return; // rien n'a encore été fait : le son viendra au relâchement
-  if (state.launching && !launching) feedback('launch');
-  else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
-  else if (action === 'confirm' || typing || focusSignature() !== before) feedback(FEEDBACK_OF[action] || 'move', HOW[action]);
-  else if (['left', 'right', 'up', 'down'].includes(action) && onGames()) {
+  if (isHolding() || feedbackClaimed) return; // rien n'a encore été fait, ou l'action joue déjà son propre son
+  if (state.launching && !launching) {
+    pulsePress();
+    feedback('launch');
+  } else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
+  else if (typing) {
+    const kbSound = window.VesperKeyboard.lastSound || FEEDBACK_OF[action] || 'move';
+    if (kbSound === 'key' || kbSound === 'backspace' || kbSound === 'confirm') pulsePress();
+    feedback(kbSound, spatialHow(action));
+  } else if (action === 'confirm' || focusSignature() !== before) {
+    if (action === 'confirm') pulsePress();
+    feedback(FEEDBACK_OF[action] || 'move', spatialHow(action));
+  } else if (['left', 'right', 'up', 'down'].includes(action) && onGames()) {
     feedback('limit', HOW[action]);
     nudgeCursor(action);
   }

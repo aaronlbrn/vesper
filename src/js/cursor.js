@@ -106,6 +106,26 @@ function follow(again) {
 
 const NUDGE = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
+let pressTimer = null;
+
+/** Retour tactile visuel bref (manette) : la cible et le curseur s'enfoncent puis rebondissent */
+export function pulsePress(el = cursorTarget().el) {
+  if (prefersReducedMotion()) return;
+  clearTimeout(pressTimer);
+  document.querySelectorAll('.is-pressed').forEach((node) => node.classList.remove('is-pressed'));
+  if (ring) {
+    ring.classList.remove('pressing');
+    void ring.offsetWidth;
+    ring.classList.add('pressing');
+  }
+  if (el) el.classList.add('is-pressed');
+  pressTimer = setTimeout(() => {
+    if (ring) ring.classList.remove('pressing');
+    if (el) el.classList.remove('is-pressed');
+  }, 110);
+  if (pressTimer && typeof pressTimer.unref === 'function') pressTimer.unref();
+}
+
 /** Bout de la liste : le cadre bute dans le sens de l'appui, puis revient */
 export function nudgeCursor(direction) {
   if (!ring || !at || !NUDGE[direction] || prefersReducedMotion()) return;

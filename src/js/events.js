@@ -158,6 +158,8 @@ export function bindEvents() {
   document.getElementById('btnProfile').onclick = () => openSettings('profile');
   document.getElementById('btnUpdates').onclick = () => openSettings('updates');
   document.getElementById('btnMusic').onclick = () => openSettings('music');
+  const headerEq = document.getElementById('headerEqualizer');
+  if (headerEq) headerEq.onclick = () => openSettings('music');
   document.getElementById('btnGameOptions').onclick = () => openSettings('game');
   document.getElementById('btnGameFavorite').onclick = () => toggleSelectedFavorite();
   document.getElementById('btnGameHub').onclick = () => openGameHub();

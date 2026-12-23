@@ -149,15 +149,26 @@ export function openKeyboardFor(input, { onConfirm, onClose } = {}) {
     input.classList.remove('typing');
     if (next) next();
   };
+  const syncSelection = (pos) => {
+    try {
+      if (typeof pos === 'number' && typeof input.setSelectionRange === 'function') {
+        input.setSelectionRange(pos, pos);
+      }
+    } catch (_) {}
+  };
   window.VesperKeyboard.open({
     value: input.value,
     maxLength: input.maxLength > 0 ? input.maxLength : null,
     secret: input.type === 'password',
     address: input.getAttribute('inputmode') === 'url',
-    onInput: (value) => {
+    onInput: (value, cursor) => {
       input.value = value;
+      syncSelection(cursor);
       input.scrollLeft = input.scrollWidth;
       input.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    onCursor: (cursor) => {
+      syncSelection(cursor);
     },
     onConfirm: done(onConfirm),
     onClose: done(onClose)

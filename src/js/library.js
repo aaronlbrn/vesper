@@ -4,7 +4,7 @@ import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { applyEmulation } from './emulation.js';
-import { refreshGlyphs, playSound, sayDone, showToast } from './feedback.js';
+import { claimFeedback, feedback, refreshGlyphs, sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb } from './format.js';
 import { getHiddenGames, getVisibleGames } from './games.js';
 import { getStoreFilters, renderAddGameBadge, renderStage, slideIn } from './home.js';
@@ -80,7 +80,8 @@ export function applyLibrarySettingsUpdate(update) {
   renderStage();
 }
 
-export async function setGameFavorite(game, favorite) {
+export async function setGameFavorite(game, favorite, { silent = false } = {}) {
+  if (!silent) claimFeedback();
   try {
     if (hasTauri) {
       const settings = await invokeBackend('set_game_favorite', { gameId: game.id, favorite });
@@ -93,8 +94,15 @@ export async function setGameFavorite(game, favorite) {
     showToast(String(err), true);
     return;
   }
-  playSound(favorite ? 'favoriteOn' : 'favoriteOff');
+  if (!silent) feedback(favorite ? 'favoriteOn' : 'favoriteOff');
   renderStage();
+  if (favorite && !prefersReducedMotion()) {
+    document.querySelectorAll('#btnGameFavorite .btn-fav-star, #gameHub .btn-fav-star').forEach((star) => {
+      star.classList.remove('star-pop');
+      void star.offsetWidth;
+      star.classList.add('star-pop');
+    });
+  }
   if (state.settings.mode === 'game') renderSettings();
   sayDone(favorite ? t('library.favorite_added', { title: game.title }) : t('library.favorite_removed', { title: game.title }));
 }

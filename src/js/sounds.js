@@ -254,6 +254,53 @@
       tone(ctx, bus, k.wave, 587.33 * p, 587.33 * p, t + 0.055, 0.004, 0.058, 0.22, bodyAmp * 0.9, 1650 * k.lp);
       air(ctx, noise, bus, t, 0.008, 0.025, 0.1, 1800, 850, 1.2, 0.04);
       return { wet: 0.2, seconds: 0.32 };
+    },
+    // Enfoncement immédiat (0 ms) d'un bouton maintenu : micro-choc feutré très discret
+    press(ctx, noise, bus, t, p, k) {
+      tone(ctx, bus, 'sine', 155 * p, 92 * p, t, 0.001, 0.004, 0.022, 0.14, 380 * k.lp);
+      air(ctx, noise, bus, t, 0.001, 0.003, 0.016, 1800 * p, 1200 * p, 1.5, 0.08);
+      return { wet: 0.03, seconds: 0.1 };
+    },
+    // Cran de curseur (volume, luminosité, ambiance) : hauteur calée sur le pourcentage
+    tick(ctx, noise, bus, t, p, k) {
+      tone(ctx, bus, k.wave, 440 * p, 440 * p, t, 0.0015, 0.008, 0.042, k.wave === 'square' ? 0.045 : 0.11, 2200 * k.lp);
+      tone(ctx, bus, 'sine', 880 * p, 880 * p, t, 0.001, 0.004, 0.024, 0.028, 3000 * k.lp);
+      air(ctx, noise, bus, t, 0.001, 0.003, 0.018, 2800 * p, 3400 * p, 1.8, 0.09);
+      return { wet: 0.06, seconds: 0.14 };
+    },
+    // Touche du clavier à l'écran : clic sec et doux, jamais lourd en saisie rapide
+    key(ctx, noise, bus, t, p, k) {
+      air(ctx, noise, bus, t, 0.001, 0.0032, 0.022, 2600 * p, 3500 * p, 2.0, 0.18);
+      tone(ctx, bus, k.wave, 659.25 * p, 620 * p, t, 0.0015, 0.006, 0.032, k.wave === 'square' ? 0.035 : 0.095, 2400 * k.lp);
+      return { wet: 0.05, seconds: 0.12 };
+    },
+    // Effacer au clavier à l'écran : souffle court descendant
+    backspace(ctx, noise, bus, t, p, k) {
+      tone(ctx, bus, k.wave, 493.88 * p, 329.63 * p, t, 0.0015, 0.008, 0.042, k.wave === 'square' ? 0.04 : 0.1, 1600 * k.lp);
+      air(ctx, noise, bus, t, 0.002, 0.007, 0.035, 1900, 900, 1.4, 0.1);
+      return { wet: 0.07, seconds: 0.16 };
+    },
+    // Bonne nuit : accord descendant feutré en Ré majeur, miroir doux du démarrage
+    goodNight(ctx, noise, bus, t) {
+      tone(ctx, bus, 'sine', 73.42, 73.42, t, 0.18, 0.45, 1.4, 0.14, 420);
+      tone(ctx, bus, 'sine', 440.0, 440.0, t, 0.04, 0.22, 0.72, 0.08, 1600);
+      tone(ctx, bus, 'sine', 369.99, 369.99, t + 0.16, 0.05, 0.26, 0.85, 0.08, 1300);
+      tone(ctx, bus, 'sine', 293.66, 293.66, t + 0.34, 0.06, 0.38, 1.15, 0.09, 1000);
+      air(ctx, noise, bus, t + 0.05, 0.25, 0.3, 0.9, 1200, 380, 1.0, 0.045);
+      return { wet: 0.58, seconds: 1.8, own: true };
+    },
+    // Manette connectée : quinte douce montante (Ré5 → La5)
+    padConnect(ctx, _noise, bus, t) {
+      tone(ctx, bus, 'sine', 587.33, 587.33, t, 0.005, 0.06, 0.24, 0.13, 2600);
+      tone(ctx, bus, 'sine', 880.0, 880.0, t + 0.075, 0.006, 0.11, 0.38, 0.13, 2800);
+      tone(ctx, bus, 'sine', 1760.0, 1760.0, t + 0.075, 0.004, 0.04, 0.16, 0.025, 3400);
+      return { wet: 0.32, seconds: 0.65, own: true };
+    },
+    // Manette déconnectée : tierce douce descendante (Fa#5 → Ré5)
+    padDisconnect(ctx, _noise, bus, t) {
+      tone(ctx, bus, 'sine', 739.99, 739.99, t, 0.005, 0.055, 0.22, 0.11, 2000);
+      tone(ctx, bus, 'sine', 587.33, 554.37, t + 0.08, 0.006, 0.1, 0.34, 0.11, 1500);
+      return { wet: 0.24, seconds: 0.55, own: true };
     }
   };
 
