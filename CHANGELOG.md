@@ -2,6 +2,11 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
+## [0.13.1] — Epic games found again
+
+### Fixed
+- **Epic games missing from the library**: on PCs with only the new Epic Games launcher, installed games were not found. Their updates and achievements are back too.
+
 ## [0.13.0] — Good night, your own pictures, and screens that slide
 
 ### New

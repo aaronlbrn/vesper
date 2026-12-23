@@ -4,7 +4,8 @@
 //! Its log is the only local place that names the updates waiting and the state of each game.
 //! The format is not documented: an unknown line is ignored, never an error.
 
-use std::collections::HashMap;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -35,6 +36,46 @@ pub(crate) fn locate_data_dir() -> Option<PathBuf> {
 
 pub(crate) fn catalog_path(data_dir: &Path) -> PathBuf {
     data_dir.join("cache").join("prod").join("catalog-cache.json")
+}
+
+/// Games in `installations.jsonl`, as `(install folder, manifest)` in the format of the old `.item` files.
+/// Each line replaces the previous one of the same installation; the last one may be half written.
+pub(crate) fn installed_manifests(data_dir: &Path) -> Vec<(PathBuf, String)> {
+    let Ok(raw) = fs::read_to_string(data_dir.join("installations.jsonl")) else {
+        return Vec::new();
+    };
+    let mut latest: BTreeMap<String, Value> = BTreeMap::new();
+    for line in raw.lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if let Some(id) = record["installationId"].as_str() {
+            latest.insert(id.to_string(), record);
+        }
+    }
+    latest
+        .into_values()
+        // An add-on names the installation of its game
+        .filter(|r| r["deleted"].as_bool() != Some(true) && r["parentInstallationId"].is_null())
+        .filter_map(|r| {
+            let text = |key: &str| r[key].as_str().unwrap_or_default();
+            let dir = PathBuf::from(text("dir"));
+            // During an update, the game is there and `version` is the one installed. A first install
+            // has no `version` yet, a removal has no `pendingVersion`.
+            let updating = !text("version").is_empty() && !text("pendingVersion").is_empty();
+            let manifest = json!({
+                "DisplayName": dir.file_name()?.to_string_lossy(),
+                "InstallLocation": text("dir"),
+                "LaunchExecutable": text("launchExecutable"),
+                "AppName": text("artifactId"),
+                "AppVersionString": text("version"),
+                "CatalogNamespace": text("namespace"),
+                "CatalogItemId": text("itemId"),
+                "bIsIncompleteInstall": r["complete"].as_bool() == Some(false) && !updating,
+            });
+            Some((dir, manifest.to_string()))
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -442,6 +442,14 @@ pub struct EpicCatalogEntry {
     pub wide_image_url: Option<String>,
     /// Catalog id of the game this add-on belongs to (new launcher only).
     pub main_game_id: Option<String>,
+    /// "games", "engines", "addons"… Empty when the catalog does not say.
+    pub categories: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawEpicCategory {
+    #[serde(default)]
+    path: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -462,6 +470,8 @@ struct RawEpicCatalogItem {
     key_images: Vec<RawEpicKeyImage>,
     #[serde(rename = "mainGameItem", default)]
     main_game_item: Option<RawEpicMainGame>,
+    #[serde(default)]
+    categories: Vec<RawEpicCategory>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -593,6 +603,7 @@ fn insert_epic_catalog_item(map: &mut HashMap<String, EpicCatalogEntry>, item: R
         title: item.title.trim().to_string(),
         wide_image_url: pick_best_epic_wide_image(&item.key_images),
         main_game_id: item.main_game_item.map(|m| m.id).filter(|id| !id.is_empty()),
+        categories: item.categories.into_iter().map(|c| c.path).collect(),
     };
     if !item.namespace.is_empty() {
         map.insert(format!("{}:{}", item.namespace, item.id), entry.clone());
