@@ -38,7 +38,9 @@ async function reachPower(displays = TWO) {
   state.tvStatus = { tv_mode_active: false, notes: [] };
   openSetupWizard();
   await settle();
-  await pad('confirm', 'confirm');
+  await pad('confirm');
+  if (displays.length > 1) await pad('confirm'); // « Passer sur la télé »
+  await pad('confirm');
   assert.equal(state.setupStep, 'power');
 }
 

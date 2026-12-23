@@ -263,8 +263,12 @@ test('premier démarrage : la télé est trouvée, Vesper y passe, et quelques a
   assert.doesNotMatch($('setupBody').textContent, /Hz|HDR|×/, 'aucun chiffre à lire');
 
   replies.activate_tv_mode = status(true);
+  calls.length = 0;
   await pad('confirm');
   assert.equal(state.globalProfile.target_display, 'LG TV');
+  assert.match($('setupBody').textContent, /Passer sur la télé maintenant/);
+  assert.equal(last('activate_tv_mode'), undefined, 'rien ne bouge avant la réponse');
+  await pad('confirm');
   assert.equal(state.tvStatus.tv_mode_active, true);
   assert.match($('setupBody').textContent, /Entendez-vous ce son/);
 
@@ -289,6 +293,7 @@ test('premier démarrage : mauvaise télé, on propose la suivante ; image refus
   await pad('right', 'confirm');
   assert.match($('setupBody').textContent, /Projecteur/);
   await pad('confirm');
+  await pad('confirm');
   assert.equal(state.setupStep, 'sound');
   await emit('vesper://tv-state', status(false));
   assert.equal(state.setupStep, 'tv');
@@ -300,6 +305,7 @@ test('premier démarrage : déjà sur une télé, en choisir une autre y passe p
   replies.activate_tv_mode = status(true);
   replies.restore_desktop_now = status(false);
   await pad('confirm');
+  await pad('confirm');
   await pad('cancel');
   assert.equal(state.setupStep, 'tv');
   calls.length = 0;
@@ -309,6 +315,27 @@ test('premier démarrage : déjà sur une télé, en choisir une autre y passe p
   assert.deepEqual(moves, ['restore_desktop_now', 'activate_tv_mode']);
   assert.equal(state.globalProfile.target_display, 'Projecteur');
   assert.equal(state.setupStep, 'sound');
+});
+
+test('premier démarrage : rester sur le bureau garde la télé choisie et continue les réglages', async () => {
+  await firstRun([screenOf('Dell', { is_primary: true }), screenOf('LG TV')]);
+  calls.length = 0;
+  await pad('confirm');
+  assert.equal(state.setupStep, 'switch');
+  await pad('cancel');
+  assert.equal(state.setupStep, 'tv', 'retour en arrière');
+  await pad('confirm', 'confirm');
+  assert.equal(state.setupStep, 'switch', 'un double appui ne saute pas la question');
+  assert.deepEqual(state.setupTrail, ['tv']);
+  await pad('right', 'confirm');
+  assert.equal(state.setupStep, 'power', 'pas de son à écouter : il sort encore du bureau');
+  await pad('confirm');
+  assert.equal(state.setupOpen, false);
+  assert.equal(last('activate_tv_mode'), undefined);
+  const { profile } = last('save_global_profile');
+  assert.equal(profile.setup_completed, true);
+  assert.equal(profile.target_display, 'LG TV');
+  assert.equal(profile.desktop_only, false);
 });
 
 test('premier démarrage : « Régler moi-même » garde les étapes détaillées et la visite guidée', async () => {

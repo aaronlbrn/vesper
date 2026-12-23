@@ -20,6 +20,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Lighter header on the TV**: "Back to Desktop" is now a simple icon. Music is in the Control Center, and adding a game is in Settings.
 - **Control Center**: the name of the chosen icon is written right below it.
 - **Hold ✕ / A to rearrange** takes less than a second instead of two.
+- **First launch asks before switching to the TV**: once your TV is found, go to it right away or stay on the desktop and finish setting up there.
 
 ## [0.12.3] — Discord status, and twenty or so bugs fixed
 

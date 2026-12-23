@@ -23,7 +23,7 @@ import { areVesperSoundsMuted } from './theme.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
 
-/* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, bascule dessus, demande seulement si l'image et le son arrivent,
+/* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, demande avant d'y passer, puis si l'image et le son arrivent,
    laisse régler la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
 export function openSetupWizard(step = needsPad() ? 'pad' : 'tv') {
@@ -97,10 +97,14 @@ function proposedTv() {
 
 const nextIn = (list, item) => list[(list.indexOf(item) + 1) % list.length];
 
-/** La bonne télé : image, fréquence et son s'accordent à elle, puis Vesper y passe pour de vrai */
+/** Un seul écran : c'est déjà lui. Déjà sur une télé : la question a eu sa réponse */
+const wouldLeaveDesktop = () => state.hardware.displays.length > 1 && !state.tvStatus.tv_mode_active;
+
+/** La bonne télé : image, fréquence et son s'accordent à elle. Quitter le bureau se demande d'abord */
 async function useTv(tv) {
   const gp = state.globalProfile;
   const isAnother = gp.target_display !== tv.id;
+  const wasOnTv = state.tvStatus.tv_mode_active;
   Object.assign(gp, { desktop_only: false, handheld_mode: false, target_display: tv.id, target_display_name: tv.name });
   // Assistant refait plus tard : ce qui a été réglé à la main reste
   if (!gp.setup_completed) Object.assign(gp, { resolution: 'native', refresh_hz: 0, hdr_mode: 'keep', audio_device_id: 'tv_auto' });
@@ -112,14 +116,27 @@ async function useTv(tv) {
       return;
     }
   }
+  // Double appui : le premier a déjà répondu
+  if (state.setupStep !== 'tv') return;
   // Déjà sur une télé, mais pas celle-ci : repasser par le Bureau
-  if (isAnother && state.tvStatus.tv_mode_active) await toggleTvModeHardware();
-  // Un seul écran : c'est déjà lui
-  if (state.hardware.displays.length > 1 && !state.tvStatus.tv_mode_active) {
+  if (isAnother && wasOnTv) await toggleTvModeHardware();
+  if (wasOnTv) await switchToTv();
+  else if (wouldLeaveDesktop()) goTo('switch');
+  else listen();
+}
+
+/** L'étape « switch » ne reste pas dans le chemin : image refusée ou retour, on repose la question de la télé */
+async function switchToTv() {
+  if (wouldLeaveDesktop()) {
     await toggleTvModeHardware();
     if (!state.tvStatus.tv_mode_active) return;
     state.setupOnTv = true;
   }
+  if (state.setupStep === 'switch') state.setupStep = state.setupTrail.pop();
+  listen();
+}
+
+function listen() {
   goTo('sound');
   if (!state.tvCheck) playTest();
 }
@@ -259,6 +276,13 @@ function guidedChoices() {
       { title: t('setup.manual'), apply: () => goTo('display') }
     ];
   }
+  if (state.setupStep === 'switch') {
+    return [
+      { title: t('setup.switch.yes'), apply: switchToTv },
+      // Le son sort encore du bureau : rien à écouter, la suite des réglages
+      { title: t('setup.switch.stay'), apply: () => askMusic(t('setup.done.discover_toast')) }
+    ];
+  }
   if (state.setupStep === 'music') return [{ title: t('tour.next'), apply: () => askPower(state.setupToast) }];
   if (state.setupStep === 'power') {
     return [
@@ -273,7 +297,7 @@ function guidedChoices() {
   ];
 }
 
-const isGuided = () => ['pad', 'pair', 'tv', 'sound', 'music', 'power'].includes(state.setupStep);
+const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'music', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -508,7 +532,16 @@ function question() {
   if (isPadStep()) return padQuestion();
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
-    return { icon: TV_ICON, name: tv && tv.label, heading: tv ? 'setup.tv.heading' : 'setup.tv.missing', sub: 'setup.tv.sub' };
+    return {
+      icon: TV_ICON,
+      name: tv && tv.label,
+      heading: tv ? 'setup.tv.heading' : 'setup.tv.missing',
+      sub: wouldLeaveDesktop() ? 'setup.tv.sub_ask' : 'setup.tv.sub'
+    };
+  }
+  if (state.setupStep === 'switch') {
+    const tv = findDisplay(state.globalProfile.target_display);
+    return { icon: TV_ICON, name: tv && tv.label, heading: 'setup.switch.heading', sub: 'setup.switch.sub' };
   }
   if (state.setupStep === 'music') {
     return { icon: MUSIC_ICON, look: 'is-small', heading: 'setup.music.heading', control: ambienceVolumeHtml(), sub: 'setup.music.sub' };
