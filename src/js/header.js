@@ -35,6 +35,8 @@ export function renderHeader() {
   // Sur la télé, l'en-tête garde l'essentiel : la musique est dans le Centre de contrôle, l'ajout de jeux dans les réglages
   const onTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   document.getElementById('btnMusic').hidden = onTv || !(state.music.installed || state.music.now);
+  const eq = document.getElementById('headerEqualizer');
+  if (eq) eq.hidden = !(onTv && state.music.now && state.music.now.playing);
   document.getElementById('btnAddGame').hidden = onTv && !state.watchedCandidates.count;
   const updatesBtn = document.getElementById('btnUpdates');
   updatesBtn.hidden = !state.updates.length;
@@ -93,6 +95,7 @@ export function renderHeader() {
     .getElementById('recoveryBanner')
     .classList.toggle('visible', Boolean(state.tvStatus && state.tvStatus.pending_crash_recovery));
   fitHeader();
+  positionTabIndicator();
 }
 
 const MAX_TIGHT = 3;
@@ -118,6 +121,22 @@ export function fitHeader(force = false) {
     header.dataset.tight = tight;
     if (right.scrollWidth <= right.clientWidth + 1) break;
   }
+  positionTabIndicator();
+}
+
+/** Barre lumineuse glissante sous l'onglet actif (Jeux / Bibliothèque / Multimédia) */
+export function positionTabIndicator() {
+  const indicator = document.getElementById('screenTabIndicator');
+  const active = document.querySelector('.screen-tabs .screen-tab.active');
+  if (!indicator || !active) return;
+  const nav = active.parentElement;
+  if (!nav || !active.offsetWidth) return;
+  const inset = Math.min(12, active.offsetWidth * 0.16);
+  const width = Math.max(12, active.offsetWidth - inset * 2);
+  const left = active.offsetLeft + inset;
+  indicator.style.width = `${width}px`;
+  indicator.style.transform = `translate3d(${left}px, 0, 0)`;
+  indicator.classList.add('ready');
 }
 
 /** Ce qui change la place sans passer par renderHeader : fenêtre, polices, batterie, minuteur */

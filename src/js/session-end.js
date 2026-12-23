@@ -8,7 +8,7 @@ import { saveGameMeta } from './game-meta.js';
 import { durationGaugeHtml, durationGoal, renderStage } from './home.js';
 import { t, tCount } from './i18n.js';
 import { momentOf } from './moments.js';
-import { playedSeconds } from './play-time.js';
+import { allSessions, playedSeconds } from './play-time.js';
 import { state } from './state.js';
 import { openLayer } from './tab-focus.js';
 
@@ -65,6 +65,33 @@ function nextStep(game, clip) {
   return clip ? { label: t('session.view_clip'), run: () => openViewer(clip.id) } : null;
 }
 
+const HOUR_MILESTONES = [10, 25, 50, 100, 200];
+const SESSION_COUNT_MILESTONES = [10, 25, 50, 100];
+
+/** Jalon local discret franchi pendant cette partie (cap d'heures, record de session ou nombre de parties) */
+export function detectSessionMilestone(info, game) {
+  if (!info || !game) return null;
+  const total = playedSeconds(game.id);
+  const before = Math.max(0, total - (info.seconds || 0));
+  for (let i = HOUR_MILESTONES.length - 1; i >= 0; i -= 1) {
+    const h = HOUR_MILESTONES[i];
+    if (before < h * 3600 && total >= h * 3600) {
+      return t('session.milestone_hours', { hours: h });
+    }
+  }
+  const gameSessions = allSessions().filter((s) => s.game_id === game.id);
+  const prior = gameSessions.filter((s) => Math.abs((s.start || 0) - (info.start_unix || 0)) > 5);
+  if (prior.length >= 2 && (info.seconds || 0) >= 1800) {
+    const bestPrior = Math.max(...prior.map((s) => s.seconds || 0));
+    if (info.seconds > bestPrior) return t('session.milestone_record');
+  }
+  const sessionCount = prior.length + 1;
+  if (SESSION_COUNT_MILESTONES.includes(sessionCount)) {
+    return t('session.milestone_sessions', { count: sessionCount });
+  }
+  return null;
+}
+
 // Les succès et le temps de jeu arrivent parfois juste après : la carte se complète sur place
 export function renderSessionEnd() {
   const el = document.getElementById('sessionCard');
@@ -84,6 +111,7 @@ export function renderSessionEnd() {
   const moment = momentOf(game);
   const image = (moment && moment.url) || (clip && clip.thumb) || (game && (game.hero_data_url || game.cover_data_url));
   const note = game && getGameMeta(game.id).note;
+  const milestone = detectSessionMilestone(info, game);
   ended.step = nextStep(game, clip);
   const button = (id, pad, label) =>
     `<button type="button" class="btn-secondary" id="${id}" tabindex="-1"><span class="pad-glyph" data-pad-btn="${pad}"></span>${escapeHtml(label)}</button>`;
@@ -93,6 +121,7 @@ export function renderSessionEnd() {
       <p class="session-eyebrow">${escapeHtml(t('session.ended'))}</p>
       <h2>${escapeHtml(info.title)}</h2>
       <p class="session-time">${escapeHtml(formatPlayed(info.seconds))}</p>
+      ${milestone ? `<p class="session-milestone">★ ${escapeHtml(milestone)}</p>` : ''}
       ${
         unlocked.length
           ? `<p class="session-trophies">${escapeHtml(

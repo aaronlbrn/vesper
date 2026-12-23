@@ -1,6 +1,6 @@
 /* Mode Console portable (Handheld — ROG Ally, Legion Go, MSI Claw) : batterie PC et luminosité */
 import { invokeBackend } from './backend.js';
-import { showToast } from './feedback.js';
+import { showToast, sliderFeedback } from './feedback.js';
 import { isLowBattery } from './format.js';
 import { t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
@@ -60,7 +60,9 @@ export async function refreshBrightness() {
 
 export async function setScreenBrightness(percent) {
   const clamped = Math.max(5, Math.min(100, Math.round(percent)));
+  const prev = state.brightness && state.brightness.percent;
   state.brightness = { ...(state.brightness || { supported: true }), supported: true, percent: clamped };
+  if (clamped !== prev) sliderFeedback(clamped);
   if (state.quickMenu.open) renderQuickMenu();
   if (!hasTauri) return;
   try {

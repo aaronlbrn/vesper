@@ -1,4 +1,5 @@
 /* Centre de contrôle façon PlayStation 5 (bouton PS / Guide) */
+import { syncAmbienceVeil } from './ambience.js';
 import { installAppUpdate } from './app-update.js';
 import { invokeBackend } from './backend.js';
 import { bluetoothSummary, getBluetoothItems, loadBluetooth } from './bluetooth.js';
@@ -803,6 +804,7 @@ export async function openQuickMenu(title = null) {
   };
   renderQuickMenu();
   document.getElementById('quickMenu').classList.add('open');
+  syncAmbienceVeil();
   clearInterval(sessionTicker);
   sessionTicker = setInterval(() => {
     if (state.quickMenu.open && state.quickMenu.page === 'main' && state.quickMenu.session) {
@@ -863,6 +865,7 @@ export function closeQuickMenu() {
   clearInterval(sessionTicker);
   sessionTicker = null;
   document.getElementById('quickMenu').classList.remove('open');
+  syncAmbienceVeil();
   syncMusicProgressTicker();
 }
 

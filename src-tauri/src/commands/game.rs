@@ -333,8 +333,22 @@ pub(crate) fn pad_haptic(kind: String) {
 }
 
 #[tauri::command]
-pub(crate) fn pad_dualsense_lightbar(r: u8, g: u8, b: u8, low_battery: Option<bool>) {
-    haptics::set_dualsense_lightbar(r, g, b, low_battery.unwrap_or(false));
+pub(crate) fn pad_dualsense_lightbar(
+    r: u8,
+    g: u8,
+    b: u8,
+    low_battery: Option<bool>,
+    player_slot: Option<u8>,
+    mute_led: Option<u8>,
+) {
+    haptics::set_dualsense_lightbar(
+        r,
+        g,
+        b,
+        low_battery.unwrap_or(false),
+        player_slot,
+        mute_led,
+    );
 }
 
 #[tauri::command(async)]

@@ -56,24 +56,58 @@ export function applyDensity() {
   if (root.dataset.density !== density) root.dataset.density = density;
 }
 
-export function applyTheme() {
-  const theme = currentTheme();
+function applyThemeSurface(theme, backdrop = prefs.backdrop, soundPref = prefs.sounds) {
   const root = document.documentElement;
   for (const part of ['bg', 'surface', 'accent']) {
     root.style.setProperty(`--${part}`, theme[part]);
     root.style.setProperty(`--${part}-rgb`, channels(theme[part]));
   }
-  root.dataset.backdrop = prefs.backdrop;
+  try {
+    localStorage.setItem(
+      'vesper.theme_vars',
+      JSON.stringify({
+        accent: theme.accent,
+        accentRgb: channels(theme.accent),
+        surfaceRgb: channels(theme.surface),
+        bgRgb: channels(theme.bg)
+      })
+    );
+  } catch (_) {}
+  root.dataset.backdrop = backdrop;
+  if (prefs.ambilight === false) clearGameAmbilight();
+  else syncThemeLightbar();
+  if (soundPref !== 'none') {
+    window.VesperSounds.pack = soundPref === 'auto' ? theme.sounds : soundPref;
+  }
+}
+
+export function applyTheme() {
+  const theme = currentTheme();
+  const root = document.documentElement;
+  applyThemeSurface(theme, prefs.backdrop, prefs.sounds);
   root.dataset.brand = prefs.brand_logo ? (prefs.brand_name ? 'both' : 'logo') : prefs.brand_name ? 'name' : 'none';
   root.classList.toggle('high-contrast', prefs.contrast);
   root.classList.toggle('reduced-motion', prefersReducedMotion());
   applyDensity();
-  if (prefs.ambilight === false) clearGameAmbilight();
-  else syncThemeLightbar();
-  if (prefs.sounds !== 'none') {
-    window.VesperSounds.pack = prefs.sounds === 'auto' ? theme.sounds : prefs.sounds;
-  }
   syncSoundsMuted();
+}
+
+export function previewTheme(themeId) {
+  const theme = THEMES.find((th) => th.id === themeId);
+  if (theme) applyThemeSurface(theme, prefs.backdrop, prefs.sounds);
+}
+
+export function previewSoundPack(pack) {
+  if (pack === 'none') return;
+  const resolved = pack === 'auto' ? currentTheme().sounds : pack;
+  window.VesperSounds.pack = resolved;
+  if (!areVesperSoundsMuted() && !state.night) {
+    window.VesperSounds.play('open');
+  }
+}
+
+export function previewBackdrop(mode) {
+  if (typeof document !== 'undefined') document.documentElement.dataset.backdrop = mode;
 }
 
 /** Une ligne de Réglages pour un goût de ce PC */
@@ -110,7 +144,12 @@ export function getSoundRows() {
         applyTheme();
       }
     },
-    prefRow('sounds', { label: t('settings.sound_pack'), options: getSoundPacks() }),
+    prefRow('sounds', {
+      label: t('settings.sound_pack'),
+      options: getSoundPacks(),
+      preview: previewSoundPack,
+      cancelPreview: applyTheme
+    }),
     prefRow('ambience', {
       label: t('settings.ambience'),
       hint: t('settings.ambience_hint'),
@@ -159,13 +198,20 @@ export function getThemeRows() {
       hint: t('settings.theme_hint'),
       value: currentTheme().id,
       options: THEMES.map((th) => ({ value: th.id, label: th.name, color: th.accent })),
+      preview: previewTheme,
+      cancelPreview: applyTheme,
       set: (value) => {
         state.profile.theme = value;
         saveProfile();
         applyTheme();
       }
     },
-    prefRow('backdrop', { label: t('settings.backdrop'), options: getBackdrops() }),
+    prefRow('backdrop', {
+      label: t('settings.backdrop'),
+      options: getBackdrops(),
+      preview: previewBackdrop,
+      cancelPreview: applyTheme
+    }),
     prefRow('brand_logo', { label: t('settings.brand_logo'), hint: t('settings.brand_hint'), toggle: true }),
     prefRow('brand_name', { label: t('settings.brand_name'), hint: t('settings.brand_hint'), toggle: true }),
     prefRow('ambilight', {

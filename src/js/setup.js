@@ -16,7 +16,7 @@ import { renderStage } from './home.js';
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
-import { prefs } from './prefs.js';
+import { prefersReducedMotion, prefs } from './prefs.js';
 import { isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
@@ -26,7 +26,12 @@ import { toggleTvModeHardware } from './tv.js';
 /* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, demande avant d'y passer, puis si l'image et le son arrivent,
    laisse régler la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
+let lastSetupStep = null;
+let setupDirection = 0;
+
 export function openSetupWizard(step = needsPad() ? 'pad' : 'tv') {
+  lastSetupStep = step;
+  setupDirection = 0;
   Object.assign(state, { setupOpen: true, setupStep: step, setupFocusIndex: 0, setupTrail: [], setupTv: null, setupToast: null });
   if (step === 'signin') focusLast();
   renderSetupWizard();
@@ -39,12 +44,14 @@ export function goTo(step) {
   state.setupTrail.push(state.setupStep);
   state.setupStep = step;
   state.setupFocusIndex = 0;
+  setupDirection = 1;
 }
 
 function goBack() {
   if (state.setupTrail.length) {
     state.setupStep = state.setupTrail.pop();
     state.setupFocusIndex = 0;
+    setupDirection = -1;
     renderSetupWizard();
   } else if (state.globalProfile.setup_completed) {
     closeSetupWizard();
@@ -609,6 +616,10 @@ export function renderSetupWizard() {
   const body = document.getElementById('setupBody');
   const choices = getSetupStepChoices();
   state.setupFocusIndex = Math.max(0, Math.min(choices.length - 1, state.setupFocusIndex));
+  const stepChanged = state.setupStep !== lastSetupStep;
+  const dir = stepChanged ? setupDirection : 0;
+  lastSetupStep = state.setupStep;
+  setupDirection = 0;
   const canLeave = state.setupTrail.length || state.globalProfile.setup_completed;
   const scrollTop = body.querySelector('.setup-options')?.scrollTop || 0;
   body.innerHTML = `${isGuided() ? guidedHtml(choices) : detailedHtml(choices)}
@@ -617,6 +628,15 @@ export function renderSetupWizard() {
       ${padHintsHtml([...(state.setupStep === 'music' ? [['dpad', t('quick.hint.adjust')]] : []), ['confirm', t('settings.choose')]])}
       ${canLeave ? `<button type="button" id="btnSetupBack"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t(state.setupTrail.length ? 'settings.back' : 'common.close'))}</button>` : ''}
     </footer>`;
+  if (dir !== 0 && !prefersReducedMotion() && typeof body.animate === 'function') {
+    body.animate(
+      [
+        { transform: `translateX(${dir * 2.8}rem)`, opacity: 0 },
+        { transform: 'none', opacity: 1 }
+      ],
+      { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    );
+  }
   refreshGlyphs();
   const list = body.querySelector('.setup-options');
   if (list) list.scrollTop = scrollTop;

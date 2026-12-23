@@ -328,3 +328,27 @@ test('un ordre choisi passe devant, le reste garde le sien', () => {
   assert.deepEqual(inOrder(list, ['d', 'x', 'b']).map((i) => i.id), ['d', 'b', 'a', 'c']);
   assert.equal(inOrder(list, undefined), list);
 });
+
+test('réinitialiser en mode rangement propose Annuler (Create) et restaure l’ordre d’avant', () => {
+  openRow('favorites');
+  const usual = rows();
+  startArrange();
+  tap('right');
+  tap('lt');
+  const customFavs = favorites();
+  const customRows = rows();
+  assert.notDeepEqual(customRows, usual);
+  assert.deepEqual(customFavs, ['steam:4', 'steam:3', 'steam:5']);
+
+  tap('north');
+  assert.deepEqual(rows(), usual);
+  assert.deepEqual(favorites(), ['steam:3', 'steam:4', 'steam:5']);
+  assert.ok(state.pendingUndo, 'un filet Annuler est prêt');
+  assert.equal($('#toast').textContent, t('arrange.reset_toast'));
+
+  tap('create');
+  assert.deepEqual(rows(), customRows);
+  assert.deepEqual(favorites(), customFavs);
+  assert.equal(state.pendingUndo, null);
+  tap('cancel');
+});

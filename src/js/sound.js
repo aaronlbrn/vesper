@@ -1,6 +1,7 @@
 /* Son : volume général, sortie, puis chaque application */
+import { refreshDualSenseLightbar } from './ambilight.js';
 import { invokeBackend } from './backend.js';
-import { sayDone, showToast } from './feedback.js';
+import { sayDone, showToast, sliderFeedback } from './feedback.js';
 import { t } from './i18n.js';
 import { prefs, setPref } from './prefs.js';
 import { renderQuickMenu, showQuickPage } from './quick-menu.js';
@@ -93,6 +94,7 @@ async function changeAppSound(command, args) {
     const app = await invokeBackend(command, args);
     if (!app || !menu.sound) return;
     menu.sound.sessions = menu.sound.sessions.map((s) => (s.id === app.id ? { ...s, ...app, kind: s.kind } : s));
+    if (command === 'sound_app_volume') sliderFeedback(app.volume);
     if (menu.open) renderQuickMenu();
   } catch (err) {
     // L'application s'est fermée entre-temps
@@ -120,6 +122,8 @@ export async function changeVolume(command, args) {
   try {
     const volume = await invokeBackend(command, args);
     state.quickMenu.volume = volume || null;
+    if (volume && command === 'change_volume') sliderFeedback(volume.percent);
+    refreshDualSenseLightbar();
   } catch (err) {
     showToast(String(err), true);
   }

@@ -8,8 +8,10 @@
   width: 100%;
   max-height: 24rem;
   padding: 1.15rem 3.25rem 1.05rem;
-  background: var(--surface);
-  border-top: 0.08rem solid var(--line);
+  background: var(--glass-panel, var(--surface));
+  border-top: 0.08rem solid var(--line-strong, var(--line));
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.55), var(--rim-light, inset 0 1px 0 rgba(255, 255, 255, 0.13));
+  backdrop-filter: blur(26px) saturate(1.35);
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -57,7 +59,13 @@
   font-size: 1.4rem;
   font-weight: 500;
   line-height: 1;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.09s ease;
+}
+
+.vk-key:active,
+.vk-key.vk-pressed {
+  transform: scale(0.92);
+  background: rgba(255, 255, 255, 0.28);
 }
 
 /* Rangée de 6 touches centrée (8 colonnes vides à gauche et à droite) */
@@ -68,6 +76,16 @@
 .vk-key-action {
   font-size: 1.1rem;
   font-weight: 600;
+}
+
+.vk-key-snippet {
+  grid-column: span 8;
+  height: 2.35rem;
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: var(--live-accent, var(--accent));
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 .vk-key-maj {

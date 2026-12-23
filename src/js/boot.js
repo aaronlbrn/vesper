@@ -25,6 +25,17 @@ export function endBoot(now = false) {
   if (now) el().remove();
   else {
     el().classList.add('leaving');
+    if (!prefersReducedMotion()) {
+      const stage = document.querySelector('.tv-stage');
+      const backdrop = document.querySelector('.backdrop');
+      if (stage) stage.classList.add('stage-arriving');
+      if (backdrop) backdrop.classList.add('backdrop-arriving');
+      const clear = setTimeout(() => {
+        if (stage) stage.classList.remove('stage-arriving');
+        if (backdrop) backdrop.classList.remove('backdrop-arriving');
+      }, LEAVE_MS);
+      if (clear && typeof clear.unref === 'function') clear.unref();
+    }
     setTimeout(() => el().remove(), LEAVE_MS);
   }
   atEnd.forEach((run) => run());
@@ -51,7 +62,23 @@ export function bootReady() {
   if (step === 'played') endBoot();
 }
 
+/** Teinte subtile du ciel de démarrage selon l'heure réelle et la saison */
+export function bootSkyTone(now = new Date()) {
+  const hour = now.getHours();
+  if (hour >= 5 && hour < 9) return 'dawn';
+  if (hour >= 9 && hour < 18) return 'day';
+  if (hour >= 18 && hour < 22) return 'dusk';
+  return 'night';
+}
+
 export function startBoot() {
+  const node = el();
+  if (node) {
+    const now = new Date();
+    node.dataset.sky = bootSkyTone(now);
+    const month = now.getMonth();
+    if (month === 11 || month === 0 || month === 1) node.dataset.season = 'winter';
+  }
   if (!prefs.boot || prefersReducedMotion()) {
     endBoot(true);
     return;

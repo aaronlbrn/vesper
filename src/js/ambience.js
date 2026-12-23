@@ -13,6 +13,8 @@ const MORNING_HOUR = 8;
 const THEME_VOLUME = 0.38;
 const THEME_FADE_IN_MS = 800;
 const THEME_FADE_OUT_MS = 350;
+const VEIL_OPEN_HZ = 18000;
+const VEIL_MUFFLED_HZ = 460;
 
 // Ré majeur, comme les sons des menus : rien ne sonne faux par-dessus
 const MOODS = {
@@ -80,6 +82,11 @@ export function makeEngine(ctx, level = 0, name = 'day') {
   const master = ctx.createGain();
   master.gain.value = level;
   master.connect(ctx.destination);
+  const veil = ctx.createBiquadFilter();
+  veil.type = 'lowpass';
+  veil.frequency.value = VEIL_OPEN_HZ;
+  veil.Q.value = 0.5;
+  veil.connect(master);
   const warm = ctx.createBiquadFilter();
   warm.type = 'lowpass';
   warm.frequency.value = mood.cutoff;
@@ -94,9 +101,9 @@ export function makeEngine(ctx, level = 0, name = 'day') {
   const room = window.VesperSounds.makeRoom(ctx, mood.room);
   const wet = ctx.createGain();
   wet.gain.value = 0.9;
-  warm.connect(master);
-  warm.connect(room).connect(wet).connect(master);
-  return { ctx, mood, master, warm, room, next: 0, chord: 0, timer: null };
+  warm.connect(veil);
+  warm.connect(room).connect(wet).connect(veil);
+  return { ctx, mood, master, warm, veil, room, muffled: false, next: 0, chord: 0, timer: null };
 }
 
 function note({ ctx }, to, type, frequency, at, rise, length, volume, pan) {
@@ -182,6 +189,35 @@ export function setAmbienceDucked(on) {
   } catch (_) {}
 }
 
+/** Un tiroir ou une fiche recouvre l'accueil : l'ambiance passe derrière un verre dépoli */
+export function isAmbienceMuffled() {
+  return Boolean(
+    (state.quickMenu && state.quickMenu.open) ||
+    (state.settings && state.settings.mode) ||
+    (state.gameHub && state.gameHub.open) ||
+    (state.filterDrawer && state.filterDrawer.open)
+  );
+}
+
+export function syncAmbienceVeil(instant = false) {
+  if (!engine || !engine.veil) return;
+  const muffled = isAmbienceMuffled();
+  if (muffled === engine.muffled && !instant) return;
+  engine.muffled = muffled;
+  const target = muffled ? VEIL_MUFFLED_HZ : VEIL_OPEN_HZ;
+  try {
+    const { ctx, veil } = engine;
+    const now = ctx.currentTime;
+    veil.frequency.cancelScheduledValues(now);
+    if (instant) {
+      veil.frequency.setValueAtTime(target, now);
+    } else {
+      veil.frequency.setValueAtTime(veil.frequency.value || (muffled ? VEIL_OPEN_HZ : VEIL_MUFFLED_HZ), now);
+      veil.frequency.linearRampToValueAtTime(target, now + (muffled ? 0.45 : 0.6));
+    }
+  } catch (_) {}
+}
+
 /** Le volume vient de changer : sans clic, et sans attendre la prochaine vérification */
 export function applyAmbienceVolume() {
   checkAmbience();
@@ -206,10 +242,11 @@ function fadeAudioVolume(entry, target, durationMs, onDone) {
     return;
   }
   const startAt = Date.now();
-  const stepMs = 25;
+  const stepMs = 16;
   entry.fadeTimer = setInterval(() => {
     const progress = Math.min(1, (Date.now() - startAt) / durationMs);
-    const vol = startVol + (target - startVol) * progress;
+    const eased = progress * progress * (3 - 2 * progress);
+    const vol = startVol + (target - startVol) * eased;
     try {
       audio.volume = Math.max(0, Math.min(1, vol));
     } catch (_) {}
@@ -359,6 +396,7 @@ export function ambienceFits() {
 function start(mood, seconds) {
   const mine = makeEngine(new AudioContext({ latencyHint: 'playback' }), 0, mood);
   engine = mine;
+  syncAmbienceVeil(true);
   const ahead = () => compose(mine, mine.ctx.currentTime + 4);
   ahead();
   mine.timer = setInterval(ahead, 2000);
@@ -382,6 +420,7 @@ export function checkAmbience() {
   if (gameTheme && gameThemeBlocked()) {
     stopGameTheme(false);
   }
+  syncAmbienceVeil();
   const mood = ambienceFits() ? ambienceMood() : null;
   if (mood === playing) return;
   playing = mood;

@@ -6,6 +6,7 @@ import { getVisibleItems, isEmulated } from './games.js';
 import { renderHeader } from './header.js';
 import { cardAt } from './home.js';
 import { t, tCount } from './i18n.js';
+import { launchGame } from './launch.js';
 import { applyLibrarySettingsUpdate } from './library.js';
 import { getMissingGames } from './owned.js';
 import { pointerHelpText, renderQuickMenu } from './quick-menu.js';
@@ -88,11 +89,20 @@ export function applyUpdates(updates) {
   const before = state.updates;
   state.updates = updates || [];
   const done = before.filter((old) => isUpdating(old) && !state.updates.some((u) => u.game_id === old.game_id));
-  done.forEach((old) =>
+  done.forEach((old) => {
+    const game = gameOfUpdate(old);
+    const installed = game && state.games.includes(game) ? game : null;
     showToast(old.new_install ? t('updates.installed_toast', { title: old.title }) : t('updates.updated_toast', { title: old.title }), false, {
-      kind: 'update'
-    })
-  );
+      kind: 'update',
+      thumb: (game && game.cover_data_url) || null,
+      ...(installed
+        ? {
+            actionLabel: t('hero.play'),
+            onAction: () => launchGame(installed)
+          }
+        : {})
+    });
+  });
   renderHeader();
   decorateUpdates();
   renderHeroUpdate();

@@ -1,4 +1,5 @@
 /* Fiche d'un jeu : jouer, votre partie, à propos. Ce qui se règle est dans ses Options (settings-game.js) */
+import { syncAmbienceVeil } from './ambience.js';
 import { invokeBackend } from './backend.js';
 import { openMediaViewer, openViewer } from './clips.js';
 import { GAME_STATUSES } from './constants.js';
@@ -99,6 +100,7 @@ export function openGameHub(gameId) {
   // Sur « Jouer », juste sous la dernière image de la partie
   state.gameHub = { open: true, gameId: game.id, focusIndex: momentOf(game) ? 1 : 0, editingNote: false, picker: null };
   document.body.classList.add('hub-open');
+  syncAmbienceVeil();
   renderGameHub();
   const shell = document.querySelector('#gameHub .hub-shell');
   if (shell) shell.scrollTop = 0;
@@ -148,8 +150,11 @@ export function closeGameHub() {
   state.gameHub.editingNote = false;
   state.gameHub.picker = null;
   document.body.classList.remove('hub-open');
+  syncAmbienceVeil();
   const el = document.getElementById('gameHub');
   if (el) {
+    el.classList.remove('is-scrolled');
+    el.style.removeProperty('--hub-scroll');
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '';
   }
@@ -411,6 +416,17 @@ export function renderGameHub() {
       ${image || game.cover_data_url ? `<img src="${escapeHtml(image || game.cover_data_url)}" alt="" />` : ''}
       <div class="hub-scrim"></div>
     </div>
+    <div class="hub-sticky-bar" aria-hidden="true">
+      <div class="hub-sticky-title">${
+        game.logo_data_url
+          ? `<img class="hub-sticky-logo" src="${escapeHtml(game.logo_data_url)}" alt="" />`
+          : escapeHtml(game.title)
+      }</div>
+      <button type="button" class="btn-play" tabindex="-1" data-hub-action="play">
+        <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
+        <span>${escapeHtml(starting ? t('hub.starting') : isRunning(game) ? t('hub.resume') : t('hero.play'))}</span>
+      </button>
+    </div>
     <div class="hub-shell">
       <header class="hub-hero">
         <h2 class="hub-title">
@@ -471,7 +487,21 @@ export function renderGameHub() {
       typing.setSelectionRange(...caret);
     }
   }
-  if (scrollTop) el.querySelector('.hub-shell').scrollTop = scrollTop;
+  const shell = el.querySelector('.hub-shell');
+  if (scrollTop && shell) shell.scrollTop = scrollTop;
+  if (shell) {
+    const syncHubScroll = () => {
+      const y = shell.scrollTop || 0;
+      const span = Math.max(180, window.innerHeight * 0.42);
+      const ratio = prefersReducedMotion() ? 0 : Math.max(0, Math.min(1, y / span));
+      el.style.setProperty('--hub-scroll', ratio.toFixed(3));
+      const hero = shell.querySelector('.hub-hero');
+      const threshold = hero && hero.offsetHeight ? hero.offsetHeight * 0.65 : 220;
+      el.classList.toggle('is-scrolled', y > threshold);
+    };
+    shell.addEventListener('scroll', syncHubScroll, { passive: true });
+    syncHubScroll();
+  }
 
   refreshGlyphs();
   if (chosen) {
