@@ -122,9 +122,9 @@ export function openViewer(id) {
   renderViewer();
 }
 
-export function openMediaViewer({ kind, src, title, gallery = [], index = 0 }) {
+export function openMediaViewer({ kind, src, title, caption = '', gallery = [], index = 0 }) {
   if (!src) return;
-  state.viewer = { external: true, kind, src, title: title || '', gallery, index };
+  state.viewer = { external: true, kind, src, title: title || '', caption, gallery, index };
   renderViewer();
 }
 
@@ -159,7 +159,7 @@ function renderExternalViewer() {
     }
     <div class="clip-bar">
       <div class="clip-title"><strong>${escapeHtml(v.title)}</strong><span>${escapeHtml(
-        isVideo ? t('clips.trailer') : gallery.length > 1 ? t('clips.capture_counter', { current: at + 1, total: gallery.length }) : t('clips.official_capture')
+        v.caption ? v.caption : isVideo ? t('clips.trailer') : gallery.length > 1 ? t('clips.capture_counter', { current: at + 1, total: gallery.length }) : t('clips.official_capture')
       )}</span></div>
       ${isVideo ? '<div class="clip-progress"><span class="set-bar"><span></span></span><span class="clip-time"></span></div>' : ''}
       <div class="clip-actions">

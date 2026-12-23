@@ -1,10 +1,12 @@
 // Petits détails vus du canapé : fenêtres calmes, bords de listes, horloge, onglets, âge conseillé
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { after, beforeEach, test } from 'node:test';
 import { calls, dispatchControllerAction, format, press, replies, settle, state, tap } from './helpers.js';
 const js = (name) => import(new URL(`../src/js/${name}.js`, import.meta.url));
 const { openConfirmModal, closeConfirmModal } = await js('confirm');
 const { openSettings, leaveSettings } = await js('settings');
+const { PEGI_LOGOS } = await js('constants');
 const { loopStep } = await js('navigation');
 const { renderStoreTabs, showScreen } = await js('home');
 const $ = (id) => document.getElementById(id);
@@ -107,10 +109,10 @@ test('un onglet de boutique qui dépasse s’efface au bord au lieu d’être co
   showScreen('home', { fresh: true });
 });
 
-test('l’âge conseillé est une pastille de Vesper, sans logo déposé', async () => {
-  document.body.insertAdjacentHTML('beforeend', `<div id="ages">${['16', '!', 'x', null].map(format.ageBadgeHtml).join('')}</div>`);
-  const badges = [...document.querySelectorAll('#ages .age-badge')];
-  assert.deepEqual(badges.map((b) => [b.textContent, b.getAttribute('aria-label')]), [['16+', 'PEGI 16'], ['!', 'PEGI, accord parental recommandé']]);
-  assert.equal(document.querySelector('#ages img'), null);
-  $('ages').remove();
+test('l’âge conseillé montre le logo PEGI, et rien pour un âge inconnu', () => {
+  const page = document.createElement('div');
+  page.innerHTML = ['16', '!', 'x', null].map((age) => format.pegiHtml(age, 'pegi')).join('');
+  const logos = [...page.querySelectorAll('img.pegi')];
+  assert.deepEqual(logos.map((l) => [l.getAttribute('src'), l.alt]), [['assets/pegi/16.svg', 'PEGI 16'], ['assets/pegi/parental.png', 'PEGI, accord parental recommandé']]);
+  for (const logo of Object.values(PEGI_LOGOS)) assert.ok(existsSync(new URL(`../src/assets/pegi/${logo}`, import.meta.url)), logo);
 });

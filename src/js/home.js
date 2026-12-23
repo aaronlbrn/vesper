@@ -9,7 +9,7 @@ import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame } from './displays.js';
 import { durationsOf } from './durations.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { ageBadgeHtml, capitalize, escapeHtml, formatPlayed, formatWhen, normalizeText } from './format.js';
+import { capitalize, escapeHtml, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
 import { closeGameHub, gameClipsFor, getGameMeta, getGameStatus, openGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText } from './game-meta.js';
 import {
@@ -33,7 +33,7 @@ import { t, tCount } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
 import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite, switchStoreFilter } from './library.js';
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
-import { momentHtml, momentOf } from './moments.js';
+import { momentHtml, momentOf, openMoment } from './moments.js';
 import { loopStep, nextCardIndex } from './navigation.js';
 import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
@@ -671,12 +671,36 @@ function storeLine(game) {
 // « Vous en étiez là, hier » et la note laissée en partant
 function renderHeroNote({ kind, game }) {
   const moment = kind === 'game' && state.screen === 'home' && momentOf(game);
-  const html = moment ? momentHtml(moment, getGameMeta(game.id).note) : '';
+  const html = moment ? momentHtml(moment, { note: getGameMeta(game.id).note }) : '';
   const el = document.getElementById('heroNote');
   el.hidden = !moment;
-  if (el.dataset.shown === html) return; // la vignette ne clignote pas à chaque redessin
-  el.dataset.shown = html;
-  el.innerHTML = html;
+  if (!moment && state.zone === 'moment') state.zone = 'cards';
+  // La vignette ne clignote pas à chaque redessin
+  if (el.dataset.shown !== html) {
+    el.dataset.shown = html;
+    el.innerHTML = html;
+    if (moment) el.querySelector('button').onclick = openShownMoment;
+  }
+  markMoment();
+}
+
+const momentButton = () => document.querySelector('#heroNote:not([hidden]) .moment-picture');
+
+function markMoment() {
+  const btn = momentButton();
+  if (btn) btn.classList.toggle('focused-row', state.zone === 'moment');
+}
+
+/** Entre les jaquettes et la Fiche : la dernière image de la partie, quand il y en a une */
+function enterZone(zone) {
+  state.zone = zone;
+  markMoment();
+  renderStageHints();
+}
+
+function openShownMoment() {
+  const current = getVisibleItems()[state.selectedIndex];
+  if (current && current.kind === 'game') openMoment(current.game);
 }
 
 function renderHero(current) {
@@ -786,6 +810,7 @@ export function renderStageHints() {
   let hints;
   if (state.arrange) hints = arrangeHints();
   else if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
+  else if (state.zone === 'moment') hints = [['confirm', t('moment.open')], ['cancel', t('settings.back')], ['view', t('hero.hub')]];
   else if (state.screen === 'media') hints = mediaHints();
   else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
@@ -913,7 +938,7 @@ function detailsHtml(game) {
   return `
     ${pillsHtml}
     <div class="details-top">
-      ${ageBadgeHtml(d.pegi)}
+      ${pegiHtml(d.pegi, 'pegi')}
       <div>
         <strong>${escapeHtml(line)}</strong>
         <span class="details-sub">${escapeHtml(d.developer || d.publisher || '')}</span>
@@ -1657,10 +1682,19 @@ export function moveSelection(direction) {
   if (!library && direction === 'down') {
     const cur = getVisibleItems()[state.selectedIndex];
     if (cur && cur.kind === 'game') {
+      if (state.zone === 'cards' && momentButton()) {
+        enterZone('moment');
+        return;
+      }
+      enterZone('cards');
       stopBackdropVideo();
       openGameHub(cur.game.id);
     }
     return;
+  }
+  if (state.zone === 'moment') {
+    enterZone('cards');
+    if (direction === 'up') return;
   }
   // Au-dessus des jaquettes : l'en-tête, sur l'écran actuel
   if (direction === 'up' && (!library || !count || state.selectedIndex < columns)) {
@@ -1688,6 +1722,10 @@ export function confirmFocus() {
     if (btn && !btn.disabled) btn.click();
     return;
   }
+  if (state.zone === 'moment') {
+    openShownMoment();
+    return;
+  }
   if (state.screen === 'media') {
     launchMediaApp();
     return;
@@ -1713,7 +1751,8 @@ export function goBack() {
     if (state.screen === 'media') renderMediaStage();
     renderHeader();
     renderStageHints();
-  } else if (state.screen === 'library' && state.batchMode) runBatchAction('cancel');
+  } else if (state.zone === 'moment') enterZone('cards');
+  else if (state.screen === 'library' && state.batchMode) runBatchAction('cancel');
   else if (state.searchQuery) clearSearch();
   else if (state.screen !== 'home') showScreen('home');
   else if (state.selectedIndex > 0) {

@@ -283,6 +283,7 @@ export function closeSetupWizard() {
 async function finishSetup({ switchNow = false, toast = null } = {}) {
   const gp = state.globalProfile;
   gp.setup_completed = true;
+  gp.last_seen_version = state.appUpdate.current_version;
   applyHandheldMode();
   if (hasTauri) {
     await invokeBackend('save_global_profile', { profile: gp }).catch(() => {});

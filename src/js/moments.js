@@ -2,6 +2,7 @@
    Toujours une vignette, jamais le fond : l'affichage du jeu s'y mêlerait aux textes de Vesper.
    Elle reste sur ce PC, et chaque joueur a les siennes */
 import { invokeBackend } from './backend.js';
+import { openMediaViewer } from './clips.js';
 import { escapeHtml, formatWhen } from './format.js';
 import { renderGameHub } from './game-hub.js';
 import { renderStage } from './home.js';
@@ -16,10 +17,19 @@ export function momentOf(game) {
 }
 
 /** La vignette et « Vous en étiez là, hier », avec la note laissée en partant */
-export function momentHtml(moment, note = '') {
-  return `<img src="${escapeHtml(moment.url)}" alt="" /><span>${escapeHtml(t('moment.here', { when: formatWhen(moment.at) }))}${
+export function momentHtml(moment, { note = '', attrs = 'tabindex="-1"' } = {}) {
+  return `<button type="button" class="moment-picture" ${attrs} aria-label="${escapeHtml(t('moment.open'))}" title="${escapeHtml(
+    t('moment.open')
+  )}"><img src="${escapeHtml(moment.url)}" alt="" /></button><span>${escapeHtml(t('moment.here', { when: formatWhen(moment.at) }))}${
     note ? `<b>${escapeHtml(note)}</b>` : ''
   }</span>`;
+}
+
+/** L'image en plein écran */
+export function openMoment(game) {
+  const moment = momentOf(game);
+  if (!moment) return;
+  openMediaViewer({ kind: 'image', src: moment.url, title: game.title, caption: t('moment.here', { when: formatWhen(moment.at) }) });
 }
 
 export async function loadMoments() {

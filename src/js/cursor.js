@@ -20,7 +20,8 @@ export function cursorTarget() {
   if (root.classList.contains('over-game')) return { el: null, layer: null };
   const stage = document.querySelector('.tv-stage');
   const rail = state.screen === 'media' ? '#mediaStage:not(.editing) .poster.selected' : '#gameRail .poster.selected, #gameRail .focused-row';
-  return { el: stage.querySelector(state.zone === 'header' ? '.nav-focus' : rail), layer: state.screen };
+  const chosen = state.zone === 'header' ? '.nav-focus' : state.zone === 'moment' ? '#heroNote .focused-row' : rail;
+  return { el: stage.querySelector(chosen), layer: state.screen };
 }
 
 let ring = null;

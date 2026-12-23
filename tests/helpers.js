@@ -24,6 +24,7 @@ const games = [
   game('emu-snes:9')
 ];
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
 const { window } = new JSDOM(html, { url: 'http://tauri.localhost/', pretendToBeVisual: true });
 
@@ -40,7 +41,7 @@ proto.scrollIntoView = () => {};
 replies.get_bootstrap_state = {
   library: { games, stores: ['steam', 'gog', 'emu-snes'].map((id) => ({ id, name: id, count: 1 })) },
   hardware: { displays: [], audio_outputs: [], xinput_controllers: 1 },
-  settings: { global_profile: { setup_completed: true, menu_sounds: false }, favorite_game_ids: ['steam:3'] },
+  settings: { global_profile: { setup_completed: true, menu_sounds: false, last_seen_version: version }, favorite_game_ids: ['steam:3'] },
   emulation_systems: []
 };
 replies.game_updates = [];

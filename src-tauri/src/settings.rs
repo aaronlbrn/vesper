@@ -166,6 +166,12 @@ pub struct GlobalTvProfile {
     /// Optional custom Discord Application ID (falls back to built-in Vesper ID)
     #[serde(default)]
     pub discord_client_id: Option<String>,
+    /// After an update, say its biggest additions once
+    #[serde(default = "default_true")]
+    pub show_whats_new: bool,
+    /// Last version whose additions were seen, see `whats-new.js`
+    #[serde(default)]
+    pub last_seen_version: Option<String>,
     /// Format of this profile, see `migrate_profile`
     #[serde(default)]
     pub profile_version: u32,
@@ -232,6 +238,8 @@ impl Default for GlobalTvProfile {
             discord_rpc_enabled: true,
             discord_in_menus: true,
             discord_client_id: None,
+            show_whats_new: true,
+            last_seen_version: None,
             profile_version: PROFILE_VERSION,
         }
     }

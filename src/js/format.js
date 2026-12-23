@@ -1,4 +1,5 @@
 /* Mise en forme des textes, durées et tailles */
+import { PEGI_LOGOS } from './constants.js';
 import { getIntlLocale, getLocale, t } from './i18n.js';
 
 // Minuscules sans accents, pour que « pokemon » trouve « Pokémon »
@@ -47,12 +48,12 @@ export function formatTime(date) {
   return date.toLocaleTimeString(locale, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit' });
 }
 
-/** L'âge conseillé en Europe (PEGI), sans son logo : il est réservé aux éditeurs. '!' : accord parental */
-export function ageBadgeHtml(age) {
-  if (!['3', '7', '12', '16', '18', '!'].includes(String(age))) return '';
-  const parental = age === '!';
-  const name = parental ? t('hub.pegi_parental') : t('hub.pegi_age', { age });
-  return `<span class="age-badge" role="img" aria-label="${escapeHtml(name)}">${parental ? '!' : `${age}+`}</span>`;
+/** Le logo PEGI de l'âge conseillé en Europe. '!' : accord parental */
+export function pegiHtml(age, className) {
+  const logo = PEGI_LOGOS[age];
+  if (!logo) return '';
+  const name = age === '!' ? t('hub.pegi_parental') : t('hub.pegi_age', { age });
+  return `<img class="${className}" src="assets/pegi/${logo}" alt="${escapeHtml(name)}" />`;
 }
 
 export function formatMoment(unix) {

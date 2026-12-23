@@ -289,6 +289,7 @@ function advancedRows() {
   const gp = state.globalProfile;
   return [
     appUpdateSettingsRow(),
+    setting('show_whats_new', { label: t('settings.whats_new'), hint: t('settings.whats_new_hint'), toggle: true }),
     {
       ...pageRow('launch', t('settings.launch_hint')),
       run: () => {

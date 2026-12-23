@@ -710,6 +710,21 @@ body:has(#tvCheck.open) .cursor {
   line-height: 1.5;
 }
 
+/* Les ajouts d'une mise à jour */
+.news-list {
+  display: grid;
+  gap: 0.8rem;
+  margin: 1.1rem 0 0.4rem;
+  padding-left: 1.2rem;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.news-list li::marker {
+  color: var(--accent);
+}
+
 .setup-options {
   display: flex;
   flex-direction: column;
@@ -1078,13 +1093,24 @@ body:has(#tvCheck.open) .cursor {
   line-height: 1.4;
 }
 
-.moment img {
+/* La vignette s'ouvre en grand */
+.moment-picture {
   flex: none;
   width: 10rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.6rem;
+  background: none;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 0.4rem 1.4rem rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.moment-picture img {
+  display: block;
+  width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: 0.6rem;
-  box-shadow: 0 0 0 1px var(--line-strong), 0 0.4rem 1.4rem rgba(0, 0, 0, 0.45);
+  border-radius: inherit;
 }
 
 .hero-note {
@@ -1227,19 +1253,18 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
 }
 
 /* Âge conseillé */
-.age-badge {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  min-width: 3.1rem;
-  height: 2.3rem;
-  padding: 0 0.6rem;
-  border: 2px solid var(--line-strong);
-  border-radius: 0.55rem;
-  background: rgb(var(--bg-rgb) / 0.55);
-  color: var(--ink);
-  font-size: 1.15rem;
-  font-weight: 700;
+.pegi {
+  flex-shrink: 0;
+  height: 5rem;
+}
+
+html[data-density='tv'] .pegi {
+  height: 4rem;
+}
+
+.hub-pegi {
+  height: 2.6rem;
+  width: auto;
 }
 
 /* Une aide pour chacun : boutons de la manette, ou boutons à cliquer */

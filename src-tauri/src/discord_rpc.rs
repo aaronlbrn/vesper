@@ -20,6 +20,9 @@ pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1584378586062921778";
 const ICON_URL: &str =
     "https://raw.githubusercontent.com/aaronlbrn/vesper/v0.10.0/src-tauri/icons/128x128%402x.png";
 
+/// Where the button under the activity leads
+const DOWNLOAD_URL: &str = "https://github.com/aaronlbrn/vesper/";
+
 const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
 const OP_CLOSE: u32 = 2;
@@ -109,13 +112,16 @@ pub fn build_set_activity_payload(
 ) -> Value {
     let act = match activity {
         Some(a) => {
+            // Under the name of a game or an app, "Download" alone would seem to be about that game
+            let download = if a.named { tr!("Télécharger Vesper") } else { tr!("Télécharger") };
             let mut obj = json!({
                 "type": a.kind,
                 // 0: the name of the application, 2: the details
                 "status_display_type": if a.named { 2 } else { 0 },
                 "details": a.details,
                 "state": a.state,
-                "assets": { "large_image": ICON_URL, "large_text": "Vesper" }
+                "assets": { "large_image": ICON_URL, "large_text": "Vesper" },
+                "buttons": [{ "label": download, "url": DOWNLOAD_URL }]
             });
             if let Some(start) = a.started_at {
                 obj["timestamps"] = json!({ "start": start });
@@ -459,6 +465,16 @@ mod tests {
         let icon = assets["large_image"].as_str().unwrap();
         // An address works with the application ID of any user, an uploaded picture only with ours
         assert!(icon.starts_with("https://") && icon.ends_with(".png"), "{icon}");
+    }
+
+    #[test]
+    fn a_button_leads_to_vesper() {
+        let menu = sent(&activity_for_screen("home", false, false));
+        assert_eq!(menu["buttons"], json!([{ "label": "Télécharger", "url": "https://github.com/aaronlbrn/vesper/" }]));
+        // Not "Download" under the name of a game: it is not the game that is downloaded
+        for named in [activity_for_game("Metroid Prime", "GameCube", 0), activity_for_media("Netflix", 0)] {
+            assert_eq!(sent(&named)["buttons"][0]["label"], "Télécharger Vesper");
+        }
     }
 
     #[test]

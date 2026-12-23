@@ -5,7 +5,7 @@ import { GAME_STATUSES } from './constants.js';
 import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { DURATION_KINDS, durationsOf } from './durations.js';
 import { refreshGlyphs, sayDone } from './feedback.js';
-import { ageBadgeHtml, capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText } from './format.js';
+import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
 import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { durationGaugeHtml, refreshGameFacts, renderStage, selectGame } from './home.js';
@@ -13,7 +13,7 @@ import { t } from './i18n.js';
 import { isRunning, launchGame } from './launch.js';
 import { setGameFavorite } from './library.js';
 import { passNotice } from './game-pass.js';
-import { momentHtml, momentOf } from './moments.js';
+import { momentHtml, momentOf, openMoment } from './moments.js';
 import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
 import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame, loadAchievements, nextAchievements, openAchievements, progressHtml } from './profile.js';
@@ -96,7 +96,8 @@ export function openGameHub(gameId) {
   if (!game) return;
 
   reachedTopAt = 0;
-  state.gameHub = { open: true, gameId: game.id, focusIndex: 0, editingNote: false, picker: null };
+  // Sur « Jouer », juste sous la dernière image de la partie
+  state.gameHub = { open: true, gameId: game.id, focusIndex: momentOf(game) ? 1 : 0, editingNote: false, picker: null };
   document.body.classList.add('hub-open');
   renderGameHub();
   const shell = document.querySelector('#gameHub .hub-shell');
@@ -157,7 +158,7 @@ export function closeGameHub() {
 
 const hubFocusElements = () => Array.from(document.querySelectorAll('#gameHub [data-hub-focus]'));
 
-// Trois rangées au plus : les boutons, votre partie, les images
+// Quatre rangées au plus : la dernière image, les boutons, votre partie, les images
 const hubRows = () =>
   Array.from(document.querySelectorAll('#gameHub [data-hub-row]'))
     .map((row) => Array.from(row.querySelectorAll('[data-hub-focus]')))
@@ -198,7 +199,7 @@ function applyGameHubFocus({ scroll = true } = {}) {
   els.forEach((el, idx) => el.classList.toggle('focused-row', !picker && idx === state.gameHub.focusIndex));
   if (!scroll || picker) return;
   const target = els[state.gameHub.focusIndex];
-  if (target.closest('.hub-actions')) toTop();
+  if (target.closest('.hub-hero')) toTop();
   else if (!hubNeighbour(target, 'down')) toBottom();
   else if (typeof target.scrollIntoView === 'function') {
     target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
@@ -383,7 +384,7 @@ export function renderGameHub() {
   const image = game.hero_data_url || '';
   loadNextUp(progress);
 
-  const age = ageBadgeHtml(details.pegi);
+  const pegi = pegiHtml(details.pegi, 'hub-pegi');
   const metaLine = [...(details.genres || []), details.year, details.developer || details.publisher].filter(Boolean).join(' · ');
   const tags = [
     status.id && `<span class="hub-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`,
@@ -419,8 +420,8 @@ export function renderGameHub() {
               : escapeHtml(game.title)
           }
         </h2>
-        ${metaLine || age || tags ? `<div class="hub-meta-line">${age}${metaLine ? `<span>${escapeHtml(metaLine)}</span>` : ''}${tags}</div>` : ''}
-        ${moment ? `<p class="moment hub-moment">${momentHtml(moment)}</p>` : ''}
+        ${metaLine || pegi || tags ? `<div class="hub-meta-line">${pegi}${metaLine ? `<span>${escapeHtml(metaLine)}</span>` : ''}${tags}</div>` : ''}
+        ${moment ? `<p class="moment hub-moment" data-hub-row>${momentHtml(moment, { attrs: 'data-hub-focus data-hub-action="moment"' })}</p>` : ''}
         <div class="hub-actions" data-hub-row>
           <button type="button" class="btn-play" data-hub-focus data-hub-action="play">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
@@ -542,6 +543,8 @@ export function handleGameHubClick(e) {
     closeKeyboard();
     state.gameHub.editingNote = false;
     renderGameHub();
+  } else if (action === 'moment') {
+    openMoment(game);
   } else if (action === 'trailer') {
     openMediaViewer({ kind: 'video', src: mediaOf(game).trailer, title: game.title });
   } else if (action === 'screenshot') {
@@ -617,7 +620,7 @@ export function gameHubAction(action) {
   if (!['left', 'right', 'up', 'down'].includes(action)) return;
   const next = hubNeighbour(current, action);
   if (next) {
-    if (action === 'up' && next.closest('.hub-actions')) reachedTopAt = performance.now();
+    if (action === 'up' && !hubNeighbour(next, 'up')) reachedTopAt = performance.now();
     state.gameHub.focusIndex = els.indexOf(next);
     applyGameHubFocus();
   } else if (action === 'down') {

@@ -4,13 +4,15 @@ import { escapeHtml } from './format.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 
-/** `isSafe` : rien ne sera perdu, le bouton n'est pas rouge */
-export function openConfirmModal({ title, message, confirmLabel, isSafe = false, onConfirm, onCancel }) {
+/** `isSafe` : rien ne sera perdu, le bouton n'est pas rouge. `items` : une liste à la place du texte */
+export function openConfirmModal({ title, message, items = null, confirmLabel, cancelLabel, isSafe = false, onConfirm, onCancel }) {
   state.confirmModal = {
     open: true,
     title,
     message,
+    items,
     confirmLabel: confirmLabel || t('common.confirm'),
+    cancelLabel: cancelLabel || t('common.cancel'),
     isSafe,
     focusIndex: 0,
     onConfirm,
@@ -35,11 +37,15 @@ export function renderConfirmModal() {
   body.innerHTML = `
     <div>
       <h2 class="setup-title" style="margin-top: 0;">${escapeHtml(cm.title)}</h2>
-      <p class="setup-sub">${escapeHtml(cm.message)}</p>
+      ${
+        cm.items
+          ? `<ul class="news-list">${cm.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+          : `<p class="setup-sub">${escapeHtml(cm.message)}</p>`
+      }
     </div>
     <div class="modal-footer" style="margin-top: 1rem; justify-content: flex-end;">
       <div class="modal-footer-actions">
-        <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel"><span class="pad-glyph pad-only" data-pad-btn="cancel"></span>${escapeHtml(t('common.cancel'))}</button>
+        <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel"><span class="pad-glyph pad-only" data-pad-btn="cancel"></span>${escapeHtml(cm.cancelLabel)}</button>
         <button type="button" class="${cm.isSafe ? 'btn-secondary btn-compact' : 'btn-danger'} ${cm.focusIndex === 1 ? 'focused-row' : ''}" id="btnConfirmOk">${escapeHtml(cm.confirmLabel)}</button>
       </div>
     </div>

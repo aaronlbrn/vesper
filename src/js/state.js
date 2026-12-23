@@ -50,6 +50,8 @@ export const state = {
     discord_rpc_enabled: true,
     discord_in_menus: true,
     discord_client_id: null,
+    show_whats_new: true,
+    last_seen_version: null, // dernière version dont les nouveautés ont été vues, voir whats-new.js
     stream_profile: {
       target_display: '',
       target_display_name: null,
@@ -143,7 +145,7 @@ export const state = {
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux) | 'media' (media-apps.js)
   mediaApps: { index: 0, list: [], editing: false, showHidden: false }, // editing : une adresse est en train d'être tapée
-  zone: 'cards', // 'cards' | 'header'
+  zone: 'cards', // 'cards' | 'header' | 'moment'
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
   quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null },

@@ -32,6 +32,7 @@ import { loadAchievements } from './profile.js';
 import { openSetupWizard, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
 import { applyUpdates } from './updates.js';
+import { checkWhatsNew } from './whats-new.js';
 
 export function applyBootstrap(payload) {
   if (!payload) return;
@@ -181,7 +182,7 @@ export async function startLibrary() {
   refreshBattery();
   refreshSystemBattery();
   refreshBrightness();
-  refreshAppUpdateStatus();
+  refreshAppUpdateStatus().then(() => checkWhatsNew());
   loadPlayTime();
   loadMoments();
   loadOwnedGames();

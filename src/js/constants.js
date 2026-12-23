@@ -57,6 +57,8 @@ export const BUTTON_STYLE_LABELS = {
   }
 };
 
+export const PEGI_LOGOS = { 3: '3.svg', 7: '7.svg', 12: '12.svg', 16: '16.svg', 18: '18.svg', '!': 'parental.png' };
+
 export const SETTINGS_KEYS = {
   ArrowLeft: 'left',
   ArrowRight: 'right',

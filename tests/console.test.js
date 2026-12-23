@@ -412,8 +412,30 @@ test('dernière image de la partie : à l’accueil avec la note, et nulle part 
   assert.equal(momentOf(state.games[0]).url, 'http://asset.localhost/m1.jpg');
   assert.match($('heroNote').textContent, /Vous en étiez là.*Prendre le pont/);
   assert.match($('heroNote').innerHTML, /m1\.jpg/);
+  // Bas : l'image d'abord, puis la Fiche
+  await pad('down');
+  assert.equal(state.gameHub.open, false);
+  assert.ok($('heroNote').querySelector('.moment-picture.focused-row'));
+  await pad('confirm');
+  assert.equal($('clipViewer').querySelector('img').getAttribute('src'), 'http://asset.localhost/m1.jpg', 'en grand');
+  assert.match($('clipViewer').textContent, /Vous en étiez là/);
+  await pad('cancel');
+  assert.equal(state.viewer, null);
+  await pad('cancel');
+  assert.equal(state.zone, 'cards');
+  await pad('down');
+  await pad('right');
+  assert.deepEqual([state.zone, state.selectedIndex], ['cards', 1], 'droite repart dans les jaquettes');
+  await pad('left');
+  await pad('down');
   await pad('down');
   assert.match($('gameHub').querySelector('.hub-hero').innerHTML, /m1\.jpg[^]*Vous en étiez là/, 'aussi dans la Fiche');
+  assert.equal($('gameHub').querySelector('.focused-row').dataset.hubAction, 'play', 'la Fiche s’ouvre toujours sur Jouer');
+  await pad('up');
+  assert.equal($('gameHub').querySelector('.focused-row').dataset.hubAction, 'moment');
+  await pad('confirm');
+  assert.equal($('clipViewer').querySelector('img').getAttribute('src'), 'http://asset.localhost/m1.jpg');
+  await pad('cancel');
   await pad('cancel');
 
   const { getGlobalSettings } = await js('settings-global');
@@ -453,6 +475,10 @@ test('la dernière image reste une vignette : derrière, l’image du jeu et sa 
   await settle();
   assert.ok(calls.some((c) => c.cmd === 'game_trailer' && c.args.gameId === 'steam:1'));
 
+  $('heroNote').querySelector('button').click();
+  assert.match($('clipViewer').innerHTML, /m2\.jpg/, 'à la souris aussi');
+  await pad('cancel');
+  await pad('down');
   await pad('down');
   assert.equal($('gameHub').querySelector('.hub-backdrop img').getAttribute('src'), 'http://asset.localhost/hero.jpg');
   await pad('cancel');

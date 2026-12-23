@@ -2,6 +2,14 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
+## [Unreleased]
+
+### New
+- **Discord status**: a "Download" button under your status takes your friends to the Vesper page.
+- **"You left off here" in full screen**: from the home screen, press Down to reach the picture, then ✕ / A. In the Game Hub, it's above the buttons. A click works too.
+- **What's new**: after an update, a short message lists its biggest additions, once. "Don't show again" turns it off, and Settings → Advanced turns it back on.
+- **PEGI logos** are back for the age rating.
+
 ## [0.12.3] — Discord status, and twenty or so bugs fixed
 
 ### New
