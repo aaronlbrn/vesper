@@ -179,15 +179,16 @@ function heroOf(app) {
   if (isHidden(app)) {
     return { title: app.name, meta: [t('media.hidden')], actions: button('btnMediaMain', 'confirm', t('pass.show'), true) };
   }
+  const missing = Boolean(app.needs_chrome) && !state.arrange;
   let actions =
-    button('btnMediaMain', 'confirm', t('quick.card.open'), true) +
+    button('btnMediaMain', 'confirm', t(missing ? 'media.get_chrome' : 'quick.card.open'), true) +
     (app.custom || app.configurable_url ? button('btnMediaNorth', 'north', t(app.custom ? 'media.edit' : 'media.server_url')) : '') +
     button('btnMediaWest', 'west', t(app.custom ? 'library.folders.remove_btn' : 'home.batch.hide'));
   if (state.arrange) actions = arrangeButtonsHtml();
   else if (editing) {
     actions = app.custom ? siteForm(app) : form(field('mediaUrl', app.url || app.default_url, app.default_url, t('media.url_aria', { name: app.name })));
   }
-  return { title: app.name, meta: [tagline, control], actions };
+  return { title: app.name, meta: missing ? [t('media.needs_chrome')] : [tagline, control], actions };
 }
 
 export function renderMediaStage() {
@@ -280,6 +281,7 @@ export function launchMediaApp() {
     showToast(t('media.preview_open', { name: app.name }));
     return;
   }
+  if (app.needs_chrome) return invokeBackend('open_download_page', { program: 'chrome' }).catch((err) => showToast(String(err), true));
   return launchApp({ id: app.id, title: app.name, image: backdropOf(app), poster: posterOf(app) }, () =>
     invokeBackend('launch_media_app', { appId: app.id })
   );

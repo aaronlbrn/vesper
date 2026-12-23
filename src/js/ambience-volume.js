@@ -32,12 +32,19 @@ export function nudgeAmbienceVolume(action) {
   return Boolean(step);
 }
 
-export function dragAmbienceVolume(e) {
-  const slider = e.target.closest('[data-ambience-volume]');
+export const dragAmbienceVolume = (e) => dragLevel(e, '[data-ambience-volume]', setAmbienceVolume);
+
+/** Une barre qui suit la souris. `set` reçoit un pourcentage de sa largeur */
+export function dragLevel(e, selector, set) {
+  const slider = e.target.closest(selector);
   if (!slider) return;
   e.preventDefault();
-  const { left, width } = slider.querySelector('.level-track').getBoundingClientRect();
-  const follow = (ev) => setAmbienceVolume(((ev.clientX - left) / width) * 100);
+  const track = slider.querySelector('.level-track');
+  // Mesurée à chaque fois : régler les marges de la télé déplace la barre elle-même
+  const follow = (ev) => {
+    const { left, width } = track.getBoundingClientRect();
+    set(((ev.clientX - left) / width) * 100);
+  };
   // Relâchée hors du panneau des Réglages, la souris ne doit pas le fermer
   slider.setPointerCapture(e.pointerId);
   const release = () => {

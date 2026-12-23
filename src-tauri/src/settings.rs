@@ -140,6 +140,9 @@ pub struct GlobalTvProfile {
     /// How long messages stay, in percent: 100 | 150 | 200
     #[serde(default = "default_message_scale")]
     pub message_scale: u32,
+    /// Space left on each side for a TV that cuts the edges, in thousandths of the screen: 0 to 80
+    #[serde(default)]
+    pub tv_margin: u32,
     /// Keeps the last picture of each game, to show where it was left (moments.rs)
     #[serde(default = "default_true")]
     pub moments_enabled: bool,
@@ -229,6 +232,7 @@ impl Default for GlobalTvProfile {
             dualsense_effects: true,
             overlay_notifications: true,
             message_scale: default_message_scale(),
+            tv_margin: 0,
             moments_enabled: true,
             show_game_pass: true,
             clips_enabled: false,

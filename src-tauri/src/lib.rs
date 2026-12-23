@@ -1143,6 +1143,10 @@ pub fn run() {
             watchdog: Arc::new(WatchdogState::new()),
         })
         .setup(move |app| {
+            // Here and not earlier: a second Vesper has already left, the first one must not be replaced
+            if !matches!(initial_cli, CliAction::Stream) && app_update::install_kept_at_start() {
+                std::process::exit(0);
+            }
             let _ = tray::setup_tray(app.handle());
             discord_rpc::start(app.handle());
             if start_in_tray {
@@ -1296,6 +1300,9 @@ pub fn run() {
             commands::game::game_moments,
             commands::game::forget_moments,
             commands::game::open_launcher,
+            commands::game::installed_launchers,
+            commands::game::open_download_page,
+            commands::game::uninstall_game,
             commands::game::open_pcgamingwiki,
             commands::game::save_year_review_png,
             commands::game::set_pointer,

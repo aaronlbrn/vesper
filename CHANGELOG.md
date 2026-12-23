@@ -4,6 +4,17 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Screen margins**: if your TV cuts off the edges of the picture, bring the four corners back into view in Settings → TV and picture.
+- **Uninstall a game** from Storage, with △ / Y. Vesper opens the game's uninstaller or its store, and you confirm there.
+- **No game yet**: open Steam, Epic Games, GOG Galaxy or Xbox right from the home screen. If none is installed, a button takes you to Steam.
+
+### Fixed
+- **Updates on a PC you always turn off with Vesper open**: the update is now installed the next time Vesper starts, instead of never.
+- **YouTube TV without Google Chrome**: Vesper says so before you open it, with a button to install Chrome.
+- **Resting screen on a handheld and in desktop-only mode**: it was only there on the TV.
+- **Game options** open on what you use most. Status, notes and game length come after.
+
 ### Changed
 - **Covers stay in place**: on the home screen and in Media, only the frame moves from game to game. The row slides only when you get close to the edge of the screen.
 

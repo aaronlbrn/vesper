@@ -6,6 +6,7 @@ import { escapeHtml } from './format.js';
 import { showScreen } from './home.js';
 import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
+import { boxOf } from './tv-margin.js';
 
 function getTourSteps() {
   const gp = state.globalProfile || {};
@@ -123,7 +124,7 @@ export function renderTour() {
   const anchor = step.target && document.querySelector(step.target);
   const rect =
     anchor && anchor.offsetParent !== null && typeof anchor.getBoundingClientRect === 'function'
-      ? anchor.getBoundingClientRect()
+      ? boxOf(anchor)
       : null;
 
   let spotStyle = 'display:none';

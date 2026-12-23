@@ -40,6 +40,7 @@ import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, 
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
+import { expectChange } from './new-games.js';
 import { hasTauri, state } from './state.js';
 import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
@@ -637,8 +638,34 @@ function emptyState() {
   return {
     title: t('home.empty.no_games_title'),
     text: t('home.empty.no_games_text'),
-    actions: [{ label: t('home.empty.rescan'), run: rescanAllStores }, add]
+    actions: [...storeActions(), { label: t('home.empty.rescan'), run: rescanAllStores }, add]
   };
+}
+
+const LAUNCHERS = { steam: 'Steam', epic: 'Epic Games', gog: 'GOG Galaxy', xbox: 'Xbox' };
+let launchers = null; // boutiques présentes sur ce PC, demandées la première fois qu'il n'y a aucun jeu
+
+/** Un premier jeu s'installe depuis une boutique : celles de ce PC, sinon Steam à télécharger */
+function storeActions() {
+  if (!hasTauri) return [];
+  if (!launchers) {
+    launchers = [];
+    invokeBackend('installed_launchers')
+      .then((found) => {
+        launchers = found && found.length ? found : ['get_steam'];
+        renderStage();
+      })
+      .catch(() => {});
+  }
+  const open = (command, args) => () => {
+    expectChange();
+    return invokeBackend(command, args).catch((err) => showToast(String(err), true));
+  };
+  return launchers.map((store) =>
+    store === 'get_steam'
+      ? { label: t('home.empty.get_steam'), run: open('open_download_page', { program: 'steam' }) }
+      : { label: t('home.empty.open_store', { store: LAUNCHERS[store] }), run: open('open_launcher', { store }) }
+  );
 }
 
 function searchAllGames() {

@@ -448,6 +448,31 @@ pub(crate) fn open_launcher(store: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+pub(crate) fn installed_launchers() -> Vec<&'static str> {
+    updates::installed_launchers()
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_download_page(program: String) -> Result<(), String> {
+    updates::open_download_page(&program)
+}
+
+/// Opens what removes this game from the PC. Nothing is removed without its own question.
+#[tauri::command(async)]
+pub(crate) fn uninstall_game(game_id: String, state: State<'_, AppState>) -> Result<stores::uninstall::Opened, String> {
+    let game = state
+        .library
+        .lock()
+        .map_err(crate::lang::technical)?
+        .games
+        .iter()
+        .find(|g| g.id == game_id)
+        .cloned()
+        .ok_or_else(|| tr!("Le dossier du jeu est introuvable."))?;
+    stores::uninstall::open(&game)
+}
+
+#[tauri::command(async)]
 pub(crate) fn open_store_downloads(store: String) -> Result<(), String> {
     updates::open_downloads(&store)
 }

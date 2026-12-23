@@ -18,6 +18,7 @@ import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
+import { boxOf } from './tv-margin.js';
 
 // Le jeu ouvert depuis Vesper : le choisir y ramène
 export function isRunning(game) {
@@ -264,7 +265,7 @@ const appPoster = (app) => posterFrom('#mediaRail', app.poster);
 function posterFrom(rail, src) {
   const el = document.querySelector(`${rail} .poster.selected`);
   if (!el || state.quickMenu.open || state.gameHub.open || state.settings.mode || prefersReducedMotion()) return null;
-  const { left, top, width, height } = el.getBoundingClientRect();
+  const { left, top, width, height } = boxOf(el);
   return width ? { left, top, width, height, src } : null;
 }
 

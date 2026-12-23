@@ -42,6 +42,7 @@ export const state = {
     desktop_launch_mode: 'ask',
     moments_enabled: true,
     message_scale: 100,
+    tv_margin: 0,
     show_game_pass: true, // le catalogue, pour un abonné
     menu_sounds: true,
     menu_vibrations: true,

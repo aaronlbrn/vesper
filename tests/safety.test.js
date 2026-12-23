@@ -153,11 +153,11 @@ test('sans aucun jeu : chercher à nouveau, ou en ajouter un', async () => {
   state.games = [];
   replies.rescan_library = { library: { games: [], stores: [] } };
   renderStage();
-  await press('confirm');
+  await press('right', 'confirm'); // le premier bouton mène à une boutique
   await settle();
   assert.equal(called('rescan_library'), 1);
   assert.match($('gameRail').textContent, /Aucun jeu installé/);
-  await press('right', 'confirm');
+  await press('right', 'right', 'confirm');
   assert.equal(state.libraryModal.open, true);
   closeLibraryModal();
   state.games = games;

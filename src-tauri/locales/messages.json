@@ -383,5 +383,25 @@
     "Сначала закройте {app}.",
     "先に{app}を閉じてください。",
     "请先关闭 {app}。"
+  ],
+  "Vesper n’a pas trouvé comment désinstaller ce jeu. Passez par sa boutique ou par Windows.": [
+    "Vesper couldn’t find how to uninstall this game. Use its store or Windows.",
+    "Vesper no ha encontrado cómo desinstalar este juego. Hazlo desde su tienda o desde Windows.",
+    "Vesper hat keinen Weg gefunden, dieses Spiel zu deinstallieren. Nutze den Store des Spiels oder Windows.",
+    "Vesper non ha trovato come disinstallare questo gioco. Usa il suo store o Windows.",
+    "O Vesper não encontrou como desinstalar este jogo. Use a loja dele ou o Windows.",
+    "Vesper не нашёл, как удалить эту игру. Удалите её через магазин или Windows.",
+    "このゲームのアンインストール方法が見つかりませんでした。ストアまたは Windows から行ってください。",
+    "Vesper 找不到卸载此游戏的方法。请通过其商店或 Windows 卸载。"
+  ],
+  "Le désinstalleur ne s’est pas ouvert (code {code}).": [
+    "The uninstaller did not open (code {code}).",
+    "El desinstalador no se ha abierto (código {code}).",
+    "Das Deinstallationsprogramm wurde nicht geöffnet (Code {code}).",
+    "Il programma di disinstallazione non si è aperto (codice {code}).",
+    "O desinstalador não abriu (código {code}).",
+    "Программа удаления не открылась (код {code}).",
+    "アンインストーラーを開けませんでした（コード {code}）。",
+    "卸载程序未能打开（代码 {code}）。"
   ]
 }

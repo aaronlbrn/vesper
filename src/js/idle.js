@@ -1,4 +1,4 @@
-/* Télé laissée sur l’accueil : vos images défilent, assombries, puis l’écran devient presque noir */
+/* Télé, console portable ou Bureau seul laissés sur l’accueil : vos images défilent, assombries, puis l’écran devient presque noir */
 import { invokeBackend } from './backend.js';
 import { getVisibleGames } from './games.js';
 import { prefs } from './prefs.js';
@@ -19,7 +19,7 @@ export const isResting = () => screen().classList.contains('visible');
 // Rien à ménager : le jeu ou une autre fenêtre est devant, ou quelque chose est regardé
 function inUse() {
   return (
-    !state.tvStatus.tv_mode_active ||
+    !(state.tvStatus.tv_mode_active || state.globalProfile.handheld_mode || state.globalProfile.desktop_only) ||
     !document.hasFocus() ||
     state.overGame ||
     Boolean(state.launching || state.goodNight || state.viewer || state.busyMessage) ||
