@@ -1,4 +1,5 @@
 /* Assistant du premier démarrage */
+import { ambienceVolumeHtml, nudgeAmbienceVolume } from './ambience-volume.js';
 import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
 import {
@@ -12,15 +13,18 @@ import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatHdr, formatHz, formatRes } from './format.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
+import { loopStep } from './navigation.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
+import { prefs } from './prefs.js';
 import { isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
+import { areVesperSoundsMuted } from './theme.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
 
 /* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, bascule dessus, demande seulement si l'image et le son arrivent,
-   puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
+   laisse régler la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
 export function openSetupWizard(step = needsPad() ? 'pad' : 'tv') {
   Object.assign(state, { setupOpen: true, setupStep: step, setupFocusIndex: 0, setupTrail: [], setupTv: null, setupToast: null });
@@ -49,10 +53,11 @@ function goBack() {
 
 /** Manette et clavier */
 export function setupAction(action) {
+  if (state.setupStep === 'music' && nudgeAmbienceVolume(action)) return;
   const choices = getSetupStepChoices();
   const step = { down: 1, right: 1, up: -1, left: -1 }[action];
   if (step && choices.length) {
-    state.setupFocusIndex = (state.setupFocusIndex + step + choices.length) % choices.length;
+    state.setupFocusIndex = loopStep(state.setupFocusIndex, step, choices.length);
     renderSetupWizard();
   } else if (action === 'confirm') choose(choices[state.setupFocusIndex]);
   else if (action === 'north' && state.setupStep === 'display') lookForDisplays();
@@ -157,6 +162,18 @@ async function tryNextOutput() {
   playTest();
 }
 
+/* La musique d'ambiance */
+
+/** Elle joue déjà derrière l'assistant : chaque cran s'entend. Éteinte, il n'y a rien à régler */
+function askMusic(toast = null) {
+  if (!prefs.ambience || areVesperSoundsMuted()) {
+    askPower(toast);
+    return;
+  }
+  state.setupToast = toast;
+  goTo('music');
+}
+
 /* L'allumage */
 
 /** Rien ne change sans un « Oui » : au premier démarrage, c'est « Pas maintenant » qui est choisi */
@@ -219,7 +236,7 @@ function signInChoices() {
   ];
 }
 
-/** Les trois seules questions. Aucun chiffre à lire */
+/** Les seules questions. Aucun chiffre à lire */
 function guidedChoices() {
   if (isPadStep()) return padChoices();
   if (state.setupStep === 'tv') {
@@ -242,6 +259,7 @@ function guidedChoices() {
       { title: t('setup.manual'), apply: () => goTo('display') }
     ];
   }
+  if (state.setupStep === 'music') return [{ title: t('tour.next'), apply: () => askPower(state.setupToast) }];
   if (state.setupStep === 'power') {
     return [
       { title: t('common.yes'), apply: () => answerPower(true) },
@@ -249,13 +267,13 @@ function guidedChoices() {
     ];
   }
   return [
-    { title: t('common.yes'), apply: () => askPower() },
+    { title: t('common.yes'), apply: () => askMusic() },
     ...(pluggedOutputs().length > 1 ? [{ title: t('setup.sound.other'), apply: tryNextOutput }] : []),
     { title: t('setup.sound.again'), apply: playTest }
   ];
 }
 
-const isGuided = () => ['pad', 'pair', 'tv', 'sound', 'power'].includes(state.setupStep);
+const isGuided = () => ['pad', 'pair', 'tv', 'sound', 'music', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -301,7 +319,7 @@ export function getSetupStepChoices() {
           gp.desktop_only = false;
           gp.handheld_mode = true;
           gp.desktop_launch_mode = 'desktop';
-          askPower(t('setup.mode.handheld_toast'));
+          askMusic(t('setup.mode.handheld_toast'));
         }
       },
       {
@@ -313,7 +331,7 @@ export function getSetupStepChoices() {
           gp.desktop_only = true;
           gp.handheld_mode = false;
           gp.desktop_launch_mode = 'desktop';
-          askPower(t('setup.mode.desktop_toast'));
+          askMusic(t('setup.mode.desktop_toast'));
         }
       }
     ];
@@ -424,7 +442,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === a.id,
       apply: () => {
         gp.audio_device_id = a.id;
-        askPower();
+        askMusic();
       }
     }));
     audioChoices.unshift({
@@ -434,7 +452,7 @@ export function getSetupStepChoices() {
       badgeOk: true,
       apply: () => {
         gp.audio_device_id = 'tv_auto';
-        askPower();
+        askMusic();
       }
     });
     audioChoices.push({
@@ -444,7 +462,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === 'keep',
       apply: () => {
         gp.audio_device_id = 'keep';
-        askPower();
+        askMusic();
       }
     });
     return audioChoices;
@@ -479,6 +497,8 @@ const TV_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="58" height="35" rx="3"/><path d="M22 45h20"/></svg>';
 const SOUND_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18v12h8l11 9V9L22 18z"/><path class="setup-wave" d="M40 17a10 10 0 0 1 0 14"/><path class="setup-wave" d="M46 11a18 18 0 0 1 0 26"/></svg>';
+const MUSIC_ICON =
+  '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M25 36V11l19-4v25"/><circle cx="20" cy="36" r="5"/><circle cx="39" cy="32" r="5"/></svg>';
 const POWER_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M32 6v17"/><path d="M22 12a16 16 0 1 0 20 0"/></svg>';
 
@@ -488,6 +508,9 @@ function question() {
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
     return { icon: TV_ICON, name: tv && tv.label, heading: tv ? 'setup.tv.heading' : 'setup.tv.missing', sub: 'setup.tv.sub' };
+  }
+  if (state.setupStep === 'music') {
+    return { icon: MUSIC_ICON, look: 'is-small', heading: 'setup.music.heading', control: ambienceVolumeHtml(), sub: 'setup.music.sub' };
   }
   if (state.setupStep === 'power') {
     return { icon: POWER_ICON, look: 'is-power', heading: 'setup.power.heading', sub: canOpenOnTv() ? 'setup.power.sub_tv' : 'setup.power.sub' };
@@ -499,14 +522,15 @@ function question() {
 function guidedHtml(choices) {
   const isFirst = ['pad', 'tv'].includes(state.setupStep);
   const games = state.games.length;
-  const { icon, look = '', name, heading, ways = [], sub, vars, busy } = question();
+  const { icon, look = '', name, heading, ways = [], control = '', sub, vars, busy } = question();
   return `
     <p class="setup-progress">${escapeHtml(
-      games && isFirst ? t(games > 1 ? 'setup.found_many' : 'setup.found_one', { count: games }) : t('setup.step0.prog')
+      games && isFirst ? tCount(games, 'setup.found_one', 'setup.found_many') : t('setup.step0.prog')
     )}</p>
     <h1>${escapeHtml(t(heading))}</h1>
     <div class="setup-picture ${look}">${icon}${name ? `<strong>${escapeHtml(name)}</strong>` : ''}</div>
     ${ways.length ? `<dl class="setup-ways">${ways.map(([who, how]) => `<div><dt>${escapeHtml(who)}</dt><dd>${escapeHtml(how)}</dd></div>`).join('')}</dl>` : ''}
+    ${control}
     <p class="setup-sub ${busy ? 'is-busy' : ''}" aria-live="polite">${escapeHtml(t(sub, vars))}</p>
     <div class="setup-actions">${choices
       .map(
@@ -556,7 +580,7 @@ export function renderSetupWizard() {
   body.innerHTML = `${isGuided() ? guidedHtml(choices) : detailedHtml(choices)}
     <footer class="setup-footer">
       ${state.setupStep === 'display' ? `<button type="button" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>${escapeHtml(t('setup.refresh_displays'))}</button>` : ''}
-      ${padHintsHtml([['confirm', t('settings.choose')]])}
+      ${padHintsHtml([...(state.setupStep === 'music' ? [['dpad', t('quick.hint.adjust')]] : []), ['confirm', t('settings.choose')]])}
       ${canLeave ? `<button type="button" id="btnSetupBack"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t(state.setupTrail.length ? 'settings.back' : 'common.close'))}</button>` : ''}
     </footer>`;
   refreshGlyphs();

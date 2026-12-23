@@ -6,7 +6,7 @@ import { escapeHtml, formatPlayed, normalizeText } from './format.js';
 import { getGameMeta, getGameStatus } from './game-hub.js';
 import { saveGameMeta } from './game-meta.js';
 import { durationGaugeHtml, durationGoal, renderStage } from './home.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { momentOf } from './moments.js';
 import { playedSeconds } from './play-time.js';
 import { state } from './state.js';
@@ -96,7 +96,7 @@ export function renderSessionEnd() {
       ${
         unlocked.length
           ? `<p class="session-trophies">${escapeHtml(
-              t(unlocked.length > 1 ? 'session.unlocked_many' : 'session.unlocked_one', { count: unlocked.length })
+              tCount(unlocked.length, 'session.unlocked_one', 'session.unlocked_many')
             )}</p>`
           : ''
       }

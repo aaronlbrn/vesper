@@ -2,13 +2,10 @@
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { renderStage } from './home.js';
-import { getIntlLocale, t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { state } from './state.js';
 
-const formatGameCount = (n) =>
-  t(n > 1 ? 'collections.game_count_many' : 'collections.game_count_one', {
-    count: n.toLocaleString(getIntlLocale())
-  });
+const formatGameCount = (n) => tCount(n, 'collections.game_count_one', 'collections.game_count_many');
 
 async function save(collections) {
   const saved = await invokeBackend('save_collections', { collections });

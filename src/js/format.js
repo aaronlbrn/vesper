@@ -1,5 +1,5 @@
 /* Mise en forme des textes, durées et tailles */
-import { getIntlLocale, t } from './i18n.js';
+import { getIntlLocale, getLocale, t } from './i18n.js';
 
 // Minuscules sans accents, pour que « pokemon » trouve « Pokémon »
 export function normalizeText(text) {
@@ -40,6 +40,21 @@ export function formatClipLength(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** 21:05, ou 9:05 PM pour qui compte sur 12 heures : l'anglais de Windows (États-Unis, Royaume-Uni…) décide */
+export function formatTime(date) {
+  const locale = (navigator.languages || []).find((l) => l.split('-')[0] === getLocale()) || getIntlLocale();
+  const { hour12 } = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions();
+  return date.toLocaleTimeString(locale, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit' });
+}
+
+/** L'âge conseillé en Europe (PEGI), sans son logo : il est réservé aux éditeurs. '!' : accord parental */
+export function ageBadgeHtml(age) {
+  if (!['3', '7', '12', '16', '18', '!'].includes(String(age))) return '';
+  const parental = age === '!';
+  const name = parental ? t('hub.pegi_parental') : t('hub.pegi_age', { age });
+  return `<span class="age-badge" role="img" aria-label="${escapeHtml(name)}">${parental ? '!' : `${age}+`}</span>`;
+}
+
 export function formatMoment(unix) {
   return new Date(unix * 1000).toLocaleString(getIntlLocale(), {
     day: 'numeric',
@@ -72,6 +87,11 @@ export function formatPlayed(seconds) {
   return hours < 10 && minutes % 60
     ? t('format.hours_minutes', { hours, minutes: String(minutes % 60).padStart(2, '0') })
     : t('format.hours', { hours: hours.toLocaleString(getIntlLocale()) });
+}
+
+/** Le même seuil partout : l'en-tête, le Centre de contrôle, la lumière de la manette, et en jeu (overlay.rs) */
+export function isLowBattery(battery) {
+  return Boolean(battery && !battery.charging && !battery.plugged_in && battery.percent <= 20);
 }
 
 export function formatBytes(bytes) {

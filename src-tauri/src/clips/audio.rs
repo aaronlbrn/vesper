@@ -11,7 +11,7 @@ use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::GUID;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
@@ -30,6 +30,30 @@ enum PcmSourceFormat {
     Float32,
     Int16,
     Int32,
+}
+
+/// The sound of a clip follows Windows: a headset plugged in during the game becomes the output, and the
+/// former one stays silent without any error.
+struct OutputWatch {
+    opened: Option<String>,
+    checked: Instant,
+}
+
+impl OutputWatch {
+    const EVERY: Duration = Duration::from_secs(1);
+
+    fn new(opened: Option<String>, now: Instant) -> Self {
+        Self { opened, checked: now }
+    }
+
+    fn has_moved(&mut self, now: Instant, current: impl FnOnce() -> Option<String>) -> bool {
+        if now.duration_since(self.checked) < Self::EVERY {
+            return false;
+        }
+        self.checked = now;
+        // No output at all for a moment: the opened one says so by itself if it is gone
+        current().is_some_and(|id| self.opened.as_ref() != Some(&id))
+    }
 }
 
 struct LoopbackCapture {
@@ -383,8 +407,12 @@ pub fn run_audio_loop(stop: Arc<AtomicBool>, ring: Arc<Mutex<ReplayRingBuffer>>)
     };
 
     let mut backoff_ms = 100u64;
+    // The whole clip keeps the rate of its first output: a player reads a sound track at one speed only
+    let mut clip_rate = None;
 
     while !stop.load(Ordering::Relaxed) {
+        // Read before opening: a change in between is seen one second later
+        let output = crate::audio::current_defaults().main;
         let loopback = match LoopbackCapture::open() {
             Ok(lb) => {
                 backoff_ms = 100;
@@ -397,7 +425,7 @@ pub fn run_audio_loop(stop: Arc<AtomicBool>, ring: Arc<Mutex<ReplayRingBuffer>>)
             }
         };
 
-        let target_rate = loopback.target_aac_rate();
+        let target_rate = *clip_rate.get_or_insert(loopback.target_aac_rate());
         let encoder = match AacEncoder::new(target_rate) {
             Ok(enc) => enc,
             Err(_) => {
@@ -415,10 +443,12 @@ pub fn run_audio_loop(stop: Arc<AtomicBool>, ring: Arc<Mutex<ReplayRingBuffer>>)
         let mut last_activity_qpc = next_pts_100ns;
         let mut stereo_buf: Vec<i16> = Vec::with_capacity(4096);
         let mut encoded_packets: Vec<EncodedAudioPacket> = Vec::with_capacity(8);
+        let mut watch = OutputWatch::new(output, Instant::now());
 
         while !stop.load(Ordering::Relaxed) {
             let mut got_packet = false;
-            let mut invalidated = false;
+            let mut invalidated =
+                watch.has_moved(Instant::now(), || crate::audio::current_defaults().main);
 
             loop {
                 let packet_frames = match unsafe { loopback.capture.GetNextPacketSize() } {
@@ -639,5 +669,22 @@ fn convert_to_stereo_i16(
             out.push(to_i16(l));
             out.push(to_i16(r));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sound_follows_the_output_chosen_during_the_game() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let output = |name: &str| Some(name.to_string());
+        let mut watch = OutputWatch::new(output("tv"), start);
+        assert!(!watch.has_moved(at(10), || panic!("Windows n’est pas interrogé à chaque tour")));
+        assert!(!watch.has_moved(at(1000), || output("tv")));
+        assert!(!watch.has_moved(at(2000), || None));
+        assert!(watch.has_moved(at(3000), || output("casque")));
     }
 }

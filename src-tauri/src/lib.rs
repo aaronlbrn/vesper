@@ -22,6 +22,7 @@ pub mod handheld;
 pub mod haptics;
 pub mod hardware;
 pub mod hotkeys;
+pub mod http;
 pub mod launch;
 pub mod logs;
 pub mod lyrics;
@@ -369,11 +370,7 @@ fn current_tv_status(state: &AppState, notes: Vec<String>) -> TvModeStatus {
     let active = state.tv_mode_active.load(Ordering::SeqCst);
     let stream = active && state.stream_mode_active.load(Ordering::SeqCst);
     let pending = !active && has_pending_recovery_snapshot();
-    let active_game_title = state
-        .active_game_title
-        .lock()
-        .ok()
-        .and_then(|g| g.clone());
+    let active_game_title = followed_title(state);
     TvModeStatus {
         tv_mode_active: active,
         stream_mode_active: stream,
@@ -383,25 +380,33 @@ fn current_tv_status(state: &AppState, notes: Vec<String>) -> TvModeStatus {
     }
 }
 
+/// The game a launch from Vesper opened, in every mode. On the TV, the watchdog is the first to know it closed.
+pub(crate) fn followed_title(state: &AppState) -> Option<String> {
+    let watched = state.active_game_title.lock().ok().and_then(|t| t.clone());
+    let playing = || play::now_playing().map(|game| game.title);
+    title_to_resume(watched, state.tv_mode_active.load(Ordering::SeqCst), playing)
+}
+
+fn title_to_resume(watched: Option<String>, on_tv: bool, playing: impl FnOnce() -> Option<String>) -> Option<String> {
+    watched.or_else(|| if on_tv { None } else { playing() })
+}
+
+/// Tells the interface what runs now.
+pub(crate) fn tell_tv_status(app: &AppHandle) {
+    let _ = app.emit("vesper://tv-state", current_tv_status(&app.state::<AppState>(), Vec::new()));
+}
+
 pub(crate) fn clear_active_game_title(app: &AppHandle) {
     let state = app.state::<AppState>();
     if let Ok(mut guard) = state.active_game_title.lock() {
         *guard = None;
     };
-    let tv_mode = state.tv_mode_active.load(Ordering::SeqCst);
-    let handheld = state
-        .persisted
-        .lock()
-        .map(|p| p.global_profile.handheld_mode)
-        .unwrap_or(false);
-    discord_rpc::set_screen("home", tv_mode, handheld);
 }
 
 /// The game is no longer followed; the interface is told.
 pub(crate) fn forget_active_game(app: &AppHandle) {
     clear_active_game_title(app);
-    let status = current_tv_status(&app.state::<AppState>(), Vec::new());
-    let _ = app.emit("vesper://tv-state", status);
+    tell_tv_status(app);
 }
 
 pub(crate) fn emit_tv_error(app: &AppHandle, message: &str) {
@@ -1034,9 +1039,24 @@ pub(crate) mod foreground {
     }
 }
 
+/// Given by the uninstaller (installer-hooks.nsh), which cannot remove what needs administrator rights.
+const UNINSTALL: &str = "--uninstall";
+
+/// Removes what Vesper left in Windows outside its own folder. Its entry in `Run` is known to the uninstaller.
+fn leave_this_pc() {
+    let _ = autostart::give_desk_back_at_next_start(false);
+    if let Err(err) = admin_games::forget_all() {
+        logs::error(format!("Autorisations des jeux non retirées : {err}"));
+    }
+}
+
 pub fn run() {
     logs::record_panics();
     let cli_args: Vec<String> = std::env::args().collect();
+    if cli_args.iter().any(|arg| arg == UNINSTALL) {
+        leave_this_pc();
+        return;
+    }
     let initial_cli = parse_cli_action(&cli_args).at_session_start(autostart::current_mode);
     let start_in_tray = matches!(initial_cli, CliAction::Tray | CliAction::Desktop);
     let (mut persisted, loaded_from) = load_state();
@@ -1060,10 +1080,7 @@ pub fn run() {
     let sgdb_key = persisted.global_profile.steamgriddb_api_key.clone();
     haptics::set_enabled(persisted.global_profile.menu_vibrations);
     haptics::set_dualsense_effects_enabled(persisted.global_profile.dualsense_effects);
-    discord_rpc::start(
-        persisted.global_profile.discord_rpc_enabled,
-        persisted.global_profile.discord_client_id.as_deref(),
-    );
+    discord_rpc::configure(&persisted.global_profile);
     let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
 
     let app = tauri::Builder::default()
@@ -1126,6 +1143,7 @@ pub fn run() {
         })
         .setup(move |app| {
             let _ = tray::setup_tray(app.handle());
+            discord_rpc::start(app.handle());
             if start_in_tray {
                 if let Some(win) = app.get_webview_window("tv") {
                     let _ = win.hide();
@@ -1238,6 +1256,7 @@ pub fn run() {
             commands::system::get_bootstrap_state,
             commands::system::scanned_library,
             commands::system::rescan_library,
+            commands::system::look_for_games,
             commands::system::refresh_hardware,
             commands::system::system_battery,
             commands::system::get_brightness,
@@ -1268,6 +1287,7 @@ pub fn run() {
             commands::game::pad_haptic,
             commands::game::pad_dualsense_lightbar,
             commands::game::storage_overview,
+            commands::game::drive_space,
             commands::game::game_disk_size,
             commands::game::open_game_folder,
             commands::game::game_moments,
@@ -1432,6 +1452,15 @@ fn guard_overlay_ipc<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_to_resume_is_known_in_every_mode() {
+        let game = || Some("Jeu".to_string());
+        assert_eq!(title_to_resume(None, false, game), game());
+        assert_eq!(title_to_resume(Some("Autre".into()), false, game), Some("Autre".into()));
+        // On the TV, the home screen is back before the session is over
+        assert_eq!(title_to_resume(None, true, game), None);
+    }
 
     #[test]
     fn windows_over_other_apps_can_only_call_their_own_commands() {

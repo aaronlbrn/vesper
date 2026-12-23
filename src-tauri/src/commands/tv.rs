@@ -185,10 +185,7 @@ pub(crate) fn save_global_profile(
     haptics::set_enabled(guard.global_profile.menu_vibrations);
     haptics::set_dualsense_effects_enabled(guard.global_profile.dualsense_effects);
     hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
-    discord_rpc::configure(
-        guard.global_profile.discord_rpc_enabled,
-        guard.global_profile.discord_client_id.as_deref(),
-    );
+    discord_rpc::configure(&guard.global_profile);
     configure_clips(&app);
     schedule_tv_change(&app, change);
     Ok(guard.redacted_for_frontend())

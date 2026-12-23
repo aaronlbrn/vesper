@@ -186,9 +186,7 @@ pub fn fetch_official(agent: &ureq::Agent, game: &DetectedGame) -> OfficialArt {
 }
 
 pub(crate) fn get_json(agent: &ureq::Agent, url: &str) -> Result<Value, ()> {
-    let mut resp = agent.get(url).call().map_err(|_| ())?;
-    let body = resp.body_mut().read_to_string().map_err(|_| ())?;
-    serde_json::from_str(&body).map_err(|_| ())
+    serde_json::from_str(&crate::covers::get_text(agent, url)?).map_err(|_| ())
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -471,6 +469,7 @@ pub(crate) fn parse_steam_trailer_url(data: &Value) -> Option<String> {
 static TRAILER_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 
 /// Lazily resolves and caches the official Steam trailer video URL for a game (no API key).
+/// A failed request is not cached: it is tried again next time.
 pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
     if crate::emulation::is_emulated(&game.store_id) {
         return None;
@@ -481,26 +480,28 @@ pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
             return cached.clone();
         }
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = crate::http::client()
         .timeout_global(Some(Duration::from_secs(6)))
         .build()
         .into();
     let appid = match game.id.strip_prefix("steam:") {
         Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Some(id.to_string()),
         _ => crate::covers::lookup_steam_appid_by_title(&agent, game.search_title())
-            .ok()
-            .flatten()
+            .ok()?
             .map(|id| id.to_string()),
     };
     let (steam_lang, steam_cc, _, _) = locale_api_params();
-    let url = appid.and_then(|id| {
-        let page = get_json(
-            &agent,
-            &format!("https://store.steampowered.com/api/appdetails?appids={id}&filters=movies&l={steam_lang}&cc={steam_cc}"),
-        )
-        .ok()?;
-        parse_steam_trailer_url(&page[&id]["data"])
-    });
+    let url = match appid {
+        None => None,
+        Some(id) => {
+            let page = get_json(
+                &agent,
+                &format!("https://store.steampowered.com/api/appdetails?appids={id}&filters=movies&l={steam_lang}&cc={steam_cc}"),
+            )
+            .ok()?;
+            parse_steam_trailer_url(&page[&id]["data"])
+        }
+    };
     if let Ok(mut guard) = cache.lock() {
         guard.insert(game.id.clone(), url.clone());
     }
@@ -528,7 +529,7 @@ pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
             return cached.clone();
         }
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = crate::http::client()
         .timeout_global(Some(Duration::from_secs(6)))
         .build()
         .into();
@@ -741,6 +742,27 @@ fn french_genre(category: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_shop_that_asks_to_slow_down_is_asked_again() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/page", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for answer in [
+                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0.05\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"name\":42}",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 512]);
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        // Like the agents of this file, where a refusal is an error
+        let agent = crate::http::client().timeout_global(Some(Duration::from_secs(5))).build().new_agent();
+        assert_eq!(get_json(&agent, &url).unwrap()["name"], 42);
+        server.join().unwrap();
+    }
 
     #[test]
     fn picks_the_game_and_not_its_add_ons() {
@@ -984,7 +1006,7 @@ mod tests {
     #[test]
     #[ignore = "asks the shops for the page of Minecraft; read-only"]
     fn real_minecraft_page() {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let agent: ureq::Agent = crate::http::client()
             .timeout_global(Some(Duration::from_secs(20)))
             .build()
             .into();

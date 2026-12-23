@@ -95,6 +95,12 @@ export function t(key, vars) {
   return str.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
 }
 
+/** Une phrase avec un nombre : 0 jeu en français, 0 games en anglais, 21 игра en russe */
+export function tCount(n, oneKey, manyKey, vars) {
+  const key = new Intl.PluralRules(getLocale()).select(n) === 'one' ? oneKey : manyKey;
+  return t(key, { count: n.toLocaleString(getIntlLocale()), ...vars });
+}
+
 export function applyDomTranslations(root = typeof document !== 'undefined' ? document : null) {
   if (!root || typeof root.querySelectorAll !== 'function') return;
   for (const el of root.querySelectorAll('[data-i18n]')) {

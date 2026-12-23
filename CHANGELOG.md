@@ -2,6 +2,34 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.12.3] — Statut Discord, et une vingtaine de défauts réglés
+
+### Nouveautés
+- **Statut Discord** au choix (Réglages → Jeux et stockage) : Vesper dans les menus puis le jeu, seulement les jeux, ou rien.
+- **Volume de la musique d'ambiance** : il se règle dès le premier démarrage, à l'oreille, puis dans Réglages → Son. À zéro, elle se tait.
+
+### Correctifs
+- **« Vous en étiez là »** : la dernière image de la partie est une petite vignette, à l'accueil et dans la Fiche. L'image du jeu reste en fond et sa bande-annonce revient : l'affichage du jeu ne se mêle plus aux menus de Vesper.
+- **« Joue à Vesper » s'efface quand un jeu démarre** : Discord montre alors le jeu lui-même, avec son propre statut. Pour un jeu émulé, que Discord ne connaît pas, Vesper donne son nom et sa console.
+- **Vesper rangé près de l'horloge** ne s'affiche plus sur Discord : il n'apparaît que quand ses menus sont à l'écran.
+- **Internet derrière un antivirus ou en entreprise** : Vesper suit maintenant les certificats de Windows. Jaquettes, succès et mises à jour arrivent là où elles échouaient.
+- **Jaquettes et fiches manquantes** : quand Steam demande de ralentir, Vesper attend et redemande, au lieu d'abandonner. Une bande-annonce qui n'a pas répondu est redemandée elle aussi.
+- **« Reprendre » dans tous les modes** : le jeu ouvert se retrouve à l'accueil sur une console portable et au Bureau. Sur une console portable, Vesper prévient avant d'en ouvrir un deuxième.
+- **Clips muets** : brancher un casque pendant une partie ne coupe plus le son des clips.
+- **Jeu installé ou retiré ailleurs** : la bibliothèque se met à jour en revenant dans Vesper ou au réveil du PC, sans « Actualiser ».
+- **Mises à jour** : Vesper les cherche une fois par jour, et plus seulement à l'ouverture. Jamais pendant un jeu.
+- **Disque presque plein** : l'alerte arrive sans avoir ouvert Stockage.
+- **Batterie faible** : un seul seuil partout, 20 %.
+- **Désinstaller Vesper** retire aussi son ouverture automatique et les jeux « toujours autorisés ». Une mise à jour, elle, ne touche à rien.
+- **Clavier polonais ou US international** : `AltGr + C` écrit de nouveau « ć » ou « © ». Vesper laisse au clavier les raccourcis dont il se sert pour écrire, et le dit dans les Réglages.
+- **Au bout d'une liste**, une direction maintenue s'arrête, un nouvel appui fait le tour. Les menus ne défilent plus sans fin.
+- **« Où voulez-vous jouer ? »** : un seul « Annuler », et seulement ce qui a été choisi pour ce jeu au lieu de « Hz natifs · HDR Inchangé ». La fenêtre de confirmation montre le bouton qui annule.
+- **Âge conseillé** : une pastille simple (« 16+ ») remplace les logos PEGI, réservés aux éditeurs.
+- **Textes** : plus de « 3 jeu(x) masqué(s) », des nombres justes dans chaque langue, moins de jargon, et les derniers mots français des autres langues traduits.
+- **Horloge** sur 12 heures pour l'anglais des États-Unis (9:05 PM).
+- **Bibliothèque et profil** : les onglets de boutiques s'effacent au bord au lieu d'être coupés net, et la liste du profil tient dans l'écran.
+- **Stockage** : Gauche ne ferme plus la page par erreur.
+
 ## [0.12.2] — Vos sites dans le multimédia, et des jaquettes à ranger partout
 
 ### Nouveautés

@@ -219,7 +219,7 @@ pub fn games() -> Vec<OwnedGame> {
 
     let missing = catalogue.missing(&owned, now);
     if !missing.is_empty() {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let agent: ureq::Agent = crate::http::client()
             .timeout_global(Some(Duration::from_secs(10)))
             .build()
             .into();

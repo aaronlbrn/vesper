@@ -8,7 +8,8 @@ import { refreshGlyphs, playSound, sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb } from './format.js';
 import { getHiddenGames, getVisibleGames } from './games.js';
 import { getStoreFilters, renderAddGameBadge, renderStage } from './home.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
+import { loopStep } from './navigation.js';
 import { loadPassGames } from './game-pass.js';
 import { loadOwnedGames } from './owned.js';
 import { prefersReducedMotion } from './prefs.js';
@@ -44,9 +45,7 @@ export async function rescanAllStores() {
     const count = getVisibleGames().length;
     showToast(
       count
-        ? count > 1
-          ? t('library.rescan_found_plural', { count })
-          : t('library.rescan_found_one', { count })
+        ? tCount(count, 'library.rescan_found_one', 'library.rescan_found_plural')
         : t('library.rescan_none'),
       false,
       { kind: count ? 'success' : 'info' }
@@ -313,7 +312,7 @@ export function libraryModalAction(action) {
     const count = getLibraryModalActionElements().length;
     if (!count) return;
     const delta = action === 'down' || action === 'right' ? 1 : -1;
-    lm.focusIndex = (lm.focusIndex + delta + count) % count;
+    lm.focusIndex = loopStep(lm.focusIndex, delta, count);
     applyLibraryModalFocus();
   } else if (action === 'confirm') {
     const target = getLibraryModalActionElements()[lm.focusIndex];
@@ -651,7 +650,7 @@ export function renderLibraryModal() {
         lm.scanResult = result;
         lm.selectedCandidates = {};
         if (result.candidates.length) {
-          showToast(t('library.toast.candidates_found', { count: result.candidates.length }));
+          showToast(tCount(result.candidates.length, 'library.toast.candidates_found_one', 'library.toast.candidates_found_many'));
         } else {
           showToast(t('library.toast.no_new_games'));
         }
@@ -761,7 +760,7 @@ export function renderLibraryModal() {
           lm.scanResult.candidates = lm.scanResult.candidates.filter((c) => !addedSet.has(c.exe_path));
           lm.selectedCandidates = {};
           renderLibraryModal();
-          showToast(t('library.toast.batch_added', { count: chosen.length }), false, { kind: 'success' });
+          showToast(tCount(chosen.length, 'library.toast.batch_added_one', 'library.toast.batch_added_many'), false, { kind: 'success' });
         } catch (err) {
           showToast(String(err), true);
         }

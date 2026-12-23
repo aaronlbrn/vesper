@@ -15,6 +15,7 @@ import { watchHeaderFit } from './header.js';
 import { renderStage, stopBackdropVideo } from './home.js';
 import { applyLibrarySettingsUpdate } from './library.js';
 import { loadMoments } from './moments.js';
+import { checkWake } from './new-games.js';
 import { refreshMusic } from './music.js';
 import { fillDurations } from './durations.js';
 import { checkNight, loadNight } from './night.js';
@@ -208,6 +209,7 @@ async function init() {
   initModalA11y();
   loadNight();
   setInterval(checkNight, 60000);
+  setInterval(() => checkWake(), 60000);
   loadPowerTimer();
   applyDocumentLocale();
   applyTheme();

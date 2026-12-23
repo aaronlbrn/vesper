@@ -1,7 +1,7 @@
 /* Bluetooth dans le Centre de contrôle : casques, enceintes et manettes sans ouvrir Windows */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { loadSound } from './sound.js';
 import { hasTauri, state } from './state.js';
 
@@ -159,9 +159,7 @@ export function bluetoothSummary() {
   if (connected.length === 1) return connected[0].name;
   if (connected.length > 1) return t('bt.connected_count', { count: connected.length });
   return bt.devices.length
-    ? bt.devices.length > 1
-      ? t('bt.paired_many', { count: bt.devices.length })
-      : t('bt.paired_one', { count: bt.devices.length })
+    ? tCount(bt.devices.length, 'bt.paired_one', 'bt.paired_many')
     : t('bt.no_device');
 }
 
@@ -225,7 +223,7 @@ export function getBluetoothItems(render) {
 
   items.push({
     label: t('bt.refresh'),
-    sub: bt.devices.length > 1 ? t('bt.saved_many', { count: bt.devices.length }) : t('bt.saved_one', { count: bt.devices.length }),
+    sub: tCount(bt.devices.length, 'bt.saved_one', 'bt.saved_many'),
     icon: BT_ICONS.refresh,
     keepOpen: true,
     run: () => loadBluetooth(render)

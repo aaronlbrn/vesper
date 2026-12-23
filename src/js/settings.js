@@ -1,4 +1,5 @@
 /* Écran des réglages : catégories, lignes et panneau de choix */
+import { ambienceVolumeHtml, nudgeAmbienceVolume } from './ambience-volume.js';
 import { invokeBackend } from './backend.js';
 import { closeViewer, getClipSettings, refreshClipStatus } from './clips.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
@@ -6,6 +7,7 @@ import { refreshHardware } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor, safeCssUrl } from './format.js';
 import { t } from './i18n.js';
+import { loopStep } from './navigation.js';
 import { renderGameHub } from './game-hub.js';
 import { getVisibleItems } from './games.js';
 import { renderHeader } from './header.js';
@@ -324,13 +326,13 @@ export async function activateSettingsRow(index) {
       showToast(String(err), true);
     }
   } else if (row.toggle) await changeSetting(() => row.set(!row.value));
-  else if (row.options || row.artwork || row.input) openSettingsPicker(row);
+  else if (row.options || row.artwork || row.input || row.level) openSettingsPicker(row);
 }
 
-/* Panneau de choix : liste, images ou saisie */
+/* Panneau de choix : liste, images, saisie ou barre de volume */
 
 function openSettingsPicker(row) {
-  const kind = row.options ? 'list' : row.artwork ? 'artwork' : 'input';
+  const kind = row.options ? 'list' : row.artwork ? 'artwork' : row.level ? 'level' : 'input';
   const picker = {
     kind,
     artwork: row.artwork,
@@ -347,8 +349,11 @@ function openSettingsPicker(row) {
 }
 
 export function closeSettingsPicker() {
+  const { picker } = state.settings;
   state.settings.picker = null;
   renderSettingsPicker();
+  // Réglé en direct : la ligne derrière montre encore l'ancien volume
+  if (picker && picker.kind === 'level') renderSettings();
 }
 
 async function loadArtworkChoices(picker) {
@@ -374,6 +379,10 @@ async function loadArtworkChoices(picker) {
 }
 
 function pickerBodyHtml(row, picker) {
+  if (picker.kind === 'level') {
+    return `${ambienceVolumeHtml()}
+      <button type="button" class="btn-play" data-pick="0">${escapeHtml(t('setup.signin.finish'))}</button>`;
+  }
   if (picker.kind === 'input') {
     const { secret, hasSaved, current, maxLength, note } = row.input;
     const placeholder =
@@ -461,6 +470,10 @@ function focusSettingsPicker() {
 export async function confirmSettingsPicker(index) {
   const { picker, gameId, row: rowIndex } = state.settings;
   const row = getSettingsRows()[rowIndex];
+  if (picker.kind === 'level') {
+    closeSettingsPicker();
+    return;
+  }
   if (picker.kind === 'list') {
     const option = row.options[index];
     closeSettingsPicker();
@@ -510,6 +523,10 @@ export async function confirmSettingsPicker(index) {
 
 function moveSettingsPicker(action) {
   const { picker } = state.settings;
+  if (picker.kind === 'level') {
+    nudgeAmbienceVolume(action);
+    return;
+  }
   const { cols, index } = picker;
   const last = document.querySelectorAll('#settingsPickerBody [data-pick]').length - 1;
   if (action === 'left' && index % cols === 0) {
@@ -599,7 +616,7 @@ export function settingsAction(action) {
   } else if (action === 'up' || action === 'down') {
     const count = getSettingsRows().length;
     if (!count) return;
-    st.row = (st.row + (action === 'down' ? 1 : -1) + count) % count;
+    st.row = loopStep(st.row, action === 'down' ? 1 : -1, count);
     focusSettings();
   } else if (action === 'confirm') {
     activateSettingsRow(st.row);

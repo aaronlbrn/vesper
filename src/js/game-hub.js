@@ -1,11 +1,11 @@
 /* Fiche d'un jeu : jouer, votre partie, à propos. Ce qui se règle est dans ses Options (settings-game.js) */
 import { invokeBackend } from './backend.js';
 import { openMediaViewer, openViewer } from './clips.js';
-import { GAME_STATUSES, PEGI_LOGOS } from './constants.js';
+import { GAME_STATUSES } from './constants.js';
 import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { DURATION_KINDS, durationsOf } from './durations.js';
 import { refreshGlyphs, sayDone } from './feedback.js';
-import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText } from './format.js';
+import { ageBadgeHtml, capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText } from './format.js';
 import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { durationGaugeHtml, refreshGameFacts, renderStage, selectGame } from './home.js';
@@ -13,7 +13,7 @@ import { t } from './i18n.js';
 import { isRunning, launchGame } from './launch.js';
 import { setGameFavorite } from './library.js';
 import { passNotice } from './game-pass.js';
-import { momentOf } from './moments.js';
+import { momentHtml, momentOf } from './moments.js';
 import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
 import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame, loadAchievements, nextAchievements, openAchievements, progressHtml } from './profile.js';
@@ -380,14 +380,10 @@ export function renderGameHub() {
   const rating = getGameRating(game.id);
   const starting = Boolean(state.launching && state.launching.id === game.id);
   const moment = momentOf(game);
-  const image = (moment && moment.url) || game.hero_data_url || '';
+  const image = game.hero_data_url || '';
   loadNextUp(progress);
 
-  const pegi = PEGI_LOGOS[details.pegi]
-    ? `<img class="hub-pegi" src="assets/pegi/${PEGI_LOGOS[details.pegi]}" alt="${escapeHtml(
-        details.pegi === '!' ? t('hub.pegi_parental') : t('hub.pegi_age', { age: details.pegi })
-      )}" />`
-    : '';
+  const age = ageBadgeHtml(details.pegi);
   const metaLine = [...(details.genres || []), details.year, details.developer || details.publisher].filter(Boolean).join(' · ');
   const tags = [
     status.id && `<span class="hub-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`,
@@ -416,7 +412,6 @@ export function renderGameHub() {
     </div>
     <div class="hub-shell">
       <header class="hub-hero">
-        ${moment ? `<p class="hub-moment">${escapeHtml(t('moment.here', { when: formatWhen(moment.at) }))}</p>` : ''}
         <h2 class="hub-title">
           ${
             game.logo_data_url
@@ -424,7 +419,8 @@ export function renderGameHub() {
               : escapeHtml(game.title)
           }
         </h2>
-        ${metaLine || pegi || tags ? `<div class="hub-meta-line">${pegi}${metaLine ? `<span>${escapeHtml(metaLine)}</span>` : ''}${tags}</div>` : ''}
+        ${metaLine || age || tags ? `<div class="hub-meta-line">${age}${metaLine ? `<span>${escapeHtml(metaLine)}</span>` : ''}${tags}</div>` : ''}
+        ${moment ? `<p class="moment hub-moment">${momentHtml(moment)}</p>` : ''}
         <div class="hub-actions" data-hub-row>
           <button type="button" class="btn-play" data-hub-focus data-hub-action="play">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>

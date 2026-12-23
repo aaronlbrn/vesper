@@ -5,7 +5,7 @@ import { escapeHtml, formatBytes, normalizeText, remainingTime } from './format.
 import { getVisibleItems, isEmulated } from './games.js';
 import { renderHeader } from './header.js';
 import { cardAt } from './home.js';
-import { getIntlLocale, t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { applyLibrarySettingsUpdate } from './library.js';
 import { getMissingGames } from './owned.js';
 import { pointerHelpText, renderQuickMenu } from './quick-menu.js';
@@ -48,10 +48,7 @@ export function updateText(update) {
 
 export function updatesSummary() {
   const active = state.updates.filter(isUpdating);
-  if (!active.length) {
-    const count = state.updates.length.toLocaleString(getIntlLocale());
-    return state.updates.length > 1 ? t('storage.games_count', { count }) : t('updates.game_one', { count });
-  }
+  if (!active.length) return tCount(state.updates.length, 'updates.game_one', 'storage.games_count');
   const [first] = active;
   const percent = first.progress == null ? updateStateLabel(first.state) : `${Math.floor(first.progress * 100)} %`;
   return `${first.title} : ${percent}`;

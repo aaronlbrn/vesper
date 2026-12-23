@@ -1,6 +1,7 @@
 /* État de l’interface et profil local */
 import { invokeBackend } from './backend.js';
 import { LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
+import { t } from './i18n.js';
 
 export const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
 
@@ -11,23 +12,9 @@ export const state = {
   games: [],
   stores: [],
   hardware: {
-    displays: [
-      {
-        id: 'primary',
-        name: 'Télé Salon',
-        label: 'Télé Salon HDMI 2.1',
-        is_primary: true,
-        current_width: 3840,
-        current_height: 2160,
-        current_hz: 120,
-        resolutions: ['3840x2160', '2560x1440', '1920x1080'],
-        refresh_rates: [120, 60, 30]
-      }
-    ],
-    audio_outputs: [
-      { id: 'default_hdmi', name: 'TV / Ampli HDMI', is_default: true },
-      { id: 'headset', name: 'Casque sans-fil', is_default: false }
-    ],
+    // Vides tant que Windows n'a pas répondu
+    displays: [],
+    audio_outputs: [],
     xinput_controllers: 0
   },
   globalProfile: {
@@ -61,6 +48,7 @@ export const state = {
     dualsense_effects: true,
     overlay_notifications: true,
     discord_rpc_enabled: true,
+    discord_in_menus: true,
     discord_client_id: null,
     stream_profile: {
       target_display: '',
@@ -144,8 +132,9 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.12.2', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.12.3', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
+  held: false, // la direction reçue vient d'une touche maintenue
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
   loading: 'loading', // jeux : 'loading' | 'ready' | 'error'
@@ -246,7 +235,7 @@ function loadLibrarySort() {
 
 // Profil local : rien n'est envoyé en ligne
 function loadProfile() {
-  const profile = { id: OWNER, name: 'Joueur', color: PROFILE_COLORS[0].value, avatar: null, theme: null };
+  const profile = { id: OWNER, name: t('profile.default_name'), color: PROFILE_COLORS[0].value, avatar: null, theme: null };
   try {
     const saved = JSON.parse(localStorage.getItem(PROFILE_KEY)) || {};
     if (typeof saved.name === 'string' && saved.name.trim()) profile.name = saved.name;

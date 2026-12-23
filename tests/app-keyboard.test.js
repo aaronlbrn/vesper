@@ -32,6 +32,19 @@ const take = () => sent.splice(0);
 const shown = () => window.document.querySelector('.vesper-keyboard')?.classList.contains('open') === true;
 const focused = () => window.document.querySelector('.vk-key.focused-row').textContent;
 
+test('les touches ne portent un nom français qu’en français', () => {
+  const names = () => [...window.document.querySelectorAll('.vk-key')].map((k) => k.getAttribute('aria-label')).filter(Boolean);
+  open();
+  act('rb');
+  assert.ok(names().includes('Arobase'));
+  act('cancel');
+  open({ lang: 'en' });
+  act('rb');
+  assert.ok(!names().includes('Arobase'), 'le lecteur d’écran lit « @ » dans sa langue');
+  act('cancel');
+  take();
+});
+
 test('chaque lettre part tout de suite vers l’application', () => {
   open();
   assert.equal(shown(), true);

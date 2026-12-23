@@ -1,5 +1,6 @@
 /* Thèmes : couleurs, fond de l'accueil et timbre des sons */
 import { checkAmbience } from './ambience.js';
+import { ambienceVolumeText } from './ambience-volume.js';
 import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
 import { prefersReducedMotion, prefs, setPref } from './prefs.js';
@@ -117,6 +118,7 @@ export function getSoundRows() {
     }),
     ...(prefs.ambience
       ? [
+          { id: 'ambience_volume', label: t('settings.ambience_volume'), level: true, text: ambienceVolumeText() },
           prefRow('ambience_mood', {
             label: t('settings.ambience_mood'),
             hint: t('settings.ambience_mood_hint'),

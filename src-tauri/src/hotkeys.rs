@@ -12,7 +12,8 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    GetKeyboardLayout, MapVirtualKeyExW, RegisterHotKey, ToUnicodeEx, UnregisterHotKey,
+    MAPVK_VK_TO_VSC, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE, WM_APP, WM_HOTKEY,
@@ -56,6 +57,9 @@ const HOTKEYS: [Hotkey; 3] = [
 
 /// Wakes the message loop after a change of `ENABLED`.
 const WM_RELOAD: u32 = WM_APP + 1;
+
+/// For `ToUnicodeEx`: an accent the user is about to use is not consumed.
+const LEAVE_DEAD_KEYS_ALONE: u32 = 1 << 2;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -103,9 +107,9 @@ fn message_loop(app: &AppHandle) {
     loop {
         let wanted = ENABLED.load(Ordering::SeqCst);
         if wanted != registered {
-            let refused = if wanted { register() } else { unregister() };
+            let (refused, typed) = if wanted { register() } else { unregister() };
             registered = wanted;
-            let warning = conflict_message(&refused);
+            let warning = conflict_message(&refused, &typed);
             *WARNING.lock().unwrap_or_else(|e| e.into_inner()) = warning.clone();
             let _ = app.emit("vesper://hotkeys", HotkeysEvent { warning });
         }
@@ -123,9 +127,33 @@ fn message_loop(app: &AppHandle) {
     }
 }
 
-/// Returns the labels of the shortcuts refused by Windows (already used by another program).
-fn register() -> Vec<&'static str> {
-    HOTKEYS
+/// Windows takes AltGr for Ctrl+Alt: does this keyboard write something with AltGr and this key?
+fn types_a_letter(key: u8) -> bool {
+    let mut held = [0u8; 256];
+    for modifier in [VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU] {
+        held[usize::from(modifier.0)] = 0x80;
+    }
+    let mut written = [0u16; 8];
+    let count = unsafe {
+        let layout = GetKeyboardLayout(0);
+        let scan = MapVirtualKeyExW(u32::from(key), MAPVK_VK_TO_VSC, Some(layout));
+        ToUnicodeEx(u32::from(key), scan, &held, &mut written, LEAVE_DEAD_KEYS_ALONE, Some(layout))
+    };
+    // Below 0: an accent that waits for its letter.
+    count < 0 || (count > 0 && written[0] >= 0x20)
+}
+
+/// The shortcuts to take, then the labels of those left to the keyboard.
+fn to_register(types_a_letter: impl Fn(u8) -> bool) -> (Vec<&'static Hotkey>, Vec<&'static str>) {
+    let (typed, taken): (Vec<_>, Vec<_>) = HOTKEYS.iter().partition(|h| types_a_letter(h.key));
+    (taken, typed.iter().map(|h| h.label).collect())
+}
+
+/// Returns the labels of the shortcuts refused by Windows (already used by another program), then of
+/// those that write a letter on this keyboard.
+fn register() -> (Vec<&'static str>, Vec<&'static str>) {
+    let (taken, typed) = to_register(types_a_letter);
+    let refused = taken
         .iter()
         .filter(|h| unsafe {
             RegisterHotKey(
@@ -137,24 +165,30 @@ fn register() -> Vec<&'static str> {
             .is_err()
         })
         .map(|h| h.label)
-        .collect()
+        .collect();
+    (refused, typed)
 }
 
-fn unregister() -> Vec<&'static str> {
+fn unregister() -> (Vec<&'static str>, Vec<&'static str>) {
     for h in &HOTKEYS {
         unsafe {
             let _ = UnregisterHotKey(None, h.id);
         }
     }
-    Vec::new()
+    (Vec::new(), Vec::new())
 }
 
-fn conflict_message(refused: &[&str]) -> Option<String> {
-    match refused {
+fn conflict_message(refused: &[&str], typed: &[&str]) -> Option<String> {
+    let refused = match refused {
         [] => None,
         [one] => Some(tr!("{one} est déjà utilisé par une autre application", one)),
         many => Some(tr!("{keys} sont déjà utilisés par une autre application", keys = many.join(" + "))),
-    }
+    };
+    let typed = (!typed.is_empty()).then(|| {
+        tr!("Votre clavier écrit déjà une lettre avec {keys} : Vesper n’y touche pas", keys = typed.join(" + "))
+    });
+    let said: Vec<String> = refused.into_iter().chain(typed).collect();
+    (!said.is_empty()).then(|| said.join(". "))
 }
 
 fn action_for_id(id: i32) -> Option<HotkeyAction> {
@@ -212,23 +246,50 @@ mod tests {
 
     #[test]
     fn explains_shortcuts_taken_by_another_program() {
-        assert_eq!(conflict_message(&[]), None);
+        assert_eq!(conflict_message(&[], &[]), None);
         assert_eq!(
-            conflict_message(&["Ctrl+Alt+T"]).unwrap(),
+            conflict_message(&["Ctrl+Alt+T"], &[]).unwrap(),
             "Ctrl+Alt+T est déjà utilisé par une autre application"
         );
         assert_eq!(
-            conflict_message(&["A", "B"]).unwrap(),
+            conflict_message(&["A", "B"], &[]).unwrap(),
             "A + B sont déjà utilisés par une autre application"
         );
+    }
+
+    /// Windows takes AltGr for Ctrl+Alt: on a Polish keyboard, the clip shortcut would eat every « ć ».
+    #[test]
+    fn a_letter_typed_with_altgr_stays_with_the_keyboard() {
+        let polish = |key: u8| key == b'C';
+        let (taken, typed) = to_register(polish);
+        assert_eq!(taken.iter().map(|h| h.label).collect::<Vec<_>>(), ["Ctrl+Alt+T", "Ctrl+Alt+B"]);
+        assert_eq!(typed, ["Ctrl+Alt+C"]);
+        assert_eq!(to_register(|_| false).0.len(), HOTKEYS.len());
+
+        assert_eq!(
+            conflict_message(&[], &typed).unwrap(),
+            "Votre clavier écrit déjà une lettre avec Ctrl+Alt+C : Vesper n’y touche pas"
+        );
+        assert_eq!(
+            conflict_message(&["Ctrl+Alt+T"], &typed).unwrap(),
+            "Ctrl+Alt+T est déjà utilisé par une autre application. Votre clavier écrit déjà une lettre avec Ctrl+Alt+C : Vesper n’y touche pas"
+        );
+    }
+
+    #[test]
+    #[ignore = "reads the keyboard layout of this computer; changes nothing"]
+    fn real_letters_typed_with_altgr() {
+        let letters: String = (b'A'..=b'Z').filter(|k| types_a_letter(*k)).map(char::from).collect();
+        println!("typed with AltGr: {letters:?}");
     }
 
     #[test]
     #[ignore = "registers the real shortcuts for an instant; switches nothing"]
     fn real_registration() {
-        println!("refused: {:?}", register());
+        let (refused, typed) = register();
+        println!("refused: {refused:?}, left to the keyboard: {typed:?}");
         // Same thread, same ids: Windows must refuse them a second time.
-        assert_eq!(register().len(), HOTKEYS.len());
+        assert_eq!(register().0.len(), HOTKEYS.len() - typed.len());
         unregister();
         println!("refused after release: {:?}", register());
         unregister();

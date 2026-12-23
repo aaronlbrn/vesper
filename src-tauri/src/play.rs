@@ -69,6 +69,25 @@ struct ActivePlay {
     /// Seconds since 1970, the same as in the journal
     start_unix: u64,
     player: String,
+    /// Console of an emulated game
+    console: Option<String>,
+}
+
+/// The last game started that still runs, for Discord.
+pub struct NowPlaying {
+    pub title: String,
+    pub start_unix: u64,
+    pub console: Option<String>,
+}
+
+/// Costs nothing: no process is looked at. The game leaves this list a few seconds after it closes.
+pub fn now_playing() -> Option<NowPlaying> {
+    let active = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner());
+    active.last().map(|g| NowPlaying {
+        title: g.title.clone(),
+        start_unix: g.start_unix,
+        console: g.console.clone(),
+    })
 }
 
 /// A game on screen, and whose game it is.
@@ -95,7 +114,7 @@ struct Playing {
 }
 
 impl Playing {
-    fn begin(game_id: &str, title: &str, target: &WatchTarget, start_unix: u64, player: &str) -> Self {
+    fn begin(game_id: &str, title: &str, target: &WatchTarget, start_unix: u64, player: &str, console: Option<String>) -> Self {
         PLAYING.fetch_add(1, Ordering::SeqCst);
         let mut active = ACTIVE_GAMES.lock().unwrap_or_else(|e| e.into_inner());
         active.retain(|g| g.game_id != game_id);
@@ -105,6 +124,7 @@ impl Playing {
             target: target.clone(),
             start_unix,
             player: player.to_string(),
+            console,
         });
         Self {
             game_id: game_id.to_string(),
@@ -280,8 +300,8 @@ fn add_time(seconds: &mut Duration, elapsed: Duration) {
     }
 }
 
-/// Follows the game just started until it closes.
-pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget) {
+/// Follows the game just started until it closes. `console`: the one an emulator stands for.
+pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, console: Option<String>) {
     let (WatchTarget::Folder(path)
     | WatchTarget::ExactExe(path)
     | WatchTarget::JavaOf(path)
@@ -298,7 +318,7 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
     }
     let app = app.clone();
     thread::spawn(move || {
-        play(&app, &game_id, &title, &target);
+        play(&app, &game_id, &title, &target, console);
         FOLLOWED
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -317,7 +337,7 @@ fn current_player(app: &AppHandle) -> String {
         .unwrap_or_default()
 }
 
-fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
+fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget, console: Option<String>) {
     let asked = Instant::now();
     while find_game_pids(target).is_empty() {
         if asked.elapsed() >= START_TIMEOUT {
@@ -329,7 +349,8 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
     crate::logs::info(format!("Jeu en cours : {title}"));
     let start = now_unix();
     let player = current_player(app);
-    let _playing = Playing::begin(game_id, title, target, start, &player);
+    let playing = Playing::begin(game_id, title, target, start, &player, console);
+    crate::tell_tv_status(app);
     let mut session = Session {
         game_id: game_id.to_string(),
         title: title.to_string(),
@@ -376,6 +397,8 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget) {
         }
     }
     drop(trophies);
+    drop(playing);
+    crate::tell_tv_status(app);
     crate::stop_recording(title);
     crate::logs::info(format!("Jeu fermé : {title} ({} s)", session.seconds));
     if session.seconds >= MIN_SECONDS {

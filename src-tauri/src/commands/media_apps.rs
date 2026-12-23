@@ -103,6 +103,8 @@ pub async fn launch_media_app(
         WatchTarget::ExactExe(launched.exe_path.clone())
     };
 
+    let followed = target.clone();
+
     if let Ok(mut guard) = state.active_game_title.lock() {
         *guard = Some(launched.name.clone());
     }
@@ -159,9 +161,7 @@ pub async fn launch_media_app(
     }
 
     // A site chosen by the user is nobody else's business: neither Discord nor the problem report names it
-    if !launched.custom {
-        discord_rpc::set_media(&launched.name);
-    }
+    discord_rpc::media_opened(&launched.name, launched.custom, followed);
     logs::info(format!(
         "Multimédia : {} lancé (PID {}, manette={})",
         if launched.custom { "site ajouté" } else { &launched.name },

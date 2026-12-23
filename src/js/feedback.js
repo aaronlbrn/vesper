@@ -4,6 +4,7 @@ import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
 import { nudgeCursor } from './cursor.js';
 import { renderHeader } from './header.js';
+import { formatTime } from './format.js';
 import { t } from './i18n.js';
 import { pushNotification, translated } from './notifications.js';
 import { prefs } from './prefs.js';
@@ -211,8 +212,7 @@ export function setBusy(message) {
 }
 
 export function updateClock() {
-  const now = new Date();
-  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const time = formatTime(new Date());
   document.getElementById('clock').textContent = time;
   document.getElementById('restClock').textContent = time;
 }
@@ -228,6 +228,7 @@ export function tellUnexpected(actions) {
 }
 
 export function refreshGlyphs() {
+  document.documentElement.classList.toggle('with-pad', state.usingPad);
   window.VesperGlyphs.swapped = prefs.swap_confirm;
   window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand, state.usingPad, {
     enter: t('padhelp.key.enter'),

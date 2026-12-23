@@ -3,7 +3,7 @@ import { invokeBackend } from './backend.js';
 import { sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatTrackTime } from './format.js';
 import { renderHeader } from './header.js';
-import { getIntlLocale, t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { prefersReducedMotion } from './prefs.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { openSettings, refreshSettings, renderSettings, settingsHeadHtml } from './settings.js';
@@ -610,7 +610,7 @@ export function getMusicSettings() {
         hint: [
           p.owner,
           p.tracks
-            ? (p.tracks > 1 ? t('music.tracks_many', { count: p.tracks.toLocaleString(getIntlLocale()) }) : t('music.tracks_one', { count: p.tracks.toLocaleString(getIntlLocale()) }))
+            ? tCount(p.tracks, 'music.tracks_one', 'music.tracks_many')
             : ''
         ]
           .filter(Boolean)

@@ -17,7 +17,8 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const EVERY: Duration = Duration::from_secs(600);
 /// The first one comes sooner: a short game must have its own
 pub const FIRST: Duration = Duration::from_secs(120);
-const WIDTH: u32 = 1920;
+/// Never wider than the end-of-game card, even on a 4K TV
+const WIDTH: u32 = 1280;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 

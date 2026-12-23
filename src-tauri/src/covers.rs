@@ -830,14 +830,14 @@ enum HttpFetch<T> {
 }
 
 fn build_http_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http::client()
         .timeout_global(Some(Duration::from_secs(9)))
         .build()
         .new_agent()
 }
 
 fn build_download_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http::client()
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(9)))
         .build()
@@ -852,7 +852,8 @@ fn get_response_with_retry(
 ) -> HttpFetch<ureq::http::Response<ureq::Body>> {
     for attempt in 0..rate_limiter.max_attempts {
         rate_limiter.wait_if_paused();
-        let mut req = agent.get(url);
+        // The answer 429 is read below, also with an agent that takes it for an error
+        let mut req = agent.get(url).config().http_status_as_error(false).build();
         if let Some(auth) = auth_header {
             req = req.header("Authorization", auth);
         }
@@ -895,6 +896,14 @@ fn get_string_with_retry(
         },
         HttpFetch::NotFoundOrError => HttpFetch::NotFoundOrError,
         HttpFetch::RateLimited => HttpFetch::RateLimited,
+    }
+}
+
+/// The page at this address. All the requests wait together when a site asks to slow down.
+pub(crate) fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, ()> {
+    match get_string_with_retry(agent, url, None, &global_rate_limiter()) {
+        HttpFetch::Ok(body) => Ok(body),
+        HttpFetch::NotFoundOrError | HttpFetch::RateLimited => Err(()),
     }
 }
 
@@ -967,7 +976,7 @@ pub fn list_sgdb_artworks_for_game(
 }
 
 fn build_strict_download_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http::client()
         .http_status_as_error(false)
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(9)))
@@ -1993,13 +2002,8 @@ pub(crate) fn lookup_steam_appid_by_title(
     let url =
         format!("https://store.steampowered.com/api/storesearch/?term={encoded}&l=english&cc=US");
 
-    let mut resp = agent.get(&url).call().map_err(|err| {
-        if matches!(err, ureq::Error::StatusCode(429)) {
-            global_rate_limiter().record_429(None);
-        }
-    })?;
-    let body = resp.body_mut().read_to_string().map_err(|_| ())?;
-    let parsed: SteamStoreSearchResponse = serde_json::from_str(&body).map_err(|_| ())?;
+    let parsed: SteamStoreSearchResponse =
+        serde_json::from_str(&get_text(agent, &url)?).map_err(|_| ())?;
 
     let wanted = normalize_alnum(&clean);
     Ok(parsed

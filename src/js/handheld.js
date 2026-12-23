@@ -1,6 +1,7 @@
 /* Mode Console portable (Handheld — ROG Ally, Legion Go, MSI Claw) : batterie PC et luminosité */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
+import { isLowBattery } from './format.js';
 import { t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
@@ -40,8 +41,7 @@ export function renderSystemBatteryHeader() {
   const show = Boolean(bat && bat.present);
   el.hidden = !show;
   if (!show) return;
-  const low = !bat.charging && !bat.plugged_in && bat.percent <= 20;
-  el.classList.toggle('low', low);
+  el.classList.toggle('low', isLowBattery(bat));
   el.classList.toggle('charging', Boolean(bat.charging || bat.plugged_in));
   el.title = t('handheld.pc_battery', { level: systemBatteryText(bat) });
   const fill = el.querySelector('i');

@@ -4,7 +4,7 @@ import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes } from './format.js';
 import { openGameHub } from './game-hub.js';
-import { getIntlLocale, t } from './i18n.js';
+import { getIntlLocale, t, tCount } from './i18n.js';
 import { closeSettings, leaveSettings, refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 
@@ -312,8 +312,7 @@ function centerCopy(vm) {
       name: vm.focusedGame.title
     };
   }
-  const countStr = vm.games.length.toLocaleString(getIntlLocale());
-  const countLabel = vm.games.length > 1 ? t('storage.games_count', { count: countStr }) : t('updates.game_one', { count: countStr });
+  const countLabel = tCount(vm.games.length, 'updates.game_one', 'storage.games_count');
   if (vm.effectiveMode === 'disk' && vm.selectedDrive) {
     return {
       val: formatBytes(vm.selectedDrive.used_bytes),
@@ -615,7 +614,7 @@ export function handleStorageNav(action) {
   const st = ensureStorageState();
   const vm = getStorageViewModel();
 
-  if (action === 'left' || action === 'cancel') {
+  if (action === 'cancel') {
     leaveSettings();
     return;
   }
@@ -623,7 +622,7 @@ export function handleStorageNav(action) {
     cycleDriveFilter(1);
     return;
   }
-  if (action === 'right') {
+  if (action === 'left' || action === 'right') {
     if (vm.selectedDrive) {
       st.mode = st.mode === 'disk' ? 'games' : 'disk';
       refreshStorageView();

@@ -175,7 +175,7 @@ fn now() -> u64 {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http::client()
         .timeout_global(Some(Duration::from_secs(12)))
         .build()
         .new_agent()

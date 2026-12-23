@@ -555,6 +555,37 @@ test('un seul jeu à la fois : le précédent est fermé avant, si on le veut bi
   assert.equal($('btnPlayLabel').textContent, 'Jouer');
 });
 
+test('un jeu ouvert sur le Bureau : l’accueil propose aussi d’y revenir', async () => {
+  replies.launch_installed_game = null;
+  state.launching = null;
+  emit('vesper://tv-state', { ...status(false), active_game_title: 'Jeu 1' });
+  assert.equal($('btnPlayLabel').textContent, 'Reprendre');
+  await pad('confirm');
+  assert.equal(state.launchModeModal.open, false, 'il est déjà quelque part : rien à demander');
+  assert.deepEqual(last('launch_installed_game'), { gameId: 'steam:1', targetMode: null });
+  emit('vesper://launch', { game_id: 'steam:1', state: 'front', message: null });
+
+  // Sur une console portable, un seul jeu à la fois, comme sur la télé
+  calls.length = 0;
+  emit('vesper://tv-state', { ...status(false), active_game_title: 'Autre jeu' });
+  replies.resumable_game = 'Autre jeu';
+  state.globalProfile.handheld_mode = true;
+  await pad('confirm');
+  assert.match($('confirmModalBody').textContent, /Fermer Autre jeu/);
+  assert.equal(last('launch_installed_game'), undefined);
+  await pad('cancel');
+  state.globalProfile.handheld_mode = false;
+
+  // Au bureau, deux jeux peuvent rester ouverts
+  state.globalProfile.desktop_only = true;
+  await pad('confirm');
+  assert.deepEqual(last('launch_installed_game'), { gameId: 'steam:1', targetMode: 'desktop' });
+  state.globalProfile.desktop_only = false;
+  emit('vesper://launch', { game_id: 'steam:1', state: 'front', message: null });
+  replies.resumable_game = null;
+  emit('vesper://tv-state', status(false));
+});
+
 test('raccourci direct Favori à la manette (west)', async () => {
   const favIds = new Set(state.favoriteGameIds);
   replies.set_game_favorite = ({ gameId, favorite }) => {
@@ -1044,7 +1075,7 @@ test('images du jeu : aperçu actuel dans l’onglet et badge « Actuel » dans 
   state.globalProfile.steamgriddb_api_key = prevKey;
 });
 
-test('Bluetooth dans le Centre de contrôle et réglage Discord Rich Presence', async () => {
+test('Bluetooth dans le Centre de contrôle', async () => {
   replies.bluetooth_list = {
     available: true,
     devices: [
@@ -1067,11 +1098,20 @@ test('Bluetooth dans le Centre de contrôle et réglage Discord Rich Presence', 
   assert.deepEqual(last('bluetooth_connect'), { address: 'AA:BB:CC:11:22:33', kind: 'audio' });
   await pad('cancel', 'cancel');
 
-  const { getSettingsPages } = await import('../src/js/settings-global.js');
-  const rpcRow = getSettingsPages()
-    .flatMap((c) => c.rows)
-    .find((r) => r.label === 'Discord Rich Presence');
-  assert.ok(rpcRow && rpcRow.toggle === true);
+});
+
+test('Statut Discord : Vesper dans les menus, seulement les jeux, ou rien', async () => {
+  const { getGlobalSettings } = await import('../src/js/settings-global.js');
+  const row = () => getGlobalSettings().find((c) => c.label === 'Jeux et stockage').rows.find((r) => r.label === 'Statut Discord');
+  const gp = state.globalProfile;
+  assert.equal(row().value, 'menus');
+  assert.deepEqual(row().options.map((o) => o.value), ['menus', 'games', 'off']);
+  row().set('games');
+  assert.deepEqual([gp.discord_rpc_enabled, gp.discord_in_menus, row().value], [true, false, 'games']);
+  row().set('off');
+  assert.deepEqual([gp.discord_rpc_enabled, row().value], [false, 'off']);
+  row().set('menus');
+  assert.deepEqual([gp.discord_rpc_enabled, gp.discord_in_menus, row().value], [true, true, 'menus']);
 });
 
 test('Bibliothèque 100 % manette : tiroir Filtres, saut A–Z sur LT/RT, Undo et labels dynamiques', async () => {

@@ -464,7 +464,7 @@ fn message(state: LaunchState, title: &str, running: bool) -> Option<String> {
     match state {
         LaunchState::Slow if running => Some(tr!("{title} est ouvert, mais n’affiche encore rien. Il se prépare peut-être.", title)),
         LaunchState::Slow => Some(
-            tr!("Le lanceur attend peut-être quelque chose : une mise à jour ou une connexion."),
+            tr!("La boutique attend peut-être quelque chose : une mise à jour ou une connexion."),
         ),
         LaunchState::Behind => Some(tr!("{title} est ouvert, mais Windows le garde derrière Vesper.", title)),
         LaunchState::Failed => Some(tr!("{title} s’est fermé avant de s’afficher.", title)),

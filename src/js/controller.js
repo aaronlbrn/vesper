@@ -42,7 +42,8 @@ import { whoAction } from './players.js';
 import { yearAction } from './year.js';
 
 /* Routeur d'action manette unifié (appelé par Rust `vesper://pad` ET en secours par Web Gamepad API) */
-export function dispatchControllerAction(pressed, brand) {
+export function dispatchControllerAction(pressed, brand, held = false) {
+  state.held = held;
   const action = (prefs.swap_confirm && { confirm: 'cancel', cancel: 'confirm', confirm_up: 'cancel_up', cancel_up: 'confirm_up' }[pressed]) || pressed;
   // Bouton relâché : seul celui qui valide compte, et seulement s'il était maintenu sur une jaquette
   if (action === 'confirm_up' || action === 'cancel_up') {

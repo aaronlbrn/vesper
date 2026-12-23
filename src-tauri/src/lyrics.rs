@@ -234,7 +234,7 @@ fn pick_best_search_match(items: &[Value], artist: &str, duration_ms: u64) -> Op
 }
 
 fn http_get_json(url: &str) -> Option<Value> {
-    let agent = ureq::Agent::config_builder()
+    let agent = crate::http::client()
         .http_status_as_error(false)
         .timeout_global(Some(HTTP_TIMEOUT))
         .build()

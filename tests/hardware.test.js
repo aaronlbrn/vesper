@@ -24,14 +24,14 @@ afterEach(async () => {
 });
 
 test('une manette Xbox ne donne que quatre niveaux : on lit un mot, jamais un faux pourcentage', async () => {
-  for (const [percent, word] of [[100, 'pleine'], [60, 'moyenne'], [15, 'faible'], [5, 'presque vide']]) {
+  for (const [percent, word] of [[100, 'pleine'], [60, 'moyenne'], [20, 'faible'], [5, 'presque vide']]) {
     replies.pad_battery = { percent, charging: false, rough: true };
     await refreshBattery();
     assert.equal(batteryText(state.padBattery), word);
     assert.equal($('padBattery').hidden, false);
     assert.equal($('padBattery').querySelector('span').textContent, '');
     assert.equal($('padBattery').title, `Batterie de la manette : ${word}`);
-    assert.equal($('padBattery').classList.contains('low'), percent <= 15);
+    assert.equal($('padBattery').classList.contains('low'), percent <= 20);
   }
   replies.pad_battery = { percent: 80, charging: false, rough: false };
   await refreshBattery();
@@ -40,11 +40,11 @@ test('une manette Xbox ne donne que quatre niveaux : on lit un mot, jamais un fa
 });
 
 test('la batterie faible d’une manette Xbox est annoncée sans pourcentage', async () => {
-  replies.pad_battery = { percent: 15, charging: false, rough: true };
+  replies.pad_battery = { percent: 20, charging: false, rough: true };
   await refreshBattery();
   const told = document.querySelector('.toast, .notif')?.textContent || document.body.textContent;
   assert.match(told, /Rechargez-la ou changez ses piles/);
-  assert.doesNotMatch(told, /15 %/);
+  assert.doesNotMatch(told, /20 %/);
 });
 
 test('le son de la télé est introuvable : Vesper demande où il doit sortir, et le garde', async () => {

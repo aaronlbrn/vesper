@@ -1,4 +1,5 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
+import { dragAmbienceVolume } from './ambience-volume.js';
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
 import { clipSaved, viewerAction } from './clips.js';
@@ -52,6 +53,7 @@ import {
 } from './launch.js';
 import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame } from './library.js';
 import { momentTaken } from './moments.js';
+import { lookForGames } from './new-games.js';
 import { closeNotification } from './notifications.js';
 import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
@@ -171,6 +173,7 @@ export function bindEvents() {
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('#sessionCard')) closeSessionEnd();
   });
+  document.addEventListener('pointerdown', dragAmbienceVolume);
   const quickMenuEl = document.getElementById('quickMenu');
   quickMenuEl.onclick = handleQuickMenuClick;
   quickMenuEl.addEventListener('pointerdown', handleQuickMenuPointerDown);
@@ -394,6 +397,7 @@ export function bindEvents() {
   });
   window.addEventListener('focus', wakeUp);
   window.addEventListener('focus', checkPassPlan);
+  window.addEventListener('focus', () => lookForGames());
   window.addEventListener('focus', () => {
     if (state.setupOpen && state.setupStep === 'signin') loadSignIn();
   });
@@ -417,6 +421,7 @@ export function bindEvents() {
   setInterval(checkIdle, 5000);
 
   window.addEventListener('keydown', (e) => {
+    state.held = e.repeat;
     if (state.busyMessage) {
       e.preventDefault();
       return;
@@ -685,7 +690,7 @@ export function bindEvents() {
   if (hasTauri && window.__TAURI__.event) {
     window.__TAURI__.event.listen('vesper://pad', (ev) => {
       if (ev && ev.payload) {
-        dispatchControllerAction(ev.payload.action, ev.payload.brand);
+        dispatchControllerAction(ev.payload.action, ev.payload.brand, Boolean(ev.payload.repeat));
       }
     });
 

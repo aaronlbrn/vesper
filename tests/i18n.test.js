@@ -9,7 +9,8 @@ import {
   getLocaleOptions,
   normalizeLocaleCode,
   setLocale,
-  t
+  t,
+  tCount
 } from '../src/js/i18n.js';
 
 const placeholdersOf = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
@@ -44,6 +45,9 @@ test('chaque clé t(...) et data-i18n utilisée dans l’interface existe dans f
     const content = fs.readFileSync(path.join(jsDir, fname), 'utf8');
     for (const m of content.matchAll(/\bt\(\s*['"]([a-z0-9_.-]+)['"]/g)) {
       if (!(m[1] in DICTIONARIES.fr)) missing.push(`${fname}:${m[1]}`);
+    }
+    for (const m of content.matchAll(/\btCount\([^']+'([a-z0-9_.]+)',\s*'([a-z0-9_.]+)'/g)) {
+      for (const key of m.slice(1)) if (!(key in DICTIONARIES.fr)) missing.push(`${fname}:${key}`);
     }
   }
   const html = fs.readFileSync(path.resolve('src/index.html'), 'utf8');
@@ -92,6 +96,49 @@ test('changement de langue, normalisation et interpolation fonctionnent', () => 
   assert.equal(t('nav.games'), DICTIONARIES.ja['nav.games']);
 
   setLocale('auto');
+});
+
+test('un nombre s’écrit selon la langue : 0 jeu, 0 games, 21 игра', () => {
+  const said = (locale, n) => {
+    setLocale(locale);
+    return tCount(n, 'collections.game_count_one', 'collections.game_count_many');
+  };
+  try {
+    assert.deepEqual([0, 1, 2].map((n) => said('fr', n)), ['0 jeu', '1 jeu', '2 jeux']);
+    assert.deepEqual([0, 1, 2].map((n) => said('en', n)), ['0 games', '1 game', '2 games']);
+    assert.deepEqual([1, 2, 21].map((n) => said('ru', n)), ['1 игра', 'Игр: 2', '21 игра']);
+    assert.equal(said('en', 1200), '1,200 games', 'les milliers sont séparés');
+  } finally {
+    setLocale('auto');
+  }
+});
+
+test('chaque nom lu par un lecteur d’écran est traduit', () => {
+  const html = fs.readFileSync(path.resolve('src/index.html'), 'utf8');
+  const forgotten = [...html.matchAll(/<[^>]*\saria-label="([^"]*)"[^>]*>/g)]
+    .filter(([tag, name]) => name !== 'Vesper' && !tag.includes('data-i18n-aria='))
+    .map(([, name]) => name);
+  assert.deepEqual(forgotten, []);
+});
+
+test('le champ de recherche ne nomme aucune touche du clavier : la manette n’en a pas', () => {
+  const html = fs.readFileSync(path.resolve('src/index.html'), 'utf8');
+  const [, key] = html.match(/id="librarySearch"[^>]*data-i18n-placeholder="([^"]+)"/);
+  for (const [code, dict] of Object.entries(DICTIONARIES)) assert.doesNotMatch(dict[key], /\//, code);
+});
+
+test('aucun texte ne laisse « jeu(x) » à deviner', () => {
+  const lazy = Object.entries(DICTIONARIES).flatMap(([code, dict]) =>
+    Object.keys(dict)
+      .filter((key) => /\p{L}\((s|x|e|es)\)|\p{L}\/i(?!\p{L})/u.test(dict[key]))
+      .map((key) => `${code}.${key}`)
+  );
+  assert.deepEqual(lazy, []);
+});
+
+test('en russe, aucun nombre n’est suivi d’un génitif pluriel : faux pour 2, 3 et 4', () => {
+  const wrong = Object.entries(DICTIONARIES.ru).filter(([, text]) => /\{count\} (игр|сессий|достижений|файлов|папок|треков|очков)(?!\p{L})/u.test(text));
+  assert.deepEqual(wrong, []);
 });
 
 test('une langue de Windows sans traduction donne l’anglais, pas le français', async () => {

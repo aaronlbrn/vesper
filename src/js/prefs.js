@@ -3,6 +3,7 @@ const KEY = 'vesper.prefs';
 const DEFAULTS = {
   locale: 'auto',
   ambience: true,
+  ambience_volume: 50, // 50 : le volume d'origine, 100 : le double
   ambience_mood: 'auto', // 'auto' (selon l'heure) | 'day' | 'evening'
   boot: true,
   saver: 'images',

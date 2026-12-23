@@ -4,7 +4,7 @@
 
   const TOTAL_COLS = 40;
 
-  // Libellés accessibles pour les symboles non alphabétiques
+  // Noms des symboles pour les lecteurs d'écran, en français. Ailleurs, ils lisent le symbole dans leur langue
   const SYMBOL_ARIA = {
     '-': 'Tiret',
     '_': 'Tiret bas',
@@ -341,7 +341,7 @@
         const l = labels();
         if (key.type === 'char') {
           btn.textContent = charForKey(key);
-          if (key.ariaLabel) btn.setAttribute('aria-label', key.ariaLabel);
+          if (key.ariaLabel && currentLang() === 'fr') btn.setAttribute('aria-label', key.ariaLabel);
         } else if (key.type === 'shift') {
           btn.textContent = l.shift;
           btn.setAttribute('aria-label', l.shiftAria);

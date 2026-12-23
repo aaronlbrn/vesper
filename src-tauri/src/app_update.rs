@@ -8,7 +8,7 @@
 use crate::{logs, overlay};
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
@@ -78,7 +78,12 @@ fn publish(app: &AppHandle, next: AppUpdateStatus) -> AppUpdateStatus {
     next
 }
 
-/// Starts a delayed, silent background update check at launch so boot remains instant.
+/// Vesper may stay open for days. Without internet, the next try comes sooner.
+fn next_check(state: &str) -> Duration {
+    Duration::from_secs(if state == "error" { 3600 } else { 24 * 3600 })
+}
+
+/// Starts silent update checks: shortly after launch so boot remains instant, then every day.
 pub fn start_background_check(app: AppHandle) {
     if configured_pubkey().is_none() {
         let mut st = AppUpdateStatus::base("unconfigured");
@@ -90,9 +95,15 @@ pub fn start_background_check(app: AppHandle) {
     }
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(8));
-        tauri::async_runtime::spawn(async move {
-            let _ = check_and_download(&app, true).await;
-        });
+        loop {
+            let _ = tauri::async_runtime::block_on(check_and_download(&app, true));
+            let wait = next_check(&current_status().state);
+            let checked = SystemTime::now();
+            // Looked at every minute: the PC may sleep meanwhile. A game keeps the whole connection
+            while checked.elapsed().unwrap_or(wait) < wait || crate::play::is_playing() {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
     });
 }
 
@@ -274,6 +285,12 @@ mod tests {
         let st = AppUpdateStatus::base("idle");
         assert_eq!(st.current_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(st.state, "idle");
+    }
+
+    #[test]
+    fn a_vesper_left_open_still_finds_the_updates() {
+        assert_eq!(next_check("up_to_date"), Duration::from_secs(24 * 3600));
+        assert!(next_check("error") < next_check("ready"));
     }
 
     // An inverted check would silently stop every update applied on quit.

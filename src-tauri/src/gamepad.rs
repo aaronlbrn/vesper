@@ -143,6 +143,8 @@ pub fn detect_pad_conflicts() -> Vec<PadConflict> {
 pub struct PadEventPayload {
     pub action: String,
     pub brand: String,
+    /// The direction is still held: at the end of a list, the interface stops instead of looping
+    pub repeat: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -349,6 +351,11 @@ pub(crate) struct HoldRepeat {
 }
 
 impl HoldRepeat {
+    /// Was the last action sent because the button stays down?
+    fn is_repeating(&self) -> bool {
+        self.held.is_some_and(|(_, started, last_emit)| last_emit > started)
+    }
+
     pub(crate) fn suspend(&mut self, active: Option<&'static str>) {
         self.held = None;
         self.suppressed = active;
@@ -1003,6 +1010,7 @@ fn listen(app: AppHandle) {
                 PadEventPayload {
                     action: "connected".to_string(),
                     brand: brand.to_string(),
+                    repeat: false,
                 },
             );
         }
@@ -1033,6 +1041,7 @@ fn listen(app: AppHandle) {
                     PadEventPayload {
                         action: name.to_string(),
                         brand: brand.to_string(),
+                        repeat: false,
                     },
                 );
             }
@@ -1046,19 +1055,20 @@ fn listen(app: AppHandle) {
                     PadEventPayload {
                         action: name.to_string(),
                         brand: brand.to_string(),
+                        repeat: false,
                     },
                 );
             }
         }
 
-        for action in [
-            dir_repeat.update(active_dir, now),
-            lt_repeat.update(lt_on.then_some("lt"), now),
-            rt_repeat.update(rt_on.then_some("rt"), now),
-            scroll_repeat.update(active_scroll, now),
+        for (action, repeat) in [
+            (dir_repeat.update(active_dir, now), dir_repeat.is_repeating()),
+            (lt_repeat.update(lt_on.then_some("lt"), now), lt_repeat.is_repeating()),
+            (rt_repeat.update(rt_on.then_some("rt"), now), rt_repeat.is_repeating()),
+            (scroll_repeat.update(active_scroll, now), scroll_repeat.is_repeating()),
         ]
         .into_iter()
-        .flatten()
+        .filter_map(|(action, repeat)| Some((action?, repeat)))
         {
             last_brand = brand;
             let _ = app.emit(
@@ -1066,6 +1076,7 @@ fn listen(app: AppHandle) {
                 PadEventPayload {
                     action: action.to_string(),
                     brand: brand.to_string(),
+                    repeat,
                 },
             );
         }
@@ -1738,10 +1749,12 @@ mod tests {
         let mut rep = HoldRepeat::default();
         // Immediate emit on press
         assert_eq!(rep.update(Some("rt"), at(0)), Some("rt"));
+        assert!(!rep.is_repeating(), "a press of its own");
         // Nothing before 330 ms
         assert_eq!(rep.update(Some("rt"), at(329)), None);
         // First repeat at 330 ms
         assert_eq!(rep.update(Some("rt"), at(330)), Some("rt"));
+        assert!(rep.is_repeating());
         // Next repeat needs ~125 ms right after 330 ms
         assert_eq!(rep.update(Some("rt"), at(420)), None);
         assert_eq!(rep.update(Some("rt"), at(460)), Some("rt"));
@@ -1755,6 +1768,7 @@ mod tests {
         assert_eq!(rep.update(Some("rt"), at(1700)), None);
         assert_eq!(rep.update(None, at(1750)), None);
         assert_eq!(rep.update(Some("rt"), at(1800)), Some("rt"));
+        assert!(!rep.is_repeating());
     }
 
     #[test]

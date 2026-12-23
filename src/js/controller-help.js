@@ -1,22 +1,20 @@
 /* Batterie, aide des boutons et clavier à l’écran */
 import { invokeBackend } from './backend.js';
 import { refreshGlyphs, showToast } from './feedback.js';
+import { isLowBattery } from './format.js';
 import { t } from './i18n.js';
 import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 
-// Batterie de la manette, quand elle la donne
-const LOW_BATTERY = 15;
-
+/** Batterie de la manette, quand elle la donne */
 export async function refreshBattery() {
   if (!hasTauri) return;
   let battery = null;
   try {
     battery = await invokeBackend('pad_battery');
   } catch (_) {}
-  const isLow = (b) => Boolean(b && !b.charging && b.percent <= LOW_BATTERY);
   // Le Centre de contrôle a déjà une carte pour ça
-  if (isLow(battery) && !isLow(state.padBattery) && !state.quickMenu.open) {
+  if (isLowBattery(battery) && !isLowBattery(state.padBattery) && !state.quickMenu.open) {
     const { percent, rough } = battery;
     const title = t('padhelp.battery_low_title');
     const body = rough ? t('padhelp.battery_low_rough') : t('padhelp.battery_low_body', { percent });
@@ -26,7 +24,7 @@ export async function refreshBattery() {
   const el = document.getElementById('padBattery');
   el.hidden = !battery;
   if (!battery) return;
-  el.classList.toggle('low', isLow(battery));
+  el.classList.toggle('low', isLowBattery(battery));
   el.querySelector('i').style.width = `${battery.percent}%`;
   // Quatre niveaux seulement : la jauge les dit déjà
   el.querySelector('span').textContent = battery.rough ? '' : batteryText(battery);

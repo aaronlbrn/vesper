@@ -172,12 +172,22 @@ function fade({ ctx, master }, level, seconds) {
   master.gain.linearRampToValueAtTime(level, now + seconds);
 }
 
+const wantedLevel = (mood) => ((ducked ? mood.duck : mood.level) * prefs.ambience_volume) / 50;
+
 export function setAmbienceDucked(on) {
-  const next = Boolean(on);
-  ducked = next;
+  ducked = Boolean(on);
   if (!engine) return;
   try {
-    fade(engine, next ? engine.mood.duck : engine.mood.level, next ? 0.45 : 0.9);
+    fade(engine, wantedLevel(engine.mood), ducked ? 0.45 : 0.9);
+  } catch (_) {}
+}
+
+/** Le volume vient de changer : sans clic, et sans attendre la prochaine vérification */
+export function applyAmbienceVolume() {
+  checkAmbience();
+  if (!engine) return;
+  try {
+    fade(engine, wantedLevel(engine.mood), 0.15);
   } catch (_) {}
 }
 
@@ -330,6 +340,7 @@ export function ambienceFits() {
   const restEl = document.getElementById('restScreen');
   return (
     prefs.ambience &&
+    prefs.ambience_volume > 0 &&
     !areVesperSoundsMuted() &&
     !state.night &&
     !isBooting() &&
@@ -350,7 +361,7 @@ function start(mood, seconds) {
   const ahead = () => compose(mine, mine.ctx.currentTime + 4);
   ahead();
   mine.timer = setInterval(ahead, 2000);
-  fade(mine, ducked ? mine.mood.duck : mine.mood.level, seconds);
+  fade(mine, wantedLevel(mine.mood), seconds);
 }
 
 // Sans coupure sèche ; la sortie audio est rendue à Windows

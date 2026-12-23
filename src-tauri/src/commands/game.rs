@@ -337,6 +337,12 @@ pub(crate) fn pad_dualsense_lightbar(r: u8, g: u8, b: u8, low_battery: Option<bo
     haptics::set_dualsense_lightbar(r, g, b, low_battery.unwrap_or(false));
 }
 
+#[tauri::command(async)]
+pub(crate) fn drive_space(state: State<'_, AppState>) -> Vec<storage::DriveSpace> {
+    let games = state.library.lock().map(|library| library.games.clone()).unwrap_or_default();
+    storage::drive_space(&games)
+}
+
 #[tauri::command]
 pub(crate) async fn storage_overview(app: AppHandle) -> Result<storage::StorageOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -535,10 +541,7 @@ pub(crate) async fn launch_installed_game(
         if is_recent {
             return Err(format!("{BUSY}{}", tr!("{title} est déjà en train de démarrer…", title)));
         }
-        let is_active = state
-            .active_game_title
-            .lock()
-            .is_ok_and(|active| active.as_deref() == Some(title.as_str()));
+        let is_active = followed_title(&state).as_deref() == Some(title.as_str());
         if is_active && bring_game_back(&app) {
             launch::already_in_front(&app, &game_id);
             return state
@@ -647,17 +650,7 @@ pub(crate) async fn launch_installed_game(
             *last = Some(watch_target.clone());
         }
         launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
-        play::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
-        discord_rpc::set_game(
-            &title,
-            if is_emulated {
-                Some(store_name.as_str())
-            } else if is_manual {
-                None
-            } else {
-                Some(store_name.as_str())
-            },
-        );
+        play::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), is_emulated.then_some(store_name));
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
             if let Ok(mut guard) = state.active_game_title.lock() {

@@ -12,6 +12,8 @@ const TECHNICAL = ['clips/audio.rs', 'clips/capture.rs', 'clips/encoder.rs', 'cl
 // Mots cherchés dans les données de Windows ou des boutiques, jamais affichés
 const SEARCHED = [
   'téléchargements', '\\\\téléchargements', 'Pokémon FullDex', 'écran partagé', 'écran scindé', 'coopération locale',
+  // Nom des autorisations de jeux dans le Planificateur de tâches
+  'Jeu ',
   'écouteurs', 'casque pour téléphone', 'casque pour telephone', 'sortie numérique', 'audio numérique'
 ];
 // Écrits dans les journaux par une fonction qui les reçoit
@@ -103,7 +105,7 @@ test('messages.json ne garde aucun texte disparu', () => {
 test('aucun texte français du moteur n’échappe à la traduction', () => {
   const french = (s) =>
     /[éèàêçùîôûœÉÀ«»’]/.test(s) ||
-    /^(Appareil|Aucun|Bureau|Erreur|Fermer|Jeu|Jeux|Manette|Ouvrir)\b/.test(s) ||
+    /^(Appareil|Aucun|Bureau|Erreur|Fermer|Jeu|Jeux|Joueur|Manette|Ouvrir)\b/.test(s) ||
     (/\s/.test(s) && /\b(le|la|les|une?|des|est|pas|dans|pour|sur|avec|impossible|introuvable|aucune?)\b/i.test(s));
   const left = sources
     .filter(({ name }) => !TECHNICAL.includes(name))

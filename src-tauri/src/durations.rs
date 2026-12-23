@@ -87,7 +87,7 @@ pub fn find(game_id: &str, title: &str, account: &IgdbAccount) -> Result<GameDur
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http::client()
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(9)))
         .build()

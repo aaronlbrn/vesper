@@ -10,6 +10,7 @@ import { openGameHub } from './game-hub.js';
 import { forgetHomeRows, getVisibleItems, minecraftVersion } from './games.js';
 import { forgetPlaces, renderStage, selectGame } from './home.js';
 import { t } from './i18n.js';
+import { loopStep } from './navigation.js';
 import { openPassPage } from './game-pass.js';
 import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
@@ -18,16 +19,17 @@ import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
 
-// Le jeu suivi sur la télé : le choisir y ramène
+// Le jeu ouvert depuis Vesper : le choisir y ramène
 export function isRunning(game) {
-  const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
-  return Boolean(tv && title && game.title === title);
+  const { active_game_title: title } = state.tvStatus || {};
+  return Boolean(title && game.title === title);
 }
 
-// Un seul jeu à la fois sur la télé : deux jeux en plein écran se disputent l'image et la manette
+// Un seul jeu à la fois, sauf au Bureau : deux jeux en plein écran se disputent l'image et la manette
 async function otherRunningGame(g) {
   const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
-  if (!hasTauri || !tv || !title || title === g.title) return null;
+  const alone = tv || state.globalProfile.handheld_mode;
+  if (!hasTauri || !alone || !title || title === g.title) return null;
   return invokeBackend('resumable_game').catch(() => null);
 }
 
@@ -366,15 +368,12 @@ function launchChoices({ kind, game, always, outputs }) {
   return [
     {
       title: t('launch.mode.tv_title'),
-      text: `${dispName} · ${effectivePresetForGame(game.id).text}`,
-      badge: t('settings.cat.tv'),
-      ok: true,
+      text: [dispName, ...effectivePresetForGame(game.id).chosen].join(' · '),
       run: () => launchThere(game, 'tv', always)
     },
     {
       title: t('launch.mode.desktop_title'),
       text: t('launch.mode.desktop_desc'),
-      badge: t('launch.mode.desktop_badge'),
       run: () => launchThere(game, 'desktop', always)
     },
     {
@@ -403,7 +402,7 @@ async function launchThere(game, mode, always) {
 export function moveLaunchChoice(delta) {
   const lm = state.launchModeModal;
   const { length } = launchChoices(lm);
-  lm.focusIndex = (lm.focusIndex + delta + length) % length;
+  lm.focusIndex = loopStep(lm.focusIndex, delta, length);
   renderLaunchModeModal();
 }
 
@@ -458,15 +457,18 @@ export function renderLaunchModeModal() {
           <div style="font-weight: 600; font-size: 0.96rem;">${escapeHtml(choice.title)}</div>
           ${choice.text ? `<div style="font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.15rem;">${escapeHtml(choice.text)}</div>` : ''}
         </div>
-        ${choice.badge ? `<span class="setup-badge ${choice.ok ? 'ok' : ''}">${escapeHtml(choice.badge)}</span>` : ''}
+        ${choice.badge ? `<span class="setup-badge">${escapeHtml(choice.badge)}</span>` : ''}
         ${choice.checked === undefined ? '' : '<span class="setup-check" aria-hidden="true"></span>'}
       </button>`
         )
         .join('')}
     </div>
     <div class="modal-footer" style="margin-top: 1rem;">
-      ${padHintsHtml([['confirm', t(install ? 'owned.install' : 'launch.mode.validate')], ['cancel', t('common.cancel')]])}
       <div class="modal-footer-actions">
+        ${padHintsHtml([['confirm', t(install ? 'owned.install' : 'launch.mode.validate')]])}
+        <span class="pad-only">${padHintsHtml([['cancel', t('common.cancel')]])}</span>
+      </div>
+      <div class="modal-footer-actions pointer-only">
         <button type="button" class="btn-secondary btn-compact" id="btnLaunchChoiceCancel">${escapeHtml(t('common.cancel'))}</button>
       </div>
     </div>
@@ -515,7 +517,7 @@ export async function launchGame(g) {
 }
 
 async function chooseWhere(g) {
-  if (state.tvStatus && state.tvStatus.tv_mode_active) {
+  if (isRunning(g) || (state.tvStatus && state.tvStatus.tv_mode_active)) {
     await executeLaunchGame(g, null);
     return;
   }

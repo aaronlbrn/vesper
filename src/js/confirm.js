@@ -1,4 +1,5 @@
 /* Fenêtre de confirmation */
+import { refreshGlyphs } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
@@ -38,7 +39,7 @@ export function renderConfirmModal() {
     </div>
     <div class="modal-footer" style="margin-top: 1rem; justify-content: flex-end;">
       <div class="modal-footer-actions">
-        <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel">${escapeHtml(t('common.cancel'))}</button>
+        <button type="button" class="btn-secondary btn-compact ${cm.focusIndex === 0 ? 'focused-row' : ''}" id="btnConfirmCancel"><span class="pad-glyph pad-only" data-pad-btn="cancel"></span>${escapeHtml(t('common.cancel'))}</button>
         <button type="button" class="${cm.isSafe ? 'btn-secondary btn-compact' : 'btn-danger'} ${cm.focusIndex === 1 ? 'focused-row' : ''}" id="btnConfirmOk">${escapeHtml(cm.confirmLabel)}</button>
       </div>
     </div>
@@ -50,4 +51,5 @@ export function renderConfirmModal() {
     closeConfirmModal();
     if (fn) await fn();
   };
+  refreshGlyphs();
 }

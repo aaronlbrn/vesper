@@ -66,7 +66,13 @@ export function effectivePresetForGame(gameId) {
     ov.audio_device_id != null;
 
   return {
-    text: `${formatRes(res)} · ${formatHz(hz)} · ${formatHdr(hdr)} · ${findAudioName(audio)}`,
+    /** Ce qui n'est pas laissé à la télé */
+    chosen: [
+      res !== 'native' && formatRes(res),
+      hz && formatHz(hz),
+      hdr !== 'keep' && formatHdr(hdr),
+      audio && !['keep', 'tv_auto'].includes(audio) && findAudioName(audio)
+    ].filter(Boolean),
     resolution: res,
     refresh_hz: hz,
     hdr_mode: hdr,

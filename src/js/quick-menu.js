@@ -7,12 +7,13 @@ import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
 import { refreshGlyphs, setBusy, setUsingPad, showToast } from './feedback.js';
-import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, safeColor, safeCssUrl } from './format.js';
+import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
 import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
 import { goHome, renderStage } from './home.js';
-import { getIntlLocale, t } from './i18n.js';
+import { getIntlLocale, t, tCount } from './i18n.js';
+import { loopStep } from './navigation.js';
 import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
 import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
@@ -77,7 +78,7 @@ function nightLine() {
   const { night } = state;
   if (!night) return t('quick.night_sub');
   if (!night.until) return t('quick.enabled');
-  const time = new Date(night.until).toLocaleTimeString(getIntlLocale(), { hour: '2-digit', minute: '2-digit' });
+  const time = formatTime(new Date(night.until));
   return t('quick.night_until', { time });
 }
 
@@ -268,11 +269,14 @@ function displayCard(isTv) {
 }
 
 const DISK_LOW = 0.1;
+/** Un grand disque a encore de la place pour plusieurs jeux à moins de 10 % */
+const DISK_LOW_BYTES = 100e9;
 
-// Mesurer les disques prend du temps : on ne parle que de ce que l'écran Stockage a déjà lu
+/** Le disque de jeux le plus rempli, s'il l'est presque entièrement */
 function fullDrive() {
-  const drives = (state.storage.data && state.storage.data.drives) || [];
-  return drives.find((d) => d.total_bytes > 0 && d.free_bytes / d.total_bytes < DISK_LOW) || null;
+  return (state.quickMenu.drives || [])
+    .filter((d) => d.free_bytes < Math.min(d.total_bytes * DISK_LOW, DISK_LOW_BYTES))
+    .sort((a, b) => a.free_bytes - b.free_bytes)[0];
 }
 
 function getActivityCards() {
@@ -365,7 +369,7 @@ function getActivityCards() {
   }
 
   const pad = state.padBattery;
-  if (pad && !pad.charging && pad.percent <= 20) {
+  if (isLowBattery(pad)) {
     cards.push({
       id: 'pad-low',
       eyebrow: t('quick.pad'),
@@ -429,7 +433,7 @@ function getActivityCards() {
     cards.push({
       id: 'disk',
       eyebrow: t('storage.title'),
-      title: t('quick.card.disk_full', { drive: full.label || full.mount }),
+      title: t('quick.card.disk_full', { drive: full.drive.slice(0, 2) }),
       sub: t('quick.card.disk_free', { size: formatBytes(full.free_bytes) }),
       tone: 'warn',
       confirmLabel: t('quick.card.see'),
@@ -463,9 +467,7 @@ function getActivityCards() {
       sub: week >= 60
         ? t('quick.card.played_week', { time: formatPlayed(week) })
         : gamesCount
-          ? gamesCount > 1
-            ? t('quick.card.games_with_achievements_many', { count: gamesCount })
-            : t('quick.card.games_with_achievements_one', { count: gamesCount })
+          ? tCount(gamesCount, 'quick.card.games_with_achievements_one', 'quick.card.games_with_achievements_many')
           : t('quick.card.profile_sub'),
       confirmLabel: t('quick.card.open'),
       run: () => openSettings('profile')
@@ -783,7 +785,8 @@ export async function openQuickMenu(title = null) {
     fromDesktopOverlay: false,
     volume: null,
     session: null,
-    nextAchievements: null
+    nextAchievements: null,
+    drives: null
   };
   renderQuickMenu();
   document.getElementById('quickMenu').classList.add('open');
@@ -822,6 +825,9 @@ export async function openQuickMenu(title = null) {
   fill('active_session_info', (session) => {
     menu.session = session;
   });
+  fill('drive_space', (drives) => {
+    menu.drives = drives;
+  });
   fill('game_screen_rate', (hz) => {
     showToast(t('quick.game_screen_rate', { hz }), true, { kind: 'warning' });
   });
@@ -849,8 +855,7 @@ export function closeQuickMenu() {
 
 function miniBatteryHtml(battery) {
   if (!battery) return '';
-  const low = !battery.charging && battery.percent <= 20;
-  return `<span class="quick-dock-bat ${low ? 'low' : ''} ${battery.charging ? 'charging' : ''}" aria-hidden="true"><i style="width:${battery.percent}%"></i></span>`;
+  return `<span class="quick-dock-bat ${isLowBattery(battery) ? 'low' : ''} ${battery.charging ? 'charging' : ''}" aria-hidden="true"><i style="width:${battery.percent}%"></i></span>`;
 }
 
 function statusPillHtml() {
@@ -859,17 +864,15 @@ function statusPillHtml() {
   const bat = state.padBattery;
   const pcBat = state.systemBattery;
   const clockEl = document.getElementById('clock');
-  const now = new Date();
   const time =
-    (clockEl && clockEl.textContent) ||
-    `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    (clockEl && clockEl.textContent) || formatTime(new Date());
   const modeLabel = isTv ? t('quick.status.tv') : handheldMode ? t('quick.status.handheld') : t('quick.desk');
   const pcBatHtml =
     pcBat && pcBat.present
-      ? `<span class="quick-status-bat ${!pcBat.charging && !pcBat.plugged_in && pcBat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${pcBat.percent}%"></i></b><span>PC ${escapeHtml(systemBatteryText(pcBat))}</span></span>`
+      ? `<span class="quick-status-bat ${isLowBattery(pcBat) ? 'low' : ''}"><b aria-hidden="true"><i style="width:${pcBat.percent}%"></i></b><span>PC ${escapeHtml(systemBatteryText(pcBat))}</span></span>`
       : '';
   const batHtml = bat
-    ? `<span class="quick-status-bat ${!bat.charging && bat.percent <= 20 ? 'low' : ''}"><b aria-hidden="true"><i style="width:${bat.percent}%"></i></b><span>${escapeHtml(batteryText(bat))}</span></span>`
+    ? `<span class="quick-status-bat ${isLowBattery(bat) ? 'low' : ''}"><b aria-hidden="true"><i style="width:${bat.percent}%"></i></b><span>${escapeHtml(batteryText(bat))}</span></span>`
     : '';
   return `
     <span class="quick-status-mode ${isTv ? 'is-tv' : ''}"><i></i>${escapeHtml(modeLabel)}${state.night ? escapeHtml(t('quick.status.night_suffix')) : ''}</span>
@@ -1166,7 +1169,7 @@ export function quickMenuDirection(direction) {
     if (qm.zone === 'dock') {
       if (direction === 'left' || direction === 'right') {
         const delta = direction === 'left' ? -1 : 1;
-        qm.dockIndex = (qm.dockIndex + delta + dock.length) % dock.length;
+        qm.dockIndex = loopStep(qm.dockIndex, delta, dock.length);
         qm.index = qm.dockIndex;
         updateQuickMenuFocus();
       } else if (direction === 'up' && cards.length) {
@@ -1180,7 +1183,7 @@ export function quickMenuDirection(direction) {
     // zone === 'cards'
     if (direction === 'left' || direction === 'right') {
       const delta = direction === 'left' ? -1 : 1;
-      qm.cardIndex = (qm.cardIndex + delta + cards.length) % cards.length;
+      qm.cardIndex = loopStep(qm.cardIndex, delta, cards.length);
       qm.index = qm.cardIndex;
       updateQuickMenuFocus();
     } else if (direction === 'down') {
@@ -1201,7 +1204,7 @@ export function quickMenuDirection(direction) {
     if (qm.index < transportCount) {
       if (direction === 'left' || direction === 'right') {
         const delta = direction === 'left' ? -1 : 1;
-        qm.index = (qm.index + delta + transportCount) % transportCount;
+        qm.index = loopStep(qm.index, delta, transportCount);
         updateQuickMenuFocus();
       } else if (direction === 'down' && items.length > transportCount) {
         qm.index = transportCount;
@@ -1230,7 +1233,7 @@ export function quickMenuDirection(direction) {
   }
   if (direction === 'up' || direction === 'down') {
     const delta = direction === 'up' ? -1 : 1;
-    qm.index = (qm.index + delta + items.length) % items.length;
+    qm.index = loopStep(qm.index, delta, items.length);
     updateQuickMenuFocus();
   }
 }

@@ -4,12 +4,12 @@ import { applyGameAmbilight, clearGameAmbilight } from './ambilight.js';
 import { startLibrary } from './app.js';
 import { arrangeHints, renderArrange, rowArrowHtml } from './arrange.js';
 import { invokeBackend } from './backend.js';
-import { GAME_STATUSES, LIBRARY_SORTS, PEGI_LOGOS } from './constants.js';
+import { GAME_STATUSES, LIBRARY_SORTS } from './constants.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame } from './displays.js';
 import { durationsOf } from './durations.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { capitalize, escapeHtml, formatPlayed, formatWhen, normalizeText } from './format.js';
+import { ageBadgeHtml, capitalize, escapeHtml, formatPlayed, formatWhen, normalizeText } from './format.js';
 import { closeGameHub, gameClipsFor, getGameMeta, getGameStatus, openGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText } from './game-meta.js';
 import {
@@ -29,12 +29,12 @@ import {
   minecraftVersion
 } from './games.js';
 import { focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
 import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite, switchStoreFilter } from './library.js';
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
-import { momentOf } from './moments.js';
-import { nextCardIndex } from './navigation.js';
+import { momentHtml, momentOf } from './moments.js';
+import { loopStep, nextCardIndex } from './navigation.js';
 import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
@@ -60,7 +60,6 @@ let videoAudioFadeTimer = null;
 let videoPreviewGameId = null;
 let videoPreviewToken = 0;
 let lastHeroGameId = null;
-const trailerUrlCache = new Map();
 const themeAudioCache = new Map();
 
 function canPlayGameAudio() {
@@ -170,21 +169,13 @@ async function resolvePreviewVideoUrl(game) {
   const localClip = gameClipsFor(game).find((c) => c.kind === 'video' && c.path);
   if (localClip) return localClip.path;
   if (!hasTauri) return null;
-  if (trailerUrlCache.has(game.id)) return trailerUrlCache.get(game.id);
-  try {
-    const url = await invokeBackend('game_trailer', { gameId: game.id });
-    trailerUrlCache.set(game.id, url || null);
-    return url || null;
-  } catch (_) {
-    trailerUrlCache.set(game.id, null);
-    return null;
-  }
+  // Le moteur garde la réponse, sauf quand la boutique n'a pas répondu
+  return invokeBackend('game_trailer', { gameId: game.id }).catch(() => null);
 }
 
 function scheduleBackdropVideo(item) {
   const game = item && item.kind === 'game' ? item.game : null;
-  // L'image d'où l'on s'est arrêté reste : aucune bande-annonce ne la remplace
-  const allowVideo = canPlayBackdropVideo() && !momentOf(game);
+  const allowVideo = canPlayBackdropVideo();
   const allowTheme =
     state.screen === 'home' &&
     prefs.game_audio === 'theme' &&
@@ -297,6 +288,12 @@ export function getStoreFilters() {
 
 let renderedTabs = null;
 
+/** Un onglet qui dépasse s'efface au bord : on voit qu'il y a une suite */
+function showMoreTabs({ currentTarget: list }) {
+  list.classList.toggle('more-before', list.scrollLeft > 1);
+  list.classList.toggle('more-after', list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+}
+
 export function renderStoreTabs() {
   const list = document.getElementById('storeTabList');
   const html = getStoreFilters()
@@ -312,6 +309,8 @@ export function renderStoreTabs() {
   if (state.screen !== 'library') return;
   const active = list.querySelector('.active');
   if (active) list.scrollLeft = active.offsetLeft - list.offsetLeft - (list.clientWidth - active.offsetWidth) / 2;
+  list.onscroll = showMoreTabs;
+  showMoreTabs({ currentTarget: list });
 }
 
 export function renderAddGameBadge() {
@@ -320,7 +319,7 @@ export function renderAddGameBadge() {
   badge.hidden = count === 0;
   badge.textContent = count > 99 ? '99+' : String(count);
   document.getElementById('btnAddGame').title = count
-    ? t('home.watched_found_title', { count })
+    ? tCount(count, 'home.watched_found_title_one', 'home.watched_found_title_many')
     : t('home.add_game_title');
 }
 
@@ -526,8 +525,7 @@ export function renderStage() {
   }
 
   const current = items[state.selectedIndex];
-  const moment = !library && momentOf(current.game);
-  showBackdrop(moment ? moment.url : current.game ? current.hero || current.cover : null);
+  showBackdrop(current.game ? current.hero || current.cover : null);
   applyGameAmbilight(current.game);
   scheduleBackdropVideo(current);
   renderHero(current);
@@ -673,12 +671,12 @@ function storeLine(game) {
 // « Vous en étiez là, hier » et la note laissée en partant
 function renderHeroNote({ kind, game }) {
   const moment = kind === 'game' && state.screen === 'home' && momentOf(game);
-  const note = moment && getGameMeta(game.id).note;
+  const html = moment ? momentHtml(moment, getGameMeta(game.id).note) : '';
   const el = document.getElementById('heroNote');
   el.hidden = !moment;
-  el.innerHTML = moment
-    ? `<span>${escapeHtml(t('moment.here', { when: formatWhen(moment.at) }))}</span>${note ? `<b>${escapeHtml(note)}</b>` : ''}`
-    : '';
+  if (el.dataset.shown === html) return; // la vignette ne clignote pas à chaque redessin
+  el.dataset.shown = html;
+  el.innerHTML = html;
 }
 
 function renderHero(current) {
@@ -912,15 +910,10 @@ function detailsHtml(game) {
     d.online_interactions && t('home.notice.online'),
     d.in_game_purchases && t('home.notice.purchases')
   ].filter(Boolean);
-  const pegi = PEGI_LOGOS[d.pegi]
-    ? `<img class="pegi" src="assets/pegi/${PEGI_LOGOS[d.pegi]}" alt="${escapeHtml(
-        d.pegi === '!' ? t('home.pegi_parental') : `PEGI ${d.pegi}`
-      )}" />`
-    : '';
   return `
     ${pillsHtml}
     <div class="details-top">
-      ${pegi}
+      ${ageBadgeHtml(d.pegi)}
       <div>
         <strong>${escapeHtml(line)}</strong>
         <span class="details-sub">${escapeHtml(d.developer || d.publisher || '')}</span>
@@ -1181,7 +1174,7 @@ function renderLibraryTools() {
     : '';
   const batchHtml = state.batchMode
     ? `<div class="lib-batch-bar">
-        <span class="lib-batch-count mono">${escapeHtml(selCount > 1 ? t('home.batch.selected_plural', { count: selCount }) : t('home.batch.selected_one', { count: selCount }))}</span>
+        <span class="lib-batch-count mono">${escapeHtml(tCount(selCount, 'home.batch.selected_one', 'home.batch.selected_plural'))}</span>
         <button type="button" class="lib-chip" data-batch-action="favorite" ${selCount ? '' : 'disabled'}>${escapeHtml(t('hero.favorite'))}</button>
         <button type="button" class="lib-chip is-danger" data-batch-action="hide" ${selCount ? '' : 'disabled'}>${escapeHtml(t('home.batch.hide'))}</button>
         <button type="button" class="lib-chip" data-batch-action="cancel">${escapeHtml(t('home.batch.done'))}</button>
@@ -1383,7 +1376,7 @@ function getFilterDrawerRows() {
     {
       id: 'batch',
       label: state.batchMode ? t('home.drawer.batch_exit') : t('home.drawer.batch_start'),
-      text: state.batchMode ? t('home.drawer.batch_chosen', { count: state.batchSelectedIds.size }) : t('home.drawer.enable'),
+      text: state.batchMode ? tCount(state.batchSelectedIds.size, 'home.drawer.batch_chosen_one', 'home.drawer.batch_chosen_many') : t('home.drawer.enable'),
       run: () => {
         runBatchAction(state.batchMode ? 'cancel' : 'start');
         closeFilterDrawer();
@@ -1479,7 +1472,7 @@ export function renderFilterDrawer() {
       <div class="filter-drawer-head">
         <div>
           <h3>${escapeHtml(picked ? picked.label : t('home.drawer.title'))}</h3>
-          <p class="filter-drawer-sub">${escapeHtml(total > 1 ? t('home.drawer.shown_plural', { count: total }) : t('home.drawer.shown_one', { count: total }))}</p>
+          <p class="filter-drawer-sub">${escapeHtml(tCount(total, 'home.drawer.shown_one', 'home.drawer.shown_plural'))}</p>
         </div>
         <button type="button" class="btn-secondary btn-compact" ${picked ? 'data-filter-back' : 'data-filter-close'}>${escapeHtml(picked ? t('settings.back') : t('common.close'))}</button>
       </div>
@@ -1513,8 +1506,8 @@ export function filterDrawerAction(action) {
     drawer.picker = null;
   } else if (action === 'up' || action === 'down') {
     const delta = action === 'down' ? 1 : -1;
-    if (picked) drawer.picker.index = (drawer.picker.index + delta + picked.options.length) % picked.options.length;
-    else drawer.focusIndex = (drawer.focusIndex + delta + rows.length) % rows.length;
+    if (picked) drawer.picker.index = loopStep(drawer.picker.index, delta, picked.options.length);
+    else drawer.focusIndex = loopStep(drawer.focusIndex, delta, rows.length);
   } else if (picked) {
     if (action !== 'confirm') return;
     const { value } = picked.options[drawer.picker.index];
@@ -1568,7 +1561,7 @@ export async function runBatchAction(action) {
         }
       }
       renderStage();
-      showToast(t('home.batch.unhidden_toast', { count: targets.length }), false, { kind: 'success' });
+      showToast(tCount(targets.length, 'home.batch.unhidden_toast_one', 'home.batch.unhidden_toast_many'), false, { kind: 'success' });
     };
     for (const game of targets) {
       if (!hasTauri) game.hidden = true;
@@ -1581,7 +1574,7 @@ export async function runBatchAction(action) {
     state.batchMode = false;
     state.batchSelectedIds.clear();
     renderStage();
-    showToast(t('home.batch.hidden_toast', { count: targets.length }), false, { actionLabel: t('common.cancel'), onAction: undoAll });
+    showToast(tCount(targets.length, 'home.batch.hidden_toast_one', 'home.batch.hidden_toast_many'), false, { actionLabel: t('common.cancel'), onAction: undoAll });
   }
 }
 
@@ -1636,8 +1629,8 @@ export function moveSelection(direction) {
   if (state.zone === 'header') {
     const count = getHeaderButtons().length;
     if (direction === 'down') state.zone = 'cards';
-    else if (direction === 'right') state.headerIndex = (state.headerIndex + 1) % count;
-    else if (direction === 'left') state.headerIndex = (state.headerIndex - 1 + count) % count;
+    else if (direction === 'right') state.headerIndex = loopStep(state.headerIndex, 1, count);
+    else if (direction === 'left') state.headerIndex = loopStep(state.headerIndex, -1, count);
     if (state.screen === 'media') renderMediaStage();
     renderHeader();
     renderStageHints();

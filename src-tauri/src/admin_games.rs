@@ -29,6 +29,20 @@ fn task_path(user: &str, game_id: &str) -> String {
     format!(r"{FOLDER}\Jeu {:016x}", hash(&format!("{user}\n{game_id}")))
 }
 
+fn is_ours(task: &str) -> bool {
+    task.strip_prefix("Jeu ").is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// For `cmd.exe`, so that Windows asks only once for all the games. `None`: nothing to remove.
+fn removal_command(schtasks: &str, tasks: &[String]) -> Option<String> {
+    let orders: Vec<String> = tasks
+        .iter()
+        .filter(|task| is_ours(task))
+        .map(|task| format!(r#"{schtasks} /Delete /F /TN "{FOLDER}\{task}""#))
+        .collect();
+    (!orders.is_empty()).then(|| format!(r#"/c "{}""#, orders.join(" & ")))
+}
+
 fn xml_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -97,7 +111,7 @@ fn manifest_asks(manifest: &[u8]) -> bool {
 }
 
 #[cfg(windows)]
-pub use native::{access, allow, forget, run, stop};
+pub use native::{access, allow, forget, forget_all, run, stop};
 
 #[cfg(windows)]
 mod native {
@@ -349,11 +363,35 @@ mod native {
         elevated_schtasks(&format!(r#"/Delete /F /TN "{path}""#))
     }
 
-    /// Windows' own tool, asked for by its full path so that no other program can take its place.
+    /// Vesper leaves this PC: no game keeps these rights. Windows asks once, only if there are any.
+    pub fn forget_all() -> Result<(), String> {
+        let _com = Com::start();
+        let names = || -> windows::core::Result<Vec<String>> {
+            unsafe {
+                let tasks = service()?.GetFolder(&BSTR::from(FOLDER))?.GetTasks(0)?;
+                (1..=tasks.Count()?).map(|i| Ok(tasks.get_Item(&VARIANT::from(i))?.Name()?.to_string())).collect()
+            }
+        };
+        // No folder: no game was ever allowed
+        match removal_command(&system_tool("schtasks.exe"), &names().unwrap_or_default()) {
+            Some(command) => elevated("cmd.exe", &command),
+            None => Ok(()),
+        }
+    }
+
     fn elevated_schtasks(arguments: &str) -> Result<(), String> {
+        elevated("schtasks.exe", arguments)
+    }
+
+    /// Windows' own tool, asked for by its full path so that no other program can take its place.
+    fn system_tool(name: &str) -> String {
         let mut dir = [0u16; 260];
         let length = unsafe { GetSystemDirectoryW(Some(&mut dir)) } as usize;
-        let tool = wide(&format!(r"{}\schtasks.exe", String::from_utf16_lossy(&dir[..length])));
+        format!(r"{}\{name}", String::from_utf16_lossy(&dir[..length]))
+    }
+
+    fn elevated(tool: &str, arguments: &str) -> Result<(), String> {
+        let tool = wide(&system_tool(tool));
         let (verb, parameters) = (wide("runas"), wide(arguments));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -459,13 +497,16 @@ mod other {
     pub fn forget(_: &str) -> Result<(), String> {
         Ok(())
     }
+    pub fn forget_all() -> Result<(), String> {
+        Ok(())
+    }
     pub fn run(_: &str, _: &ExecutableLaunch) -> Option<Result<(), String>> {
         None
     }
     pub fn stop(_: &[String]) {}
 }
 #[cfg(not(windows))]
-pub use other::{access, allow, forget, run, stop};
+pub use other::{access, allow, forget, forget_all, run, stop};
 
 #[cfg(test)]
 mod tests {
@@ -478,6 +519,21 @@ mod tests {
         assert_ne!(path, task_path(r"PC\moi", "manual:2"));
         assert_ne!(path, task_path(r"PC\autre", "manual:1"));
         assert!(path.starts_with(r"\Vesper\Jeu ") && !path.contains(':'));
+    }
+
+    // Run with full rights: a task planted there by another program must not add its own words
+    #[test]
+    fn only_the_tasks_of_vesper_are_removed_with_it() {
+        let ours = task_path("moi", "manual:1");
+        let (_, name) = ours.rsplit_once('\\').unwrap();
+        let names = [name, "autre", r#"Jeu 1" & calc & ""#, "Jeu 00000000000000gg", "Jeu 0123456789abcdef"].map(String::from);
+        assert_eq!(
+            removal_command(r"C:\Windows\System32\schtasks.exe", &names).unwrap(),
+            format!(
+                r#"/c "C:\Windows\System32\schtasks.exe /Delete /F /TN "\Vesper\{name}" & C:\Windows\System32\schtasks.exe /Delete /F /TN "\Vesper\Jeu 0123456789abcdef"""#
+            )
+        );
+        assert_eq!(removal_command("schtasks.exe", &["autre".to_string()]), None);
     }
 
     #[test]

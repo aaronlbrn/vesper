@@ -1,5 +1,6 @@
 /* Ambilight dynamique : couleur d'accent tirée de l'image du jeu et barre lumineuse DualSense */
 import { invokeBackend } from './backend.js';
+import { isLowBattery } from './format.js';
 import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 
@@ -115,16 +116,12 @@ function extractColorFromImage(img) {
   }
 }
 
-function isLowBattery() {
-  return Boolean(state.padBattery && !state.padBattery.charging && state.padBattery.percent <= 15);
-}
-
 export function syncDualSenseLightbar(r, g, b) {
   if (!hasTauri || state.globalProfile.dualsense_effects === false) return;
   const rr = Math.max(0, Math.min(255, Math.round(r)));
   const gg = Math.max(0, Math.min(255, Math.round(g)));
   const bb = Math.max(0, Math.min(255, Math.round(b)));
-  const lowBattery = isLowBattery();
+  const lowBattery = isLowBattery(state.padBattery);
   const key = `${rr},${gg},${bb},${lowBattery ? 1 : 0}`;
   if (key === lastLightbarKey) return;
 

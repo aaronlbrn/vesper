@@ -157,9 +157,12 @@ pub struct GlobalTvProfile {
     /// Dedicated Sunshine / Moonlight streaming profile (virtual display)
     #[serde(default)]
     pub stream_profile: StreamProfile,
-    /// Publish live "Console Vesper" status to local Discord client via IPC
+    /// Talk to the Discord application of this PC, see `discord_rpc`
     #[serde(default = "default_true")]
     pub discord_rpc_enabled: bool,
+    /// Show Vesper itself while its menus are on screen, not only the games
+    #[serde(default = "default_true")]
+    pub discord_in_menus: bool,
     /// Optional custom Discord Application ID (falls back to built-in Vesper ID)
     #[serde(default)]
     pub discord_client_id: Option<String>,
@@ -227,6 +230,7 @@ impl Default for GlobalTvProfile {
             clips_height: default_clip_height(),
             stream_profile: StreamProfile::default(),
             discord_rpc_enabled: true,
+            discord_in_menus: true,
             discord_client_id: None,
             profile_version: PROFILE_VERSION,
         }
@@ -675,7 +679,7 @@ impl PersistedState {
             }
             None => self.players.insert(0, Player {
                 id: leaving,
-                name: "Joueur".to_string(),
+                name: tr!("Joueur"),
                 favorite_game_ids: favorites,
                 collections,
                 layout,

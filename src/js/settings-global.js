@@ -20,7 +20,7 @@ import {
 import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
 import { getHiddenGames } from './games.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
@@ -236,6 +236,22 @@ function gamePassRow() {
   };
 }
 
+/** Ce que les amis voient. Pendant un jeu PC, Vesper se retire : Discord, ou le jeu, le montre mieux */
+function discordRow() {
+  const gp = state.globalProfile;
+  return {
+    id: 'discord_status',
+    label: t('settings.discord_rpc'),
+    hint: t('settings.discord_rpc_hint'),
+    value: !gp.discord_rpc_enabled ? 'off' : gp.discord_in_menus ? 'menus' : 'games',
+    options: ['menus', 'games', 'off'].map((value) => ({ value, label: t(`settings.discord.${value}`), sub: t(`settings.discord.${value}_sub`) })),
+    set: (value) => {
+      gp.discord_rpc_enabled = value !== 'off';
+      gp.discord_in_menus = value !== 'games';
+    }
+  };
+}
+
 function gamesRows() {
   const found = state.watchedCandidates.count;
   const hidden = getHiddenGames().length;
@@ -246,7 +262,7 @@ function gamesRows() {
     {
       label: t('settings.lib.add'),
       hint: found
-        ? t(found > 1 ? 'settings.lib.add_found_many' : 'settings.lib.add_found_one', { count: found })
+        ? tCount(found, 'settings.lib.add_found_one', 'settings.lib.add_found_many')
         : t('settings.lib.add_hint'),
       run: leaving(openAddGame)
     },
@@ -258,6 +274,7 @@ function gamesRows() {
     pageRow('collections', t('settings.collections_note')),
     pageRow('clips', t('settings.clips.enabled_hint')),
     gamePassRow(),
+    discordRow(),
     {
       ...moments,
       set: (on) => {
@@ -459,7 +476,6 @@ function serviceRows() {
       }
     },
     ...getIgdbRows(),
-    setting('discord_rpc_enabled', { label: t('settings.discord_rpc'), hint: t('settings.discord_rpc_hint'), toggle: true }),
     {
       id: 'discord_client_id',
       label: t('settings.adv.discord_id'),

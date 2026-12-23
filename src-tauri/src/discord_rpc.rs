@@ -1,13 +1,17 @@
-//! Local Discord Rich Presence ("Console Vesper") over Discord's Windows IPC named pipe.
+//! What the friends see on Discord: Vesper while its menus are on screen, then the game itself.
+//! Vesper withdraws during a PC game, which Discord or the game tells better. It only names what Discord
+//! cannot know: an emulated game, a media app.
 //!
 //! Pure Rust, zero external crates, zero network calls: talks directly to the local Discord
 //! desktop client (`\\.\pipe\discord-ipc-0..9`). Silently stays idle when Discord is not running
 //! and reconnects automatically when Discord starts.
 
 use serde_json::{json, Value};
+use crate::switcher::{find_game_pids, WatchTarget};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager};
 
 /// Discord Application ID of Vesper (users can override it in Settings). Public by nature.
 pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1584378586062921778";
@@ -20,18 +24,40 @@ const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
 const OP_CLOSE: u32 = 2;
 
+/// Discord takes five changes in twenty seconds, no more.
+const BEAT: Duration = Duration::from_secs(4);
+
+const PLAYING: u8 = 0;
+const WATCHING: u8 = 3;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresenceActivity {
+    /// `PLAYING` or `WATCHING`
+    pub kind: u8,
+    /// "Playing <details>" in the list of friends, in place of "Playing Vesper"
+    pub named: bool,
     pub details: String,
     pub state: String,
     pub started_at: Option<u64>,
 }
 
+/// What runs over the menus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Running {
+    Nothing,
+    /// A PC game, or a site chosen by the user: Vesper has nothing to say
+    Silent,
+    Named(PresenceActivity),
+}
+
 struct RpcRuntime {
     enabled: AtomicBool,
+    in_menus: AtomicBool,
     client_id: Mutex<String>,
-    desired: Mutex<Option<PresenceActivity>>,
-    dirty: AtomicBool,
+    /// Screen of the interface: "home", "library" or "media"
+    screen: Mutex<String>,
+    /// Media app opened from Vesper, until it closes
+    media: Mutex<Option<(Running, WatchTarget)>>,
     shutdown: AtomicBool,
 }
 
@@ -40,9 +66,10 @@ static RUNTIME: OnceLock<RpcRuntime> = OnceLock::new();
 fn runtime() -> &'static RpcRuntime {
     RUNTIME.get_or_init(|| RpcRuntime {
         enabled: AtomicBool::new(false),
+        in_menus: AtomicBool::new(true),
         client_id: Mutex::new(DEFAULT_DISCORD_CLIENT_ID.to_string()),
-        desired: Mutex::new(None),
-        dirty: AtomicBool::new(false),
+        screen: Mutex::new("home".to_string()),
+        media: Mutex::new(None),
         shutdown: AtomicBool::new(false),
     })
 }
@@ -83,6 +110,9 @@ pub fn build_set_activity_payload(
     let act = match activity {
         Some(a) => {
             let mut obj = json!({
+                "type": a.kind,
+                // 0: the name of the application, 2: the details
+                "status_display_type": if a.named { 2 } else { 0 },
                 "details": a.details,
                 "state": a.state,
                 "assets": { "large_image": ICON_URL, "large_text": "Vesper" }
@@ -105,29 +135,30 @@ pub fn build_set_activity_payload(
     })
 }
 
-/// Formats a clean console-style activity for a launched game.
-pub fn activity_for_game(title: &str, platform: Option<&str>) -> PresenceActivity {
-    let clean_title = title.trim();
-    let plat = platform.map(str::trim).filter(|s| !s.is_empty());
-    let details = match plat {
-        Some(p) if !clean_title.to_ascii_lowercase().contains(&p.to_ascii_lowercase()) => {
-            tr!("Joue à {clean_title} ({p})", clean_title, p)
-        }
-        _ => tr!("Joue à {clean_title}", clean_title),
-    };
+/// Discord refuses a longer text.
+fn short(text: &str) -> String {
+    text.trim().chars().take(128).collect()
+}
+
+/// A game Discord cannot know: it only sees the emulator.
+pub fn activity_for_game(title: &str, console: &str, started_at: u64) -> PresenceActivity {
     PresenceActivity {
-        details,
-        state: tr!("sur Vesper"),
-        started_at: Some(unix_now()),
+        kind: PLAYING,
+        named: true,
+        details: short(title),
+        state: short(&format!("{console} · {}", tr!("sur Vesper"))),
+        started_at: Some(started_at),
     }
 }
 
-/// Formats a clean console-style activity for a Multimedia app (YouTube TV, Stremio, Plex...).
-pub fn activity_for_media(app_name: &str) -> PresenceActivity {
+/// A Multimedia app (YouTube TV, Stremio, Plex...).
+pub fn activity_for_media(app_name: &str, started_at: u64) -> PresenceActivity {
     PresenceActivity {
-        details: tr!("Regarde {app}", app = app_name.trim()),
-        state: tr!("Multimédia · sur Vesper"),
-        started_at: Some(unix_now()),
+        kind: WATCHING,
+        named: true,
+        details: short(app_name),
+        state: tr!("sur Vesper"),
+        started_at: Some(started_at),
     }
 }
 
@@ -146,65 +177,93 @@ pub fn activity_for_screen(screen: &str, tv_mode: bool, handheld: bool) -> Prese
         tr!("sur Vesper")
     };
     PresenceActivity {
+        kind: PLAYING,
+        named: false,
         details,
         state: mode,
         started_at: None,
     }
 }
 
-fn update_desired(activity: Option<PresenceActivity>) {
-    let rt = runtime();
-    if let Ok(mut guard) = rt.desired.lock() {
-        *guard = activity;
+fn shown(running: Running, menu: Option<PresenceActivity>) -> Option<PresenceActivity> {
+    match running {
+        Running::Nothing => menu,
+        Running::Silent => None,
+        Running::Named(activity) => Some(activity),
     }
-    rt.dirty.store(true, Ordering::SeqCst);
 }
 
-pub fn set_game(title: &str, platform: Option<&str>) {
-    update_desired(Some(activity_for_game(title, platform)));
+/// A media app was opened. The name of a site added by the user is never sent.
+pub fn media_opened(app_name: &str, custom: bool, target: WatchTarget) {
+    let running = if custom { Running::Silent } else { Running::Named(activity_for_media(app_name, unix_now())) };
+    if let Ok(mut media) = runtime().media.lock() {
+        *media = Some((running, target));
+    }
 }
 
-pub fn set_media(app_name: &str) {
-    update_desired(Some(activity_for_media(app_name)));
+pub fn set_screen(screen: &str) {
+    if let Ok(mut known) = runtime().screen.lock() {
+        *known = screen.to_string();
+    }
 }
 
-pub fn set_screen(screen: &str, tv_mode: bool, handheld: bool) {
-    update_desired(Some(activity_for_screen(screen, tv_mode, handheld)));
-}
-
-pub fn clear() {
-    update_desired(None);
-}
-
-/// Updates enabled state and optional custom Client ID from persisted settings.
-pub fn configure(enabled: bool, custom_client_id: Option<&str>) {
-    let rt = runtime();
-    let new_id = clean_client_id(custom_client_id);
-    if let Ok(mut id) = rt.client_id.lock() {
-        if *id != new_id {
-            *id = new_id;
+fn running() -> Running {
+    if let Some(game) = crate::play::now_playing() {
+        return match game.console {
+            Some(console) => Running::Named(activity_for_game(&game.title, &console, game.start_unix)),
+            None => Running::Silent,
+        };
+    }
+    if let Ok(mut media) = runtime().media.lock() {
+        if media.as_ref().is_some_and(|(_, target)| find_game_pids(target).is_empty()) {
+            *media = None;
+        }
+        if let Some((running, _)) = media.as_ref() {
+            return running.clone();
         }
     }
-    rt.enabled.store(enabled, Ordering::SeqCst);
-    rt.dirty.store(true, Ordering::SeqCst);
+    // Started without Vesper
+    if crate::running_game::is_game_in_front() {
+        return Running::Silent;
+    }
+    Running::Nothing
+}
+
+/// Only while the menus are on screen: Vesper often waits near the clock all day.
+fn menu(app: &AppHandle) -> Option<PresenceActivity> {
+    let window = app.get_webview_window("tv")?;
+    if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(true) {
+        return None;
+    }
+    let state = app.state::<crate::AppState>();
+    let handheld = state.persisted.lock().is_ok_and(|p| p.global_profile.handheld_mode);
+    let screen = runtime().screen.lock().map(|s| s.clone()).unwrap_or_default();
+    Some(activity_for_screen(&screen, state.tv_mode_active.load(Ordering::SeqCst), handheld))
+}
+
+/// Follows the settings.
+pub fn configure(profile: &crate::settings::GlobalTvProfile) {
+    let rt = runtime();
+    if let Ok(mut id) = rt.client_id.lock() {
+        *id = clean_client_id(profile.discord_client_id.as_deref());
+    }
+    rt.in_menus.store(profile.discord_in_menus, Ordering::SeqCst);
+    rt.enabled.store(profile.discord_rpc_enabled, Ordering::SeqCst);
 }
 
 /// Starts the background Discord IPC worker once. Safe to call multiple times.
-pub fn start(enabled: bool, custom_client_id: Option<&str>) {
-    configure(enabled, custom_client_id);
+pub fn start(app: &AppHandle) {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        set_screen("home", false, false);
+        let app = app.clone();
         let _ = std::thread::Builder::new()
             .name("vesper-discord-rpc".to_string())
-            .spawn(worker_loop);
+            .spawn(move || worker_loop(&app));
     });
 }
 
 pub fn shutdown() {
-    let rt = runtime();
-    rt.shutdown.store(true, Ordering::SeqCst);
-    rt.dirty.store(true, Ordering::SeqCst);
+    runtime().shutdown.store(true, Ordering::SeqCst);
 }
 
 #[cfg(windows)]
@@ -247,13 +306,15 @@ fn send_ipc(pipe: &mut std::fs::File, opcode: u32, payload: &Value) -> Result<(u
     read_ipc_response(pipe)
 }
 
-fn worker_loop() {
+fn worker_loop(app: &AppHandle) {
     let rt = runtime();
     let pid = std::process::id();
     let mut pipe: Option<std::fs::File> = None;
     let mut connected_client_id = String::new();
     let mut warned_client_id = String::new();
     let mut seq: u64 = 0;
+    // What Discord shows for Vesper; `None` when it was never told
+    let mut told: Option<Option<PresenceActivity>> = None;
 
     while !rt.shutdown.load(Ordering::SeqCst) {
         let enabled = rt.enabled.load(Ordering::SeqCst);
@@ -270,8 +331,7 @@ fn worker_loop() {
                 let _ = send_ipc(&mut p, OP_FRAME, &clear_payload);
                 let _ = send_ipc(&mut p, OP_CLOSE, &json!({}));
             }
-            rt.dirty.store(false, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(BEAT);
             continue;
         }
 
@@ -288,7 +348,7 @@ fn worker_loop() {
                         connected_client_id = client_id.clone();
                         warned_client_id.clear();
                         pipe = Some(p);
-                        rt.dirty.store(true, Ordering::SeqCst);
+                        told = None;
                     }
                     Ok((_, body)) => {
                         if warned_client_id != client_id {
@@ -303,23 +363,19 @@ fn worker_loop() {
             }
         }
 
-        if rt.dirty.swap(false, Ordering::SeqCst) {
-            if let Some(ref mut p) = pipe {
-                let desired = rt.desired.lock().ok().and_then(|g| g.clone());
+        if let Some(ref mut p) = pipe {
+            let wanted = shown(running(), rt.in_menus.load(Ordering::SeqCst).then(|| menu(app)).flatten());
+            if told.as_ref() != Some(&wanted) {
                 seq += 1;
-                let payload =
-                    build_set_activity_payload(pid, desired.as_ref(), &format!("vesper-{seq}"));
+                let payload = build_set_activity_payload(pid, wanted.as_ref(), &format!("vesper-{seq}"));
                 match send_ipc(p, OP_FRAME, &payload) {
-                    Ok((op, _)) if op != OP_CLOSE => {}
-                    _ => {
-                        pipe = None;
-                        rt.dirty.store(true, Ordering::SeqCst);
-                    }
+                    Ok((op, _)) if op != OP_CLOSE => told = Some(wanted),
+                    _ => pipe = None,
                 }
             }
         }
 
-        std::thread::sleep(Duration::from_millis(if pipe.is_some() { 800 } else { 4000 }));
+        std::thread::sleep(BEAT);
     }
 
     if let Some(mut p) = pipe.take() {
@@ -345,33 +401,60 @@ mod tests {
         assert_eq!(parsed["client_id"], "12345");
     }
 
+    fn sent(activity: &PresenceActivity) -> Value {
+        build_set_activity_payload(42, Some(activity), "n1")["args"]["activity"].clone()
+    }
+
     #[test]
-    fn builds_console_presence_for_emulated_game_and_media() {
-        let game = activity_for_game("Metroid Prime", Some("GameCube"));
-        assert_eq!(game.details, "Joue à Metroid Prime (GameCube)");
-        assert_eq!(game.state, "sur Vesper");
-        assert!(game.started_at.is_some());
+    fn an_emulated_game_is_named_in_place_of_vesper() {
+        let game = sent(&activity_for_game("Metroid Prime", "GameCube", 1000));
+        assert_eq!(game["details"], "Metroid Prime");
+        assert_eq!(game["state"], "GameCube · sur Vesper");
+        // "Playing Metroid Prime" in the list of friends, not "Playing Vesper"
+        assert_eq!((game["type"].as_u64(), game["status_display_type"].as_u64()), (Some(0), Some(2)));
+        assert_eq!(game["timestamps"]["start"], 1000);
+    }
 
-        let media = activity_for_media("Stremio");
-        assert_eq!(media.details, "Regarde Stremio");
-        assert_eq!(media.state, "Multimédia · sur Vesper");
+    #[test]
+    fn a_media_app_is_watched() {
+        let media = sent(&activity_for_media("Netflix", 1000));
+        assert_eq!(media["details"], "Netflix");
+        assert_eq!((media["type"].as_u64(), media["status_display_type"].as_u64()), (Some(3), Some(2)));
+    }
 
-        let payload = build_set_activity_payload(42, Some(&game), "n1");
-        assert_eq!(payload["cmd"], "SET_ACTIVITY");
-        assert_eq!(payload["args"]["pid"], 42);
-        assert_eq!(
-            payload["args"]["activity"]["details"],
-            "Joue à Metroid Prime (GameCube)"
-        );
+    #[test]
+    fn the_menus_are_vesper_itself() {
+        let menu = sent(&activity_for_screen("library", true, false));
+        assert_eq!(menu["details"], "Parcourt sa bibliothèque");
+        assert_eq!((menu["type"].as_u64(), menu["status_display_type"].as_u64()), (Some(0), Some(0)));
+        assert!(menu.get("timestamps").is_none());
+        let payload = build_set_activity_payload(42, None, "n2");
+        assert_eq!((payload["cmd"].as_str(), payload["args"]["pid"].as_u64()), (Some("SET_ACTIVITY"), Some(42)));
+        assert!(payload["args"]["activity"].is_null());
+    }
 
-        let cleared = build_set_activity_payload(42, None, "n2");
-        assert!(cleared["args"]["activity"].is_null());
+    #[test]
+    fn a_very_long_title_is_not_refused_by_discord() {
+        let game = sent(&activity_for_game(&"é".repeat(300), "SNES", 0));
+        assert_eq!(game["details"].as_str().unwrap().chars().count(), 128);
+    }
+
+    #[test]
+    fn vesper_is_silent_during_a_game() {
+        let menu = || Some(activity_for_screen("home", false, false));
+        let emulated = activity_for_game("Metroid Prime", "GameCube", 0);
+        assert_eq!(shown(Running::Nothing, menu()), menu());
+        // Discord, or the game itself, tells what is played
+        assert_eq!(shown(Running::Silent, menu()), None);
+        assert_eq!(shown(Running::Named(emulated.clone()), menu()), Some(emulated.clone()));
+        assert_eq!(shown(Running::Named(emulated.clone()), None), Some(emulated));
+        assert_eq!(shown(Running::Nothing, None), None);
     }
 
     #[test]
     fn the_activity_shows_the_icon_of_vesper() {
-        let payload = build_set_activity_payload(42, Some(&activity_for_media("Stremio")), "n1");
-        let assets = &payload["args"]["activity"]["assets"];
+        let media = sent(&activity_for_media("Stremio", 0));
+        let assets = &media["assets"];
         assert_eq!(assets["large_text"], "Vesper");
         let icon = assets["large_image"].as_str().unwrap();
         // An address works with the application ID of any user, an uploaded picture only with ours

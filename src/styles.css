@@ -886,6 +886,56 @@ body:has(#tvCheck.open) .cursor {
   margin: 0;
 }
 
+/* Volume de la musique d'ambiance : au premier démarrage et dans les Réglages */
+.level-slider {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  width: min(34rem, 100%);
+  padding: 1rem 0;
+  font-size: 1.25rem;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.level-track {
+  flex: 1;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.level-track i {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.level-track i::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -0.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translateY(-50%);
+}
+
+.level-value {
+  min-width: 4.5rem;
+  text-align: right;
+}
+
+.settings-picker-body > .level-slider {
+  width: auto;
+  margin: 0 1.4rem;
+  padding-left: 0.75rem;
+}
+
 /* Quels boutons maintenir, manette par manette */
 .setup-ways {
   display: grid;
@@ -1019,12 +1069,27 @@ body:has(#tvCheck.open) .cursor {
   color: var(--ink-soft);
 }
 
-/* « Vous en étiez là » : la dernière image de la partie est derrière */
-.hero-note {
-  max-width: 46rem;
-  margin-top: 0.7rem;
-  font-size: 1.05rem;
+/* « Vous en étiez là » : la dernière image de la partie, en vignette, à côté de sa note */
+.moment {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: 40rem;
   line-height: 1.4;
+}
+
+.moment img {
+  flex: none;
+  width: 10rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.6rem;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 0.4rem 1.4rem rgba(0, 0, 0, 0.45);
+}
+
+.hero-note {
+  margin-top: 1rem;
+  font-size: 1.05rem;
   color: var(--ink-soft);
 }
 
@@ -1033,7 +1098,33 @@ body:has(#tvCheck.open) .cursor {
   display: none;
 }
 
-.hero-note b {
+/* La vignette prend sa place sur le titre : les boutons restent à l'écran */
+.tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+  max-height: 7.5rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) {
+  -webkit-line-clamp: 1;
+  max-width: 40rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+  max-height: 4.4rem;
+}
+
+html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+  max-height: 3.7rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .hero-note {
+  margin-top: 0.7rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .hero-note img {
+  width: 8.5rem;
+}
+
+.moment b {
   font-weight: 500;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1135,9 +1226,26 @@ body:has(#tvCheck.open) .cursor {
   overflow: hidden;
 }
 
-.pegi {
-  flex-shrink: 0;
-  height: 5rem;
+/* Âge conseillé */
+.age-badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 3.1rem;
+  height: 2.3rem;
+  padding: 0 0.6rem;
+  border: 2px solid var(--line-strong);
+  border-radius: 0.55rem;
+  background: rgb(var(--bg-rgb) / 0.55);
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+/* Une aide pour chacun : boutons de la manette, ou boutons à cliquer */
+.with-pad .pointer-only,
+html:not(.with-pad) .pad-only {
+  display: none;
 }
 
 /* Badges SVG des boutons Xbox / PlayStation (dessinés en 24 de haut) */
@@ -1232,6 +1340,19 @@ body:has(#tvCheck.open) .cursor {
 
 .store-tab-list .store-tab {
   flex: none;
+}
+
+/* Il reste des boutiques de ce côté */
+.store-tab-list.more-before {
+  --before: 2.5rem;
+}
+
+.store-tab-list.more-after {
+  --after: 2.5rem;
+}
+
+.store-tab-list:is(.more-before, .more-after) {
+  mask-image: linear-gradient(90deg, transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent);
 }
 
 .library-search {
@@ -2497,11 +2618,17 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 .set-category {
+  flex: none;
   padding: 1rem 1.2rem;
   border-radius: 0.9rem;
   font-size: 1.3rem;
   text-align: left;
   color: var(--ink-soft);
+}
+
+/* Une longue liste se serre un peu : la dernière ligne n'est pas coupée */
+.settings-categories:has(> :nth-child(8)) .set-category {
+  padding-block: 0.72rem;
 }
 
 .set-category.active {
@@ -4322,11 +4449,6 @@ html.over-game .quick-menu {
   color: #f6ca5b;
 }
 
-.hub-pegi {
-  height: 2.6rem;
-  width: auto;
-}
-
 .hub-actions {
   display: flex;
   flex-wrap: wrap;
@@ -5877,10 +5999,6 @@ html[data-density='tv'] .tv-stage:not(.library-mode) .hero-details {
 
 html[data-density='tv'] .details-text {
   -webkit-line-clamp: 2;
-}
-
-html[data-density='tv'] .pegi {
-  height: 4rem;
 }
 
 html[data-density='tv'] .filter-drawer-panel {

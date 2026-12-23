@@ -1,13 +1,10 @@
 /* Réglages des émulateurs */
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
-import { getIntlLocale, t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { applyLibrarySettingsUpdate } from './library.js';
 import { refreshSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
-
-const formatCount = (n, oneKey, manyKey) =>
-  t(n > 1 ? manyKey : oneKey, { count: n.toLocaleString(getIntlLocale()) });
 
 export async function saveEmulation(change) {
   const { emulation } = state;
@@ -29,8 +26,8 @@ async function searchEmulation() {
     const { emulators, folders } = emulation.found;
     showToast(
       t('emu.found_toast', {
-        emulators: formatCount(emulators.length, 'emu.emulator_one', 'emu.emulator_many'),
-        folders: formatCount(folders.length, 'emu.folder_one', 'emu.folder_many')
+        emulators: tCount(emulators.length, 'emu.emulator_one', 'emu.emulator_many'),
+        folders: tCount(folders.length, 'emu.folder_one', 'emu.folder_many')
       })
     );
   } catch (err) {
@@ -66,7 +63,7 @@ export function getEmulationRows() {
       hint: !choices.length
         ? t('emu.no_emulator_found')
         : count && count.count
-          ? formatCount(count.count, 'collections.game_count_one', 'collections.game_count_many')
+          ? tCount(count.count, 'collections.game_count_one', 'collections.game_count_many')
           : t('emu.no_games_yet'),
       value: chosen,
       options: [
@@ -89,7 +86,7 @@ export function getEmulationRows() {
     rows.push({
       label: folder.path,
       hint: folder.count
-        ? `${formatCount(folder.count, 'emu.file_one', 'emu.file_many')}, ${folder.systems.map(nameOf).join(', ')}`
+        ? `${tCount(folder.count, 'emu.file_one', 'emu.file_many')}, ${folder.systems.map(nameOf).join(', ')}`
         : t('emu.manual_folder'),
       toggle: true,
       value: on,

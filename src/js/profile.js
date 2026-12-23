@@ -7,7 +7,7 @@ import { openGameHub, renderGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText } from './game-meta.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { refreshGameFacts } from './home.js';
-import { getIntlLocale, t } from './i18n.js';
+import { getIntlLocale, t, tCount } from './i18n.js';
 import { getPlayTimeRows, playedSeconds, playedThisWeek } from './play-time.js';
 import { getPlayerRows } from './players.js';
 import { closeSettings, refreshSettings, renderSettings } from './settings.js';
@@ -92,7 +92,7 @@ function getCompletedWallCategory() {
     const totalCount = items.length;
     const platCount = items.filter((e) => e.isPlatinum).length;
     const rated = items.filter((e) => e.rating > 0);
-    const parts = [t(totalCount > 1 ? 'profile.completed_other' : 'profile.completed_one', { count: totalCount.toLocaleString(intl) })];
+    const parts = [tCount(totalCount, 'profile.completed_one', 'profile.completed_other')];
     if (platCount) parts.push(t('profile.wall_platinum_count', { count: platCount.toLocaleString(intl) }));
     if (rated.length) {
       const avg = rated.reduce((sum, e) => sum + e.rating, 0) / rated.length;
@@ -336,7 +336,7 @@ function achievementRow(a) {
     label: secret ? t('profile.ach_hidden') : a.title,
     hint: [
       secret ? t('profile.ach_hidden_hint') : a.description,
-      a.points && t(a.points > 1 ? 'profile.points_other' : 'profile.points_one', { count: a.points.toLocaleString(intl) })
+      a.points && tCount(a.points, 'profile.points_one', 'profile.points_other')
     ]
       .filter(Boolean)
       .join(' · '),
@@ -370,10 +370,10 @@ export function profileHeadHtml() {
     const unlocked = data.games.reduce((sum, g) => sum + g.unlocked, 0);
     const complete = data.games.filter((g) => g.total && g.unlocked >= g.total).length;
     const played = data.games.filter((g) => g.unlocked).length;
-    lines = `<p>${escapeHtml(t(played > 1 ? 'profile.head_ach_other' : 'profile.head_ach_one', { unlocked: unlocked.toLocaleString(intl), games: played }))}</p>`;
-    if (complete) lines += `<p>${escapeHtml(t(complete > 1 ? 'profile.head_complete_other' : 'profile.head_complete_one', { count: complete }))}</p>`;
+    lines = `<p>${escapeHtml(tCount(played, 'profile.head_ach_one', 'profile.head_ach_other', { unlocked: unlocked.toLocaleString(intl), games: played }))}</p>`;
+    if (complete) lines += `<p>${escapeHtml(tCount(complete, 'profile.head_complete_one', 'profile.head_complete_other'))}</p>`;
     if (data.retro_user) {
-      lines += `<p>${escapeHtml(t(data.retro_points > 1 ? 'profile.head_retro_other' : 'profile.head_retro_one', { count: data.retro_points.toLocaleString(intl) }))}</p>`;
+      lines += `<p>${escapeHtml(tCount(data.retro_points, 'profile.head_retro_one', 'profile.head_retro_other'))}</p>`;
     }
     if (data.xbox_gamerscore) lines += `<p>${data.xbox_gamerscore.toLocaleString(intl)} G (Xbox)</p>`;
   }
@@ -381,7 +381,7 @@ export function profileHeadHtml() {
     (m) => m && (m.status === 'completed' || m.status === 'platinum')
   ).length;
   if (completedMeta > 0) {
-    lines += `<p>${escapeHtml(t(completedMeta > 1 ? 'profile.completed_other' : 'profile.completed_one', { count: completedMeta.toLocaleString(intl) }))}</p>`;
+    lines += `<p>${escapeHtml(tCount(completedMeta, 'profile.completed_one', 'profile.completed_other'))}</p>`;
   }
   const week = playedThisWeek();
   if (week >= 60) lines += `<p>${escapeHtml(t('profile.head_week', { time: formatPlayed(week) }))}</p>`;

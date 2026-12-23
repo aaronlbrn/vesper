@@ -177,7 +177,7 @@ fn is_fresh(checked: u64, now: u64) -> bool {
 }
 
 fn read_catalogue() -> Option<Vec<PassGame>> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = crate::http::client()
         .timeout_global(Some(Duration::from_secs(20)))
         .build()
         .into();

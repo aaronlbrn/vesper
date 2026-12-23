@@ -121,15 +121,9 @@ pub(crate) fn set_app_locale(app: AppHandle, locale: String) {
     tray::relabel(&app);
 }
 
-#[tauri::command(async)]
-pub(crate) fn discord_set_screen(screen: String, state: State<'_, AppState>) {
-    let tv_mode = state.tv_mode_active.load(Ordering::SeqCst);
-    let handheld = state
-        .persisted
-        .lock()
-        .map(|p| p.global_profile.handheld_mode)
-        .unwrap_or(false);
-    discord_rpc::set_screen(&screen, tv_mode, handheld);
+#[tauri::command]
+pub(crate) fn discord_set_screen(screen: String) {
+    discord_rpc::set_screen(&screen);
 }
 
 #[tauri::command]
@@ -327,6 +321,27 @@ fn renew_library(state: &AppState) -> Result<LibraryPayload, String> {
         stores::last::save(&found);
         return Ok(named);
     }
+}
+
+/// The same search, quietly: a game may have been installed or removed outside Vesper.
+#[tauri::command]
+pub(crate) async fn look_for_games(app: AppHandle) -> Result<LibraryPayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let library = renew_library(&state)?;
+        spawn_watched_candidates_scan(&app);
+        let key = state
+            .persisted
+            .lock()
+            .map_err(|_| "State lock poisoned".to_string())?
+            .global_profile
+            .steamgriddb_api_key
+            .clone();
+        covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), key, false);
+        Ok(library)
+    })
+    .await
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]

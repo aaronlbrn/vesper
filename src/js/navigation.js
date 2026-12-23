@@ -1,4 +1,12 @@
-/* Calcul des déplacements dans les jaquettes */
+/* Calcul des déplacements dans les jaquettes et les listes */
+import { state } from './state.js';
+
+/** Au bout d'une liste, un nouvel appui fait le tour. Une direction maintenue s'arrête : la liste ne défile pas sans fin */
+export function loopStep(index, delta, count, held = state.held) {
+  const next = index + delta;
+  if (next >= 0 && next < count) return next;
+  return held ? index : (next + count) % count;
+}
 
 // Lignes de longueurs différentes : on garde la même place dans la largeur. Null : sortie par le haut.
 export function nextInRows(direction, { row, col }, lengths) {

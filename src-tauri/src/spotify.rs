@@ -673,7 +673,7 @@ fn wait_for_callback(
 /* ---------- HTTP Client & Error Classification ---------- */
 
 fn http_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http::client()
         .http_status_as_error(false)
         .timeout_global(Some(HTTP_TIMEOUT))
         .build()

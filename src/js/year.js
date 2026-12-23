@@ -4,7 +4,7 @@ import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, safeColor } from './format.js';
 import { avatarHtml } from './header.js';
-import { getIntlLocale, t } from './i18n.js';
+import { getIntlLocale, t, tCount } from './i18n.js';
 import { allSessions } from './play-time.js';
 import { OWNER, hasTauri, state } from './state.js';
 
@@ -13,9 +13,9 @@ const dayLabel = (i) => t(`year.day.${i}`);
 // Suivis par Playnite sans être des jeux
 const NOT_GAMES = /^(stremio|spotify|netflix|youtube|wallpaper engine|discord|kodi|plex)\b/i;
 
-const games = (n) => t(n > 1 ? 'year.games_other' : 'year.games_one', { count: n.toLocaleString(getIntlLocale()) });
-const daysCount = (n) => t(n > 1 ? 'year.days_other' : 'year.days_one', { count: n.toLocaleString(getIntlLocale()) });
-const sessionsCount = (n) => t(n > 1 ? 'year.sessions_other' : 'year.sessions_one', { count: n.toLocaleString(getIntlLocale()) });
+const games = (n) => tCount(n, 'year.games_one', 'year.games_other');
+const daysCount = (n) => tCount(n, 'year.days_one', 'year.days_other');
+const sessionsCount = (n) => tCount(n, 'year.sessions_one', 'year.sessions_other');
 const dayOf = (unix) => {
   const intl = getIntlLocale();
   const formatted = new Date(unix * 1000).toLocaleDateString(intl, { day: 'numeric', month: 'long' });
@@ -146,7 +146,7 @@ function pagesOf(r) {
     pages.push({
       html: `<h2>${escapeHtml(t('year.trophies_title'))}</h2>
         <p class="year-huge">${r.trophies.toLocaleString(intl)}</p>
-        <p>${escapeHtml(t(r.trophies > 1 ? 'year.trophies_other' : 'year.trophies_one'))}</p>
+        <p>${escapeHtml(tCount(r.trophies, 'year.trophies_one', 'year.trophies_other'))}</p>
         ${
           r.rarest
             ? `<div class="year-trophy">${r.rarest.icon ? `<img src="${escapeHtml(r.rarest.icon)}" alt="" />` : ''}<div><b>${escapeHtml(r.rarest.title)}</b><span>${escapeHtml(r.rarest.game_title)}${

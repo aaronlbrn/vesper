@@ -161,6 +161,29 @@ pub fn compute_storage_overview(games: &[DetectedGame]) -> StorageOverview {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DriveSpace {
+    pub drive: String,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+}
+
+/// Space left on the drives that hold games. Immediate: no game is measured.
+pub fn drive_space(games: &[DetectedGame]) -> Vec<DriveSpace> {
+    let drives: std::collections::BTreeSet<String> = games
+        .iter()
+        .map(|g| extract_drive_root(&g.install_dir))
+        .filter(|drive| !drive.is_empty())
+        .collect();
+    drives
+        .into_iter()
+        .filter_map(|drive| {
+            let (total_bytes, free_bytes) = disk_space(&drive)?;
+            Some(DriveSpace { drive, total_bytes, free_bytes })
+        })
+        .collect()
+}
+
 /// Total and free bytes of a drive.
 #[cfg(windows)]
 fn disk_space(root: &str) -> Option<(u64, u64)> {
@@ -454,5 +477,15 @@ mod tests {
         let dir = TempDir::new("png");
         let path = write_in(&dir.0.join("Vesper"), "Vesper-Bilan-2026.png", &decoded).unwrap();
         assert_eq!(fs::read(path).unwrap(), png);
+    }
+
+    #[test]
+    fn the_space_left_is_read_once_for_each_drive_that_holds_games() {
+        let here = std::env::temp_dir().to_string_lossy().to_string();
+        let games = [game("a", &here, false), game("b", &here.to_lowercase(), true), game("c", "", false), game("d", r"\\nas\jeux", false)];
+        let drives = drive_space(&games);
+        assert_eq!(drives.len(), 1);
+        assert_eq!(drives[0].drive, extract_drive_root(&here));
+        assert!(drives[0].free_bytes > 0 && drives[0].free_bytes < drives[0].total_bytes);
     }
 }

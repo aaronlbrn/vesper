@@ -362,10 +362,16 @@ test('Centre de contrôle : une manette presque vide a sa carte', () =>
     delete replies.pad_battery;
   }));
 
-test('Centre de contrôle : un disque presque plein mène au Stockage, s’il a déjà été mesuré', () =>
+test('Centre de contrôle : un disque presque plein mène au Stockage, même jamais ouvert', () =>
   withRecent(async () => {
-    const { storage } = state;
-    state.storage = { ...storage, loaded: true, data: { drives: [{ mount: 'D:', label: '', total_bytes: 1e12, free_bytes: 4e10 }], games: [] } };
+    const drive = (letter, total, free) => ({ drive: `${letter}:\\`, total_bytes: total * 1e9, free_bytes: free * 1e9 });
+    // 8 % d'un très grand disque, c'est encore la place de plusieurs jeux
+    replies.drive_space = [drive('C', 4000, 320)];
+    await pad('guide');
+    assert.ok(!ccCards().some((text) => /presque plein/.test(text)));
+    await pad('cancel');
+
+    replies.drive_space = [drive('C', 1000, 60), drive('D', 1000, 40)];
     await pad('guide');
     const index = ccCards().findIndex((text) => /D: presque plein 40 Go libres/.test(text));
     assert.ok(index >= 0, ccCards().join(' / '));
@@ -374,7 +380,7 @@ test('Centre de contrôle : un disque presque plein mène au Stockage, s’il a 
     assert.equal(state.settings.mode, 'global');
     assert.match($('settingsHead').textContent, /Stockage/);
     await pad('cancel');
-    state.storage = storage;
+    delete replies.drive_space;
   }));
 
 // --- Quand ça se passe mal
@@ -404,9 +410,10 @@ test('dernière image de la partie : à l’accueil avec la note, et nulle part 
   await settle();
   const { momentOf } = await js('moments');
   assert.equal(momentOf(state.games[0]).url, 'http://asset.localhost/m1.jpg');
-  assert.match($('heroNote').textContent, /Prendre le pont/);
+  assert.match($('heroNote').textContent, /Vous en étiez là.*Prendre le pont/);
+  assert.match($('heroNote').innerHTML, /m1\.jpg/);
   await pad('down');
-  assert.match($('gameHub').innerHTML, /m1\.jpg/, 'aussi dans la Fiche');
+  assert.match($('gameHub').querySelector('.hub-hero').innerHTML, /m1\.jpg[^]*Vous en étiez là/, 'aussi dans la Fiche');
   await pad('cancel');
 
   const { getGlobalSettings } = await js('settings-global');
@@ -421,6 +428,34 @@ test('dernière image de la partie : à l’accueil avec la note, et nulle part 
   await pad('cancel');
   row.set(true);
   state.gameMeta = {};
+});
+
+test('la dernière image reste une vignette : derrière, l’image du jeu et sa bande-annonce', async (t) => {
+  const game = state.games[0];
+  const { hero_data_url } = game;
+  game.hero_data_url = 'http://asset.localhost/hero.jpg';
+  t.after(() => {
+    game.hero_data_url = hero_data_url;
+    state.moments = {};
+  });
+  const { stopBackdropVideo } = await js('home');
+  await wait(250); // un défilement rapide retarde le fond
+  stopBackdropVideo();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  emit('vesper://moment', { game_id: 'steam:1', url: 'http://asset.localhost/m2.jpg', at: now() - 60 });
+  assert.equal(document.querySelector('.backdrop-img.active').getAttribute('src'), 'http://asset.localhost/hero.jpg');
+  assert.ok($('heroNote').querySelector('img[src$="m2.jpg"]'));
+  const picture = $('heroNote').querySelector('img');
+  showScreen('home');
+  assert.equal($('heroNote').querySelector('img'), picture, 'elle ne clignote pas à chaque redessin');
+  t.mock.timers.tick(1600);
+  t.mock.timers.reset();
+  await settle();
+  assert.ok(calls.some((c) => c.cmd === 'game_trailer' && c.args.gameId === 'steam:1'));
+
+  await pad('down');
+  assert.equal($('gameHub').querySelector('.hub-backdrop img').getAttribute('src'), 'http://asset.localhost/hero.jpg');
+  await pad('cancel');
 });
 
 test('fin de partie : la carte attend l’accueil, et la note s’écrit dessus', async () => {
