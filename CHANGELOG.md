@@ -2,7 +2,7 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
-## [Unreleased]
+## [0.13.0] — Good night, your own pictures, and screens that slide
 
 ### New
 - **Good night**: with no game open, Sleep no longer asks a question. A last screen shows what you played today, gives you five seconds to cancel, then fades to black. ✕ / A sleeps right away.
