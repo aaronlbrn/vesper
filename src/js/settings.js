@@ -34,7 +34,7 @@ import {
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
 import { getGlobalSettings, getSettingsPages } from './settings-global.js';
 import { saveProfile, state } from './state.js';
-import { handleStorageNav, isStorageCategory, loadStorageOverview, storagePanelHtml } from './storage.js';
+import { focusStorageTopbar, handleStorageNav, isStorageCategory, loadStorageOverview, storagePanelHtml } from './storage.js';
 import { getUpdatesSettings } from './updates.js';
 
 function settingsGame() {
@@ -275,6 +275,7 @@ function focusSettings() {
     el.classList.toggle('focused-row', focused);
     if (focused && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   });
+  focusStorageTopbar();
   const focusedStorage = document.querySelector('#settingsRows .storage-row.focused-row');
   if (focusedStorage && typeof focusedStorage.scrollIntoView === 'function') {
     focusedStorage.scrollIntoView({ block: 'nearest' });

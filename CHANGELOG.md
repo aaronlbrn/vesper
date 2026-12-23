@@ -22,6 +22,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Hold ✕ / A to rearrange** takes less than a second instead of two.
 - **First launch asks before switching to the TV**: once your TV is found, go to it right away or stay on the desktop and finish setting up there.
 
+### Fixed
+- **Storage with a controller**: press up from the first game to reach your drives, the chart view and Refresh. X still switches drives.
+
 ## [0.12.3] — Discord status, and twenty or so bugs fixed
 
 ### New

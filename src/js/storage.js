@@ -35,7 +35,8 @@ function ensureStorageState() {
       loaded: false,
       data: null,
       drive: 'all',
-      focusZone: 'list',
+      focusZone: 'list', // 'top' : disques, vue du graphique et Actualiser
+      topIndex: 0,
       focusIndex: 0,
       mode: 'games',
       error: null
@@ -277,7 +278,9 @@ function getStorageViewModel() {
   const chartTotal = effectiveMode === 'disk' && selectedDrive ? Math.max(selectedDrive.total_bytes, slicesSum) : slicesSum;
 
   const focusedIdx = games.length ? Math.max(0, Math.min(games.length - 1, st.focusIndex)) : -1;
-  const listFocused = state.settings.zone === 'rows' && focusedIdx >= 0;
+  // Sans jeu, il ne reste que la barre du haut
+  const topFocused = state.settings.zone === 'rows' && (st.focusZone === 'top' || focusedIdx < 0);
+  const listFocused = state.settings.zone === 'rows' && !topFocused;
   const focusedGame = listFocused ? games[focusedIdx] : null;
 
   return {
@@ -292,6 +295,7 @@ function getStorageViewModel() {
     slices,
     chartTotal,
     focusedIdx,
+    topFocused,
     listFocused,
     focusedGame
   };
@@ -522,8 +526,8 @@ export function storagePanelHtml() {
 
       <div class="storage-foot">
         ${padHintsHtml([
-          ['confirm', t('hub.title')],
-          ['north', t('common.open_folder')],
+          ['confirm', t(vm.topFocused ? 'settings.choose' : 'hub.title')],
+          ...(vm.topFocused ? [] : [['north', t('common.open_folder')]]),
           ['west', t('storage.switch_drive')],
           ['cancel', t('settings.categories')]
         ])}
@@ -539,7 +543,51 @@ export function refreshStorageView() {
   container.innerHTML = storagePanelHtml();
   const nextList = container.querySelector('.storage-list');
   if (nextList && prevScroll) nextList.scrollTop = prevScroll;
+  focusStorageTopbar();
   refreshGlyphs();
+}
+
+const topbarButtons = () => [...document.querySelectorAll('#settingsRows .storage-topbar button')];
+
+/** Marque le bouton choisi dans la barre du haut, s'il y en a un */
+export function focusStorageTopbar() {
+  const st = ensureStorageState();
+  const buttons = topbarButtons();
+  if (!buttons.length) return;
+  const { topFocused } = getStorageViewModel();
+  st.topIndex = Math.max(0, Math.min(buttons.length - 1, st.topIndex || 0));
+  buttons.forEach((el, idx) => {
+    const focused = topFocused && idx === st.topIndex;
+    el.classList.toggle('focused-row', focused);
+    if (focused && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+/** Place du disque affiché dans la barre du haut : « Tous » d'abord, puis chaque disque */
+function shownDriveIndex() {
+  const st = ensureStorageState();
+  const drives = (st.data && st.data.drives) || [];
+  return drives.findIndex((d) => d.mount === st.drive) + 1;
+}
+
+function handleTopbarNav(action) {
+  const st = ensureStorageState();
+  const buttons = topbarButtons();
+  if (!buttons.length) {
+    // Analyse ratée : seul « Réessayer » est à l'écran
+    if (action === 'confirm') loadStorageOverview(true);
+    return;
+  }
+  if (action === 'left' || action === 'right') {
+    st.topIndex += action === 'right' ? 1 : -1;
+    focusStorageTopbar();
+  } else if (action === 'confirm') {
+    st.focusZone = 'top';
+    handleStorageClick({ target: buttons[st.topIndex] });
+  } else if (action === 'down' && getStorageViewModel().games.length) {
+    st.focusZone = 'list';
+    refreshStorageView();
+  }
 }
 
 function updateStorageFocusInPlace() {
@@ -552,6 +600,7 @@ function updateStorageFocusInPlace() {
   const activeKey = activeSliceKeyFor(vm);
   const center = centerCopy(vm);
 
+  focusStorageTopbar();
   container.querySelectorAll('.storage-row[data-storage-idx]').forEach((el) => {
     const idx = Number(el.getAttribute('data-storage-idx'));
     const focused = vm.listFocused && idx === vm.focusedIdx;
@@ -590,6 +639,7 @@ function cycleDriveFilter(delta = 1) {
   const next = choices[(idx + delta + choices.length) % choices.length];
   st.drive = next;
   if (next === 'all') st.mode = 'games';
+  st.topIndex = shownDriveIndex();
   st.focusIndex = 0;
   refreshStorageView();
 }
@@ -615,11 +665,16 @@ export function handleStorageNav(action) {
   const vm = getStorageViewModel();
 
   if (action === 'cancel') {
+    st.focusZone = 'list';
     leaveSettings();
     return;
   }
   if (action === 'west') {
     cycleDriveFilter(1);
+    return;
+  }
+  if (vm.topFocused) {
+    handleTopbarNav(action);
     return;
   }
   if (action === 'left' || action === 'right') {
@@ -629,8 +684,10 @@ export function handleStorageNav(action) {
     }
     return;
   }
-  if (!vm.games.length) {
-    if (action === 'confirm') loadStorageOverview(true);
+  if (action === 'up' && vm.focusedIdx === 0) {
+    st.focusZone = 'top';
+    st.topIndex = shownDriveIndex();
+    refreshStorageView();
     return;
   }
   if (action === 'up' || action === 'down') {
@@ -696,6 +753,7 @@ export function handleStorageClick(e) {
     const drive = driveBtn.getAttribute('data-storage-drive') || 'all';
     st.drive = drive;
     if (drive === 'all') st.mode = 'games';
+    st.topIndex = shownDriveIndex();
     st.focusIndex = 0;
     refreshStorageView();
     return true;
@@ -714,6 +772,7 @@ export function handleStorageClick(e) {
     const vm = getStorageViewModel();
     if (key === 'other' && vm.games.length > TOP_SLICES) {
       state.settings.zone = 'rows';
+      st.focusZone = 'list';
       st.focusIndex = TOP_SLICES;
       updateStorageFocusInPlace();
       return true;
@@ -721,6 +780,7 @@ export function handleStorageClick(e) {
     const idx = Number(key);
     if (Number.isInteger(idx) && idx >= 0 && idx < vm.games.length) {
       state.settings.zone = 'rows';
+      st.focusZone = 'list';
       st.focusIndex = idx;
       updateStorageFocusInPlace();
       return true;
@@ -733,8 +793,9 @@ export function handleStorageClick(e) {
     const idx = Number(rowEl.getAttribute('data-storage-idx'));
     const vm = getStorageViewModel();
     if (!Number.isInteger(idx) || idx < 0 || idx >= vm.games.length) return false;
-    const alreadyFocused = state.settings.zone === 'rows' && st.focusIndex === idx;
+    const alreadyFocused = vm.listFocused && st.focusIndex === idx;
     state.settings.zone = 'rows';
+    st.focusZone = 'list';
     st.focusIndex = idx;
     updateStorageFocusInPlace();
     if (alreadyFocused && vm.games[idx].game_id) {

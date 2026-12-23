@@ -1452,4 +1452,46 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
   assert.ok(window.VesperSounds.names.includes('favoriteOff'));
 });
 
+test('Stockage : la croix monte jusqu’aux disques, même quand l’un d’eux est vide', async () => {
+  const { openSettings, closeSettings } = await import('../src/js/settings.js');
+  const drive = (mount) => ({ drive: mount, total_bytes: 1e12, free_bytes: 4e11 });
+  const game = (id, bytes) => ({ game_id: id, title: id, store_id: 'steam', install_dir: 'C:\\Games', drive: 'C:\\', bytes });
+  replies.storage_overview = { drives: [drive('C:\\'), drive('D:\\')], games: [game('steam:1', 8e10), game('steam:2', 4e10)] };
+  const focused = () => [...document.querySelectorAll('#settingsRows .focused-row')];
+  const focusedDrive = () => focused()[0]?.getAttribute('data-storage-drive');
+  state.storage = null;
+  openSettings('global', null, 'storage');
+  await settle();
+
+  await pad('up');
+  assert.equal(focused().length, 1, 'un seul élément en évidence');
+  assert.equal(focusedDrive(), 'all');
+  await pad('left');
+  assert.equal(focusedDrive(), 'all', 'butée à gauche');
+  await pad('right', 'confirm');
+  assert.equal(state.storage.drive, 'C:\\');
+  assert.equal(focusedDrive(), 'C:\\', 'le disque choisi reste en évidence');
+
+  // Sans jeu, il n'y a que la barre du haut
+  await pad('right', 'confirm');
+  assert.equal(state.storage.drive, 'D:\\');
+  assert.equal(document.querySelectorAll('#settingsRows .storage-row').length, 0);
+  await pad('down', 'right', 'right', 'confirm');
+  assert.equal(state.storage.mode, 'disk');
+  assert.equal(focused()[0].getAttribute('data-storage-mode'), 'disk');
+  await pad('left', 'left', 'left', 'confirm');
+  assert.equal(state.storage.drive, 'C:\\');
+
+  await pad('down');
+  assert.equal(focused()[0].getAttribute('data-storage-idx'), '0');
+  await pad('down');
+  assert.equal(focused()[0].getAttribute('data-storage-idx'), '1');
+
+  // X change encore de disque, et un disque vide laisse la main sur sa pastille
+  await pad('west');
+  assert.equal(focusedDrive(), 'D:\\');
+  closeSettings();
+  delete replies.storage_overview;
+});
+
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));
