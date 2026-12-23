@@ -39,6 +39,8 @@ pub struct MediaAppItem {
     pub native_path: Option<String>,
     /// See `control_of`
     pub control: &'static str,
+    /// It needs Google Chrome, or a browser that can replace it, and this PC has none
+    pub needs_chrome: bool,
     /// Added by the user: see `MediaSite`
     pub custom: bool,
     /// See `MediaSite::image`
@@ -433,6 +435,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite
             control: control_of(&spec, false),
             launch_kind: "web".to_string(),
             native_path: None,
+            needs_chrome: false,
             custom: true,
             image: site.image.clone(),
         }
@@ -461,6 +464,9 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite
                 } else {
                     "web".to_string()
                 },
+                needs_chrome: native.is_none()
+                    && spec.tv_user_agent
+                    && pick_browser(true, default_browser(), |path| find_native_exe(&[path])).is_none(),
                 native_path: native.map(|p| p.to_string_lossy().into_owned()),
                 custom: false,
                 image: String::new(),

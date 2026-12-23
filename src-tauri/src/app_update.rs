@@ -3,10 +3,14 @@
 //! Checks `https://github.com/aaronlbrn/vesper/releases/latest/download/latest.json` shortly
 //! after startup, verifies the cryptographic minisign signature against `VESPER_UPDATER_PUBKEY`,
 //! downloads the installer silently in the background, and applies it on restart (or immediately
-//! when the user clicks "Redémarrer pour mettre à jour").
+//! when the user clicks "Redémarrer pour mettre à jour"). A PC always turned off with Vesper open never lets it
+//! install on quit: the installer is also kept on disk, for the next start.
 
 use crate::{logs, overlay};
-use serde::Serialize;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Url};
@@ -81,6 +85,99 @@ fn publish(app: &AppHandle, next: AppUpdateStatus) -> AppUpdateStatus {
 /// Vesper may stay open for days. Without internet, the next try comes sooner.
 fn next_check(state: &str) -> Duration {
     Duration::from_secs(if state == "error" { 3600 } else { 24 * 3600 })
+}
+
+/// The installer waiting on disk for the next start.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    version: String,
+    signature: String,
+}
+
+fn kept_folder() -> PathBuf {
+    crate::settings::data_dir().join("mise-a-jour")
+}
+
+const INSTALLER: &str = "installeur.exe";
+const KEPT: &str = "installeur.json";
+/// Version already tried at a start: an installer that fails must not come back every morning
+const TRIED: &str = "essayee.txt";
+
+fn keep(folder: &Path, kept: &Kept, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    // The description comes last: without it, a half-written installer is never used
+    let _ = std::fs::remove_file(folder.join(KEPT));
+    std::fs::write(folder.join(INSTALLER), bytes)?;
+    std::fs::write(folder.join(KEPT), serde_json::to_vec(kept)?)
+}
+
+fn forget_kept(folder: &Path) {
+    for name in [KEPT, INSTALLER] {
+        let _ = std::fs::remove_file(folder.join(name));
+    }
+}
+
+/// The kept installer, if it is newer than this Vesper, untouched since its download and never tried.
+/// A new version is tried once.
+fn take_kept(folder: &Path, current: &str, pubkey: &str) -> Option<PathBuf> {
+    let described = std::fs::read(folder.join(KEPT)).ok().and_then(|json| serde_json::from_slice::<Kept>(&json).ok());
+    let Some(kept) = described else {
+        // The installer of the update that has just been done
+        forget_kept(folder);
+        return None;
+    };
+    let tried = std::fs::read_to_string(folder.join(TRIED)).unwrap_or_default();
+    let path = folder.join(INSTALLER);
+    let good = is_newer(&kept.version, current)
+        && tried != kept.version
+        && std::fs::read(&path).is_ok_and(|bytes| is_signed(&bytes, &kept.signature, pubkey));
+    if !good || std::fs::write(folder.join(TRIED), &kept.version).is_err() {
+        forget_kept(folder);
+        return None;
+    }
+    let _ = std::fs::remove_file(folder.join(KEPT));
+    Some(path)
+}
+
+fn is_newer(version: &str, current: &str) -> bool {
+    let parts = |v: &str| -> Option<Vec<u32>> { v.trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect() };
+    matches!((parts(version), parts(current)), (Some(new), Some(now)) if new > now)
+}
+
+/// The same check as the updater after a download: the file has been on disk since.
+fn is_signed(bytes: &[u8], signature: &str, pubkey: &str) -> bool {
+    use minisign_verify::{PublicKey, Signature};
+    let text = |encoded: &str| {
+        let decoded = base64::engine::general_purpose::STANDARD.decode(encoded.trim()).ok()?;
+        String::from_utf8(decoded).ok()
+    };
+    let check = || {
+        let key = PublicKey::decode(&text(pubkey)?).ok()?;
+        let signature = Signature::decode(&text(signature)?).ok()?;
+        key.verify(bytes, &signature, true).ok()
+    };
+    check().is_some()
+}
+
+/// At the start of Vesper, before anything is shown. True: the installer runs and will open the new Vesper,
+/// this one must leave at once.
+pub fn install_kept_at_start() -> bool {
+    let Some(pubkey) = configured_pubkey() else {
+        return false;
+    };
+    let Some(installer) = take_kept(&kept_folder(), env!("CARGO_PKG_VERSION"), pubkey) else {
+        return false;
+    };
+    logs::info("Mise à jour gardée depuis la dernière fois : installation avant d’ouvrir Vesper");
+    // Silent, as an update, then open Vesper again as it was asked for. The arguments of Vesper are plain flags
+    let started = std::process::Command::new(installer)
+        .args(["/S", "/UPDATE", "/R", "/ARGS"])
+        .raw_arg(std::env::args().skip(1).filter(|a| a.starts_with("--") && !a.contains([' ', '"', '/'])).collect::<Vec<_>>().join(" "))
+        .spawn();
+    if let Err(err) = &started {
+        logs::error(format!("Installation au démarrage impossible : {err}"));
+    }
+    started.is_ok()
 }
 
 /// Starts silent update checks: shortly after launch so boot remains instant, then every day.
@@ -209,6 +306,11 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
         }
     };
 
+    let kept = Kept { version: target_version.clone(), signature: update.signature.clone() };
+    if let Err(err) = keep(&kept_folder(), &kept, &bytes) {
+        logs::error(format!("Mise à jour non gardée pour le prochain démarrage : {err}"));
+    }
+
     if let Ok(mut guard) = pending_lock().lock() {
         *guard = Some((update, bytes));
     }
@@ -256,7 +358,7 @@ pub fn apply_pending_on_exit() {
     if let Some((update, bytes)) = pending {
         // Windows would cut the installer short and could leave half of Vesper behind
         if windows_is_shutting_down() {
-            logs::info("Le PC s’éteint : la mise à jour attendra la prochaine fermeture");
+            logs::info("Le PC s’éteint : la mise à jour attendra le prochain démarrage");
             return;
         }
         logs::info(format!(
@@ -273,6 +375,42 @@ pub fn apply_pending_on_exit() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const KEY: &str = "untrusted comment: test\nRWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    const SIGNATURE: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1633700835\tfile:test\tprehashed\nwLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==";
+
+    #[test]
+    fn a_kept_update_is_tried_once_and_only_if_it_is_ours() {
+        let encode = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+        let key = encode(KEY);
+        let folder = std::env::temp_dir().join(format!("vesper-update-{}", std::process::id()));
+        let kept = |version: &str| Kept { version: version.into(), signature: encode(SIGNATURE) };
+
+        assert_eq!(take_kept(&folder, "1.0.0", &key), None, "nothing kept");
+        keep(&folder, &kept("1.0.1"), b"changed").unwrap();
+        assert_eq!(take_kept(&folder, "1.0.0", &key), None, "changed on disk");
+        assert!(!folder.join(INSTALLER).exists());
+        keep(&folder, &kept("1.0.0"), b"test").unwrap();
+        assert_eq!(take_kept(&folder, "1.0.0", &key), None, "already installed");
+
+        keep(&folder, &kept("1.0.1"), b"test").unwrap();
+        assert_eq!(take_kept(&folder, "1.0.0", &key), Some(folder.join(INSTALLER)));
+        assert_eq!(take_kept(&folder, "1.0.1", &key), None, "done");
+        assert!(!folder.join(INSTALLER).exists(), "nothing is left behind");
+        keep(&folder, &kept("1.0.1"), b"test").unwrap();
+        assert_eq!(take_kept(&folder, "1.0.0", &key), None, "it failed the first time");
+        keep(&folder, &kept("1.0.2"), b"test").unwrap();
+        assert!(take_kept(&folder, "1.0.0", &key).is_some(), "the next version has its chance");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn versions_are_compared_as_numbers() {
+        assert!(is_newer("0.13.10", "0.13.9"));
+        assert!(!is_newer("0.13.0", "0.13.0"));
+        assert!(!is_newer("0.9.0", "0.13.0"));
+        assert!(!is_newer("abc", "0.13.0"));
+    }
 
     #[test]
     fn endpoint_uses_https_github_releases() {

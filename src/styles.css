@@ -1142,6 +1142,39 @@ body:has(#tvCheck.open) .cursor {
   text-align: right;
 }
 
+/* Télé qui coupe les bords : tout tient dans ce qui se voit, même les écrans fixes, placés par rapport à body */
+html.tv-margin body {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  transform: scale(var(--tv-scale));
+}
+
+/* Repères à amener au bord de la télé, seulement pendant le réglage */
+.margin-corners {
+  position: fixed;
+  inset: 0;
+  z-index: 94;
+  display: none;
+  pointer-events: none;
+}
+
+body:has(.settings-picker.open [data-tv-margin]) .margin-corners {
+  display: block;
+}
+
+.margin-corners i {
+  position: absolute;
+  width: 5rem;
+  height: 5rem;
+  border: 0 solid var(--accent);
+}
+
+.margin-corners i:nth-child(1) { top: 0; left: 0; border-width: 0.4rem 0 0 0.4rem; }
+.margin-corners i:nth-child(2) { top: 0; right: 0; border-width: 0.4rem 0.4rem 0 0; }
+.margin-corners i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 0.4rem 0.4rem; }
+.margin-corners i:nth-child(4) { bottom: 0; right: 0; border-width: 0 0.4rem 0.4rem 0; }
+
 .settings-picker-body > .level-slider {
   width: auto;
   margin: 0 1.4rem;
@@ -2185,6 +2218,7 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .empty-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.8rem;
 }
 
@@ -2896,7 +2930,7 @@ html[data-density='tv'] .library-mode .game-rail {
   color: var(--ink-soft);
 }
 
-.quick-hints .pad-hints {
+:is(.quick-hints, .settings-foot) .pad-hints {
   font-size: inherit;
 }
 
@@ -6867,8 +6901,7 @@ html[data-density='tv'] :is(
   .storage-legend-val,
   .storage-drive-bar-meta,
   .storage-badge,
-  .storage-folder-btn,
-  .storage-foot
+  .storage-folder-btn
 ) {
   font-size: 1.05rem;
 }
@@ -7640,19 +7673,22 @@ html.input-pad .storage-row-actions {
   border: 1px solid var(--line);
 }
 
+.storage-trash-btn {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  padding: 0 0.5rem;
+}
+
+.storage-trash-btn svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
 .storage-open-btn:hover,
 .storage-folder-btn:hover {
   background: rgba(255, 255, 255, 0.16);
   color: var(--ink);
-}
-
-.storage-foot {
-  display: flex;
-  align-items: center;
-  gap: 1.2rem;
-  padding-top: 0.4rem;
-  color: var(--ink-muted);
-  font-size: 0.88rem;
 }
 
 .reduced-motion :is(

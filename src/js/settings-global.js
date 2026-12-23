@@ -35,6 +35,7 @@ import { densityRow, getSoundRows, getThemeRows, prefRow } from './theme.js';
 import { askReport } from './report.js';
 import { startTour } from './tour.js';
 import { askExport, askImport } from './transfer.js';
+import { nudgeTvMargin, tvMarginHtml, tvMarginText } from './tv-margin.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
 const afterCloseOptions = () => [
@@ -125,6 +126,13 @@ function screenRows() {
       options: availableRefreshRates().map((hz) => ({ value: hz, label: hz ? `${hz} Hz` : t('settings.refresh_tv_default') }))
     }),
     setting('hdr_mode', { label: t('settings.hdr'), options: HDR_OPTIONS }),
+    {
+      id: 'tv_margin',
+      label: t('settings.tv_margin'),
+      hint: t('settings.tv_margin_hint'),
+      text: tvMarginText(),
+      level: { html: tvMarginHtml, nudge: nudgeTvMargin, save: true }
+    },
     setting('dpi_scale', {
       label: t('settings.dpi_scale'),
       options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : t('settings.keep_unchanged') }))

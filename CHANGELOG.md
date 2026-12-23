@@ -2,14 +2,26 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
-## [Unreleased]
+## [0.14.0] — Change PC without starting over, and a finer console feel
 
 ### New
 - **Export and import your settings**: in Settings → Advanced, save your settings, players, favorites, notes and pictures to a file, and bring them back on another PC. Your keys are included, protected by a password you choose. The screen, sound and startup of each PC stay as they are.
+- **Screen margins**: if your TV cuts off the edges of the picture, bring the four corners back into view in Settings → TV and picture.
+- **Uninstall a game** from Storage, with △ / Y. Vesper opens the game's uninstaller or its store, and you confirm there.
+- **No game yet**: open Steam, Epic Games, GOG Galaxy or Xbox right from the home screen. If none is installed, a button takes you to Steam.
+- **See a setting before you choose it**: themes, sounds and other lists preview live in Settings, and going back restores what you had.
+- **DualSense lights**: colors fade smoothly, a low battery pulses amber, and the player and mute lights follow Vesper.
 
 ### Changed
+- **A finer console feel**: buttons, switches and covers respond to each press, with new menu sounds, softer transitions and a gradual Night Mode.
 - **Covers stay in place**: on the home screen and in Media, only the frame moves from game to game. The row slides only when you get close to the edge of the screen.
 - **Media opens in your default browser**: Chrome, Edge, Firefox, Brave, Vivaldi or Opera. You sign in once more to each site if it isn't Edge. YouTube TV does the same when the browser can show its TV interface; with Edge or Firefox, it opens in Chrome, Brave, Vivaldi or Opera instead.
+
+### Fixed
+- **Updates on a PC you always turn off with Vesper open**: the update is now installed the next time Vesper starts, instead of never.
+- **YouTube TV without a browser that can show it**: Vesper says so before you open it, with a button to install Chrome.
+- **Resting screen on a handheld and in desktop-only mode**: it was only there on the TV.
+- **Game options** open on what you use most. Status, notes and game length come after.
 
 ## [0.13.1] — Epic games found again
 

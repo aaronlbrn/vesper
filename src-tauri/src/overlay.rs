@@ -224,7 +224,9 @@ fn show_on_overlay_attempt(app: &AppHandle, notif: OverlayNotification, attempt:
 
         #[cfg(windows)]
         if let Ok(hwnd) = win.hwnd() {
-            show_over_front_app(hwnd.0 as isize, |(left, top, right, bottom), _| {
+            let cut = tv_margin(&app_for_ui);
+            show_over_front_app(hwnd.0 as isize, |screen, _| {
+                let (left, top, right, bottom) = inside_margin(screen, cut);
                 overlay_rect_for_monitor(left, top, right, bottom)
             });
         }
@@ -323,6 +325,22 @@ pub(crate) fn show_over_front_app(
 #[cfg(windows)]
 pub(crate) fn hide_window(raw_hwnd: isize) {
     win32::hide(raw_hwnd);
+}
+
+/// Edges the TV cuts, in thousandths of the screen. None at the desk.
+fn tv_margin(app: &AppHandle) -> u32 {
+    let state = app.state::<AppState>();
+    if !state.tv_mode_active.load(Ordering::SeqCst) {
+        return 0;
+    }
+    let margin = state.persisted.lock().map_or(0, |p| p.global_profile.tv_margin);
+    margin.min(80)
+}
+
+fn inside_margin((left, top, right, bottom): (i32, i32, i32, i32), margin: u32) -> (i32, i32, i32, i32) {
+    let part = |size: i32| size * margin as i32 / 1000;
+    let (x, y) = (part(right - left), part(bottom - top));
+    (left + x, top + y, right - x, bottom - y)
 }
 
 /// Computes the top-right physical rectangle `(x, y, width, height)` for the overlay on a given monitor.
@@ -548,6 +566,12 @@ mod tests {
         let (xn, yn, wn, _hn) = overlay_rect_for_monitor(-1920, 0, 0, 1080);
         assert!(xn < 0 && xn + wn < 0);
         assert_eq!(yn, 35);
+    }
+
+    #[test]
+    fn messages_stay_inside_what_the_tv_shows() {
+        assert_eq!(inside_margin((0, 0, 1920, 1080), 0), (0, 0, 1920, 1080));
+        assert_eq!(inside_margin((-1000, 0, 0, 1000), 50), (-950, 50, -50, 950));
     }
 
     /// Opens both windows, hidden: `cargo test -- --ignored the_overlay_opens_next_to`

@@ -4,6 +4,7 @@ import { isSliding, railOffset } from './home.js';
 import { prefersReducedMotion } from './prefs.js';
 import { state } from './state.js';
 import { openLayer } from './tab-focus.js';
+import { boxOf } from './tv-margin.js';
 
 const CHASE_MS = 34; // rattrape 95 % de l'écart en 100 ms : fluide, sans jamais faire attendre
 const NEAR = 0.4; // px : arrivé
@@ -35,7 +36,7 @@ let still = 0;
 let before = 0;
 
 function measure(el) {
-  const box = el.getBoundingClientRect();
+  const box = boxOf(el);
   if (!box.width || !box.height) return null;
   if (el !== elAt) {
     elAt = el;

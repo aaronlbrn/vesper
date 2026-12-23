@@ -42,6 +42,7 @@ export const state = {
     desktop_launch_mode: 'ask',
     moments_enabled: true,
     message_scale: 100,
+    tv_margin: 0,
     show_game_pass: true, // le catalogue, pour un abonné
     menu_sounds: true,
     menu_vibrations: true,
@@ -134,7 +135,7 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.13.1', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.14.0', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   held: false, // la direction reçue vient d'une touche maintenue
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran

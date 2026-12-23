@@ -392,5 +392,25 @@
   "Impossible de lire ce fichier.": ["This file could not be read.", "No se pudo leer este archivo.", "Diese Datei konnte nicht gelesen werden.", "Impossibile leggere questo file.", "Não foi possível ler este arquivo.", "Не удалось прочитать этот файл.", "このファイルを読み込めません。", "无法读取此文件。"],
   "La copie de vos réglages actuels a échoué : rien n’a changé.": ["Your current settings could not be copied: nothing has changed.", "No se pudieron copiar tus ajustes actuales: no ha cambiado nada.", "Deine aktuellen Einstellungen konnten nicht kopiert werden: Es wurde nichts geändert.", "Impossibile copiare le impostazioni attuali: non è cambiato nulla.", "Não foi possível copiar suas configurações atuais: nada mudou.", "Не удалось скопировать текущие настройки: ничего не изменилось.", "現在の設定をコピーできませんでした。何も変更されていません。", "无法备份当前设置：未做任何更改。"],
   "Il faut au moins {count} caractères.": ["At least {count} characters are needed.", "Se necesitan al menos {count} caracteres.", "Mindestens {count} Zeichen sind nötig.", "Servono almeno {count} caratteri.", "São necessários pelo menos {count} caracteres.", "Минимальное число символов: {count}.", "{count} 文字以上必要です。", "至少需要 {count} 个字符。"],
-  "Ce n’est pas le mot de passe de ce fichier.": ["This is not the password of this file.", "Esa no es la contraseña de este archivo.", "Das ist nicht das Passwort dieser Datei.", "Non è la password di questo file.", "Essa não é a senha deste arquivo.", "Это не пароль от этого файла.", "このファイルのパスワードではありません。", "这不是此文件的密码。"]
+  "Ce n’est pas le mot de passe de ce fichier.": ["This is not the password of this file.", "Esa no es la contraseña de este archivo.", "Das ist nicht das Passwort dieser Datei.", "Non è la password di questo file.", "Essa não é a senha deste arquivo.", "Это не пароль от этого файла.", "このファイルのパスワードではありません。", "这不是此文件的密码。"],
+  "Vesper n’a pas trouvé comment désinstaller ce jeu. Passez par sa boutique ou par Windows.": [
+    "Vesper couldn’t find how to uninstall this game. Use its store or Windows.",
+    "Vesper no ha encontrado cómo desinstalar este juego. Hazlo desde su tienda o desde Windows.",
+    "Vesper hat keinen Weg gefunden, dieses Spiel zu deinstallieren. Nutze den Store des Spiels oder Windows.",
+    "Vesper non ha trovato come disinstallare questo gioco. Usa il suo store o Windows.",
+    "O Vesper não encontrou como desinstalar este jogo. Use a loja dele ou o Windows.",
+    "Vesper не нашёл, как удалить эту игру. Удалите её через магазин или Windows.",
+    "このゲームのアンインストール方法が見つかりませんでした。ストアまたは Windows から行ってください。",
+    "Vesper 找不到卸载此游戏的方法。请通过其商店或 Windows 卸载。"
+  ],
+  "Le désinstalleur ne s’est pas ouvert (code {code}).": [
+    "The uninstaller did not open (code {code}).",
+    "El desinstalador no se ha abierto (código {code}).",
+    "Das Deinstallationsprogramm wurde nicht geöffnet (Code {code}).",
+    "Il programma di disinstallazione non si è aperto (codice {code}).",
+    "O desinstalador não abriu (código {code}).",
+    "Программа удаления не открылась (код {code}).",
+    "アンインストーラーを開けませんでした（コード {code}）。",
+    "卸载程序未能打开（代码 {code}）。"
+  ]
 }

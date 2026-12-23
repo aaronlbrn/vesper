@@ -1,6 +1,5 @@
 /* Écran des réglages : catégories, lignes et panneau de choix */
 import { syncAmbienceVeil } from './ambience.js';
-import { ambienceVolumeHtml, nudgeAmbienceVolume } from './ambience-volume.js';
 import { invokeBackend } from './backend.js';
 import { closeViewer, getClipSettings, refreshClipStatus } from './clips.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
@@ -431,14 +430,17 @@ function openSettingsPicker(row, asked = null) {
 }
 
 export function closeSettingsPicker(confirmed = false) {
-  const { picker } = state.settings;
+  const { picker, row } = state.settings;
   state.settings.picker = null;
   if (!confirmed && picker && picker.previewed && typeof picker.cancelPreview === 'function') {
     picker.cancelPreview();
   }
   renderSettingsPicker();
-  // Réglé en direct : la ligne derrière montre encore l'ancien volume
-  if (picker && picker.kind === 'level') renderSettings();
+  if (!picker || picker.kind !== 'level') return;
+  // Réglé en direct : la ligne derrière montre encore l'ancienne valeur
+  const { level } = getSettingsRows()[row];
+  if (level.save) changeSetting(() => {});
+  else renderSettings();
 }
 
 function previewSettingsPickerOption() {
@@ -475,7 +477,7 @@ async function loadArtworkChoices(picker) {
 
 function pickerBodyHtml(row, picker) {
   if (picker.kind === 'level') {
-    return `${ambienceVolumeHtml()}
+    return `${row.level.html()}
       <button type="button" class="btn-play" data-pick="0">${escapeHtml(t('setup.signin.finish'))}</button>`;
   }
   if (picker.kind === 'input') {
@@ -622,7 +624,7 @@ export async function confirmSettingsPicker(index) {
 function moveSettingsPicker(action) {
   const { picker } = state.settings;
   if (picker.kind === 'level') {
-    nudgeAmbienceVolume(action);
+    getSettingsRows()[state.settings.row].level.nudge(action);
     return;
   }
   const { cols, index } = picker;

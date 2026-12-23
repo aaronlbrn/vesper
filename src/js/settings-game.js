@@ -286,8 +286,9 @@ export function getGameSettings(game) {
     });
   }
 
+  // Ce qu'on vient faire d'abord ; ce qui se remplit vient après
   return [
-    { label: t('hub.your_game'), rows: playthroughRows(game) },
+    { label: t('settings.cat.library'), rows: library },
     ...(gp.desktop_only || gp.handheld_mode
       ? []
       : [
@@ -298,8 +299,8 @@ export function getGameSettings(game) {
           }
         ]),
     { label: t('gameopt.cat.images'), rows: images },
-    { label: t('settings.cat.library'), rows: library },
     getGameCollectionSettings(game, () => state.settings.mode && renderSettings()),
+    { label: t('hub.your_game'), rows: playthroughRows(game) },
     ...(progress
       ? [{ label: t('hub.achievements'), rows: [{ label: t('gameopt.view_achievements'), progress, run: () => openAchievements(progress) }] }]
       : [])

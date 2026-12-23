@@ -1,10 +1,11 @@
 /* Thèmes : couleurs, fond de l'accueil et timbre des sons */
 import { checkAmbience } from './ambience.js';
-import { ambienceVolumeText } from './ambience-volume.js';
+import { ambienceVolumeHtml, ambienceVolumeText, nudgeAmbienceVolume } from './ambience-volume.js';
 import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
 import { prefersReducedMotion, prefs, setPref } from './prefs.js';
 import { saveProfile, state } from './state.js';
+import { applyTvMargin } from './tv-margin.js';
 
 export const THEMES = [
   { id: 'nuit', get name() { return t('theme.name.nuit'); }, bg: '#0b0d11', surface: '#141820', accent: '#7db4ff', sounds: 'verre' },
@@ -54,6 +55,7 @@ export function applyDensity() {
   const root = document.documentElement;
   root.classList.toggle('size-large', large);
   if (root.dataset.density !== density) root.dataset.density = density;
+  applyTvMargin();
 }
 
 function applyThemeSurface(theme, backdrop = prefs.backdrop, soundPref = prefs.sounds) {
@@ -157,7 +159,7 @@ export function getSoundRows() {
     }),
     ...(prefs.ambience
       ? [
-          { id: 'ambience_volume', label: t('settings.ambience_volume'), level: true, text: ambienceVolumeText() },
+          { id: 'ambience_volume', label: t('settings.ambience_volume'), level: { html: ambienceVolumeHtml, nudge: nudgeAmbienceVolume }, text: ambienceVolumeText() },
           prefRow('ambience_mood', {
             label: t('settings.ambience_mood'),
             hint: t('settings.ambience_mood_hint'),

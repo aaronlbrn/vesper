@@ -1,5 +1,6 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
-import { dragAmbienceVolume } from './ambience-volume.js';
+import { dragAmbienceVolume, dragLevel } from './ambience-volume.js';
+import { setTvMargin } from './tv-margin.js';
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
 import { clipSaved, viewerAction } from './clips.js';
@@ -59,7 +60,7 @@ import { lookForGames } from './new-games.js';
 import { closeNotification } from './notifications.js';
 import { setOverGame } from './over-game.js';
 import { musicCommand, runApplePlayerAction } from './music.js';
-import { mediaNorth, mediaWest } from './media-apps.js';
+import { loadMediaApps, mediaNorth, mediaWest } from './media-apps.js';
 import { loadOwnedGames } from './owned.js';
 import { checkPassPlan, loadPassGames } from './game-pass.js';
 import { loadPlayTime } from './play-time.js';
@@ -178,6 +179,7 @@ export function bindEvents() {
     if (!e.target.closest('#sessionCard')) closeSessionEnd();
   });
   document.addEventListener('pointerdown', dragAmbienceVolume);
+  document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-tv-margin]', setTvMargin));
   window.addEventListener('vesper-device', renderStageHints);
   const quickMenuEl = document.getElementById('quickMenu');
   quickMenuEl.onclick = handleQuickMenuClick;
@@ -403,6 +405,9 @@ export function bindEvents() {
   window.addEventListener('focus', wakeUp);
   window.addEventListener('focus', checkPassPlan);
   window.addEventListener('focus', () => lookForGames());
+  window.addEventListener('focus', () => {
+    if (state.screen === 'media') loadMediaApps(); // Chrome a pu être installé entre-temps
+  });
   window.addEventListener('focus', () => {
     if (state.setupOpen && state.setupStep === 'signin') loadSignIn();
   });

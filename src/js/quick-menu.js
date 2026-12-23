@@ -30,6 +30,7 @@ import { closeWho, openWho } from './players.js';
 import { getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
 import { closeYear } from './year.js';
+import { boxOf } from './tv-margin.js';
 
 const PS_ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.8 12 4l8.5 6.8"/><path d="M5.5 9.6V19a1.2 1.2 0 0 0 1.2 1.2h4v-5.2h2.6v5.2h4A1.2 1.2 0 0 0 18.5 19V9.6"/></svg>',
@@ -1106,10 +1107,10 @@ function renderCaption(dock, cards) {
   const under = document.querySelector('#quickMenuDock .focused-row');
   caption.style.translate = 'none';
   if (!under) return;
-  const at = under.getBoundingClientRect();
-  const text = caption.getBoundingClientRect();
+  const at = boxOf(under);
+  const text = boxOf(caption);
   // En bout de barre, il s'arrête avant l'aide des boutons
-  const room = document.getElementById('quickMenuHints').firstElementChild.getBoundingClientRect().left - at.width / 3 - text.right;
+  const room = boxOf(document.getElementById('quickMenuHints').firstElementChild).left - at.width / 3 - text.right;
   caption.style.translate = `${Math.round(Math.min(at.left + at.width / 2 - text.left - text.width / 2, room))}px`;
 }
 

@@ -19,6 +19,7 @@ pub mod rockstar;
 pub mod steam;
 pub mod steam_owned;
 pub mod ubisoft;
+pub mod uninstall;
 pub mod xbox;
 
 use crate::covers::ArtKind;

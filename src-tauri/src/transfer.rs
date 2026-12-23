@@ -230,6 +230,7 @@ fn of_this_pc(file: GlobalTvProfile, here: &GlobalTvProfile) -> GlobalTvProfile 
         refresh_hz: here.refresh_hz,
         hdr_mode: here.hdr_mode,
         dpi_scale: here.dpi_scale,
+        tv_margin: here.tv_margin,
         audio_device_id: here.audio_device_id,
         stream_profile: here.stream_profile,
         handheld_mode: here.handheld_mode,

@@ -186,6 +186,25 @@ pub fn open_launcher(store: &str) -> Result<(), String> {
     })
 }
 
+/// The stores to install a first game from, among those of this PC.
+pub fn installed_launchers() -> Vec<&'static str> {
+    use windows::Win32::System::Registry::HKEY_CLASSES_ROOT;
+    [("steam", "steam"), ("epic", "com.epicgames.launcher"), ("gog", "goggalaxy"), ("xbox", "msxbox")]
+        .into_iter()
+        .filter(|(_, scheme)| crate::stores::win_reg::has_key(HKEY_CLASSES_ROOT, scheme))
+        .map(|(store, _)| store)
+        .collect()
+}
+
+/// Where to get what is missing. Only these pages: the interface does not choose an address.
+pub fn open_download_page(program: &str) -> Result<(), String> {
+    open_uri(match program {
+        "chrome" => "https://www.google.com/chrome/",
+        "steam" => "https://store.steampowered.com/about/",
+        _ => return Err(crate::lang::technical("Page de téléchargement inconnue")),
+    })
+}
+
 fn downloads_uri_for_store(store: &str) -> Result<&'static str, String> {
     match store.trim().to_ascii_lowercase().as_str() {
         "steam" => Ok("steam://open/downloads"),

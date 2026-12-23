@@ -4,6 +4,8 @@ import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes } from './format.js';
 import { openGameHub } from './game-hub.js';
+import { expectChange } from './new-games.js';
+import { openConfirmModal } from './confirm.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
 import { closeSettings, leaveSettings, refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
@@ -183,6 +185,32 @@ export async function loadStorageOverview(force = false) {
     if (state.settings.mode === 'global') refreshSettings();
   }
   return st.data;
+}
+
+// Les boutiques qui savent retirer un jeu (stores/uninstall.rs). Ni les ROM, ni les jeux ajoutés à la main
+const CAN_UNINSTALL = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar', 'amazon'];
+// Une icône, pas le mot : trois boutons de texte ne laissaient plus de place au nom du jeu
+const TRASH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+const canUninstall = (game) => Boolean(game) && CAN_UNINSTALL.includes(game.store_id);
+const northHint = (game) => t(canUninstall(game) ? 'storage.uninstall' : 'common.open_folder');
+
+/** Vesper ouvre le désinstalleur du jeu, ou sa boutique : c'est là que le jeu se retire vraiment */
+function askUninstall(game) {
+  openConfirmModal({
+    title: t('storage.uninstall_title', { name: game.title }),
+    message: t('storage.uninstall_message'),
+    confirmLabel: t('storage.uninstall'),
+    onConfirm: async () => {
+      try {
+        const opened = await invokeBackend('uninstall_game', { gameId: game.game_id });
+        expectChange();
+        if (opened === 'store') showToast(t('storage.uninstall_in_store', { store: game.store_name }));
+      } catch (err) {
+        showToast(String(err), true);
+      }
+    }
+  });
 }
 
 function getStorageViewModel() {
@@ -495,6 +523,11 @@ export function storagePanelHtml() {
                     ? `<button type="button" class="storage-folder-btn" data-storage-folder="${escapeHtml(game.install_dir)}" tabindex="-1">${escapeHtml(t('storage.folder'))}</button>`
                     : ''
                 }
+                ${
+                  canUninstall(game)
+                    ? `<button type="button" class="storage-folder-btn storage-trash-btn" data-storage-uninstall="${escapeHtml(game.game_id)}" tabindex="-1" aria-label="${escapeHtml(t('storage.uninstall'))}" title="${escapeHtml(t('storage.uninstall'))}">${TRASH_ICON}</button>`
+                    : ''
+                }
               </span>
             </div>`;
         })
@@ -523,15 +556,6 @@ export function storagePanelHtml() {
           <div class="storage-list">${listHtml}</div>
         </div>
       </div>
-
-      <div class="storage-foot">
-        ${padHintsHtml([
-          ['confirm', t(vm.topFocused ? 'settings.choose' : 'hub.title')],
-          ...(vm.topFocused ? [] : [['north', t('common.open_folder')]]),
-          ['west', t('storage.switch_drive')],
-          ['cancel', t('settings.categories')]
-        ])}
-      </div>
     </div>`;
 }
 
@@ -549,8 +573,23 @@ export function refreshStorageView() {
 
 const topbarButtons = () => [...document.querySelectorAll('#settingsRows .storage-topbar button')];
 
+/** Les boutons propres au Stockage, dans la barre du bas des Réglages : toujours à l'écran */
+function showStorageHints() {
+  const el = document.getElementById('settingsStorageHints');
+  if (!el) return;
+  const vm = isStorageCategory() ? getStorageViewModel() : null;
+  const game = vm && vm.listFocused ? vm.games[vm.focusedIdx] : null;
+  el.hidden = !vm || !vm.games.length;
+  const html = el.hidden ? '' : padHintsHtml([...(game ? [['north', northHint(game)]] : []), ['west', t('storage.switch_drive')]]);
+  if (el.dataset.html === html) return;
+  el.dataset.html = html;
+  el.innerHTML = html;
+  refreshGlyphs();
+}
+
 /** Marque le bouton choisi dans la barre du haut, s'il y en a un */
 export function focusStorageTopbar() {
+  showStorageHints();
   const st = ensureStorageState();
   const buttons = topbarButtons();
   if (!buttons.length) return;
@@ -709,7 +748,9 @@ export function handleStorageNav(action) {
   const focused = vm.games[vm.focusedIdx];
   if (!focused) return;
 
-  if (action === 'north') {
+  if (action === 'north' && canUninstall(focused)) {
+    askUninstall(focused);
+  } else if (action === 'north') {
     openInstallFolder(focused.install_dir);
   } else if (action === 'confirm') {
     if (focused.game_id) {
@@ -728,6 +769,15 @@ export function handleStorageClick(e) {
   if (folderBtn) {
     e.stopPropagation();
     openInstallFolder(folderBtn.getAttribute('data-storage-folder'));
+    return true;
+  }
+
+  const uninstallBtn = target.closest('[data-storage-uninstall]');
+  if (uninstallBtn) {
+    e.stopPropagation();
+    const id = uninstallBtn.getAttribute('data-storage-uninstall');
+    const game = getStorageViewModel().games.find((g) => g.game_id === id);
+    if (game) askUninstall(game);
     return true;
   }
 
