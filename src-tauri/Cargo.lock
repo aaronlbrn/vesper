@@ -4234,6 +4234,7 @@ name = "vesper"
 version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

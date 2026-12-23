@@ -31,6 +31,7 @@ import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadAchievements } from './profile.js';
 import { openSetupWizard, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
+import { announceImport } from './transfer.js';
 import { applyUpdates } from './updates.js';
 import { checkWhatsNew } from './whats-new.js';
 
@@ -179,6 +180,7 @@ export async function startLibrary() {
   afterBoot(() => {
     if (state.players.length > 1 && !state.overGame && !state.launching && !state.setupOpen && !state.tour.open) openWho();
   });
+  afterBoot(announceImport);
   refreshMusic();
   refreshBattery();
   refreshSystemBattery();

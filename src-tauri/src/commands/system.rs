@@ -299,7 +299,7 @@ fn scan_depends_on(settings: &PersistedState) -> impl PartialEq + '_ {
 
 /// Looks for the games and puts them in place of those known so far. The home screen is in use meanwhile:
 /// a game just hidden or added must not come back as it was, so the search starts again.
-fn renew_library(state: &AppState) -> Result<LibraryPayload, String> {
+pub(crate) fn renew_library(state: &AppState) -> Result<LibraryPayload, String> {
     let settings = || state.persisted.lock().map_err(|_| "State lock poisoned".to_string());
     let mut persisted = settings()?.clone();
     loop {

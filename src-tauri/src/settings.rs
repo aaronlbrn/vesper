@@ -718,6 +718,37 @@ impl PersistedState {
         Ok(())
     }
 
+    /// Settings read from a file someone gave: the same rules as what is typed in Vesper.
+    pub fn checked(mut self) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.players.retain(|p| !p.id.trim().is_empty() && !p.name.trim().is_empty() && seen.insert(p.id.clone()));
+        self.players.truncate(MAX_PLAYERS);
+        for player in &mut self.players {
+            player.name = player.name.trim().chars().take(24).collect();
+            player.color = sanitize_hex_color(&player.color);
+            player.collections = clean_collections(std::mem::take(&mut player.collections));
+            player.layout = std::mem::take(&mut player.layout).cleaned();
+        }
+        if !self.knows_player(&self.active_player) {
+            self.active_player.clear();
+        }
+        self.collections = clean_collections(self.collections);
+        self.layout = self.layout.cleaned();
+        for (player, games) in std::mem::take(&mut self.game_meta) {
+            for (game, meta) in games {
+                let _ = self.set_game_meta(&player, &game, meta);
+            }
+        }
+        for site in std::mem::take(&mut self.media_sites) {
+            let id = site.id.clone();
+            if !id.is_empty() {
+                let _ = crate::media_apps::put_site(&mut self.media_sites, site, id);
+            }
+        }
+        self.media_app_urls.retain(|_, url| crate::media_apps::sanitize_media_url(url).is_ok_and(|clean| !clean.is_empty()));
+        self
+    }
+
     fn knows_player(&self, id: &str) -> bool {
         id == OWNER || self.players.iter().any(|p| p.id == id)
     }

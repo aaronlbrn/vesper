@@ -141,6 +141,15 @@ pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
     }
 }
 
+/// Tells each part of the engine what the user chose for it.
+pub(crate) fn apply_choices(app: &AppHandle, profile: &GlobalTvProfile) {
+    haptics::set_enabled(profile.menu_vibrations);
+    haptics::set_dualsense_effects_enabled(profile.dualsense_effects);
+    hotkeys::set_enabled(profile.global_hotkeys_enabled);
+    discord_rpc::configure(profile);
+    configure_clips(app);
+}
+
 #[tauri::command]
 pub(crate) fn save_global_profile(
     profile: GlobalTvProfile,
@@ -182,11 +191,7 @@ pub(crate) fn save_global_profile(
     guard.global_profile = profile;
     guard.global_profile.steamgriddb_api_key = existing_sgdb_key;
     save_state(&guard)?;
-    haptics::set_enabled(guard.global_profile.menu_vibrations);
-    haptics::set_dualsense_effects_enabled(guard.global_profile.dualsense_effects);
-    hotkeys::set_enabled(guard.global_profile.global_hotkeys_enabled);
-    discord_rpc::configure(&guard.global_profile);
-    configure_clips(&app);
+    apply_choices(&app, &guard.global_profile);
     schedule_tv_change(&app, change);
     Ok(guard.redacted_for_frontend())
 }

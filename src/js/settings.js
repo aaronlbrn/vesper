@@ -332,10 +332,14 @@ export async function activateSettingsRow(index) {
 
 /* Panneau de choix : liste, images, saisie ou barre de volume */
 
-function openSettingsPicker(row) {
+/** Demande un texte qui n'est pas celui d'une ligne. `row` : { label, input } */
+export const askInSettings = (row) => openSettingsPicker(row, row);
+
+function openSettingsPicker(row, asked = null) {
   const kind = row.options ? 'list' : row.artwork ? 'artwork' : row.level ? 'level' : 'input';
   const picker = {
     kind,
+    asked,
     artwork: row.artwork,
     index: kind === 'list' ? Math.max(0, row.options.findIndex((o) => o.value === row.value)) : 0,
     cols: kind === 'artwork' ? ARTWORK_KINDS[row.artwork].cols : 1,
@@ -385,7 +389,7 @@ function pickerBodyHtml(row, picker) {
       <button type="button" class="btn-play" data-pick="0">${escapeHtml(t('setup.signin.finish'))}</button>`;
   }
   if (picker.kind === 'input') {
-    const { secret, hasSaved, current, maxLength, note } = row.input;
+    const { secret, hasSaved, current, maxLength, note, action } = row.input;
     const placeholder =
       secret && hasSaved ? t('settings.secret_placeholder') : '';
     return `
@@ -394,7 +398,7 @@ function pickerBodyHtml(row, picker) {
           placeholder ? `placeholder="${escapeHtml(placeholder)}"` : ''
         } value="${escapeHtml(current)}" />
       <p class="set-note">${escapeHtml(note)}</p>
-      <button type="button" class="btn-play" data-pick="0">${escapeHtml(t('common.save'))}</button>
+      <button type="button" class="btn-play" data-pick="0">${escapeHtml(action || t('common.save'))}</button>
     `;
   }
   if (picker.kind === 'artwork') {
@@ -445,7 +449,7 @@ function renderSettingsPicker() {
     if (input) input.blur();
     return;
   }
-  const row = getSettingsRows()[index];
+  const row = picker.asked || getSettingsRows()[index];
   document.getElementById('settingsPickerTitle').textContent = row.label;
   document.getElementById('settingsPickerBody').innerHTML = pickerBodyHtml(row, picker);
   focusSettingsPicker();
@@ -472,7 +476,7 @@ function focusSettingsPicker() {
 
 export async function confirmSettingsPicker(index) {
   const { picker, gameId, row: rowIndex } = state.settings;
-  const row = getSettingsRows()[rowIndex];
+  const row = picker.asked || getSettingsRows()[rowIndex];
   if (picker.kind === 'level') {
     closeSettingsPicker();
     return;

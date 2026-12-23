@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Export and import your settings**: in Settings → Advanced, save your settings, players, favorites, notes and pictures to a file, and bring them back on another PC. Your keys are included, protected by a password you choose. The screen, sound and startup of each PC stay as they are.
+
 ### Changed
 - **Covers stay in place**: on the home screen and in Media, only the frame moves from game to game. The row slides only when you get close to the edge of the screen.
 

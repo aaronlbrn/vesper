@@ -4,7 +4,7 @@
 //! served as `vesper-art/mine/<name>`, under a name chosen here, so the page can never ask for another file.
 
 use base64::Engine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +15,7 @@ const WIDE: &str = "-wide";
 const OWN: &str = "own:";
 
 /// WebP images drawn by the page, in base64
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Drawn {
     pub poster: String,
@@ -71,6 +71,12 @@ fn save_in(dir: &Path, drawn: &Drawn) -> Result<String, String> {
     Ok(id)
 }
 
+/// A picture as the page had drawn it.
+pub fn load(id: &str) -> Option<Drawn> {
+    let read = |name: String| Some(base64::engine::general_purpose::STANDARD.encode(fs::read(file_of(&name)?).ok()?));
+    Some(Drawn { poster: read(id.to_string())?, wide: read(format!("{id}{WIDE}")) })
+}
+
 /// Deletes a picture no longer used. An empty or unknown id does nothing.
 pub fn forget(id: &str) {
     forget_in(&dir(), id);
@@ -92,6 +98,10 @@ fn forget_in(dir: &Path, id: &str) {
 /// The picture behind a profile picture, when it is not a drawing or a cover.
 pub fn id_of_avatar(avatar: Option<&str>) -> Option<&str> {
     avatar?.strip_prefix(OWN)
+}
+
+pub fn avatar_of(id: &str) -> String {
+    format!("{OWN}{id}")
 }
 
 #[cfg(test)]

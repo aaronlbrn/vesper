@@ -61,7 +61,7 @@ window.__TAURI__ = {
   event: { listen: async (name, run) => ((listeners[name] = run), () => {}) }
 };
 
-for (const name of ['window', 'document', 'localStorage', 'getComputedStyle', 'requestAnimationFrame']) {
+for (const name of ['window', 'document', 'localStorage', 'sessionStorage', 'getComputedStyle', 'requestAnimationFrame']) {
   globalThis[name] = name === 'window' ? window : typeof window[name] === 'function' && name !== 'getComputedStyle'
     ? window[name].bind(window)
     : window[name];

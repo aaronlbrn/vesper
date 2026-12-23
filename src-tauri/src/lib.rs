@@ -33,6 +33,7 @@ pub mod moments;
 pub mod official;
 pub mod over_game;
 pub mod overlay;
+pub mod password_lock;
 pub mod play;
 pub mod pictures;
 pub mod playtime_sources;
@@ -49,6 +50,7 @@ pub mod spotify;
 pub mod storage;
 pub mod stores;
 pub mod switcher;
+pub mod transfer;
 pub mod tray;
 pub mod desk_watch;
 pub mod tv_check;
@@ -1272,6 +1274,9 @@ pub fn run() {
             commands::artwork::pick_local_artwork,
             commands::pictures::pick_picture,
             commands::pictures::save_avatar_picture,
+            commands::transfer::export_settings,
+            commands::transfer::pick_settings_file,
+            commands::transfer::import_settings,
             commands::artwork::reset_game_artwork,
             commands::artwork::game_theme_audio,
             commands::artwork::pick_game_theme_audio,

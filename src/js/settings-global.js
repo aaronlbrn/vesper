@@ -34,6 +34,7 @@ import { state } from './state.js';
 import { densityRow, getSoundRows, getThemeRows, prefRow } from './theme.js';
 import { askReport } from './report.js';
 import { startTour } from './tour.js';
+import { askExport, askImport } from './transfer.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
 const afterCloseOptions = () => [
@@ -313,6 +314,8 @@ function advancedRows() {
       hint: gp.global_hotkeys_enabled && state.hotkeyWarning ? state.hotkeyWarning : t('settings.hotkeys_hint'),
       toggle: true
     }),
+    { id: 'export', label: t('transfer.export'), hint: t('transfer.export_hint'), run: askExport },
+    { id: 'import', label: t('transfer.import'), hint: t('transfer.import_hint'), run: askImport },
     { label: t('settings.tour'), hint: t('settings.tour_hint'), run: leaving(startTour) },
     { label: t('settings.setup_wizard'), hint: t('settings.setup_wizard_hint'), run: leaving(openSetupWizard) },
     {
