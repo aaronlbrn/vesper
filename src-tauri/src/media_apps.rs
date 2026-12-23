@@ -41,6 +41,8 @@ pub struct MediaAppItem {
     pub control: &'static str,
     /// Added by the user: see `MediaSite`
     pub custom: bool,
+    /// See `MediaSite::image`
+    pub image: String,
 }
 
 /// How the controller drives an app. `None`: installed apps are left to handle it themselves.
@@ -262,18 +264,21 @@ fn site_host(url: &str) -> String {
     host.strip_prefix("www.").map(str::to_string).unwrap_or(host)
 }
 
-/// Changes the site that has this id, or adds it under `new_id`.
-pub fn put_site(sites: &mut Vec<MediaSite>, site: MediaSite, new_id: String) -> Result<(), String> {
+/// Changes the site that has this id, or adds it under `new_id`, and returns it.
+pub fn put_site(sites: &mut Vec<MediaSite>, site: MediaSite, new_id: String) -> Result<&mut MediaSite, String> {
     let url = site_url(&site.url)?;
     let name: String = site.name.trim().chars().take(60).collect();
     if name.is_empty() {
         return Err(tr!("Donnez un nom à ce site."));
     }
-    match sites.iter_mut().find(|known| known.id == site.id) {
-        Some(known) => *known = MediaSite { id: site.id, name, url },
-        None => sites.push(MediaSite { id: new_id, name, url }),
-    }
-    Ok(())
+    let image = if crate::pictures::is_id(&site.image) { site.image } else { String::new() };
+    let place = sites.iter().position(|known| known.id == site.id).unwrap_or_else(|| {
+        sites.push(MediaSite { id: new_id, ..Default::default() });
+        sites.len() - 1
+    });
+    let known = &mut sites[place];
+    (known.name, known.url, known.image) = (name, url, image);
+    Ok(known)
 }
 
 const SITE_COLORS: [&str; 8] = ["#3b6fe0", "#c2415d", "#2f8f6b", "#8a55d0", "#c9702b", "#2a8ca8", "#b0408f", "#6b7a2f"];
@@ -319,6 +324,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite
             launch_kind: "web".to_string(),
             native_path: None,
             custom: true,
+            image: site.image.clone(),
         }
     });
     CATALOG
@@ -347,6 +353,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite
                 },
                 native_path: native.map(|p| p.to_string_lossy().into_owned()),
                 custom: false,
+                image: String::new(),
             }
         })
         .chain(added)
@@ -647,7 +654,7 @@ mod tests {
 
     #[test]
     fn a_site_is_added_then_changed() {
-        let site = |id: &str, name: &str, url: &str| MediaSite { id: id.into(), name: name.into(), url: url.into() };
+        let site = |id: &str, name: &str, url: &str| MediaSite { id: id.into(), name: name.into(), url: url.into(), ..Default::default() };
         let mut sites = Vec::new();
         put_site(&mut sites, site("", " Arte ", "arte.tv"), "site-1".into()).unwrap();
         assert_eq!(sites, [site("site-1", "Arte", "https://arte.tv")]);
@@ -656,17 +663,23 @@ mod tests {
         // The id becomes a folder name: only Vesper chooses it
         put_site(&mut sites, site("..\\autre", "Nom", "example.com"), "site-3".into()).unwrap();
         assert_eq!(sites[1].id, "site-3");
+        // Its picture too: any other name is refused
+        for (image, kept) in [("18f3a", "18f3a"), ("..\\secret", ""), ("", "")] {
+            let wanted = MediaSite { image: image.into(), ..site("site-3", "Nom", "example.com") };
+            assert_eq!(put_site(&mut sites, wanted, "site-4".into()).unwrap().image, kept);
+        }
         assert!(put_site(&mut sites, site("", " ", "arte.tv"), "site-4".into()).is_err());
         assert_eq!(sites.len(), 2);
     }
 
     #[test]
     fn a_site_follows_the_apps_and_is_driven_like_a_mouse() {
-        let sites = [MediaSite { id: "site-1".into(), name: "Arte".into(), url: "https://www.arte.tv/fr".into() }];
+        let sites = [MediaSite { id: "site-1".into(), name: "Arte".into(), url: "https://www.arte.tv/fr".into(), image: "18f3a".into() }];
         let apps = list_media_apps(&HashMap::new(), &sites);
         assert_eq!(apps.len(), CATALOG.len() + 1);
         let arte = apps.last().unwrap();
         assert_eq!((arte.name.as_str(), arte.tagline.as_str(), arte.control), ("Arte", "arte.tv", "mouse"));
         assert!(arte.custom && !apps[0].custom);
+        assert_eq!((arte.image.as_str(), apps[0].image.as_str()), ("18f3a", ""));
     }
 }

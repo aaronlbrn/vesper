@@ -7,6 +7,7 @@ import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { t } from './i18n.js';
 import { onPassTab } from './game-pass.js';
 import { chosenOwnedStore, onOwnedTab, ownedStores } from './owned.js';
+import { ownPicture } from './picture.js';
 import { state } from './state.js';
 
 export function renderHeader() {
@@ -145,6 +146,7 @@ function avatarSrc(avatar) {
     const game = state.games.find((g) => g.id === avatar.slice(5));
     return (game && game.cover_data_url) || null;
   }
+  if (avatar.startsWith('own:')) return ownPicture(avatar.slice(4));
   return AVATARS.includes(avatar) ? `assets/avatars/${avatar}.svg` : null;
 }
 
@@ -156,11 +158,14 @@ export function avatarHtml(profile = state.profile) {
     : escapeHtml((profile.name.trim()[0] || 'J').toUpperCase());
 }
 
+/** L'initiale, une image à importer, celle déjà importée, les dessins, puis les jeux */
 export function avatarChoices() {
+  const { avatar } = state.profile;
+  const mine = avatar && avatar.startsWith('own:') ? [{ value: avatar, thumb: avatarSrc(avatar), label: t('profile.avatar_mine') }] : [];
   const drawn = AVATARS.map((name) => ({ value: name, thumb: avatarSrc(name) }));
   const games = getVisibleGames()
     .filter((g) => g.cover_data_url)
     .slice(0, 24)
     .map((g) => ({ value: `game:${g.id}`, thumb: g.cover_data_url, label: g.title }));
-  return [{ value: null, label: t('header.avatar_initial') }, ...drawn, ...games];
+  return [{ value: null, label: t('header.avatar_initial') }, { value: 'import', label: t('profile.avatar_import') }, ...mine, ...drawn, ...games];
 }

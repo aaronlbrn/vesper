@@ -3147,6 +3147,21 @@ html[data-density='tv'] .library-mode .game-rail {
   font-weight: 700;
 }
 
+/* Importer sa propre image */
+.pick-image > .pick-import {
+  align-content: center;
+  gap: 0.1rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.pick-import b {
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
 [data-kind='hero'] > .pick-image {
   aspect-ratio: 96 / 31;
 }
@@ -5714,6 +5729,35 @@ body.handheld-mode .setup-panel {
 
 .media-name {
   width: 15rem;
+}
+
+.media-picture {
+  display: contents;
+}
+
+/* Un site a deux boutons de plus : les champs leur laissent la place, et le reste passe à la ligne s'il le faut */
+.media-stage.editing .hero-actions {
+  flex-wrap: wrap;
+}
+
+.media-stage.editing .hero-actions button {
+  white-space: nowrap;
+}
+
+.media-url:has(~ .media-picture) {
+  width: 18rem;
+}
+
+.media-name:has(~ .media-picture) {
+  width: 11rem;
+}
+
+.media-picture img {
+  height: 2.3rem;
+  aspect-ratio: 2 / 3;
+  margin-left: -0.6rem;
+  border-radius: 0.3rem;
+  object-fit: cover;
 }
 
 .media-poster.is-hidden .poster-img {

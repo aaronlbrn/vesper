@@ -423,6 +423,8 @@ pub struct MediaSite {
     pub id: String,
     pub name: String,
     pub url: String,
+    /// Cover chosen by the user, see `pictures.rs`. Empty: the initial of the name
+    pub image: String,
 }
 
 /// Row of the home screen made by the user.

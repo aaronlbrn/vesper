@@ -1,0 +1,111 @@
+/* Vos images : une photo de profil, la jaquette d'un site. Choisies dans Windows, dessinées ici à la bonne taille */
+import { invokeBackend } from './backend.js';
+import { t } from './i18n.js';
+
+/** Une image gardée par Vesper. `wide` : son fond plein écran */
+export const ownPicture = (id, wide = false) => `http://vesper-art.localhost/mine/${id}${wide ? '-wide' : ''}?v=1`;
+
+/** Ouvre le sélecteur de Windows. Rien si on renonce */
+async function pickPicture() {
+  const bytes = await invokeBackend('pick_picture');
+  if (!bytes || !bytes.byteLength) return null;
+  try {
+    return await createImageBitmap(new Blob([bytes]));
+  } catch (_) {
+    throw t('picture.unreadable');
+  }
+}
+
+function canvasOf(width, height) {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  return { canvas, ctx };
+}
+
+const toBase64 = (canvas) => canvas.toDataURL('image/webp', 0.88).split(',')[1];
+
+/** Remplit (`fill`) ou tient dans une boîte : place et taille de l'image, centrée */
+export function fitted(image, box, fill) {
+  const scale = Math[fill ? 'max' : 'min'](box.width / image.width, box.height / image.height);
+  const [width, height] = [image.width * scale, image.height * scale];
+  return [(box.x || 0) + (box.width - width) / 2, (box.y || 0) + (box.height - height) / 2, width, height];
+}
+
+/** Un logo détouré : clair ou sombre, pour choisir ce qu'on met derrière. Null pour une photo */
+function cutOut(image) {
+  const { ctx } = canvasOf(48, 48);
+  ctx.drawImage(image, 0, 0, 48, 48);
+  const { data } = ctx.getImageData(0, 0, 48, 48);
+  let [clear, light, seen] = [0, 0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = data[i + 3] / 255;
+    if (alpha < 0.5) clear++;
+    light += alpha * (0.3 * data[i] + 0.59 * data[i + 1] + 0.11 * data[i + 2]);
+    seen += alpha;
+  }
+  if (clear < 48 * 48 * 0.03) return null;
+  return light / (seen || 1) < 90 ? 'dark' : 'light';
+}
+
+function blurred(ctx, image, box, blur, brightness) {
+  // Plus grand que la boîte : le flou rendrait les bords transparents
+  const larger = { x: -blur * 2, y: -blur * 2, width: box.width + blur * 4, height: box.height + blur * 4 };
+  ctx.filter = `blur(${blur}px) brightness(${brightness})`;
+  ctx.drawImage(image, ...fitted(image, larger, true));
+  ctx.filter = 'none';
+}
+
+/** Jaquette 2:3. Une image d'une autre forme reste entière, devant elle-même en flou */
+function drawPoster(image, logo) {
+  const box = { width: 600, height: 900 };
+  const { canvas, ctx } = canvasOf(box.width, box.height);
+  const shape = image.width / image.height;
+  if (logo) {
+    const paint = ctx.createLinearGradient(0, 0, 0, box.height);
+    // Le nom du site s'écrit en blanc tout en bas : même un fond clair y devient sombre
+    const [from, middle, to] = logo === 'dark' ? ['#f4f6fa', '#d3dae6', '#3d465a'] : ['#27304a', '#171d2c', '#0b0d11'];
+    paint.addColorStop(0, from);
+    paint.addColorStop(0.68, middle);
+    paint.addColorStop(1, to);
+    ctx.fillStyle = paint;
+    ctx.fillRect(0, 0, box.width, box.height);
+    ctx.drawImage(image, ...fitted(image, { x: 84, y: 150, width: 432, height: 500 }));
+  } else if (shape > 0.55 && shape < 0.85) {
+    ctx.drawImage(image, ...fitted(image, box, true));
+  } else {
+    blurred(ctx, image, box, 40, 0.6);
+    ctx.drawImage(image, ...fitted(image, box));
+  }
+  return canvas;
+}
+
+/** Fond plein écran : l'image si elle est assez grande, sinon la jaquette en flou */
+function drawWide(image, poster, logo) {
+  const box = { width: 1920, height: 1080 };
+  const { canvas, ctx } = canvasOf(box.width, box.height);
+  if (!logo && image.width >= 1000 && image.width / image.height > 1.3) ctx.drawImage(image, ...fitted(image, box, true));
+  else blurred(ctx, poster, box, 70, 0.6);
+  return canvas;
+}
+
+/** Choisit la jaquette d'un site : ses deux dessins, à enregistrer avec lui. Null si on renonce */
+export async function pickCover() {
+  const image = await pickPicture();
+  if (!image) return null;
+  const logo = cutOut(image);
+  const poster = drawPoster(image, logo);
+  return { poster: toBase64(poster), wide: toBase64(drawWide(image, poster, logo)) };
+}
+
+/** Choisit et enregistre une photo de profil, carrée. Renvoie son numéro, ou null si on renonce */
+export async function importAvatar() {
+  const image = await pickPicture();
+  if (!image) return null;
+  const side = Math.min(512, Math.max(image.width, image.height));
+  const { canvas, ctx } = canvasOf(side, side);
+  const [x, y, width, height] = fitted(image, { width: side, height: side }, true);
+  // Sur une photo en hauteur, le visage est rarement au milieu
+  ctx.drawImage(image, x, y * 0.6, width, height);
+  return invokeBackend('save_avatar_picture', { picture: { poster: toBase64(canvas) } });
+}

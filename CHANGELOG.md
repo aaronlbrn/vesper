@@ -9,6 +9,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Screens slide in** from the side of the button you press: Games, Library, Media, and the store tabs. Quick presses never wait.
 - **Media apps open like games**: the cover grows into a full screen in the app's color until the app is in front. If it fails, you can try again from there.
 - **Restart the PC** from the Control Center, in Power.
+- **Your own pictures**: import a photo as your profile picture, and choose the cover of the sites you add in Media. Logos, photos and screenshots all fit: Vesper makes the cover and the background.
 - **Discord status**: a "Download" button under your status takes your friends to the Vesper page.
 - **"You left off here" in full screen**: from the home screen, press Down to reach the picture, then ✕ / A. In the Game Hub, it's above the buttons. A click works too.
 - **What's new**: after an update, a short message lists its biggest additions, once. "Don't show again" turns it off, and Settings → Advanced turns it back on.

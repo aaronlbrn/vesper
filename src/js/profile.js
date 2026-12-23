@@ -8,6 +8,7 @@ import { getGameRating, renderStarsText } from './game-meta.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { refreshGameFacts } from './home.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
+import { importAvatar } from './picture.js';
 import { getPlayTimeRows, playedSeconds, playedThisWeek } from './play-time.js';
 import { getPlayerRows } from './players.js';
 import { closeSettings, refreshSettings, renderSettings } from './settings.js';
@@ -171,8 +172,19 @@ export function getProfileSettings() {
           hint: t('profile.avatar_hint'),
           artwork: 'avatar',
           images: avatarChoices,
-          choose: (image) => {
-            state.profile.avatar = image.value;
+          choose: async (image) => {
+            let { value } = image;
+            if (value === 'import') {
+              try {
+                const id = await importAvatar();
+                if (!id) return;
+                value = `own:${id}`;
+              } catch (err) {
+                showToast(String(err), true);
+                return;
+              }
+            }
+            state.profile.avatar = value;
             saveProfile();
             renderHeader();
             if (state.settings.mode) renderSettings();

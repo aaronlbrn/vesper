@@ -410,7 +410,9 @@ function pickerBodyHtml(row, picker) {
         return `<button type="button" class="pick-image ${isCurrent ? 'is-current' : ''}" data-pick="${idx}" aria-pressed="${isCurrent}" aria-label="${escapeHtml(
           img.label || t('settings.image_n', { n: idx + 1 })
         )}">${
-          img.thumb
+          img.value === 'import'
+            ? `<span class="pick-import"><b aria-hidden="true">+</b>${escapeHtml(img.label)}</span>`
+            : img.thumb
             ? `<img src="${escapeHtml(img.thumb)}" alt="" loading="lazy" />`
             : `<span class="pick-initial" style="background:${safeColor(state.profile.color)}">${escapeHtml((state.profile.name.trim()[0] || 'J').toUpperCase())}</span>`
         }${isCurrent ? checkBadge : ''}</button>`;

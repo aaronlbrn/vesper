@@ -147,11 +147,11 @@ fn handle_request_with(
         _ => return empty_response(StatusCode::METHOD_NOT_ALLOWED),
     };
 
-    let Some(id) = extract_valid_id(request.uri().path()) else {
-        return empty_response(StatusCode::NOT_FOUND);
+    let asked = request.uri().path();
+    let path = match asked.strip_prefix("/mine/") {
+        Some(name) => crate::pictures::file_of(name),
+        None => extract_valid_id(asked).and_then(|id| registry.read().ok()?.lookup(id)),
     };
-
-    let path = registry.read().ok().and_then(|guard| guard.lookup(id));
     let Some(path) = path else {
         return empty_response(StatusCode::NOT_FOUND);
     };
@@ -376,6 +376,9 @@ mod tests {
             "http://vesper-art.localhost/../secret.jpg",
             "http://vesper-art.localhost/..%2Fsecret.jpg",
             "http://vesper-art.localhost/secret.jpg",
+            "http://vesper-art.localhost/mine/",
+            "http://vesper-art.localhost/mine/../secret.jpg",
+            "http://vesper-art.localhost/mine/..%2Fsecret",
             &format!("http://vesper-art.localhost{valid_path}/../secret.jpg"),
             &format!("http://vesper-art.localhost{valid_path}/extra"),
         ];

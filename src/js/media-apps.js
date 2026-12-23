@@ -11,6 +11,7 @@ import { placeCards, renderStageHints, scrollRail, showBackdrop } from './home.j
 import { t } from './i18n.js';
 import { launchApp } from './launch.js';
 import { mediaBackdrop, mediaPoster } from './media-art.js';
+import { ownPicture, pickCover } from './picture.js';
 import { hasTauri, state } from './state.js';
 
 const MEDIA_TAGLINE_KEYS = {
@@ -60,7 +61,7 @@ export async function loadMediaApps() {
 
 // Les jaquettes ne sont redessinées que si la liste change : sinon, l'agrandissement ne serait pas animé
 function renderPosters(rail, apps) {
-  const keyOf = (app) => `${app.id} ${app.name || ''}`;
+  const keyOf = (app) => `${app.id} ${app.name || ''} ${app.image || ''}`;
   const key = apps.map(keyOf).join('|');
   const cards = [...rail.querySelectorAll('.poster')];
   const moved = apps.map((app) => cards.find((card) => card.dataset.app === keyOf(app)));
@@ -76,7 +77,7 @@ function renderPosters(rail, apps) {
         if (app === ADD) {
           return `<button type="button" class="poster poster-see-all media-add" ${attrs}><span class="see-all-count" aria-hidden="true">+</span><span class="see-all-label">${escapeHtml(t('header.add'))}</span></button>`;
         }
-        return `<button type="button" class="poster media-poster" ${attrs}><img class="poster-img" src="${escapeHtml(mediaPoster(lookOf(app)))}" alt="" decoding="async" /><span class="poster-name">${escapeHtml(app.name)}</span></button>`;
+        return `<button type="button" class="poster media-poster" ${attrs}><img class="poster-img" src="${escapeHtml(posterOf(app))}" alt="" decoding="async" /><span class="poster-name">${escapeHtml(app.name)}</span></button>`;
       })
       .join('');
   }
@@ -88,14 +89,66 @@ function renderPosters(rail, apps) {
   });
 }
 
-// Un site ajouté n'a pas de logo : l'initiale de son nom le remplace
+// Un site ajouté n'a pas de logo : l'initiale de son nom le remplace, ou l'image que vous lui donnez
 const lookOf = (app) => ({ id: app.id, accent: safeColor(app.accent), letter: app.custom ? [...app.name][0].toUpperCase() : '' });
+const posterOf = (app) => (app.image ? ownPicture(app.image) : mediaPoster(lookOf(app)));
+const backdropOf = (app) => (app.image ? ownPicture(app.image, true) : mediaBackdrop(lookOf(app)));
 
 const button = (id, glyph, label, main) =>
   `<button type="button" class="${main ? 'btn-play' : 'btn-secondary'}" id="${id}"><span class="pad-glyph" data-pad-btn="${glyph}"${main ? ' data-pad-theme="on-light"' : ''}></span><span>${escapeHtml(label)}</span></button>`;
 
 const field = (id, value, placeholder, label) =>
   `<input type="text" id="${id}" class="library-search ${id === 'mediaName' ? 'media-name' : 'media-url'}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(label)}"${id === 'mediaName' ? ' maxlength="60"' : ' inputmode="url"'} autocomplete="off" spellcheck="false" />`;
+
+// L'image du site en train d'être modifié : null si elle ne change pas, '' si on la retire
+let draft = null;
+let asked = false; // une adresse refusée ne repose pas la question de l'image
+
+const pictureOf = (app) => (draft === null ? (app.image ? ownPicture(app.image) : '') : draft && `data:image/webp;base64,${draft.poster}`);
+
+function pictureHtml(app) {
+  const src = pictureOf(app);
+  return `<button type="button" class="btn-secondary" id="btnMediaPicture">${src ? `<img src="${escapeHtml(src)}" alt="" />` : ''}<span>${escapeHtml(t(src ? 'media.picture_change' : 'media.picture_choose'))}</span></button>${
+    src ? `<button type="button" class="btn-secondary" id="btnMediaNoPicture">${escapeHtml(t('media.picture_remove'))}</button>` : ''
+  }`;
+}
+
+function renderPicture() {
+  const place = document.getElementById('mediaPicture');
+  if (!place) return;
+  place.innerHTML = pictureHtml(chosenApp());
+  document.getElementById('btnMediaPicture').onclick = choosePicture;
+  const remove = document.getElementById('btnMediaNoPicture');
+  if (remove) remove.onclick = () => ((draft = ''), renderPicture());
+}
+
+async function choosePicture() {
+  try {
+    draft = (await pickCover()) || draft;
+  } catch (err) {
+    showToast(String(err), true);
+  }
+  renderPicture();
+}
+
+/** À la manette, le clavier à l'écran couvre les boutons : l'image se demande juste après le nom */
+function askPicture() {
+  if (asked) return save();
+  asked = true;
+  const has = Boolean(pictureOf(chosenApp()));
+  openConfirmModal({
+    title: t('media.picture_title', { name: document.getElementById('mediaName').value.trim() || siteName(document.getElementById('mediaUrl').value.trim()) }),
+    message: t('media.picture_note'),
+    confirmLabel: t(has ? 'media.picture_change' : 'media.picture_choose'),
+    cancelLabel: t(has ? 'media.picture_keep' : 'media.picture_none'),
+    isSafe: true,
+    onConfirm: async () => {
+      await choosePicture();
+      await save();
+    },
+    onCancel: save
+  });
+}
 
 /** Titre, ligne du dessous et boutons de ce qui est choisi */
 function heroOf(app) {
@@ -104,7 +157,11 @@ function heroOf(app) {
     <button type="button" class="btn-play" id="btnSaveMediaUrl">${escapeHtml(t('media.url_save'))}</button>
     <button type="button" class="btn-secondary" id="btnCancelMediaUrl">${escapeHtml(t('common.cancel'))}</button>`;
   const siteForm = ({ url = '', name = '' }) =>
-    form(field('mediaUrl', url, 'arte.tv', t('media.site_url')) + field('mediaName', name, t('profile.name'), t('media.site_name')));
+    form(
+      field('mediaUrl', url, 'arte.tv', t('media.site_url')) +
+        field('mediaName', name, t('profile.name'), t('media.site_name')) +
+        `<span class="media-picture" id="mediaPicture">${pictureHtml(app)}</span>`
+    );
 
   if (app === ADD) {
     const count = allApps().filter(isHidden).length;
@@ -148,13 +205,12 @@ export function renderMediaStage() {
   const apps = railItems();
   media.index = Math.max(0, Math.min(media.index, apps.length - 1));
   const current = chosenApp();
-  const look = lookOf(current);
   stage.classList.toggle('editing', media.editing);
   const rail = document.getElementById('mediaRail');
   renderPosters(rail, apps);
   scrollRail(rail, media.index);
-  showBackdrop(mediaBackdrop(look));
-  applyGameAmbilight({ id: `media:${current.id}`, cover_data_url: mediaPoster(look) });
+  showBackdrop(backdropOf(current));
+  applyGameAmbilight({ id: `media:${current.id}`, cover_data_url: posterOf(current) });
 
   const { title, meta, actions } = heroOf(current);
   document.getElementById('mediaHero').innerHTML = `
@@ -224,8 +280,7 @@ export function launchMediaApp() {
     showToast(t('media.preview_open', { name: app.name }));
     return;
   }
-  const look = lookOf(app);
-  return launchApp({ id: app.id, title: app.name, image: mediaBackdrop(look), poster: mediaPoster(look) }, () =>
+  return launchApp({ id: app.id, title: app.name, image: backdropOf(app), poster: posterOf(app) }, () =>
     invokeBackend('launch_media_app', { appId: app.id })
   );
 }
@@ -309,6 +364,8 @@ function typeIn(input, onConfirm) {
 /** Adresse du serveur Plex ou Jellyfin, ou adresse et nom d'un site */
 function startEditing() {
   state.mediaApps.editing = true;
+  draft = null;
+  asked = false;
   showApp(state.mediaApps.index);
   const url = document.getElementById('mediaUrl');
   const name = document.getElementById('mediaName');
@@ -326,13 +383,14 @@ function startEditing() {
     let mine = Boolean(name.value);
     name.addEventListener('input', () => (mine = Boolean(name.value.trim())));
     url.addEventListener('input', () => mine || (name.value = siteName(url.value.trim())));
+    renderPicture();
   }
   askAddress();
 }
 
 function askAddress() {
   const name = document.getElementById('mediaName');
-  typeIn(document.getElementById('mediaUrl'), name ? () => typeIn(name, save) : save);
+  typeIn(document.getElementById('mediaUrl'), name ? () => typeIn(name, askPicture) : save);
 }
 
 async function save() {
@@ -343,8 +401,8 @@ async function save() {
   let id = app.id;
   try {
     if (name) {
-      const site = { id: app.custom ? app.id : '', name: name.value.trim() || siteName(url), url };
-      state.mediaApps.list = (await invokeBackend('save_media_site', { site })) || [];
+      const site = { id: app.custom ? app.id : '', name: name.value.trim() || siteName(url), url, image: (draft === null && app.image) || '' };
+      state.mediaApps.list = (await invokeBackend('save_media_site', { site, picture: draft || null })) || [];
       const added = allApps().find((other) => !known.includes(other.id));
       if (added) id = added.id;
       showToast(t('media.site_saved', { name: site.name }), false, { kind: 'success' });

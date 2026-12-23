@@ -6,7 +6,7 @@ use crate::media_apps::{
 use crate::pointer::PointerProfile;
 use crate::settings::MediaSite;
 use crate::switcher::WatchTarget;
-use crate::{discord_rpc, logs, settings, AppState, ExternalGame};
+use crate::{discord_rpc, logs, pictures, settings, AppState, ExternalGame};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
@@ -20,13 +20,29 @@ pub fn media_apps_list(state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, 
     Ok(list_media_apps(&urls, &sites))
 }
 
-/// Adds a website to the media apps, or changes the one that has this id.
+/// Adds a website to the media apps, or changes the one that has this id. `picture` becomes its cover;
+/// without it, the site keeps the one it names.
 #[tauri::command]
-pub fn save_media_site(site: MediaSite, state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, String> {
+pub fn save_media_site(
+    site: MediaSite,
+    picture: Option<pictures::Drawn>,
+    state: State<'_, AppState>,
+) -> Result<Vec<MediaAppItem>, String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let mut persisted = state.persisted.lock().map_err(crate::lang::technical)?;
-    put_site(&mut persisted.media_sites, site, format!("site-{now}"))?;
+    let before = persisted.media_sites.iter().find(|s| s.id == site.id).map(|s| s.image.clone()).unwrap_or_default();
+    // Nothing changes if the address, the name or the picture is refused
+    let mut sites = persisted.media_sites.clone();
+    let saved = put_site(&mut sites, site, format!("site-{now}"))?;
+    if let Some(picture) = picture {
+        saved.image = pictures::save(&picture)?;
+    }
+    let replaced = saved.image != before;
+    persisted.media_sites = sites;
     settings::save_state(&persisted)?;
+    if replaced {
+        pictures::forget(&before);
+    }
     Ok(list_media_apps(&persisted.media_app_urls, &persisted.media_sites))
 }
 
@@ -40,8 +56,9 @@ pub async fn remove_media_site(id: String, state: State<'_, AppState>) -> Result
             if still_open(&id).is_some() {
                 return Err(tr!("Fermez d’abord {app}.", app = persisted.media_sites[place].name));
             }
-            persisted.media_sites.remove(place);
+            let gone = persisted.media_sites.remove(place);
             settings::save_state(&persisted)?;
+            pictures::forget(&gone.image);
         }
         (list_media_apps(&persisted.media_app_urls, &persisted.media_sites), place.is_some())
     };

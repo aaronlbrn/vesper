@@ -34,6 +34,7 @@ pub mod official;
 pub mod over_game;
 pub mod overlay;
 pub mod play;
+pub mod pictures;
 pub mod playtime_sources;
 pub mod playstation;
 pub mod pointer;
@@ -1269,6 +1270,8 @@ pub fn run() {
             commands::artwork::list_sgdb_artworks,
             commands::artwork::apply_sgdb_artwork,
             commands::artwork::pick_local_artwork,
+            commands::pictures::pick_picture,
+            commands::pictures::save_avatar_picture,
             commands::artwork::reset_game_artwork,
             commands::artwork::game_theme_audio,
             commands::artwork::pick_game_theme_audio,

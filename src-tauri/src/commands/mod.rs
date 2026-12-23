@@ -11,6 +11,7 @@ pub mod game;
 pub mod library;
 pub mod media_apps;
 pub mod music;
+pub mod pictures;
 pub mod sound;
 pub mod system;
 pub mod tv;

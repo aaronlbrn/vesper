@@ -286,8 +286,12 @@ test('ajouter un site à la manette : l’adresse, puis un nom déjà proposé',
   assert.equal(window.VesperKeyboard.isOpen(), true, 'le clavier reste pour le nom');
   assert.equal(document.getElementById('mediaName').value, 'Arte');
   await press('menu');
+  assert.equal(state.confirmModal.open, true, 'le clavier couvrait le bouton : l’image se demande après le nom');
+  assert.match(state.confirmModal.title, /Arte/);
+  assert.equal(called('save_media_site').length, 0);
+  await press('cancel');
   await settle();
-  assert.deepEqual(called('save_media_site').at(-1).args, { site: { id: '', name: 'Arte', url: 'arte.tv' } });
+  assert.deepEqual(called('save_media_site').at(-1).args, { site: { id: '', name: 'Arte', url: 'arte.tv', image: '' }, picture: null });
   assert.equal(window.VesperKeyboard.isOpen(), false);
   assert.equal(chosen(), 'Arte');
   assert.ok(stage().querySelector('.hero-meta').textContent.includes('arte.tv'));
@@ -314,12 +318,15 @@ test('une adresse refusée se corrige sans tout retaper', async () => {
   openAt(LIST.length + 1);
   await press('confirm');
   document.getElementById('mediaUrl').value = 'arte';
-  await press('menu', 'menu');
+  await press('menu', 'menu', 'cancel');
   await settle();
   assert.equal(window.VesperKeyboard.isOpen(), true);
+  await press('menu', 'menu');
+  await settle();
+  assert.equal(state.confirmModal.open, false, 'l’image n’est demandée qu’une fois');
   assert.equal(document.getElementById('mediaUrl').value, 'arte');
   assert.ok(document.getElementById('mediaUrl').classList.contains('typing'));
-  assert.deepEqual(errors.splice(0), ['save_media_site : Adresse incomplète']);
+  assert.deepEqual(errors.splice(0), ['save_media_site : Adresse incomplète', 'save_media_site : Adresse incomplète']);
   await press('cancel');
   assert.equal(document.getElementById('mediaUrl'), null);
   assert.equal(state.screen, 'media');
@@ -338,7 +345,7 @@ test('un site ajouté se modifie, ou se retire après confirmation', async () =>
   const name = document.getElementById('mediaName');
   assert.equal(name.value, 'Arte', 'un nom déjà choisi reste');
   name.value = 'Arte Concert';
-  await press('menu');
+  await press('menu', 'cancel');
   await settle();
   assert.equal(called('save_media_site').at(-1).args.site.id, 'site-1');
   assert.equal(chosen(), 'Arte Concert');
@@ -352,6 +359,112 @@ test('un site ajouté se modifie, ou se retire après confirmation', async () =>
   await settle();
   assert.deepEqual(called('remove_media_site').at(-1).args, { id: 'site-1' });
   assert.deepEqual(names(), ['YouTube TV', 'Plex', 'Netflix', 'Jellyfin', 'Ajouter']);
+});
+
+/** Un sélecteur Windows qui rend cette image, et de quoi dessiner dans une page simulée */
+function pickable(width, height) {
+  replies.pick_picture = () => (width ? new ArrayBuffer(8) : new ArrayBuffer(0));
+  globalThis.createImageBitmap = async () => ({ width, height });
+  const canvas = window.HTMLCanvasElement.prototype;
+  canvas.getContext = () => ({
+    drawImage() {}, fillRect() {}, createLinearGradient: () => ({ addColorStop() {} }),
+    getImageData: () => ({ data: new Uint8ClampedArray(48 * 48 * 4).fill(255) })
+  });
+  canvas.toDataURL = function () {
+    return `data:image/webp;base64,${this.width}x${this.height}`;
+  };
+}
+
+test('à la manette, un site reçoit son image après son nom', async () => {
+  replies.media_apps_list = [...LIST, ARTE];
+  replies.save_media_site = ({ site }) => [...LIST, { ...ARTE, name: site.name, image: 'abc1' }];
+  openAt(0);
+  await settle();
+  openAt(LIST.length);
+  pickable(1600, 900);
+  await press('north', 'menu', 'menu', 'right', 'confirm');
+  await settle();
+  assert.deepEqual(called('save_media_site').at(-1).args.picture, { poster: '600x900', wide: '1920x1080' });
+  const image = () => posters().at(-2).querySelector('.poster-img').getAttribute('src');
+  assert.equal(image(), 'http://vesper-art.localhost/mine/abc1?v=1');
+
+  // Renoncer dans Windows garde l'image déjà là
+  pickable(0);
+  await press('north', 'menu', 'menu');
+  assert.equal(document.getElementById('btnConfirmCancel').textContent.trim(), 'Garder l’image');
+  await press('right', 'confirm');
+  await settle();
+  assert.deepEqual([called('save_media_site').at(-1).args.site.image, called('save_media_site').at(-1).args.picture], ['abc1', null]);
+});
+
+test('à la souris, l’image se choisit, se voit et se retire avant d’enregistrer', async () => {
+  openAt(LIST.length);
+  state.usingPad = false;
+  document.getElementById('btnMediaNorth').click();
+  const shown = () => document.querySelector('#mediaPicture img');
+  assert.equal(shown().getAttribute('src'), 'http://vesper-art.localhost/mine/abc1?v=1');
+  pickable(500, 500);
+  document.getElementById('btnMediaPicture').click();
+  await settle();
+  assert.equal(shown().getAttribute('src'), 'data:image/webp;base64,600x900');
+  document.getElementById('btnMediaNoPicture').click();
+  assert.equal(shown(), null);
+  document.getElementById('btnSaveMediaUrl').click();
+  await settle();
+  const { site, picture } = called('save_media_site').at(-1).args;
+  assert.deepEqual([site.image, picture], ['', null]);
+  state.usingPad = true;
+});
+
+test('une image illisible le dit, sans perdre le reste', async () => {
+  openAt(LIST.length);
+  state.usingPad = false;
+  document.getElementById('btnMediaNorth').click();
+  document.getElementById('mediaName').value = 'Arte 2';
+  pickable(10, 10);
+  globalThis.createImageBitmap = () => Promise.reject(new Error('format'));
+  document.getElementById('btnMediaPicture').click();
+  await settle();
+  assert.match(document.body.textContent, /Cette image est illisible/);
+  assert.equal(document.getElementById('mediaName').value, 'Arte 2');
+  document.getElementById('btnCancelMediaUrl').click();
+  state.usingPad = true;
+  replies.media_apps_list = LIST;
+  openAt(0);
+  await settle();
+});
+
+test('sa propre photo de profil : importée, enregistrée, et proposée de nouveau', async () => {
+  const { openSettings, closeSettings } = await import('../src/js/settings.js');
+  const { avatarChoices } = await import('../src/js/header.js');
+  const before = state.profile.avatar;
+  replies.save_avatar_picture = 'f00d';
+  openSettings('profile', 'avatar');
+  document.querySelector('.set-row.focused-row').click();
+  const tile = document.querySelector('.pick-import');
+  assert.match(tile.textContent, /Importer/);
+
+  pickable(0);
+  tile.parentElement.click();
+  await settle();
+  assert.equal(state.profile.avatar, before, 'renoncer ne change rien');
+
+  pickable(3000, 4000);
+  document.querySelector('.set-row.focused-row').click();
+  document.querySelector('.pick-import').parentElement.click();
+  await settle();
+  assert.deepEqual(called('save_avatar_picture').at(-1).args, { picture: { poster: '512x512' } });
+  assert.equal(state.profile.avatar, 'own:f00d');
+  assert.equal(document.querySelector('#btnProfile img').getAttribute('src'), 'http://vesper-art.localhost/mine/f00d?v=1');
+  assert.ok(avatarChoices().some((c) => c.value === 'own:f00d'));
+  state.profile.avatar = before;
+  closeSettings();
+});
+
+test('une image entière ou qui remplit, toujours centrée', async () => {
+  const { fitted } = await import('../src/js/picture.js');
+  assert.deepEqual(fitted({ width: 1600, height: 900 }, { width: 600, height: 900 }), [0, 281.25, 600, 337.5]);
+  assert.deepEqual(fitted({ width: 1600, height: 900 }, { width: 600, height: 900 }, true), [-500, 0, 1600, 900]);
 });
 
 test('le nom proposé vient de l’adresse', () => {
