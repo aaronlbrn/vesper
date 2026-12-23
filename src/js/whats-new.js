@@ -9,7 +9,7 @@ import { hasTauri, state } from './state.js';
 import { openLayer } from './tab-focus.js';
 
 export const WHATS_NEW = {
-  next: ['whatsnew.moment_full', 'whatsnew.pegi', 'whatsnew.discord_button'],
+  next: ['whatsnew.good_night', 'whatsnew.moment_full', 'whatsnew.pegi', 'whatsnew.discord_button'],
   '0.12.3': ['whatsnew.discord_status', 'whatsnew.ambience_volume']
 };
 const MOST = 4;

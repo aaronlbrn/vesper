@@ -9,6 +9,7 @@ import { escapeHtml, safeColor } from './format.js';
 import { renderHeader } from './header.js';
 import { placeCards, renderStageHints, scrollRail, showBackdrop } from './home.js';
 import { t } from './i18n.js';
+import { launchApp } from './launch.js';
 import { mediaBackdrop, mediaPoster } from './media-art.js';
 import { hasTauri, state } from './state.js';
 
@@ -214,7 +215,7 @@ export function mediaHints() {
 }
 
 /** Croix / A : ouvrir, remettre une application masquée, ou ajouter un site */
-export async function launchMediaApp() {
+export function launchMediaApp() {
   const app = chosenApp();
   if (state.mediaApps.editing || !app) return;
   if (app === ADD) return startEditing();
@@ -223,12 +224,10 @@ export async function launchMediaApp() {
     showToast(t('media.preview_open', { name: app.name }));
     return;
   }
-  try {
-    const name = await invokeBackend('launch_media_app', { appId: app.id });
-    showToast(state.usingPad ? t('media.opened_pad', { name, guide: padLabels().guide }) : t('media.opened', { name }), false, { kind: 'info' });
-  } catch (err) {
-    showToast(String(err), true);
-  }
+  const look = lookOf(app);
+  return launchApp({ id: app.id, title: app.name, image: mediaBackdrop(look), poster: mediaPoster(look) }, () =>
+    invokeBackend('launch_media_app', { appId: app.id })
+  );
 }
 
 function stopEditing() {

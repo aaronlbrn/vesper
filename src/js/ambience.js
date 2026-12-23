@@ -244,7 +244,7 @@ function gameThemeBlocked() {
     (typeof document !== 'undefined' && document.hidden) ||
     areVesperSoundsMuted() ||
     Boolean(state.night) ||
-    Boolean(state.launching) ||
+    Boolean(state.launching || state.goodNight) ||
     Boolean(state.overGame) ||
     Boolean(state.viewer) ||
     Boolean(state.quickMenu && state.quickMenu.resumeTitle) ||
@@ -348,6 +348,7 @@ export function ambienceFits() {
     document.hasFocus() &&
     !state.overGame &&
     !state.launching &&
+    !state.goodNight &&
     !state.viewer &&
     !state.quickMenu.resumeTitle &&
     !(state.music.now && state.music.now.playing) &&

@@ -129,6 +129,7 @@ function focusSignature() {
     [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
     state.launching && state.launching.focus,
     state.tvCheck && state.tvCheck.focus,
+    Boolean(state.goodNight),
     state.emptyFocus
   ]);
 }
@@ -172,6 +173,7 @@ const onGames = () =>
   !state.setupOpen &&
   !state.year &&
   !state.who &&
+  !state.goodNight &&
   !state.launching;
 
 export function withFeedback(action, run) {

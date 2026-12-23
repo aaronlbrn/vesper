@@ -17,6 +17,7 @@ fn power_function(action: &str) -> Result<fn() -> Result<(), String>, String> {
     match action {
         "sleep" => Ok(power::sleep),
         "shut_down" => Ok(power::shut_down),
+        "restart" => Ok(power::restart),
         _ => Err(crate::lang::technical("Action inconnue")),
     }
 }
@@ -450,6 +451,7 @@ mod tests {
     fn only_turning_the_pc_off_gives_the_desk_back() {
         assert!(!gives_desk_back("sleep", false), "the PC wakes up on the TV, as a console does");
         assert!(gives_desk_back("shut_down", false));
+        assert!(gives_desk_back("restart", false));
         assert!(gives_desk_back("sleep", true), "nobody sees a virtual screen");
     }
 }

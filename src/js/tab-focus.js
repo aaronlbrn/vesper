@@ -3,6 +3,7 @@
 // Du plus haut au plus bas : seul le premier ouvert compte
 const LAYERS = [
   '#tvCheck.open',
+  '#goodNight.open',
   '#tourOverlay.open',
   '#yearReview.open',
   '#whoScreen.open',

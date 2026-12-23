@@ -8,8 +8,8 @@ use windows::Win32::Security::{
 };
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::{
-    ExitWindowsEx, EWX_POWEROFF, EWX_SHUTDOWN, SHTDN_REASON_FLAG_PLANNED,
-    SHTDN_REASON_MAJOR_OTHER, SHTDN_REASON_MINOR_OTHER,
+    ExitWindowsEx, EWX_POWEROFF, EWX_REBOOT, EWX_SHUTDOWN, EXIT_WINDOWS_FLAGS,
+    SHTDN_REASON_FLAG_PLANNED, SHTDN_REASON_MAJOR_OTHER, SHTDN_REASON_MINOR_OTHER,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -66,9 +66,17 @@ pub fn sleep() -> Result<(), String> {
 /// Requests a normal Windows shutdown without forcing applications to close.
 pub fn shut_down() -> Result<(), String> {
     enable_shutdown_privilege()?;
-    let flags = EWX_SHUTDOWN | EWX_POWEROFF;
+    leave_windows(EWX_SHUTDOWN | EWX_POWEROFF).map_err(|e| tr!("Impossible d’éteindre le PC : {e}", e))
+}
+
+/// Requests a normal Windows restart without forcing applications to close.
+pub fn restart() -> Result<(), String> {
+    enable_shutdown_privilege()?;
+    leave_windows(EWX_REBOOT).map_err(|e| tr!("Impossible de redémarrer le PC : {e}", e))
+}
+
+fn leave_windows(flags: EXIT_WINDOWS_FLAGS) -> windows::core::Result<()> {
     let reason =
         SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
     unsafe { ExitWindowsEx(flags, reason) }
-        .map_err(|e| tr!("Impossible d’éteindre le PC : {e}", e))
 }

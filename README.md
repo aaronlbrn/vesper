@@ -24,6 +24,7 @@ On your desk monitor or on the living room TV: you choose.
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 languages](https://img.shields.io/badge/languages-9-0d1840?style=flat-square)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-ff6a3d?style=flat-square)
+[![Join the Vesper Discord server](https://img.shields.io/badge/Discord-Join%20the%20server-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [What Vesper does](#what-vesper-does) · [Installation](#installation) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [What's new](CHANGELOG.md)
 
@@ -129,7 +130,7 @@ The main ones:
 | Change screen (Games, Library, Media) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Change row or store | L2 / R2 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | Scroll fast (letter by letter if the library is sorted by name) | Right stick | <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> in the library |
-| Arrange the home screen, favorites or media | Hold ✕ / A for 2 seconds on a cover | Hold <kbd>Enter</kbd> |
+| Arrange the home screen, favorites or media | Hold ✕ / A on a cover | Hold <kbd>Enter</kbd> |
 | Hide a media app | □ / X | <kbd>F</kbd> |
 | Take a screenshot during a game | Hold Create / View for 1 second | |
 | Volume in a media app | L2 / R2 | Volume keys |

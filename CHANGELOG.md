@@ -5,10 +5,20 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **Good night**: with no game open, Sleep no longer asks a question. A last screen shows what you played today, gives you five seconds to cancel, then fades to black. ✕ / A sleeps right away.
+- **Screens slide in** from the side of the button you press: Games, Library, Media, and the store tabs. Quick presses never wait.
+- **Media apps open like games**: the cover grows into a full screen in the app's color until the app is in front. If it fails, you can try again from there.
+- **Restart the PC** from the Control Center, in Power.
 - **Discord status**: a "Download" button under your status takes your friends to the Vesper page.
 - **"You left off here" in full screen**: from the home screen, press Down to reach the picture, then ✕ / A. In the Game Hub, it's above the buttons. A click works too.
 - **What's new**: after an update, a short message lists its biggest additions, once. "Don't show again" turns it off, and Settings → Advanced turns it back on.
 - **PEGI logos** are back for the age rating.
+
+### Changed
+- **Library on the TV**: seven covers per row instead of five, two full rows on screen, and a single line of buttons at the bottom.
+- **Lighter header on the TV**: "Back to Desktop" is now a simple icon. Music is in the Control Center, and adding a game is in Settings.
+- **Control Center**: the name of the chosen icon is written right below it.
+- **Hold ✕ / A to rearrange** takes less than a second instead of two.
 
 ## [0.12.3] — Discord status, and twenty or so bugs fixed
 

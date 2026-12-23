@@ -17,6 +17,7 @@ import {
   saveGameNote,
   toggleSelectedFavorite
 } from './game-hub.js';
+import { goodNightAction } from './good-night.js';
 import { clearLibraryFilters, clearSearch, getVisibleItems, setSearchQuery } from './games.js';
 import { renderHeader } from './header.js';
 import { applyDocumentLocale, t } from './i18n.js';
@@ -36,6 +37,7 @@ import {
   openSeeAll,
   renderStage,
   runBatchAction,
+  renderStageHints,
   showScreen,
   stopBackdropVideo
 } from './home.js';
@@ -174,6 +176,7 @@ export function bindEvents() {
     if (!e.target.closest('#sessionCard')) closeSessionEnd();
   });
   document.addEventListener('pointerdown', dragAmbienceVolume);
+  window.addEventListener('vesper-device', renderStageHints);
   const quickMenuEl = document.getElementById('quickMenu');
   quickMenuEl.onclick = handleQuickMenuClick;
   quickMenuEl.addEventListener('pointerdown', handleQuickMenuPointerDown);
@@ -442,6 +445,12 @@ export function bindEvents() {
       e.preventDefault();
       const action = SETTINGS_KEYS[e.key];
       if (action && !e.repeat) withFeedback(action, () => tvCheckAction(action));
+      return;
+    }
+    if (state.goodNight) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key];
+      if (action && !e.repeat) withFeedback(action, () => goodNightAction(action));
       return;
     }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') {

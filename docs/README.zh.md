@@ -24,6 +24,7 @@
 ![Windows 10 和 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 种语言](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-9-0d1840?style=flat-square)
 ![无遥测](https://img.shields.io/badge/%E9%81%A5%E6%B5%8B-%E6%97%A0-ff6a3d?style=flat-square)
+[![加入 Vesper 的 Discord 服务器](https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E6%9C%8D%E5%8A%A1%E5%99%A8-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Vesper 能做什么](#vesper-能做什么) · [安装](#安装) · [快捷键](#快捷键) · [隐私](#隐私) · [更新内容（英文）](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ Steam、Epic Games、Xbox 与 Game Pass、GOG、EA、Ubisoft、Battle.net、Riot
 | 切换页面（游戏、游戏库、影音） | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | 切换行或商店 | L2 / R2 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | 快速滚动（游戏库按名称排序时逐字母跳转） | 右摇杆 | 在游戏库按 <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
-| 整理主屏幕、收藏或影音 | 在封面上按住 ✕ / A 2 秒 | 按住 <kbd>Enter</kbd> |
+| 整理主屏幕、收藏或影音 | 在封面上按住 ✕ / A | 按住 <kbd>Enter</kbd> |
 | 隐藏影音应用 | □ / X | <kbd>F</kbd> |
 | 在游戏中截图 | 按住 Create / 视图 1 秒 | |
 | 影音应用中的音量 | L2 / R2 | 音量键 |

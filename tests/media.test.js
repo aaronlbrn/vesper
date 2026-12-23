@@ -135,6 +135,44 @@ test('Croix ouvre l’application choisie', async () => {
   assert.equal(called('launch_installed_game').length, 0);
 });
 
+test('une application s’ouvre comme un jeu, et l’écran s’efface quand elle est devant', async () => {
+  const screen = document.getElementById('launchScreen');
+  const { hasFocus } = document;
+  document.hasFocus = () => true;
+  state.mediaApps.index = 0;
+  showScreen('media');
+  await press('confirm');
+  await settle();
+  assert.ok(screen.classList.contains('open'));
+  assert.equal(screen.querySelector('h2').textContent, 'YouTube TV');
+  assert.match(screen.textContent, /Bouton PS : ouvrir le Centre de contrôle/);
+  window.dispatchEvent(new window.Event('blur'));
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(screen.classList.contains('open'), false);
+
+  // Rond : on revient, sans rien demander au lanceur de jeux
+  await press('confirm', 'cancel');
+  assert.equal(screen.classList.contains('open'), false);
+  assert.equal(called('leave_launch').length, 0);
+
+  // Un échec reste écrit, et peut être retenté
+  const open = replies.launch_media_app;
+  replies.launch_media_app = () => {
+    throw 'Aucun navigateur trouvé.';
+  };
+  await press('confirm');
+  await settle();
+  assert.match(screen.textContent, /L’application ne s’est pas ouverte.*Aucun navigateur trouvé/s);
+  replies.launch_media_app = open;
+  const before = called('launch_media_app').length;
+  await press('confirm');
+  await settle();
+  assert.equal(called('launch_media_app').length, before + 1);
+  await press('cancel');
+  errors.length = 0;
+  document.hasFocus = hasFocus;
+});
+
 test('au bout, le choix ne sort pas de la liste, et Haut mène à l’en-tête', async () => {
   state.mediaApps.index = 0;
   await press('up');

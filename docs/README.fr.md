@@ -24,6 +24,7 @@ Sur l'écran de votre bureau ou sur la télé du salon : c'est vous qui choisiss
 ![Windows 10 et 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 langues](https://img.shields.io/badge/langues-9-0d1840?style=flat-square)
 ![Sans télémétrie](https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-ff6a3d?style=flat-square)
+[![Rejoindre le serveur Discord de Vesper](https://img.shields.io/badge/Discord-Rejoindre%20le%20serveur-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Ce que fait Vesper](#ce-que-fait-vesper) · [Installation](#installation) · [Raccourcis](#raccourcis) · [Vie privée](#vie-privée) · [Nouveautés (en anglais)](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ Les principaux :
 | Changer d'écran (Jeux, Bibliothèque, Multimédia) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Changer de rangée ou de boutique | L2 / R2 | <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> |
 | Défiler vite (de lettre en lettre si la bibliothèque est triée par nom) | Stick droit | <kbd>Maj</kbd> <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> dans la bibliothèque |
-| Ranger l'accueil, les favoris ou le multimédia | Maintenir ✕ / A 2 secondes sur une jaquette | Maintenir <kbd>Entrée</kbd> |
+| Ranger l'accueil, les favoris ou le multimédia | Maintenir ✕ / A sur une jaquette | Maintenir <kbd>Entrée</kbd> |
 | Masquer une application multimédia | □ / X | <kbd>F</kbd> |
 | Prendre une capture en jeu | Maintenir Create / View 1 seconde | |
 | Volume dans une application multimédia | L2 / R2 | Touches de volume |

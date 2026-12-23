@@ -2,7 +2,7 @@
 import { isDirect, setAdminAccess, willAskWindows } from './admin-access.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
-import { padHintsHtml } from './controller-help.js';
+import { padHintsHtml, padLabels } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
 import { playSound, refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, formatWhen } from './format.js';
@@ -98,6 +98,42 @@ async function startGame(g, targetMode, closeRunning) {
 
 /* Écran de lancement : du bouton Jouer jusqu'au jeu affiché */
 
+const APP_WAIT_MS = 8000; // une application qui ne passe jamais devant ne garde pas l'écran
+const APP_SETTLE_MS = 600; // sa fenêtre a encore à se dessiner : l'accueil ne doit pas repasser entre les deux
+
+/** Une application multimédia s'ouvre comme un jeu. `app` : { id, title, image, poster }, `open` la lance */
+export async function launchApp(app, open) {
+  if (state.launching && !state.launching.failed) return;
+  const launching = { id: `media:${app.id}`, app, pending: true, message: null, focus: 0, failed: false, again: () => launchApp(app, open) };
+  state.launching = launching;
+  renderLaunchScreen();
+  try {
+    await open();
+  } catch (err) {
+    if (state.launching === launching) launchFailed(String(err));
+    else showToast(String(err), true);
+    return;
+  }
+  launching.pending = false;
+  await untilAppInFront();
+  if (state.launching === launching) closeLaunchScreen();
+}
+
+// Vesper n'est plus devant : l'application s'affiche
+function untilAppInFront() {
+  if (!document.hasFocus()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(limit);
+      window.removeEventListener('blur', left);
+      resolve();
+    };
+    const left = () => setTimeout(done, APP_SETTLE_MS);
+    const limit = setTimeout(done, APP_WAIT_MS);
+    window.addEventListener('blur', left);
+  });
+}
+
 const WAITING_CHOICES = [
   { get label() { return t('launch.choice_show_launcher'); }, run: showLauncher },
   { get label() { return t('launch.choice_leave'); }, run: leaveLaunch }
@@ -109,6 +145,7 @@ const LAUNCHERS = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet',
 function getLaunchChoices() {
   const { launching } = state;
   if (!launching.failed) return launching.message ? WAITING_CHOICES : [];
+  if (launching.app) return [{ label: t('launch.retry'), run: launching.again }, { label: t('launch.choice_leave'), run: leaveLaunch }];
   const game = state.games.find((g) => g.id === launching.id);
   if (!game) return [];
   return [
@@ -153,15 +190,17 @@ function openLauncher(game) {
 function renderLaunchScreen() {
   const { launching } = state;
   const screen = document.getElementById('launchScreen');
-  const game = launching && state.games.find((g) => g.id === launching.id);
+  const app = launching && launching.app;
+  const game = app || (launching && state.games.find((g) => g.id === launching.id));
   const opening = Boolean(game) && !screen.classList.contains('open');
-  const poster = opening ? launchPoster(game) : null;
+  const poster = opening ? (app ? appPoster(app) : launchPoster(game)) : null;
   // Depuis une jaquette, l'écran est là tout de suite : c'est elle qui grandit
   screen.classList.toggle('from-poster', Boolean(poster));
   screen.classList.toggle('open', Boolean(game));
+  screen.classList.toggle('is-app', Boolean(app));
   screen.setAttribute('aria-hidden', String(!game));
   if (!game) return;
-  const image = game.hero_data_url || game.cover_data_url;
+  const image = app ? app.image : game.hero_data_url || game.cover_data_url;
   const note = (state.gameMeta[game.id] && state.gameMeta[game.id].note) || '';
   const played = playedSeconds(game.id);
   const last = lastPlayed(game);
@@ -169,7 +208,8 @@ function renderLaunchScreen() {
   const recapParts = [
     played >= 60 ? t('home.played_time', { time: formatPlayed(played) }) : null,
     progress && progress.total > 0 ? t('launch.achievements', { unlocked: progress.unlocked, total: progress.total }) : null,
-    last > 0 ? t('launch.last_played', { moment: formatWhen(last) }) : null
+    last > 0 ? t('launch.last_played', { moment: formatWhen(last) }) : null,
+    app && state.usingPad ? t('media.way_back', { guide: padLabels().guide.replace(/^./, (c) => c.toUpperCase()) }) : null
   ].filter(Boolean);
   const recapHtml =
     note || recapParts.length
@@ -197,7 +237,7 @@ function renderLaunchScreen() {
       }
       ${
         launching.failed
-          ? `<p class="launch-state is-failed" role="alert">${escapeHtml(t('launch.failed_title'))}</p>`
+          ? `<p class="launch-state is-failed" role="alert">${escapeHtml(t(app ? 'launch.app_failed' : 'launch.failed_title'))}</p>`
           : `<p class="launch-state">${escapeHtml(t('launch.starting'))}<span class="launch-pulse" aria-hidden="true"></span></p>${recapHtml}`
       }
       ${launching.message ? `<p class="launch-message">${escapeHtml(launching.message)}</p>` : ''}
@@ -214,12 +254,18 @@ function renderLaunchScreen() {
 
 // La jaquette du jeu lancé, si c'est bien elle qu'on a sous les yeux
 function launchPoster(game) {
-  const el = document.querySelector('#gameRail .poster.selected');
   const chosen = getVisibleItems()[state.selectedIndex];
-  const covered = state.quickMenu.open || state.gameHub.open || state.settings.mode || prefersReducedMotion();
-  if (!el || covered || !chosen || !chosen.game || ![chosen.game, ...(chosen.game.versions || [])].some((g) => g.id === game.id)) return null;
+  if (!chosen || !chosen.game || ![chosen.game, ...(chosen.game.versions || [])].some((g) => g.id === game.id)) return null;
+  return posterFrom('#gameRail', chosen.cover);
+}
+
+const appPoster = (app) => posterFrom('#mediaRail', app.poster);
+
+function posterFrom(rail, src) {
+  const el = document.querySelector(`${rail} .poster.selected`);
+  if (!el || state.quickMenu.open || state.gameHub.open || state.settings.mode || prefersReducedMotion()) return null;
   const { left, top, width, height } = el.getBoundingClientRect();
-  return width ? { left, top, width, height, src: chosen.cover } : null;
+  return width ? { left, top, width, height, src } : null;
 }
 
 /** La jaquette devient l'écran de lancement. Le jeu démarre pendant ce temps : rien ne l'attend */
@@ -252,7 +298,7 @@ export function closeLaunchScreen() {
 // Le jeu continue de démarrer, mais ne passera plus devant tout seul
 export function leaveLaunch() {
   if (!state.launching) return;
-  if (!state.launching.failed) invokeBackend('leave_launch').catch(() => {});
+  if (!state.launching.failed && !state.launching.app) invokeBackend('leave_launch').catch(() => {});
   closeLaunchScreen();
 }
 

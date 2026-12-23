@@ -81,6 +81,64 @@ test('un refus est expliqué', async () => {
 
 test('aucune autre erreur que le refus', () => assert.deepEqual(errors, ['set_power_timer : Aucun jeu n’est en cours.']));
 
+test('sans jeu ouvert, la veille ne pose pas de question : cinq secondes pour annuler', async () => {
+  const { GOOD_NIGHT_MS } = await import('../src/js/good-night.js');
+  const now = Math.floor(Date.now() / 1000);
+  state.play = { sessions: [{ game_id: 'steam:1', title: 'Jeu 1', start: now, seconds: 5400 }], shops: {}, playnite: [] };
+  const night = () => $('#goodNight').classList;
+  const sleeps = () => calls.filter((c) => c.cmd === 'power_action').length;
+  openQuickMenu(null);
+  showQuickPage('power');
+  assert.match(rows()[0], /Mettre en veille/, 'la veille vient en premier');
+  await press('confirm');
+  assert.equal(state.confirmModal.open, false);
+  assert.ok(night().contains('open'));
+  assert.match($('#goodNight').textContent, /1 h 30 de jeu.*Jeu 1/s);
+  // Ni les flèches ni les autres boutons n'agissent derrière
+  const { selectedIndex } = state;
+  await press('right');
+  assert.equal(state.selectedIndex, selectedIndex);
+  await press('cancel');
+  assert.equal(night().contains('open'), false);
+  assert.equal(sleeps(), 0);
+
+  // Croix n'attend pas la fin du compte
+  openQuickMenu(null);
+  showQuickPage('power');
+  await press('confirm', 'confirm');
+  assert.ok(night().contains('asleep'));
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.deepEqual(lastCall('power_action').args, { action: 'sleep' });
+  assert.equal(night().contains('open'), false, 'au réveil, l’accueil est là');
+
+  // Sans réponse, le PC s'endort tout seul
+  openQuickMenu(null);
+  showQuickPage('power');
+  await press('confirm');
+  await new Promise((r) => setTimeout(r, GOOD_NIGHT_MS + 1000));
+  assert.equal(sleeps(), 2);
+  assert.equal(state.goodNight, null);
+});
+
+test('un jeu ouvert : la veille demande toujours', async () => {
+  openQuickMenu('Jeu 1');
+  showQuickPage('power');
+  await choose('Mettre en veille');
+  assert.match($('#confirmModal').textContent, /Jeu 1 est encore ouvert/);
+  assert.equal(state.goodNight, null);
+  await press('cancel');
+});
+
+test('le PC se redémarre aussi d’ici', async () => {
+  openQuickMenu(null);
+  showQuickPage('power');
+  await choose('Redémarrer le PC');
+  assert.match($('#confirmModal').textContent, /Redémarrer le PC \?/);
+  await press('right', 'confirm');
+  await settle();
+  assert.deepEqual(lastCall('power_action').args, { action: 'restart' });
+});
+
 test('sur la télé, la veille y reste ; seul l’arrêt annonce le retour des écrans du bureau', async () => {
   const before = state.tvStatus;
   state.tvStatus = { tv_mode_active: true, notes: [] };
@@ -89,9 +147,9 @@ test('sur la télé, la veille y reste ; seul l’arrêt annonce le retour des �
   showQuickPage('power');
   assert.ok(rows().some((r) => /Mettre en veille.*télé/.test(r)), JSON.stringify(rows()));
   await choose('Mettre en veille');
-  assert.match(message(), /Mettre le PC en veille/);
-  assert.doesNotMatch(message(), /bureau/i);
+  assert.ok(state.goodNight, 'aucun écran à rallumer : aucune question');
   await press('cancel');
+  openQuickMenu(null);
   showQuickPage('power');
   await choose('Éteindre le PC');
   assert.match(message(), /écrans de bureau/);

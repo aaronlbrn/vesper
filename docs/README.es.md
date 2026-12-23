@@ -24,6 +24,7 @@ En la pantalla de tu escritorio o en la tele del salón: tú eliges.
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 idiomas](https://img.shields.io/badge/idiomas-9-0d1840?style=flat-square)
 ![Sin telemetría](https://img.shields.io/badge/telemetr%C3%ADa-ninguna-ff6a3d?style=flat-square)
+[![Unirse al servidor de Discord de Vesper](https://img.shields.io/badge/Discord-Unirse%20al%20servidor-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Qué hace Vesper](#qué-hace-vesper) · [Instalación](#instalación) · [Atajos](#atajos) · [Privacidad](#privacidad) · [Novedades (en inglés)](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ Los principales:
 | Cambiar de pantalla (Juegos, Biblioteca, Multimedia) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Cambiar de fila o de tienda | L2 / R2 | <kbd>Re Pág</kbd> / <kbd>Av Pág</kbd> |
 | Desplazarse rápido (letra por letra si la biblioteca está ordenada por nombre) | Stick derecho | <kbd>Mayús</kbd> <kbd>Re Pág</kbd> / <kbd>Av Pág</kbd> en la biblioteca |
-| Ordenar el inicio, los favoritos o el multimedia | Mantener ✕ / A 2 segundos en una carátula | Mantener <kbd>Intro</kbd> |
+| Ordenar el inicio, los favoritos o el multimedia | Mantener ✕ / A en una carátula | Mantener <kbd>Intro</kbd> |
 | Ocultar una aplicación multimedia | □ / X | <kbd>F</kbd> |
 | Hacer una captura durante el juego | Mantener Create / View 1 segundo | |
 | Volumen en una aplicación multimedia | L2 / R2 | Teclas de volumen |

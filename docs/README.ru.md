@@ -24,6 +24,7 @@
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 языков](https://img.shields.io/badge/%D1%8F%D0%B7%D1%8B%D0%BA%D0%B8-9-0d1840?style=flat-square)
 ![Без телеметрии](https://img.shields.io/badge/%D1%82%D0%B5%D0%BB%D0%B5%D0%BC%D0%B5%D1%82%D1%80%D0%B8%D1%8F-%D0%BD%D0%B5%D1%82-ff6a3d?style=flat-square)
+[![Присоединиться к серверу Vesper в Discord](https://img.shields.io/badge/Discord-%D0%9F%D1%80%D0%B8%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B8%D1%82%D1%8C%D1%81%D1%8F-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Что умеет Vesper](#что-умеет-vesper) · [Установка](#установка) · [Сочетания клавиш](#сочетания-клавиш) · [Конфиденциальность](#конфиденциальность) · [Что нового (на английском)](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ PlayStation или Xbox, без клавиатуры и мыши. Когда н�
 | Сменить экран (Игры, Библиотека, Медиа) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Сменить ряд или магазин | L2 / R2 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | Быстрая прокрутка (по буквам, если библиотека отсортирована по названию) | Правый стик | <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> в библиотеке |
-| Расставить главный экран, избранное или медиа | Удерживать ✕ / A 2 секунды на обложке | Удерживать <kbd>Enter</kbd> |
+| Расставить главный экран, избранное или медиа | Удерживать ✕ / A на обложке | Удерживать <kbd>Enter</kbd> |
 | Скрыть медиаприложение | □ / X | <kbd>F</kbd> |
 | Сделать снимок экрана во время игры | Удерживать Create / View 1 секунду | |
 | Громкость в медиаприложении | L2 / R2 | Клавиши громкости |

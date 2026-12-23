@@ -8,6 +8,7 @@ import { BUTTON_STYLE_LABELS } from './constants.js';
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
 import { refreshGlyphs, setBusy, setUsingPad, showToast } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
+import { sayGoodNight } from './good-night.js';
 import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
@@ -601,6 +602,8 @@ function getPowerItems(isTv) {
   const game = state.quickMenu.resumeTitle
     ? t('quick.power.game_open_prefix', { title: state.quickMenu.resumeTitle })
     : '';
+  // Rien à perdre, rien à rallumer : pas de question, cinq secondes pour annuler suffisent
+  const atOnce = !game && !screens('sleep') && !state.quickMenu.fromDesktopOverlay;
   const power = (action, title, confirmLabel) => () =>
     confirmFromMenu({
       title,
@@ -611,19 +614,24 @@ function getPowerItems(isTv) {
   const timerRow = powerTimerRow(showQuickPage, redrawMenu);
   return [
     ...(state.powerTimer ? [timerRow] : []),
-    ...(state.players.length > 1
-      ? [{ label: t('quick.power.switch_player'), sub: t('quick.power.playing_now', { name: state.profile.name }), run: openWho }]
-      : []),
     {
       label: t('quick.power.sleep'),
       sub: t(sleepsOnTv ? 'quick.power.sleep_tv_sub' : 'quick.power.sleep_sub'),
-      run: power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'))
+      run: atOnce ? () => sayGoodNight(() => sendPower('sleep')) : power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'))
     },
     {
       label: t('quick.power.shutdown'),
       sub: t('quick.power.shutdown_sub'),
       run: power('shut_down', t('quick.power.shutdown_title'), t('quick.power.shutdown_confirm'))
     },
+    {
+      label: t('quick.power.restart'),
+      sub: t('quick.power.restart_sub'),
+      run: power('restart', t('quick.power.restart_title'), t('quick.power.restart_confirm'))
+    },
+    ...(state.players.length > 1
+      ? [{ label: t('quick.power.switch_player'), sub: t('quick.power.playing_now', { name: state.profile.name }), run: openWho }]
+      : []),
     ...(state.powerTimer ? [] : [timerRow]),
     {
       label: t('quick.power.minimize'),
@@ -673,18 +681,23 @@ export function showQuickPage(page) {
   if (page === 'brightness') refreshBrightness().then(() => state.quickMenu.open && renderQuickMenu());
 }
 
+const POWER_STATES = { sleep: 'quick.power.sleeping', shut_down: 'quick.power.shutting_down', restart: 'quick.power.restarting' };
+
 async function runPowerAction(action) {
+  setBusy(t(POWER_STATES[action]));
+  await sendPower(action);
+  setBusy(null);
+}
+
+async function sendPower(action) {
   if (!hasTauri) {
     showToast(t('quick.power.simulated'));
     return;
   }
-  setBusy(action === 'sleep' ? t('quick.power.sleeping') : t('quick.power.shutting_down'));
   try {
     await invokeBackend('power_action', { action });
   } catch (err) {
     showToast(String(err), true);
-  } finally {
-    setBusy(null);
   }
 }
 
@@ -1063,24 +1076,6 @@ export function renderQuickMenu() {
       .join('');
   }
 
-  const captionEl = document.getElementById('quickMenuCaption');
-  if (captionEl) {
-    if (isMain && qm.zone === 'dock') {
-      const focusedDock = dock[qm.index];
-      captionEl.innerHTML = focusedDock
-        ? `<strong>${escapeHtml(focusedDock.label)}</strong>${focusedDock.sub ? `<span>${escapeHtml(focusedDock.sub)}</span>` : ''}`
-        : '';
-    } else if (isMain && qm.zone === 'cards') {
-      const focusedCard = cards[qm.index];
-      captionEl.innerHTML = focusedCard
-        ? `<strong>${escapeHtml(focusedCard.title)}</strong><span>${escapeHtml(focusedCard.eyebrow)}</span>`
-        : '';
-    } else {
-      const activeDock = dock[qm.dockIndex];
-      captionEl.innerHTML = activeDock ? `<span>${escapeHtml(activeDock.label)}</span>` : '';
-    }
-  }
-
   const current = activeList[qm.index];
   document.getElementById('quickMenuHints').innerHTML = `${padHintsHtml([
     ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
@@ -1090,30 +1085,34 @@ export function renderQuickMenu() {
   ])}`;
 
   refreshGlyphs();
+  renderCaption(dock, cards);
   syncMusicProgressTicker();
+}
+
+/** Le nom de ce qui est choisi, sous son icône */
+function renderCaption(dock, cards) {
+  const qm = state.quickMenu;
+  const caption = document.getElementById('quickMenuCaption');
+  const lines = (title, sub) => `<strong>${escapeHtml(title)}</strong>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}`;
+  const card = cards[qm.index];
+  const icon = dock[qm.index];
+  if (qm.page !== 'main') caption.innerHTML = ''; // la page ouverte porte déjà son nom
+  else if (qm.zone === 'cards') caption.innerHTML = card ? lines(card.title, card.eyebrow) : '';
+  else caption.innerHTML = icon ? lines(icon.label, icon.sub) : '';
+
+  const under = document.querySelector('#quickMenuDock .focused-row');
+  caption.style.translate = 'none';
+  if (!under) return;
+  const at = under.getBoundingClientRect();
+  const text = caption.getBoundingClientRect();
+  // En bout de barre, il s'arrête avant l'aide des boutons
+  const room = document.getElementById('quickMenuHints').firstElementChild.getBoundingClientRect().left - at.width / 3 - text.right;
+  caption.style.translate = `${Math.round(Math.min(at.left + at.width / 2 - text.left - text.width / 2, room))}px`;
 }
 
 function updateQuickMenuMeta(dock, cards, activeList) {
   const qm = state.quickMenu;
   const isMain = qm.page === 'main';
-  const captionEl = document.getElementById('quickMenuCaption');
-  if (captionEl) {
-    if (isMain && qm.zone === 'dock') {
-      const focusedDock = dock[qm.index];
-      captionEl.innerHTML = focusedDock
-        ? `<strong>${escapeHtml(focusedDock.label)}</strong>${focusedDock.sub ? `<span>${escapeHtml(focusedDock.sub)}</span>` : ''}`
-        : '';
-    } else if (isMain && qm.zone === 'cards') {
-      const focusedCard = cards[qm.index];
-      captionEl.innerHTML = focusedCard
-        ? `<strong>${escapeHtml(focusedCard.title)}</strong><span>${escapeHtml(focusedCard.eyebrow)}</span>`
-        : '';
-    } else {
-      const activeDock = dock[qm.dockIndex];
-      captionEl.innerHTML = activeDock ? `<span>${escapeHtml(activeDock.label)}</span>` : '';
-    }
-  }
-
   const current = activeList[qm.index];
   const hintsEl = document.getElementById('quickMenuHints');
   const hintsHtml = `${padHintsHtml([
@@ -1127,6 +1126,7 @@ function updateQuickMenuMeta(dock, cards, activeList) {
     hintsEl.innerHTML = hintsHtml;
     refreshGlyphs();
   }
+  renderCaption(dock, cards);
 }
 
 // Une longue liste défile avec le choix

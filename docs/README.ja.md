@@ -24,6 +24,7 @@
 ![Windows 10 と 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 言語](https://img.shields.io/badge/%E8%A8%80%E8%AA%9E-9-0d1840?style=flat-square)
 ![テレメトリなし](https://img.shields.io/badge/%E3%83%86%E3%83%AC%E3%83%A1%E3%83%88%E3%83%AA-%E3%81%AA%E3%81%97-ff6a3d?style=flat-square)
+[![Vesper の Discord サーバーに参加](https://img.shields.io/badge/Discord-%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC%E3%81%AB%E5%8F%82%E5%8A%A0-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Vesper でできること](#vesper-でできること) · [インストール](#インストール) · [ショートカット](#ショートカット) · [プライバシー](#プライバシー) · [更新内容（英語）](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ PlayStation でも Xbox でも、キーボードとマウスは不要です。�
 | 画面を切り替える（ゲーム、ライブラリ、メディア） | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | 列またはストアを切り替える | L2 / R2 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | 高速スクロール（ライブラリが名前順なら頭文字ごと） | 右スティック | ライブラリで <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
-| ホーム、お気に入り、メディアを並べ替える | ジャケットの上で ✕ / A を 2 秒間押し続ける | <kbd>Enter</kbd> を押し続ける |
+| ホーム、お気に入り、メディアを並べ替える | ジャケットの上で ✕ / A を押し続ける | <kbd>Enter</kbd> を押し続ける |
 | メディアアプリを隠す | □ / X | <kbd>F</kbd> |
 | ゲーム中にスクリーンショットを撮る | CREATE / ビューを 1 秒間押し続ける | |
 | メディアアプリの音量 | L2 / R2 | 音量キー |

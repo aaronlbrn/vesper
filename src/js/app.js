@@ -96,6 +96,7 @@ function initModalA11y() {
     { id: 'clipViewer', open: (el) => el.classList.contains('open') },
     { id: 'yearReview', open: (el) => el.classList.contains('open') },
     { id: 'whoScreen', open: (el) => el.classList.contains('open') },
+    { id: 'goodNight', open: (el) => el.classList.contains('open') },
     { id: 'tvCheck', open: (el) => el.classList.contains('open') }
   ];
   const sync = () => {

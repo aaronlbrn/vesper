@@ -6,6 +6,7 @@ import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
 import { gameHubAction, openGameHub, toggleSelectedFavorite } from './game-hub.js';
+import { goodNightAction } from './good-night.js';
 import {
   changeScreen,
   changeTab,
@@ -79,6 +80,10 @@ export function dispatchControllerAction(pressed, brand, held = false) {
 function runPadAction(action) {
   if (state.tvCheck) {
     tvCheckAction(action);
+    return;
+  }
+  if (state.goodNight) {
+    goodNightAction(action);
     return;
   }
   if (sessionEndAction(action)) return;

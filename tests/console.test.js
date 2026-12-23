@@ -236,6 +236,58 @@ test('les dates se disent comme on les dit', async () => {
   );
 });
 
+// --- Passer d'un écran à l'autre
+
+test('l’écran arrive du côté du bouton, et des appuis qui s’enchaînent n’attendent rien', async () => {
+  const proto = window.Element.prototype;
+  const { animate } = proto;
+  let moves = [];
+  proto.animate = function (frames) {
+    moves.push([this.id || this.className, frames[0].transform]);
+    return { cancel() {}, finished: Promise.resolve() };
+  };
+  const calm = () => new Promise((r) => setTimeout(r, 300));
+  const after = async (...actions) => {
+    await calm();
+    moves = [];
+    actions.forEach(tap);
+    return moves;
+  };
+  showScreen('home', { fresh: true });
+  assert.ok((await after('rb')).some(([who, from]) => who === 'gameRail' || (who === 'stage-rail-wrap' && from === 'translateX(6rem)')));
+  assert.equal(state.screen, 'library');
+  assert.ok((await after('lb')).every(([, from]) => from === 'translateX(-6rem)'));
+  // De Jeux à Multimédia par la gauche : le tour se fait dans le même sens
+  assert.deepEqual(await after('lb'), [['mediaStage', 'translateX(-6rem)']]);
+  // Deuxième appui tout de suite : plus aucun mouvement
+  await after('rb');
+  moves = [];
+  tap('rb');
+  assert.deepEqual(moves, []);
+  // Les boutiques de la Bibliothèque aussi
+  assert.equal(state.screen, 'library');
+  assert.deepEqual(await after('rt'), [['gameRail', 'translateX(6rem)']]);
+  proto.animate = animate;
+  showScreen('home', { fresh: true });
+});
+
+test('sur la télé, l’en-tête garde l’essentiel', () => {
+  const before = state.tvStatus;
+  const music = state.music;
+  state.music = { ...music, installed: true };
+  state.tvStatus = status(true);
+  showScreen('home');
+  assert.equal($('btnMusic').hidden, true);
+  assert.equal($('btnAddGame').hidden, true);
+  assert.equal($('btnToggleTvMode').hidden, false, 'le retour au Bureau reste là');
+  state.tvStatus = status(false);
+  showScreen('home');
+  assert.equal($('btnMusic').hidden, false);
+  assert.equal($('btnAddGame').hidden, false);
+  state.music = music;
+  state.tvStatus = before;
+});
+
 // --- Lancer, puis revenir
 
 test('la jaquette choisie devient l’écran de lancement ; ailleurs, il s’ouvre simplement', async () => {

@@ -22,7 +22,7 @@ function inUse() {
     !state.tvStatus.tv_mode_active ||
     !document.hasFocus() ||
     state.overGame ||
-    Boolean(state.launching || state.viewer || state.busyMessage) ||
+    Boolean(state.launching || state.goodNight || state.viewer || state.busyMessage) ||
     (state.settings.mode === 'music' && Boolean(state.music.now && state.music.now.playing))
   );
 }

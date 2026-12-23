@@ -24,6 +24,7 @@ No monitor da sua mesa ou na TV da sala: você escolhe.
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 idiomas](https://img.shields.io/badge/idiomas-9-0d1840?style=flat-square)
 ![Sem telemetria](https://img.shields.io/badge/telemetria-nenhuma-ff6a3d?style=flat-square)
+[![Entrar no servidor do Discord do Vesper](https://img.shields.io/badge/Discord-Entrar%20no%20servidor-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [O que o Vesper faz](#o-que-o-vesper-faz) · [Instalação](#instalação) · [Atalhos](#atalhos) · [Privacidade](#privacidade) · [Novidades (em inglês)](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ Os principais:
 | Mudar de tela (Jogos, Biblioteca, Multimídia) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Mudar de fileira ou de loja | L2 / R2 | <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | Rolar rápido (letra por letra se a biblioteca estiver ordenada por nome) | Analógico direito | <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> na biblioteca |
-| Organizar a tela inicial, os favoritos ou a multimídia | Segurar ✕ / A por 2 segundos em uma capa | Segurar <kbd>Enter</kbd> |
+| Organizar a tela inicial, os favoritos ou a multimídia | Segurar ✕ / A em uma capa | Segurar <kbd>Enter</kbd> |
 | Ocultar um aplicativo de multimídia | □ / X | <kbd>F</kbd> |
 | Fazer uma captura durante o jogo | Segurar Create / View por 1 segundo | |
 | Volume em um aplicativo de multimídia | L2 / R2 | Teclas de volume |

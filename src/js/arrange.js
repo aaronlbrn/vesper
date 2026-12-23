@@ -12,7 +12,7 @@ import { closeSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { openLayer } from './tab-focus.js';
 
-export const HOLD_MS = 1800;
+export const HOLD_MS = 800; // un appui franc dure moins ; la barre se montre après 0,3 s
 
 export const emptyLayout = () => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [] });
 

@@ -24,6 +24,7 @@ Sullo schermo della scrivania o sulla TV del salotto: scegli tu.
 ![Windows 10 e 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 lingue](https://img.shields.io/badge/lingue-9-0d1840?style=flat-square)
 ![Nessuna telemetria](https://img.shields.io/badge/telemetria-nessuna-ff6a3d?style=flat-square)
+[![Entra nel server Discord di Vesper](https://img.shields.io/badge/Discord-Entra%20nel%20server-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Cosa fa Vesper](#cosa-fa-vesper) · [Installazione](#installazione) · [Scorciatoie](#scorciatoie) · [Privacy](#privacy) · [Novità (in inglese)](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ Le principali:
 | Cambiare schermata (Giochi, Libreria, Multimedia) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Cambiare fila o negozio | L2 / R2 | <kbd>Pag Su</kbd> / <kbd>Pag Giù</kbd> |
 | Scorrere veloce (lettera per lettera se la libreria è in ordine di nome) | Levetta destra | <kbd>Maiusc</kbd> <kbd>Pag Su</kbd> / <kbd>Pag Giù</kbd> nella libreria |
-| Ordinare la schermata iniziale, i preferiti o i contenuti multimediali | Tenere premuto ✕ / A per 2 secondi su una copertina | Tenere premuto <kbd>Invio</kbd> |
+| Ordinare la schermata iniziale, i preferiti o i contenuti multimediali | Tenere premuto ✕ / A su una copertina | Tenere premuto <kbd>Invio</kbd> |
 | Nascondere un'app multimediale | □ / X | <kbd>F</kbd> |
 | Catturare lo schermo durante il gioco | Tenere premuto Create / View per 1 secondo | |
 | Volume in un'app multimediale | L2 / R2 | Tasti del volume |

@@ -31,7 +31,10 @@ export function renderHeader() {
     avatar.innerHTML = face;
   }
   avatar.style.background = safeColor(state.profile.color);
-  document.getElementById('btnMusic').hidden = !(state.music.installed || state.music.now);
+  // Sur la télé, l'en-tête garde l'essentiel : la musique est dans le Centre de contrôle, l'ajout de jeux dans les réglages
+  const onTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
+  document.getElementById('btnMusic').hidden = onTv || !(state.music.installed || state.music.now);
+  document.getElementById('btnAddGame').hidden = onTv && !state.watchedCandidates.count;
   const updatesBtn = document.getElementById('btnUpdates');
   updatesBtn.hidden = !state.updates.length;
   updatesBtn.querySelector('.count-badge').textContent = state.updates.length;

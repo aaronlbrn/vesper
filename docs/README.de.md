@@ -24,6 +24,7 @@ Auf dem Monitor am Schreibtisch oder auf dem Fernseher im Wohnzimmer: Du entsche
 ![Windows 10 und 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 Sprachen](https://img.shields.io/badge/Sprachen-9-0d1840?style=flat-square)
 ![Keine Telemetrie](https://img.shields.io/badge/Telemetrie-keine-ff6a3d?style=flat-square)
+[![Dem Discord-Server von Vesper beitreten](https://img.shields.io/badge/Discord-Server%20beitreten-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
 [Was Vesper kann](#was-vesper-kann) · [Installation](#installation) · [Tastenkürzel](#tastenkürzel) · [Datenschutz](#datenschutz) · [Neuigkeiten (auf Englisch)](../CHANGELOG.md)
 
@@ -129,7 +130,7 @@ Die wichtigsten:
 | Bildschirm wechseln (Spiele, Bibliothek, Medien) | L1 / R1 | <kbd>Q</kbd> / <kbd>E</kbd> |
 | Reihe oder Shop wechseln | L2 / R2 | <kbd>Bild auf</kbd> / <kbd>Bild ab</kbd> |
 | Schnell blättern (Buchstabe für Buchstabe, wenn die Bibliothek nach Namen sortiert ist) | Rechter Stick | <kbd>Umschalt</kbd> <kbd>Bild auf</kbd> / <kbd>Bild ab</kbd> in der Bibliothek |
-| Startbildschirm, Favoriten oder Medien anordnen | ✕ / A 2 Sekunden auf einem Cover halten | <kbd>Eingabe</kbd> halten |
+| Startbildschirm, Favoriten oder Medien anordnen | ✕ / A auf einem Cover halten | <kbd>Eingabe</kbd> halten |
 | Eine Medien-App ausblenden | □ / X | <kbd>F</kbd> |
 | Im Spiel einen Screenshot machen | Create / View 1 Sekunde halten | |
 | Lautstärke in einer Medien-App | L2 / R2 | Lautstärketasten |

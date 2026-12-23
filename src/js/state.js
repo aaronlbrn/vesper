@@ -139,6 +139,7 @@ export const state = {
   held: false, // la direction reçue vient d'une touche maintenue
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js
+  goodNight: null, // mise en veille qu'on peut encore annuler : { sleep, end, asleepAt }, voir good-night.js
   loading: 'loading', // jeux : 'loading' | 'ready' | 'error'
   loadError: null,
   emptyFocus: 0, // bouton choisi quand il n'y a aucun jeu à afficher

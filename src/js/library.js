@@ -7,7 +7,7 @@ import { applyEmulation } from './emulation.js';
 import { refreshGlyphs, playSound, sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb } from './format.js';
 import { getHiddenGames, getVisibleGames } from './games.js';
-import { getStoreFilters, renderAddGameBadge, renderStage } from './home.js';
+import { getStoreFilters, renderAddGameBadge, renderStage, slideIn } from './home.js';
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { loadPassGames } from './game-pass.js';
@@ -22,6 +22,7 @@ export function switchStoreFilter(delta) {
   state.activeFilter = filters[(idx + delta + filters.length) % filters.length];
   state.selectedIndex = 0;
   renderStage();
+  slideIn(delta, ['#gameRail']);
 }
 
 export async function rescanAllStores() {

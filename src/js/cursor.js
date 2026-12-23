@@ -1,6 +1,6 @@
 /* Le curseur : un seul cadre pour toute l'interface, qui glisse d'un élément à l'autre.
    Chaque écran marque lui-même son choix (`focused-row`, `nav-focus`, `selected`) ; ce cadre ne fait que le suivre. */
-import { railOffset } from './home.js';
+import { isSliding, railOffset } from './home.js';
 import { prefersReducedMotion } from './prefs.js';
 import { state } from './state.js';
 import { openLayer } from './tab-focus.js';
@@ -81,8 +81,8 @@ function step(now) {
     if (still++ < STILL_FRAMES) follow(true);
     return;
   }
-  // Un autre écran : le cadre y est déjà, il ne traverse pas l'image
-  const jump = !at || layer !== layerAt || prefersReducedMotion();
+  // Un autre écran : le cadre y est déjà, il ne traverse pas l'image. Pendant qu'il glisse, le cadre glisse avec lui
+  const jump = !at || layer !== layerAt || isSliding() || prefersReducedMotion();
   const last = jump ? null : { ...at };
   if (jump) at = to;
   else chase(at, to, Math.min(50, now - before || 16));

@@ -353,7 +353,7 @@ export function goHome() {
 }
 
 /** `fresh` : repartir du début. Sinon l'écran retrouve son jeu, si sa liste est la même */
-export function showScreen(screen, { fresh = false } = {}) {
+export function showScreen(screen, { fresh = false, side = SCREENS.indexOf(screen) - SCREENS.indexOf(state.screen) } = {}) {
   const { screen: from, homeRowId, rowIndexes } = state;
   if (from !== screen) places[from] = { ...shownChoice, homeRowId, rowIndexes };
   state.screen = screen;
@@ -372,6 +372,7 @@ export function showScreen(screen, { fresh = false } = {}) {
     invokeBackend('discord_set_screen', { screen }).catch(() => {});
   }
   renderStage();
+  if (from !== screen) slideIn(side, SCREEN_PARTS[screen]);
 }
 
 export function openSearch() {
@@ -432,6 +433,29 @@ let lastMove = -1000;
 let previousMove = -2000;
 const isMovingFast = () => lastMove - previousMove < 200 && performance.now() - lastMove < 200;
 
+const SLIDE_MS = 220;
+const SCREEN_PARTS = {
+  home: ['#rowName', '#gameRail', 'main.hero'],
+  library: ['.library-bar', '.stage-rail-wrap', 'main.hero'],
+  media: ['#mediaStage']
+};
+let sliding = [];
+let slideStart = -1000;
+
+export const isSliding = () => sliding.length > 0 && performance.now() - slideStart < SLIDE_MS;
+
+/** Ce qui arrive vient du côté du bouton. Des appuis qui s'enchaînent passent tout droit : rien ne se fait attendre */
+export function slideIn(delta, selectors) {
+  const now = performance.now();
+  const rushed = now - slideStart < 250;
+  slideStart = now;
+  sliding.forEach((move) => move.cancel());
+  sliding = [];
+  if (!delta || rushed || isMovingFast() || prefersReducedMotion()) return;
+  const frames = [{ transform: `translateX(${Math.sign(delta) * 6}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }];
+  sliding = selectors.map((sel) => document.querySelector(sel).animate(frames, { duration: SLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
+}
+
 function renderRowNames() {
   const rows = state.screen === 'home' ? getHomeRows() : [];
   const index = homeRowIndex(rows);
@@ -470,14 +494,7 @@ export function changeHomeRow(delta) {
   state.homeRowId = next.id;
   state.selectedIndex = state.rowIndexes[next.id] || 0;
   renderStage();
-  if (!isMovingFast() && !prefersReducedMotion()) {
-    document
-      .getElementById('gameRail')
-      .animate([{ transform: `translateX(${Math.sign(delta) * 6}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }], {
-        duration: 220,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
-      });
-  }
+  slideIn(delta, ['#gameRail']);
   return true;
 }
 
@@ -815,13 +832,17 @@ export function renderStageHints() {
   else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
     const owned = Boolean(current && current.kind !== 'game');
+    // À la manette, les boutons du jeu ne sont écrits qu'ici ; ailleurs, ils sont juste au-dessus
+    const alone = state.usingPad && !state.globalProfile.handheld_mode && !state.batchMode;
+    const play = state.batchMode ? t('home.hint.select') : escapeHtml(document.getElementById('btnPlayLabel').textContent);
     hints = [
-      ['confirm', state.batchMode ? t('home.hint.select') : t(owned ? 'owned.install' : 'hero.play')],
-      ['lt', t('home.hint.stores')],
+      ['confirm', play],
+      ...(alone && !owned ? [['west', t('hero.favorite')]] : []),
+      ...(owned ? [] : [['view', t('hero.hub')]]),
+      ...(alone && !owned ? [['north', t('hero.options')]] : []),
       ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),
       search,
       ...(onOwnedTab() && ownedStores().length < 2 ? [] : [['r3', t('header.filters')]]),
-      ...(owned ? [] : [['view', t('hero.hub')]]),
       ['menu', t('header.settings')]
     ];
   } else {
@@ -1636,7 +1657,7 @@ const SCREENS = ['home', 'library', 'media'];
 
 /** L1 / R1 : l'écran voisin, partout pareil */
 export function changeScreen(delta) {
-  showScreen(SCREENS[(SCREENS.indexOf(state.screen) + delta + SCREENS.length) % SCREENS.length]);
+  showScreen(SCREENS[(SCREENS.indexOf(state.screen) + delta + SCREENS.length) % SCREENS.length], { side: delta });
 }
 
 /** L2 / R2 : l'onglet voisin dans l'écran, rangée de l'accueil ou boutique */
