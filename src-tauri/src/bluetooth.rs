@@ -36,9 +36,9 @@ pub fn format_bt_address(addr: u64) -> String {
 pub fn parse_bt_address(text: &str) -> Result<u64, String> {
     let hex: String = text.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if hex.len() != 12 {
-        return Err(format!("Adresse Bluetooth invalide : {text}"));
+        return Err(crate::lang::technical(format!("Adresse Bluetooth invalide : {text}")));
     }
-    u64::from_str_radix(&hex, 16).map_err(|_| format!("Adresse Bluetooth invalide : {text}"))
+    u64::from_str_radix(&hex, 16).map_err(|_| crate::lang::technical(format!("Adresse Bluetooth invalide : {text}")))
 }
 
 /// Classifies a Bluetooth device using its Class of Device (CoD) and friendly name.
@@ -222,7 +222,7 @@ mod win_impl {
                     let connected = info.fConnected.as_bool();
                     let formatted = format_bt_address(addr);
                     let name = if raw_name.is_empty() {
-                        format!("Appareil {formatted}")
+                        tr!("Appareil {address}", address = formatted)
                     } else {
                         raw_name
                     };
@@ -291,7 +291,7 @@ mod win_impl {
     pub fn connect_device(address: &str, kind_hint: Option<&str>) -> Result<String, String> {
         let addr = parse_bt_address(address)?;
         let radio = open_first_radio()
-            .ok_or_else(|| "Aucun adaptateur Bluetooth actif sur ce PC.".to_string())?;
+            .ok_or_else(|| tr!("Aucun adaptateur Bluetooth actif sur ce PC."))?;
         let mut info = device_info_for(addr);
         let kind = kind_hint.unwrap_or("audio");
 
@@ -328,16 +328,16 @@ mod win_impl {
 
         if any_ok {
             logs::info(format!("Bluetooth : connexion demandée pour {address}"));
-            Ok("Connexion demandée.".to_string())
+            Ok(tr!("Connexion demandée."))
         } else {
-            Err("Impossible de contacter cet appareil. Vérifiez qu’il est allumé et à portée.".to_string())
+            Err(tr!("Impossible de contacter cet appareil. Vérifiez qu’il est allumé et à portée."))
         }
     }
 
     pub fn disconnect_device(address: &str) -> Result<String, String> {
         let addr = parse_bt_address(address)?;
         let radio = open_first_radio()
-            .ok_or_else(|| "Aucun adaptateur Bluetooth actif sur ce PC.".to_string())?;
+            .ok_or_else(|| tr!("Aucun adaptateur Bluetooth actif sur ce PC."))?;
         let mut returned = 0u32;
         let ok = unsafe {
             DeviceIoControl(
@@ -354,38 +354,38 @@ mod win_impl {
         };
         if ok {
             logs::info(format!("Bluetooth : déconnexion de {address}"));
-            Ok("Appareil déconnecté.".to_string())
+            Ok(tr!("Appareil déconnecté."))
         } else {
-            Err("Impossible de déconnecter cet appareil.".to_string())
+            Err(tr!("Impossible de déconnecter cet appareil."))
         }
     }
 
     pub fn pair_device(address: &str) -> Result<String, String> {
         let addr = parse_bt_address(address)?;
         let selector = BluetoothDevice::GetDeviceSelectorFromBluetoothAddress(addr)
-            .map_err(|e| format!("Sélecteur Bluetooth indisponible : {e}"))?;
+            .map_err(|e| crate::lang::technical(format!("Sélecteur Bluetooth indisponible : {e}")))?;
         let found = DeviceInformation::FindAllAsyncAqsFilter(&selector)
-            .map_err(|e| format!("Recherche de l’appareil impossible : {e}"))?
+            .map_err(|e| crate::lang::logged(e, tr!("Appareil hors de portée ou plus en mode appairage. Relancez la recherche.")))?
             .join()
-            .map_err(|e| format!("Appareil introuvable : {e}"))?;
+            .map_err(|e| crate::lang::logged(e, tr!("Appareil hors de portée ou plus en mode appairage. Relancez la recherche.")))?;
 
         let info = found.GetAt(0).map_err(|_| {
-            "Appareil hors de portée ou plus en mode appairage. Relancez la recherche.".to_string()
+            tr!("Appareil hors de portée ou plus en mode appairage. Relancez la recherche.")
         })?;
         let pairing = info
             .Pairing()
-            .map_err(|e| format!("Appairage non pris en charge : {e}"))?;
+            .map_err(|e| crate::lang::logged(e, tr!("Échec de l’appairage Bluetooth. Réessayez.")))?;
 
         if pairing.IsPaired().unwrap_or(false) {
             let _ = connect_device(address, None);
-            return Ok("Appareil déjà appairé — connexion demandée.".to_string());
+            return Ok(tr!("Appareil déjà appairé — connexion demandée."));
         }
 
         let result = pairing
             .PairAsync()
-            .map_err(|e| format!("Lancement de l’appairage impossible : {e}"))?
+            .map_err(|e| crate::lang::logged(e, tr!("Échec de l’appairage Bluetooth. Réessayez.")))?
             .join()
-            .map_err(|e| format!("Échec de l’appairage : {e}"))?;
+            .map_err(|e| crate::lang::logged(e, tr!("Échec de l’appairage Bluetooth. Réessayez.")))?;
 
         let status = result
             .Status()
@@ -395,16 +395,16 @@ mod win_impl {
             DevicePairingResultStatus::Paired | DevicePairingResultStatus::AlreadyPaired => {
                 logs::info(format!("Bluetooth : appairage réussi pour {address}"));
                 let _ = connect_device(address, None);
-                Ok("Appareil appairé et connecté.".to_string())
+                Ok(tr!("Appareil appairé et connecté."))
             }
             DevicePairingResultStatus::AuthenticationTimeout => {
-                Err("Délai dépassé : vérifiez que l’appareil est bien en mode appairage.".to_string())
+                Err(tr!("Délai dépassé : vérifiez que l’appareil est bien en mode appairage."))
             }
             DevicePairingResultStatus::RejectedByHandler
             | DevicePairingResultStatus::AuthenticationFailure => {
-                Err("Appairage refusé par l’appareil. Réessayez en mode appairage.".to_string())
+                Err(tr!("Appairage refusé par l’appareil. Réessayez en mode appairage."))
             }
-            _ => Err("Échec de l’appairage Bluetooth. Réessayez.".to_string()),
+            _ => Err(tr!("Échec de l’appairage Bluetooth. Réessayez.")),
         }
     }
 
@@ -416,9 +416,9 @@ mod win_impl {
         let code = unsafe { BluetoothRemoveDevice(&bt_addr) };
         if code == 0 {
             logs::info(format!("Bluetooth : appareil oublié ({address})"));
-            Ok("Appareil oublié.".to_string())
+            Ok(tr!("Appareil oublié."))
         } else {
-            Err("Impossible d’oublier cet appareil Bluetooth.".to_string())
+            Err(tr!("Impossible d’oublier cet appareil Bluetooth."))
         }
     }
 }

@@ -33,6 +33,7 @@ import { sessionEndAction } from './session-end.js';
 import { openSettings, settingsAction } from './settings.js';
 import { prefs } from './prefs.js';
 import { setupAction } from './setup.js';
+import { setupPadSeen } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
 import { leaveTab } from './tab-focus.js';
 import { tourAction } from './tour.js';
@@ -54,6 +55,7 @@ export function dispatchControllerAction(pressed, brand) {
   }
   // Même un appui qui ne fait que passer l'animation ou réveiller l'écran vient d'une manette
   setUsingPad(true);
+  const wasAwaited = setupPadSeen();
   if (action === 'connected') {
     refreshBattery();
     return;
@@ -63,6 +65,7 @@ export function dispatchControllerAction(pressed, brand) {
     endBoot();
     return;
   }
+  if (wasAwaited) return;
   if (wakeUp() && action !== 'guide') return;
   if (state.busyMessage) return;
 

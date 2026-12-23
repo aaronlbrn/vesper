@@ -116,7 +116,7 @@ impl ApiError {
     fn into_user_message(self) -> String {
         match self {
             ApiError::Unauthorized => {
-                "La session Spotify a expiré : reconnectez votre compte.".to_string()
+                tr!("La session Spotify a expiré : reconnectez votre compte.")
             }
             ApiError::NotFound(msg) => msg,
             ApiError::RateLimited {
@@ -141,7 +141,7 @@ impl ConnectGuard {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err("Une connexion Spotify est déjà en cours.".to_string());
+            return Err(tr!("Une connexion Spotify est déjà en cours."));
         }
         CONNECT_CANCELLED.store(false, Ordering::SeqCst);
         Ok(Self)
@@ -196,14 +196,14 @@ fn save_stored_to(path: &Path, stored: &StoredAccount) -> Result<(), String> {
     if stored.client_id.is_empty() && stored.refresh_token_dpapi.is_none() {
         if path.exists() {
             fs::remove_file(path)
-                .map_err(|_| "Impossible de supprimer le fichier de session Spotify.".to_string())?;
+                .map_err(|_| tr!("Impossible d’enregistrer les réglages Spotify."))?;
         }
         return Ok(());
     }
     let json = serde_json::to_string_pretty(stored)
-        .map_err(|_| "Impossible de sérialiser le compte Spotify.".to_string())?;
+        .map_err(|_| tr!("Impossible d’enregistrer les réglages Spotify."))?;
     write_atomic(path, &json)
-        .map_err(|_| "Impossible d’enregistrer les réglages Spotify.".to_string())
+        .map_err(|_| tr!("Impossible d’enregistrer les réglages Spotify."))
 }
 
 /// Changing it would disconnect every account
@@ -217,11 +217,11 @@ fn encrypt_refresh_token(token: &str) -> Result<String, String> {
 fn decrypt_refresh_token(encoded: &str) -> Result<String, String> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(encoded.trim())
-        .map_err(|_| "Session Spotify illisible : reconnectez votre compte.".to_string())?;
+        .map_err(|_| tr!("La session Spotify a expiré : reconnectez votre compte."))?;
     let plain = dpapi::decrypt(&raw, DPAPI_PURPOSE)
-        .map_err(|_| "Session Spotify illisible : reconnectez votre compte.".to_string())?;
+        .map_err(|_| tr!("La session Spotify a expiré : reconnectez votre compte."))?;
     String::from_utf8(plain)
-        .map_err(|_| "Session Spotify illisible : reconnectez votre compte.".to_string())
+        .map_err(|_| tr!("La session Spotify a expiré : reconnectez votre compte."))
 }
 
 /* ---------- Validation & Pure Helpers ---------- */
@@ -235,7 +235,7 @@ fn validate_client_id(raw: &str) -> Result<Option<String>, String> {
     if trimmed.len() == 32 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(Some(trimmed.to_ascii_lowercase()))
     } else {
-        Err("L’identifiant client Spotify doit contenir exactement 32 caractères hexadécimaux.".to_string())
+        Err(tr!("L’identifiant client Spotify doit contenir exactement 32 caractères hexadécimaux."))
     }
 }
 
@@ -252,19 +252,19 @@ fn parse_play_target(uri: &str) -> Result<PlayTarget<'_>, String> {
     let id = parts.next();
     let extra = parts.next();
     if scheme != Some("spotify") || extra.is_some() {
-        return Err("Adresse Spotify invalide.".to_string());
+        return Err(crate::lang::technical("Adresse Spotify invalide."));
     }
     let Some(id) = id else {
-        return Err("Adresse Spotify invalide.".to_string());
+        return Err(crate::lang::technical("Adresse Spotify invalide."));
     };
     // Spotify base62 IDs are alphanumeric (typically 22 chars).
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err("Adresse Spotify invalide.".to_string());
+        return Err(crate::lang::technical("Adresse Spotify invalide."));
     }
     match kind {
         Some("playlist") | Some("album") => Ok(PlayTarget::Context(trimmed)),
         Some("track") => Ok(PlayTarget::Track(trimmed)),
-        _ => Err("Type de contenu Spotify non pris en charge.".to_string()),
+        _ => Err(crate::lang::technical("Type de contenu Spotify non pris en charge.")),
     }
 }
 
@@ -526,8 +526,9 @@ fn parse_callback_request(request: &str, expected_state: &str) -> CallbackOutcom
 }
 
 fn callback_html(title: &str, body: &str) -> String {
+    let language = crate::official::current_language();
     format!(
-        "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>{title}</title>\
+        "<!doctype html><html lang=\"{language}\"><head><meta charset=\"utf-8\"><title>{title}</title>\
          <style>body{{font-family:system-ui,sans-serif;background:#0b0d11;color:#f3f4f6;\
          display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;\
          text-align:center;padding:24px}}main{{max-width:420px}}h1{{font-size:1.35rem;margin:0 0 12px}}\
@@ -582,15 +583,15 @@ fn wait_for_callback(
 ) -> Result<String, String> {
     listener
         .set_nonblocking(true)
-        .map_err(|_| "Impossible de préparer le serveur local de connexion Spotify.".to_string())?;
+        .map_err(|_| tr!("Échec de la connexion à Spotify. Réessayez."))?;
     let deadline = Instant::now() + timeout;
 
     loop {
         if cancelled.load(Ordering::SeqCst) {
-            return Err("Connexion Spotify annulée.".to_string());
+            return Err(tr!("Connexion Spotify annulée."));
         }
         if Instant::now() >= deadline {
-            return Err("Délai de connexion Spotify dépassé (3 minutes).".to_string());
+            return Err(tr!("Délai de connexion Spotify dépassé (3 minutes)."));
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
@@ -599,7 +600,7 @@ fn wait_for_callback(
                     write_http_response(
                         &mut stream,
                         "400 Bad Request",
-                        &callback_html("Requête invalide", "Vous pouvez fermer cet onglet."),
+                        &callback_html(&tr!("Page introuvable"), &tr!("Fermez cet onglet et revenez sur Vesper.")),
                     );
                     continue;
                 };
@@ -608,7 +609,7 @@ fn wait_for_callback(
                         write_http_response(
                             &mut stream,
                             "404 Not Found",
-                            &callback_html("Page introuvable", "Retournez sur Vesper."),
+                            &callback_html(&tr!("Page introuvable"), &tr!("Fermez cet onglet et revenez sur Vesper.")),
                         );
                     }
                     CallbackOutcome::Code(code) => {
@@ -616,8 +617,8 @@ fn wait_for_callback(
                             &mut stream,
                             "200 OK",
                             &callback_html(
-                                "Spotify connecté",
-                                "Vous pouvez fermer cet onglet et revenir sur Vesper.",
+                                &tr!("Spotify connecté"),
+                                &tr!("Fermez cet onglet et revenez sur Vesper."),
                             ),
                         );
                         return Ok(code);
@@ -627,24 +628,23 @@ fn wait_for_callback(
                             &mut stream,
                             "200 OK",
                             &callback_html(
-                                "Connexion annulée",
-                                "L’autorisation a été refusée. Vous pouvez fermer cet onglet.",
+                                &tr!("Connexion Spotify annulée."),
+                                &tr!("Fermez cet onglet et revenez sur Vesper."),
                             ),
                         );
-                        return Err("Connexion Spotify refusée ou annulée.".to_string());
+                        return Err(tr!("Connexion Spotify refusée ou annulée."));
                     }
                     CallbackOutcome::InvalidState => {
                         write_http_response(
                             &mut stream,
                             "400 Bad Request",
                             &callback_html(
-                                "Réponse invalide",
-                                "La vérification de sécurité a échoué. Fermez cet onglet et réessayez depuis Vesper.",
+                                &tr!("Échec de la connexion à Spotify. Réessayez."),
+                                &tr!("Fermez cet onglet et revenez sur Vesper."),
                             ),
                         );
                         return Err(
-                            "Réponse de connexion Spotify invalide (état de sécurité incorrect)."
-                                .to_string(),
+                            tr!("Échec de la connexion à Spotify. Réessayez."),
                         );
                     }
                     CallbackOutcome::BadRequest => {
@@ -652,11 +652,11 @@ fn wait_for_callback(
                             &mut stream,
                             "400 Bad Request",
                             &callback_html(
-                                "Réponse incomplète",
-                                "Fermez cet onglet et réessayez depuis Vesper.",
+                                &tr!("Échec de la connexion à Spotify. Réessayez."),
+                                &tr!("Fermez cet onglet et revenez sur Vesper."),
                             ),
                         );
-                        return Err("Réponse de connexion Spotify incomplète.".to_string());
+                        return Err(tr!("Échec de la connexion à Spotify. Réessayez."));
                     }
                 }
             }
@@ -664,7 +664,7 @@ fn wait_for_callback(
                 thread::sleep(Duration::from_millis(50));
             }
             Err(_) => {
-                return Err("Erreur du serveur local de connexion Spotify.".to_string());
+                return Err(tr!("Échec de la connexion à Spotify. Réessayez."));
             }
         }
     }
@@ -688,14 +688,13 @@ fn parse_retry_after(header_value: Option<&str>) -> Option<u64> {
 
 fn format_rate_limit_error(retry_after_secs: Option<u64>, quota_exceeded: bool) -> String {
     if quota_exceeded {
-        return "Trop de demandes envoyées à Spotify : quota atteint, réessayez plus tard."
-            .to_string();
+        return tr!("Trop de demandes envoyées à Spotify : réessayez plus tard.");
     }
     match retry_after_secs {
         Some(s) if s <= 60 => {
-            format!("Trop de demandes envoyées à Spotify : réessayez dans {s} s.")
+            tr!("Trop de demandes envoyées à Spotify : réessayez dans {s} s.", s)
         }
-        _ => "Trop de demandes envoyées à Spotify : réessayez plus tard.".to_string(),
+        _ => tr!("Trop de demandes envoyées à Spotify : réessayez plus tard."),
     }
 }
 
@@ -717,18 +716,15 @@ fn classify_api_error(status: u16, body: &str, retry_after: Option<&str>) -> Api
         403 => {
             if reason.eq_ignore_ascii_case("PREMIUM_REQUIRED") || msg_lower.contains("premium") {
                 ApiError::Message(
-                    "Un abonnement Spotify Premium est nécessaire pour piloter la lecture."
-                        .to_string(),
+                    tr!("Un abonnement Spotify Premium est nécessaire pour piloter la lecture."),
                 )
             } else if msg_lower.contains("insufficient client scope") {
                 ApiError::Message(
-                    "Autorisation Spotify insuffisante : déconnectez puis reconnectez votre compte."
-                        .to_string(),
+                    tr!("Autorisation Spotify insuffisante : déconnectez puis reconnectez votre compte."),
                 )
             } else {
                 ApiError::Message(
-                    "Accès refusé par Spotify : vérifiez que votre compte est ajouté dans « User Management » sur developer.spotify.com."
-                        .to_string(),
+                    tr!("Accès refusé par Spotify : vérifiez que votre compte est ajouté dans « User Management » sur developer.spotify.com."),
                 )
             }
         }
@@ -738,11 +734,10 @@ fn classify_api_error(status: u16, body: &str, retry_after: Option<&str>) -> Api
                 || msg_lower.contains("active")
             {
                 ApiError::NotFound(
-                    "Spotify est fermé ou n’apparaît pas encore sur ce PC. Ouvrez Spotify puis réessayez."
-                        .to_string(),
+                    tr!("Spotify est fermé ou n’apparaît pas encore sur ce PC. Ouvrez Spotify puis réessayez."),
                 )
             } else {
-                ApiError::NotFound("Contenu introuvable sur Spotify.".to_string())
+                ApiError::NotFound(tr!("Contenu introuvable sur Spotify."))
             }
         }
         429 => {
@@ -753,16 +748,15 @@ fn classify_api_error(status: u16, body: &str, retry_after: Option<&str>) -> Api
             }
         }
         500..=599 => ApiError::Message(
-            "Le service Spotify rencontre une erreur temporaire : réessayez dans un instant."
-                .to_string(),
+            tr!("Le service Spotify rencontre une erreur temporaire : réessayez dans un instant."),
         ),
-        _ => ApiError::Message(format!("Erreur Spotify (HTTP {status}).")),
+        _ => ApiError::Message(tr!("Le service Spotify rencontre une erreur temporaire : réessayez dans un instant.")),
     }
 }
 
 fn classify_transport_error(_err: &ureq::Error) -> ApiError {
     ApiError::Message(
-        "Impossible de joindre Spotify : vérifiez votre connexion Internet.".to_string(),
+        tr!("Impossible de joindre Spotify : vérifiez votre connexion Internet."),
     )
 }
 
@@ -778,7 +772,7 @@ fn parse_token_response(status: u16, body: &str) -> Result<TokenResponse, String
         let access_token = json["access_token"]
             .as_str()
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Réponse d’authentification Spotify incomplète.".to_string())?
+            .ok_or_else(|| tr!("Réponse de Spotify illisible. Réessayez."))?
             .to_string();
         let refresh_token = json["refresh_token"]
             .as_str()
@@ -794,13 +788,13 @@ fn parse_token_response(status: u16, body: &str) -> Result<TokenResponse, String
 
     let err_code = json["error"].as_str().unwrap_or_default();
     if err_code == "invalid_grant" {
-        Err("La session Spotify a expiré : reconnectez votre compte.".to_string())
+        Err(tr!("La session Spotify a expiré : reconnectez votre compte."))
     } else if err_code == "invalid_client" {
-        Err("Identifiant client Spotify invalide : vérifiez-le dans developer.spotify.com.".to_string())
+        Err(tr!("Identifiant client Spotify invalide : vérifiez-le dans developer.spotify.com."))
     } else if status == 429 {
-        Err("Trop de demandes envoyées à Spotify : réessayez plus tard.".to_string())
+        Err(tr!("Trop de demandes envoyées à Spotify : réessayez plus tard."))
     } else {
-        Err(format!("Échec de l’authentification Spotify (HTTP {status})."))
+        Err(tr!("Échec de la connexion à Spotify. Réessayez."))
     }
 }
 
@@ -835,10 +829,10 @@ fn refresh_access_token_at(
         let _lock = STORAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let stored = load_stored_from(path);
         if stored.client_id.is_empty() {
-            return Err("Aucun compte Spotify connecté.".to_string());
+            return Err(tr!("Aucun compte Spotify connecté."));
         }
         let Some(enc) = stored.refresh_token_dpapi.as_deref() else {
-            return Err("Aucun compte Spotify connecté.".to_string());
+            return Err(tr!("Aucun compte Spotify connecté."));
         };
         let rt = decrypt_refresh_token(enc)?;
         (stored.client_id, rt)
@@ -889,7 +883,7 @@ fn ensure_access_token_at(path: &Path, endpoints: &ApiEndpoints) -> Result<Strin
         let _lock = STORAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let stored = load_stored_from(path);
         if stored.client_id.is_empty() || stored.refresh_token_dpapi.is_none() {
-            return Err("Aucun compte Spotify connecté.".to_string());
+            return Err(tr!("Aucun compte Spotify connecté."));
         }
         stored.client_id
     };
@@ -916,7 +910,7 @@ fn call_api_once(
             .header("Authorization", &format!("Bearer {token}"))
             .header("Content-Type", "application/json")
             .send(json_body.unwrap_or("{}")),
-        _ => return Err(ApiError::Message("Méthode HTTP interne invalide.".to_string())),
+        _ => return Err(ApiError::Message(crate::lang::technical("Méthode HTTP interne invalide."))),
     };
     let mut resp = resp_res.map_err(|e| classify_transport_error(&e))?;
     let status = resp.status().as_u16();
@@ -995,7 +989,7 @@ fn parse_profile_name(body: &str) -> Option<String> {
 /// and the legacy `tracks.total` field.
 fn parse_playlists_page(body: &str) -> Result<(Vec<Playlist>, Option<String>), String> {
     let json: Value = serde_json::from_str(body)
-        .map_err(|_| "Réponse Spotify illisible (playlists).".to_string())?;
+        .map_err(|_| tr!("Réponse de Spotify illisible. Réessayez."))?;
     let mut out = Vec::new();
     if let Some(items) = json["items"].as_array() {
         for item in items {
@@ -1012,7 +1006,7 @@ fn parse_playlists_page(body: &str) -> Result<(Vec<Playlist>, Option<String>), S
                 .as_str()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .unwrap_or("Playlist sans nom")
+                .unwrap_or(crate::lang::text(fr!("Playlist sans nom")))
                 .to_string();
             let owner = item["owner"]["display_name"]
                 .as_str()
@@ -1057,7 +1051,7 @@ fn parse_liked_songs_summary(body: &str, owner: &str) -> Option<Playlist> {
         .and_then(|first| pick_best_image(first["track"]["album"].get("images")));
     Some(Playlist {
         uri: LIKED_SONGS_URI.to_string(),
-        name: "Titres aimés".to_string(),
+        name: tr!("Titres aimés"),
         owner: owner.to_string(),
         image,
         tracks: total,
@@ -1066,7 +1060,7 @@ fn parse_liked_songs_summary(body: &str, owner: &str) -> Option<Playlist> {
 
 fn parse_saved_track_uris(body: &str) -> Result<Vec<String>, String> {
     let json: Value = serde_json::from_str(body)
-        .map_err(|_| "Réponse Spotify illisible (titres aimés).".to_string())?;
+        .map_err(|_| tr!("Réponse de Spotify illisible. Réessayez."))?;
     let mut uris = Vec::new();
     if let Some(items) = json["items"].as_array() {
         for item in items {
@@ -1082,7 +1076,7 @@ fn parse_saved_track_uris(body: &str) -> Result<Vec<String>, String> {
 
 fn parse_devices(body: &str) -> Result<Vec<ConnectDevice>, String> {
     let json: Value = serde_json::from_str(body)
-        .map_err(|_| "Réponse Spotify illisible (appareils).".to_string())?;
+        .map_err(|_| tr!("Réponse de Spotify illisible. Réessayez."))?;
     let mut devices = Vec::new();
     if let Some(list) = json["devices"].as_array() {
         for dev in list {
@@ -1255,7 +1249,7 @@ fn finish_connect_with_code(
     )?;
     let refresh_token = token_res
         .refresh_token
-        .ok_or_else(|| "Spotify n’a pas renvoyé de jeton de renouvellement.".to_string())?;
+        .ok_or_else(|| tr!("Échec de la connexion à Spotify. Réessayez."))?;
 
     // Verify allowlist access immediately via GET /v1/me (Spotify checks allowlist on API calls).
     let agent = http_agent();
@@ -1511,7 +1505,7 @@ fn play_at(
                 .map_err(ApiError::into_user_message)?;
             let uris = parse_saved_track_uris(&body)?;
             if uris.is_empty() {
-                return Err("Aucun titre aimé à lancer.".to_string());
+                return Err(tr!("Aucun titre aimé à lancer."));
             }
             json!({ "uris": uris }).to_string()
         }
@@ -1545,8 +1539,7 @@ fn play_at(
         }
         if Instant::now() >= deadline {
             return Err(
-                "Spotify est fermé ou n’apparaît pas encore sur ce PC. Ouvrez Spotify puis réessayez."
-                    .to_string(),
+                tr!("Spotify est fermé ou n’apparaît pas encore sur ce PC. Ouvrez Spotify puis réessayez."),
             );
         }
         thread::sleep(poll_interval);
@@ -1574,7 +1567,7 @@ pub fn connect() -> Result<Account, String> {
         load_stored_from(&path).client_id
     };
     if validate_client_id(&client_id)?.is_none() {
-        return Err("Renseignez d’abord votre identifiant client Spotify.".to_string());
+        return Err(tr!("Renseignez d’abord votre identifiant client Spotify."));
     }
 
     let verifier = generate_random_base64url(64)?;
@@ -1583,9 +1576,7 @@ pub fn connect() -> Result<Account, String> {
 
     let addr = SocketAddr::from(([127, 0, 0, 1], REDIRECT_PORT));
     let listener = TcpListener::bind(addr).map_err(|_| {
-        format!(
-            "Le port local {REDIRECT_PORT} est déjà occupé : fermez l’autre programme puis réessayez."
-        )
+        tr!("Un autre programme empêche la connexion à Spotify (port {REDIRECT_PORT}) : fermez-le puis réessayez.", REDIRECT_PORT)
     })?;
 
     let endpoints = ApiEndpoints::default();
@@ -1644,7 +1635,7 @@ mod crypto {
         if status.is_ok() {
             Ok(())
         } else {
-            Err("Impossible de générer des données aléatoires sécurisées.".to_string())
+            Err(crate::lang::technical("Impossible de générer des données aléatoires sécurisées."))
         }
     }
 }
@@ -1652,7 +1643,7 @@ mod crypto {
 #[cfg(not(windows))]
 mod crypto {
     pub fn fill_random(_buf: &mut [u8]) -> Result<(), String> {
-        Err("Chiffrement Windows indisponible sur cette plateforme.".to_string())
+        Err(crate::lang::technical("Chiffrement Windows indisponible sur cette plateforme."))
     }
 }
 
@@ -1668,7 +1659,7 @@ mod platform {
 
     pub fn open_browser(url: &str) -> Result<(), String> {
         if !url.starts_with("https://accounts.spotify.com/authorize?") {
-            return Err("Adresse de connexion Spotify invalide.".to_string());
+            return Err(crate::lang::technical("Adresse de connexion Spotify invalide."));
         }
         let url_w: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
         let code = unsafe {
@@ -1689,7 +1680,7 @@ mod platform {
         if code > 32 {
             Ok(())
         } else {
-            Err("Impossible d’ouvrir le navigateur pour connecter Spotify.".to_string())
+            Err(tr!("Impossible d’ouvrir le navigateur pour connecter Spotify."))
         }
     }
 
@@ -1960,7 +1951,7 @@ mod tests {
                 quota_exceeded: true
             }
         );
-        assert!(quota.into_user_message().contains("quota"));
+        assert!(quota.into_user_message().ends_with("réessayez plus tard."), "no point in counting the seconds");
     }
 
     #[test]

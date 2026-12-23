@@ -76,7 +76,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "youtube_tv",
         name: "YouTube TV",
-        tagline: "YouTube comme sur une télé",
+        tagline: fr!("YouTube comme sur une télé"),
         accent: "#ff3b30",
         default_url: "https://www.youtube.com/tv",
         configurable_url: false,
@@ -88,7 +88,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "stremio",
         name: "Stremio",
-        tagline: "Films, séries et extensions en plein écran",
+        tagline: fr!("Films, séries et extensions en plein écran"),
         accent: "#7b5bf5",
         default_url: "https://web.stremio.com",
         configurable_url: false,
@@ -106,7 +106,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "plex",
         name: "Plex",
-        tagline: "Votre médiathèque cinéma à la maison",
+        tagline: fr!("Votre médiathèque cinéma à la maison"),
         accent: "#e5a00d",
         default_url: "https://app.plex.tv",
         configurable_url: true,
@@ -122,7 +122,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "jellyfin",
         name: "Jellyfin",
-        tagline: "Serveur média libre et local",
+        tagline: fr!("Serveur média libre et local"),
         accent: "#00a4dc",
         default_url: "http://localhost:8096",
         configurable_url: true,
@@ -137,7 +137,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "twitch",
         name: "Twitch",
-        tagline: "Streams en direct et rediffusions",
+        tagline: fr!("Streams en direct et rediffusions"),
         accent: "#9146ff",
         default_url: "https://www.twitch.tv",
         configurable_url: false,
@@ -149,7 +149,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "netflix",
         name: "Netflix",
-        tagline: "Séries, films et documentaires",
+        tagline: fr!("Séries, films et documentaires"),
         accent: "#e50914",
         default_url: "https://www.netflix.com",
         configurable_url: false,
@@ -161,7 +161,7 @@ const CATALOG: &[MediaAppSpec] = &[
     MediaAppSpec {
         id: "crunchyroll",
         name: "Crunchyroll",
-        tagline: "Anime en simulcast et catalogue VOSTFR",
+        tagline: fr!("Anime dès leur sortie, sous-titrés"),
         accent: "#f47521",
         default_url: "https://www.crunchyroll.com",
         configurable_url: false,
@@ -227,10 +227,10 @@ pub fn sanitize_media_url(raw: &str) -> Result<String, String> {
     }
     let lower = trimmed.to_ascii_lowercase();
     if !lower.starts_with("http://") && !lower.starts_with("https://") {
-        return Err("L’adresse doit commencer par http:// ou https://.".to_string());
+        return Err(tr!("L’adresse doit commencer par http:// ou https://."));
     }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err("L’adresse contient des caractères invalides.".to_string());
+        return Err(tr!("L’adresse contient des caractères invalides."));
     }
     Ok(trimmed.to_string())
 }
@@ -248,7 +248,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>) -> Vec<MediaAppIte
             MediaAppItem {
                 id: spec.id.to_string(),
                 name: spec.name.to_string(),
-                tagline: spec.tagline.to_string(),
+                tagline: crate::lang::text(spec.tagline).to_string(),
                 accent: spec.accent.to_string(),
                 url,
                 default_url: spec.default_url.to_string(),
@@ -340,7 +340,7 @@ pub fn launch_media_app_process(
     let spec = CATALOG
         .iter()
         .find(|s| s.id == app_id)
-        .ok_or_else(|| format!("Application multimédia inconnue : {app_id}"))?;
+        .ok_or_else(|| crate::lang::technical(format!("Application multimédia inconnue : {app_id}")))?;
 
     // 1. Prefer native desktop application when installed
     if let Some(exe) = find_native_exe(spec.native_candidates) {
@@ -351,9 +351,9 @@ pub fn launch_media_app_process(
         }
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("Impossible de lancer {} : {e}", spec.name))?;
+            .map_err(|e| tr!("Impossible d’ouvrir {app} : {e}", app = spec.name, e))?;
         if failed_at_start(&mut child) {
-            return Err(format!("{} s’est fermé aussitôt ouvert.", spec.name));
+            return Err(tr!("{app} s’est fermé aussitôt ouvert.", app = spec.name));
         }
         return Ok(LaunchedMediaApp {
             name: spec.name.to_string(),
@@ -382,10 +382,9 @@ pub fn launch_media_app_process(
     // 2. Otherwise launch a dedicated borderless fullscreen Edge/Chrome app window
     let browser = pick_browser(spec.tv_user_agent, |path| find_native_exe(&[path])).ok_or_else(|| {
         if spec.tv_user_agent {
-            format!("{} a besoin de Google Chrome : Edge ouvre le site pour ordinateur.", spec.name)
+            tr!("{app} a besoin de Google Chrome : Edge ouvre le site pour ordinateur.", app = spec.name)
         } else {
-            "Microsoft Edge ou Chrome est requis pour ouvrir les applications web en plein écran."
-                .to_string()
+            tr!("Microsoft Edge ou Chrome est requis pour ouvrir les applications web en plein écran.")
         }
     })?;
 
@@ -415,7 +414,7 @@ pub fn launch_media_app_process(
     } else {
         cmd.spawn()
     };
-    let child = started.map_err(|e| format!("Impossible d’ouvrir {} : {e}", spec.name))?;
+    let child = started.map_err(|e| tr!("Impossible d’ouvrir {app} : {e}", app = spec.name, e))?;
 
     let exe_path = browser.to_string_lossy().into_owned();
     OPENED

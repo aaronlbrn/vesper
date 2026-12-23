@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-const NOT_INSTALLABLE: &str = "Ce jeu ne peut pas être installé depuis Vesper.";
+const NOT_INSTALLABLE: &str = fr!("Ce jeu ne peut pas être installé depuis Vesper.");
 const GALAXY_DB: &str = "galaxy-2.0.db";
 
 /// Games of every library, installed or not. Slow: never on the main thread.
@@ -60,7 +60,7 @@ fn install_uri_with(
             Ok(epic::build_epic_install_uri(&namespace, &id, app))
         }
         Some(("steam", _)) => steam_owned::install_uri(game_id),
-        _ => Err(NOT_INSTALLABLE.to_string()),
+        _ => Err(crate::lang::text(NOT_INSTALLABLE).to_string()),
     }
 }
 

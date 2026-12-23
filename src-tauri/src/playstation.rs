@@ -14,6 +14,23 @@ const USB_REPORT_LEN: usize = 64;
 pub struct PadBattery {
     pub percent: u8,
     pub charging: bool,
+    /// One of four levels, not a measure: Xbox controllers say no more
+    pub rough: bool,
+}
+
+impl PadBattery {
+    /// Same words as the interface (`batteryText`).
+    pub fn text(&self) -> String {
+        let percent = self.percent;
+        match percent {
+            _ if !self.rough && self.charging => tr!("{percent} % (en charge)", percent),
+            _ if !self.rough => tr!("{percent} %", percent),
+            81.. => tr!("batterie pleine"),
+            31..=80 => tr!("batterie moyenne"),
+            11..=30 => tr!("batterie faible"),
+            _ => tr!("batterie presque vide"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,14 +167,17 @@ fn decode_dualsense_battery(status0: u8) -> Option<PadBattery> {
         0x0 => Some(PadBattery {
             percent: (level * 10 + 5).min(100),
             charging: false,
+            rough: false,
         }),
         0x1 => Some(PadBattery {
             percent: (level * 10 + 5).min(100),
             charging: true,
+            rough: false,
         }),
         0x2 => Some(PadBattery {
             percent: 100,
             charging: false,
+            rough: false,
         }),
         _ => None,
     }
@@ -170,14 +190,17 @@ fn decode_dualshock4_battery(status0: u8) -> Option<PadBattery> {
         (false, 0..=10) => Some(PadBattery {
             percent: (level * 10 + 5).min(100),
             charging: false,
+            rough: false,
         }),
         (true, 0..=10) => Some(PadBattery {
             percent: (level * 10 + 5).min(100),
             charging: true,
+            rough: false,
         }),
         (true, 11) => Some(PadBattery {
             percent: 100,
             charging: false,
+            rough: false,
         }),
         _ => None,
     }
@@ -782,7 +805,8 @@ mod tests {
             parse_battery(Model::DualSense, &usb, 64),
             Some(PadBattery {
                 percent: 55,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         usb[53] = 0x10; // charging, level 0 -> 5%
@@ -790,7 +814,8 @@ mod tests {
             parse_battery(Model::DualSense, &usb, 64),
             Some(PadBattery {
                 percent: 5,
-                charging: true
+                charging: true,
+                rough: false,
             })
         );
         usb[53] = 0x1A; // charging, level 10 -> 100%
@@ -798,7 +823,8 @@ mod tests {
             parse_battery(Model::DualSense, &usb, 64),
             Some(PadBattery {
                 percent: 100,
-                charging: true
+                charging: true,
+                rough: false,
             })
         );
         usb[53] = 0x20; // full -> 100%, not charging
@@ -806,7 +832,8 @@ mod tests {
             parse_battery(Model::DualSense, &usb, 64),
             Some(PadBattery {
                 percent: 100,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         for err in [0xA0, 0xB0, 0xF0] {
@@ -822,7 +849,8 @@ mod tests {
             parse_battery(Model::DualSense, &bt, 78),
             Some(PadBattery {
                 percent: 85,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         bt[54] = 0x13; // charging, level 3 -> 35%
@@ -830,7 +858,8 @@ mod tests {
             parse_battery(Model::DualSense, &bt, 78),
             Some(PadBattery {
                 percent: 35,
-                charging: true
+                charging: true,
+                rough: false,
             })
         );
     }
@@ -845,7 +874,8 @@ mod tests {
             parse_battery(Model::DualShock4, &usb, 64),
             Some(PadBattery {
                 percent: 5,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         usb[30] = 0x0A; // no cable, level 10 -> 100%
@@ -853,7 +883,8 @@ mod tests {
             parse_battery(Model::DualShock4, &usb, 64),
             Some(PadBattery {
                 percent: 100,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         usb[30] = 0x14; // cable connected (bit 4), level 4 -> 45% charging
@@ -861,7 +892,8 @@ mod tests {
             parse_battery(Model::DualShock4, &usb, 64),
             Some(PadBattery {
                 percent: 45,
-                charging: true
+                charging: true,
+                rough: false,
             })
         );
         usb[30] = 0x1B; // cable connected, level 11 -> full
@@ -869,7 +901,8 @@ mod tests {
             parse_battery(Model::DualShock4, &usb, 64),
             Some(PadBattery {
                 percent: 100,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         // Errors (14, 15 with cable) and invalid unplugged level (11 without cable)
@@ -886,7 +919,8 @@ mod tests {
             parse_battery(Model::DualShock4, &bt, 547),
             Some(PadBattery {
                 percent: 75,
-                charging: false
+                charging: false,
+                rough: false,
             })
         );
         bt[32] = 0x12; // cable connected, level 2 -> 25% charging
@@ -894,7 +928,8 @@ mod tests {
             parse_battery(Model::DualShock4, &bt, 547),
             Some(PadBattery {
                 percent: 25,
-                charging: true
+                charging: true,
+                rough: false,
             })
         );
     }
@@ -936,10 +971,12 @@ mod tests {
         let a = PadBattery {
             percent: 85,
             charging: false,
+            rough: false,
         };
         let b = PadBattery {
             percent: 25,
             charging: true,
+            rough: false,
         };
         assert_eq!(select_active_battery([]), None);
         assert_eq!(select_active_battery([(0, Some(a))]), Some(a));

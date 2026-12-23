@@ -118,7 +118,7 @@ fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &s
                 CaptureKey::Pad => "clips.off_pad",
                 CaptureKey::Keyboard => "clips.off_kb",
             };
-            overlay::OverlayNotification::new("clip", "Les clips sont éteints")
+            overlay::OverlayNotification::new("clip", "")
                 .translated("clips.off_title", Some(body), &vars)
                 .duration_ms(8000)
         }
@@ -128,14 +128,14 @@ fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &s
                     CaptureKey::Pad => "clips.on_pad",
                     CaptureKey::Keyboard => "clips.on_kb",
                 };
-                overlay::OverlayNotification::new("clip", "Clips activés")
+                overlay::OverlayNotification::new("clip", "")
                     .translated("clips.on_title", Some(body), &vars)
                     .duration_ms(7000)
             }
             Err(e) => {
                 logs::error(format!("Clips non activés : {e}"));
                 volume::notify(false);
-                overlay::OverlayNotification::new("error", "Clip impossible")
+                overlay::OverlayNotification::new("error", "")
                     .body(e)
                     .translated("clips.failed_title", None, &[])
             }
@@ -177,7 +177,7 @@ pub(crate) fn capture_in_game(app: &AppHandle, gesture: CreateGesture, key: Capt
                 volume::notify(false);
                 overlay::notify(
                     &app,
-                    overlay::OverlayNotification::new("clip", "Aucun jeu à enregistrer").translated(
+                    overlay::OverlayNotification::new("clip", "").translated(
                         "clips.no_game_title",
                         Some("clips.no_game_body"),
                         &[],
@@ -207,9 +207,9 @@ pub(crate) fn capture_in_game(app: &AppHandle, gesture: CreateGesture, key: Capt
             Err(e) => {
                 logs::error(format!("Clip : {e}"));
                 let failed = match gesture {
-                    CreateGesture::Clip => overlay::OverlayNotification::new("error", "Clip impossible")
+                    CreateGesture::Clip => overlay::OverlayNotification::new("error", "")
                         .translated("clips.failed_title", None, &[]),
-                    CreateGesture::Screenshot => overlay::OverlayNotification::new("error", "Capture impossible")
+                    CreateGesture::Screenshot => overlay::OverlayNotification::new("error", "")
                         .translated("clips.failed_image_title", None, &[]),
                 };
                 overlay::notify(&app, failed.body(e));
@@ -230,11 +230,11 @@ fn saved_message(clip: &clips::Clip) -> overlay::OverlayNotification {
         } else {
             format!("{} min {:02} s", secs / 60, secs % 60)
         };
-        overlay::OverlayNotification::new("clip", "Clip enregistré")
+        overlay::OverlayNotification::new("clip", "")
             .translated("clips.saved_video_title", None, &[])
             .body(format!("{} · {length}", clip.game))
     } else {
-        overlay::OverlayNotification::new("clip", "Capture enregistrée")
+        overlay::OverlayNotification::new("clip", "")
             .translated("clips.saved_image_title", None, &[])
             .body(&clip.game)
     };
@@ -260,11 +260,11 @@ pub(crate) fn clip_save() -> Result<clips::Clip, String> {
 #[tauri::command(async)]
 pub(crate) fn clip_screenshot(app: AppHandle) -> Result<clips::Clip, String> {
     if !bring_game_back(&app) {
-        return Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string());
+        return Err(tr!("Impossible de revenir au jeu : il a peut-être été fermé."));
     }
     std::thread::sleep(Duration::from_millis(900));
     if gamepad::is_vesper_foreground() {
-        return Err("Le jeu n’est pas revenu à l’écran : rien n’a été enregistré.".to_string());
+        return Err(tr!("Le jeu n’est pas revenu à l’écran : rien n’a été enregistré."));
     }
     let saved = clips::screenshot();
     if let Ok(clip) = &saved {

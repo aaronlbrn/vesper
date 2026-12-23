@@ -133,15 +133,15 @@ pub fn start(app: AppHandle) {
                             && !updates.iter().any(|u| u.game_id == old.game_id)
                         {
                             let body = if old.new_install {
-                                format!("{} est installé", old.title)
+                                tr!("{title} est installé", title = old.title)
                             } else {
-                                format!("{} est à jour", old.title)
+                                tr!("{title} est à jour", title = old.title)
                             };
                             crate::overlay::notify(
                                 &app,
                                 crate::overlay::OverlayNotification::new(
                                     "update",
-                                    "Téléchargement terminé",
+                                    tr!("Téléchargement terminé"),
                                 )
                                 .body(body),
                             );
@@ -196,9 +196,7 @@ fn downloads_uri_for_store(store: &str) -> Result<&'static str, String> {
         "ea" => Ok("origin2://library/open"),
         "battlenet" => Ok("battlenet://"),
         "riot" => Ok("riotclient://"),
-        other => Err(format!(
-            "Page des téléchargements indisponible pour cette boutique ({other})."
-        )),
+        other => Err(tr!("Page des téléchargements indisponible pour cette boutique ({other}).", other)),
     }
 }
 

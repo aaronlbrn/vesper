@@ -50,11 +50,16 @@ function readSystemLocale() {
     typeof navigator !== 'undefined'
       ? [...(Array.isArray(navigator.languages) ? navigator.languages : []), navigator.language]
       : [];
+  return localeFrom(candidates);
+}
+
+/** La première langue que Vesper connaît, sinon l'anglais */
+export function localeFrom(candidates) {
   for (const cand of candidates) {
     const code = normalizeLocaleCode(cand);
     if (code) return code;
   }
-  return 'fr';
+  return 'en';
 }
 
 export function getLocalePref() {

@@ -31,7 +31,7 @@ pub(crate) async fn achievements_overview(
         Ok(achievements::overview(&games, &accounts, online))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -44,7 +44,7 @@ pub(crate) async fn game_achievements(
         achievements::game_achievements(&key, &accounts)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Saved only once RetroAchievements accepts the pair. An incomplete account is kept as is.
@@ -84,7 +84,7 @@ pub(crate) async fn save_retro_account(
         Ok(account.redacted())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Validates and saves the OpenXBL API key for native Xbox achievements.
@@ -122,7 +122,7 @@ pub(crate) async fn save_xbox_account(
         Ok(account.redacted())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Validates and saves the 32-char Epic Account ID for native Epic Games achievements.
@@ -148,5 +148,5 @@ pub(crate) async fn save_epic_account(
         Ok(account)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }

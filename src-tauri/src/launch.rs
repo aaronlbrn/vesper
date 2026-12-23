@@ -462,17 +462,12 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
 
 fn message(state: LaunchState, title: &str, running: bool) -> Option<String> {
     match state {
-        LaunchState::Slow if running => Some(format!(
-            "{title} est ouvert, mais n’affiche encore rien. Il se prépare peut-être."
-        )),
+        LaunchState::Slow if running => Some(tr!("{title} est ouvert, mais n’affiche encore rien. Il se prépare peut-être.", title)),
         LaunchState::Slow => Some(
-            "Le lanceur attend peut-être quelque chose : une mise à jour ou une connexion."
-                .to_string(),
+            tr!("Le lanceur attend peut-être quelque chose : une mise à jour ou une connexion."),
         ),
-        LaunchState::Behind => Some(format!(
-            "{title} est ouvert, mais Windows le garde derrière Vesper."
-        )),
-        LaunchState::Failed => Some(format!("{title} s’est fermé avant de s’afficher.")),
+        LaunchState::Behind => Some(tr!("{title} est ouvert, mais Windows le garde derrière Vesper.", title)),
+        LaunchState::Failed => Some(tr!("{title} s’est fermé avant de s’afficher.", title)),
         _ => None,
     }
 }

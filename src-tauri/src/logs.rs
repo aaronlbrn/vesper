@@ -96,12 +96,12 @@ pub fn record_panics() {
 /// Opens the folder of the journal in the Explorer.
 pub fn reveal() -> Result<(), String> {
     let folder = folder();
-    fs::create_dir_all(&folder).map_err(|e| format!("Dossier des journaux inaccessible : {e}"))?;
+    fs::create_dir_all(&folder).map_err(|e| tr!("Impossible d’ouvrir le dossier des journaux : {e}", e))?;
     std::process::Command::new("explorer.exe")
         .arg(folder)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Impossible d’ouvrir le dossier des journaux : {e}"))
+        .map_err(|e| tr!("Impossible d’ouvrir le dossier des journaux : {e}", e))
 }
 
 #[cfg(test)]

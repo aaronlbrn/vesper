@@ -41,7 +41,7 @@ pub fn sanitize_game_name(title: &str) -> String {
 
     let trimmed = out.trim_matches(|c: char| c.is_whitespace() || c == '.');
     if trimmed.is_empty() {
-        return "Jeu".to_string();
+        return tr!("Jeu");
     }
 
     let stem = trimmed.split('.').next().unwrap_or(trimmed);
@@ -96,7 +96,7 @@ pub fn allocate_output_paths(
     let game_dir_name = sanitize_game_name(game_title);
     let game_dir = folder.join(&game_dir_name);
     fs::create_dir_all(&game_dir)
-        .map_err(|e| format!("Impossible de créer le dossier des clips : {e}"))?;
+        .map_err(|e| tr!("Impossible de créer le dossier des clips : {e}", e))?;
 
     for idx in 0u32..1000 {
         let name = if idx == 0 {
@@ -117,7 +117,7 @@ pub fn allocate_output_paths(
         }
     }
 
-    Err("Impossible de trouver un nom de fichier libre pour ce clip.".to_string())
+    Err(crate::lang::technical("Impossible de trouver un nom de fichier libre pour ce clip."))
 }
 
 /// Computes the relative path inside `folder` for a video clip's JPEG thumbnail.
@@ -154,15 +154,15 @@ pub fn resolve_inside_folder(
     allow_thumbs: bool,
 ) -> Result<PathBuf, String> {
     if rel_id.is_empty() || rel_id.contains('\0') {
-        return Err("Identifiant de clip invalide.".to_string());
+        return Err(crate::lang::technical("Identifiant de clip invalide."));
     }
     if rel_id.starts_with('/') || rel_id.starts_with('\\') {
-        return Err("Chemin hors du dossier des clips refusé.".to_string());
+        return Err(crate::lang::technical("Chemin hors du dossier des clips refusé."));
     }
 
     // Reject Windows drive letters or colon-based alternate data streams.
     if rel_id.contains(':') {
-        return Err("Chemin hors du dossier des clips refusé.".to_string());
+        return Err(crate::lang::technical("Chemin hors du dossier des clips refusé."));
     }
 
     let normalized = rel_id.replace('\\', "/");
@@ -171,15 +171,15 @@ pub fn resolve_inside_folder(
 
     for (i, seg) in normalized.split('/').enumerate() {
         if seg.is_empty() || seg == "." || seg == ".." {
-            return Err("Chemin hors du dossier des clips refusé.".to_string());
+            return Err(crate::lang::technical("Chemin hors du dossier des clips refusé."));
         }
         if i == 0 && seg == THUMBS_DIR {
             if !allow_thumbs {
-                return Err("Accès direct aux miniatures refusé.".to_string());
+                return Err(crate::lang::technical("Accès direct aux miniatures refusé."));
             }
             is_thumb = true;
         } else if seg.starts_with('.') {
-            return Err("Fichier caché refusé.".to_string());
+            return Err(crate::lang::technical("Fichier caché refusé."));
         }
         depth += 1;
     }
@@ -187,31 +187,31 @@ pub fn resolve_inside_folder(
     let rel_path = Path::new(&normalized);
     for comp in rel_path.components() {
         if !matches!(comp, Component::Normal(_)) {
-            return Err("Chemin hors du dossier des clips refusé.".to_string());
+            return Err(crate::lang::technical("Chemin hors du dossier des clips refusé."));
         }
     }
 
     let max_depth = if is_thumb { 3 } else { 2 };
     if depth == 0 || depth > max_depth {
-        return Err("Chemin de clip invalide.".to_string());
+        return Err(crate::lang::technical("Chemin de clip invalide."));
     }
 
     let canonical_root =
-        fs::canonicalize(folder).map_err(|_| "Dossier des clips introuvable.".to_string())?;
+        fs::canonicalize(folder).map_err(|_| tr!("Dossier des clips introuvable."))?;
     let candidate = canonical_root.join(rel_path);
     let canonical_file =
-        fs::canonicalize(&candidate).map_err(|_| "Clip introuvable.".to_string())?;
+        fs::canonicalize(&candidate).map_err(|_| tr!("Clip introuvable."))?;
 
     if !canonical_file.starts_with(&canonical_root) || canonical_file == canonical_root {
-        return Err("Chemin hors du dossier des clips refusé.".to_string());
+        return Err(crate::lang::technical("Chemin hors du dossier des clips refusé."));
     }
 
-    let meta = fs::metadata(&canonical_file).map_err(|_| "Clip introuvable.".to_string())?;
+    let meta = fs::metadata(&canonical_file).map_err(|_| tr!("Clip introuvable."))?;
     if !meta.is_file() {
-        return Err("Le chemin ne désigne pas un fichier.".to_string());
+        return Err(crate::lang::technical("Le chemin ne désigne pas un fichier."));
     }
     if mime_for_clip_path(&canonical_file).is_none() {
-        return Err("Type de fichier non autorisé.".to_string());
+        return Err(crate::lang::technical("Type de fichier non autorisé."));
     }
 
     Ok(canonical_file)
@@ -224,9 +224,7 @@ pub fn check_free_space(dir: &Path, needed_bytes: u64) -> Result<(), String> {
     if available < required {
         let need_mb = required.div_ceil(1024 * 1024);
         let free_mb = available / (1024 * 1024);
-        return Err(format!(
-            "Espace disque insuffisant ({free_mb} Mo libres, {need_mb} Mo nécessaires)."
-        ));
+        return Err(tr!("Espace disque insuffisant ({free_mb} Mo libres, {need_mb} Mo nécessaires).", free_mb, need_mb));
     }
     Ok(())
 }
@@ -263,7 +261,7 @@ fn free_disk_bytes(dir: &Path) -> Result<u64, String> {
             None,
         )
     }
-    .map_err(|e| format!("Impossible de vérifier l’espace disque libre : {e}"))?;
+    .map_err(|e| crate::lang::technical(format!("Impossible de vérifier l’espace disque libre : {e}")))?;
 
     Ok(free_for_caller)
 }
@@ -277,7 +275,7 @@ fn free_disk_bytes(_dir: &Path) -> Result<u64, String> {
 pub fn commit_temp_file(temp_path: &Path, final_path: &Path) -> Result<(), String> {
     fs::rename(temp_path, final_path).map_err(|e| {
         let _ = fs::remove_file(temp_path);
-        format!("Impossible de finaliser le fichier : {e}")
+        tr!("Impossible d’enregistrer le clip : {e}", e)
     })
 }
 
@@ -315,7 +313,7 @@ pub fn list_clips(folder: &Path) -> Vec<Clip> {
                 }
             }
         } else if ft.is_file() && !name.contains(".tmp.") {
-            if let Some(clip) = build_clip_entry(folder, "Jeu", &path, &name) {
+            if let Some(clip) = build_clip_entry(folder, &tr!("Jeu"), &path, &name) {
                 clips.push(clip);
             }
         }
@@ -393,13 +391,13 @@ pub fn reveal_clip(folder: &Path, id: &str) -> Result<(), String> {
         std::process::Command::new("explorer.exe")
             .raw_arg(format!("/select,\"{}\"", display_path.display()))
             .spawn()
-            .map_err(|e| format!("Impossible d’ouvrir l’Explorateur Windows : {e}"))?;
+            .map_err(|e| tr!("Impossible d’ouvrir l’Explorateur Windows : {e}", e))?;
         Ok(())
     }
     #[cfg(not(windows))]
     {
         let _ = display_path;
-        Err("Non pris en charge hors de Windows.".to_string())
+        Err(crate::lang::technical("Non pris en charge hors de Windows."))
     }
 }
 
@@ -440,16 +438,14 @@ fn send_to_recycle_bin(path: &Path) -> Result<(), String> {
 
     let rc = unsafe { SHFileOperationW(&mut op) };
     if rc != 0 || op.fAnyOperationsAborted.as_bool() {
-        return Err(format!(
-            "Impossible d’envoyer le clip dans la Corbeille (code {rc})."
-        ));
+        return Err(tr!("Impossible d’envoyer le clip dans la Corbeille (code {rc}).", rc));
     }
     Ok(())
 }
 
 #[cfg(not(windows))]
 fn send_to_recycle_bin(path: &Path) -> Result<(), String> {
-    fs::remove_file(path).map_err(|e| format!("Impossible de supprimer le fichier : {e}"))
+    fs::remove_file(path).map_err(|e| tr!("Impossible de supprimer le fichier : {e}", e))
 }
 
 /// Fast pure-Rust parser for MP4 `moov/mvhd` duration in milliseconds.

@@ -11,7 +11,9 @@ import { bindEvents } from './events.js';
 import { refreshGlyphs, setUsingPad, showToast, updateClock } from './feedback.js';
 import { applyGameMeta, importLocalGameMeta } from './game-meta.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
+import { watchHeaderFit } from './header.js';
 import { renderStage, stopBackdropVideo } from './home.js';
+import { applyLibrarySettingsUpdate } from './library.js';
 import { loadMoments } from './moments.js';
 import { refreshMusic } from './music.js';
 import { fillDurations } from './durations.js';
@@ -26,7 +28,7 @@ import { loadPassGames } from './game-pass.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadAchievements } from './profile.js';
-import { openSetupWizard } from './setup.js';
+import { openSetupWizard, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
 import { applyUpdates } from './updates.js';
 
@@ -124,6 +126,24 @@ function initModalA11y() {
   }
 }
 
+/** Les jeux de la dernière fois sont déjà à l'écran : ceux que la recherche trouve prennent leur place */
+async function showFoundGames() {
+  let library = null;
+  try {
+    library = await invokeBackend('scanned_library');
+  } catch (err) {
+    logError(err);
+  }
+  const wasEmpty = state.loading === 'loading';
+  state.loading = 'ready';
+  const said = ({ games, stores }) => JSON.stringify([games, stores]);
+  if (library && said(library) !== said(state)) {
+    applyLibrarySettingsUpdate({ library });
+    fillDurations();
+    if (state.setupOpen) renderSetupWizard();
+  } else if (wasEmpty) renderStage();
+}
+
 /** Cherche les jeux et les réglages. Peut être refait après un échec */
 async function loadLibrary() {
   if (state.loading !== 'loading') {
@@ -133,8 +153,11 @@ async function loadLibrary() {
   state.loadError = null;
   try {
     const payload = await invokeBackend('get_bootstrap_state');
-    state.loading = 'ready';
+    const { library_is_last: isLast, library } = payload;
+    // Au tout premier démarrage il n'y a encore rien : l'assistant s'ouvre, les jeux arrivent derrière lui
+    state.loading = isLast && !library.games.length ? 'loading' : 'ready';
     applyBootstrap(payload);
+    if (isLast) showFoundGames();
     return true;
   } catch (err) {
     state.loading = 'error';
@@ -192,6 +215,7 @@ async function init() {
   startBoot();
   startCursor();
   startAmbience();
+  watchHeaderFit();
   refreshGlyphs();
 
   if (hasTauri) {

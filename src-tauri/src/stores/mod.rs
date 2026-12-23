@@ -7,6 +7,7 @@ pub mod gog;
 pub mod heroic;
 pub mod hoyoplay;
 pub mod itch;
+pub mod last;
 mod launcher_common;
 pub mod lunar;
 pub mod manual;
@@ -35,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Temporary copy of a SQLite database (plus optional `-wal` and `-shm` sidecars),
 /// deleted automatically on drop so store connectors never lock live launcher databases.
@@ -362,9 +363,13 @@ pub fn scan_all_stores(
     let mut details = crate::covers::cached_details();
     let mut stores = Vec::with_capacity(connectors.len());
     let mut all_games = Vec::new();
+    let started = Instant::now();
+    let mut slowest = (Duration::ZERO, "");
 
     for connector in connectors {
+        let since = Instant::now();
         let mut detected = connector.scan();
+        slowest = slowest.max((since.elapsed(), connector.id()));
         if connector.id() != "manual" {
             drop_resold_games(&mut detected, &all_games);
         }
@@ -390,6 +395,13 @@ pub fn scan_all_stores(
     stores.extend(consoles);
 
     sort_games_in_place(&mut all_games);
+    crate::logs::info(format!(
+        "{} jeux trouvés en {} ms ; le plus long : {} ({} ms)",
+        all_games.len(),
+        started.elapsed().as_millis(),
+        slowest.1,
+        slowest.0.as_millis()
+    ));
 
     let playnite_path = playnite::detect_playnite_fullscreen(custom_playnite_path);
     LibraryPayload {
@@ -417,24 +429,22 @@ impl ExecutableLaunch {
 pub fn resolve_executable(path: &str, args: &[String], working_dir: Option<&str>) -> Result<ExecutableLaunch, String> {
     let requested = Path::new(path);
     if !requested.is_file() {
-        return Err(format!(
-            "Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé."
-        ));
+        return Err(tr!("Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé.", path));
     }
 
     let (actual_exe, actual_args, actual_wd) = if manual::is_lnk_path(requested) {
         let resolved = manual::resolve_lnk_shortcut(requested)?;
         let target_path = Path::new(&resolved.target_path);
         if !target_path.is_file() {
-            return Err(format!(
-                "La cible du raccourci est introuvable : {}. Le jeu a peut-être été déplacé ou supprimé.",
-                resolved.target_path
+            return Err(tr!(
+                "La cible du raccourci est introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé.",
+                path = resolved.target_path
             ));
         }
         if !manual::is_exe_path(target_path) {
-            return Err(format!(
-                "Le raccourci ne pointe pas vers un exécutable (.exe) : {}.",
-                resolved.target_path
+            return Err(tr!(
+                "Le raccourci ne pointe pas vers un exécutable (.exe) : {path}.",
+                path = resolved.target_path
             ));
         }
         let eff_args = if args.is_empty() {
@@ -454,9 +464,7 @@ pub fn resolve_executable(path: &str, args: &[String], working_dir: Option<&str>
     } else if manual::is_exe_path(requested) {
         (path.to_string(), args.to_vec(), working_dir.map(str::to_string))
     } else {
-        return Err(format!(
-            "Format non pris en charge : {path}. Seuls les fichiers .exe et .lnk peuvent être lancés."
-        ));
+        return Err(tr!("Format non pris en charge : choisissez un fichier .exe ou un raccourci .lnk."));
     };
 
     let dir = actual_wd
@@ -472,7 +480,7 @@ pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option
     match target {
         LaunchTarget::ProtocolUri { uri } => {
             if !is_allowed_uri(uri) {
-                return Err(format!("Protocole de boutique non pris en charge : {uri}"));
+                return Err(crate::lang::technical(format!("Protocole de boutique non pris en charge : {uri}")));
             }
             open_uri(uri)?;
             Ok(None)
@@ -506,7 +514,7 @@ pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option
                         shell_execute_elevated(exe_path, &launch.args, dir)?;
                         return Ok(Some(launch.exe));
                     }
-                    Err(format!("Impossible de lancer le jeu : {e}"))
+                    Err(tr!("Impossible de lancer le jeu : {e}", e))
                 }
             }
         }
@@ -564,13 +572,10 @@ fn shell_execute_elevated(
         Ok(())
     } else if code == 5 || code == 1223 {
         Err(
-            "Lancement annulé ou refusé par le contrôle de compte d’utilisateur Windows (UAC)."
-                .to_string(),
+            tr!("Lancement annulé : l’autorisation de Windows n’a pas été donnée."),
         )
     } else {
-        Err(format!(
-            "Impossible de lancer le jeu en mode administrateur (code Windows {code})."
-        ))
+        Err(tr!("Impossible de lancer le jeu (code {code}).", code))
     }
 }
 
@@ -589,7 +594,7 @@ pub(crate) fn open_uri(uri: &str) -> Result<(), String> {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("Impossible de lancer le jeu via sa boutique : {e}"));
+            .map_err(|e| tr!("Impossible de lancer le jeu : {e}", e));
     }
 
     let uri_w: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
@@ -612,12 +617,9 @@ pub(crate) fn open_uri(uri: &str) -> Result<(), String> {
         33.. => Ok(()),
         // SE_ERR_NOASSOC / SE_ERR_ASSOCINCOMPLETE
         27 | 31 => Err(
-            "Le lanceur de ce jeu n’est pas installé ou n’est plus associé à ses liens dans Windows."
-                .to_string(),
+            tr!("La boutique de ce jeu n’est pas installée sur ce PC."),
         ),
-        _ => Err(format!(
-            "Impossible de lancer le jeu via sa boutique (code Windows {code})."
-        )),
+        _ => Err(tr!("Impossible de lancer le jeu (code {code}).", code)),
     }
 }
 

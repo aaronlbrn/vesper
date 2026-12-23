@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::{
-    eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDevice, IMMDeviceEnumerator,
-    MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    eCommunications, eConsole, eMultimedia, eRender, DigitalAudioDisplayDevice, ERole, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -22,11 +22,20 @@ pub const TV_AUTO: &str = "tv_auto";
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static SWITCH_LOCK: Mutex<()> = Mutex::new(());
 
+/// The outputs that were there before the TV was lit.
+static BEFORE_TV: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// `(TV, output)` found by guessing: next time, it is not waited for.
+static GUESSED: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// An output named after the TV may take a few seconds to come: guessing starts after them.
+const GUESS_AFTER: Duration = Duration::from_secs(4);
+
 /// Result of a search that went on after the switch to the TV was already reported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LateSwitch {
     pub ok: bool,
     pub message: String,
+    /// Nothing looks like the TV: the user is asked which output it is
+    pub choose: bool,
 }
 
 static LATE_LISTENER: OnceLock<Box<dyn Fn(LateSwitch) + Send + Sync>> = OnceLock::new();
@@ -46,6 +55,8 @@ pub struct DefaultOutputs {
 pub(crate) struct Endpoint {
     pub(crate) id: String,
     pub(crate) name: String,
+    /// Carried by a video cable (HDMI, DisplayPort)
+    pub(crate) on_screen: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -108,12 +119,12 @@ pub(crate) fn try_active_endpoints() -> Result<Vec<Endpoint>, String> {
     } else if hr == RPC_E_CHANGED_MODE {
         Com(false)
     } else {
-        return Err("Initialisation du service audio Windows impossible.".to_string());
+        return Err(tr!("Windows n’a pas changé le son. Réessayez."));
     };
     let enumerator =
-        enumerator().ok_or_else(|| "Service audio Windows inaccessible.".to_string())?;
+        enumerator().ok_or_else(|| tr!("Windows n’a pas changé le son. Réessayez."))?;
     let list = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
-        .map_err(|_| "Impossible de lister les sorties audio Windows.".to_string())?;
+        .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
     let mut out = Vec::new();
     unsafe {
         for i in 0..list.GetCount().unwrap_or(0) {
@@ -121,12 +132,13 @@ pub(crate) fn try_active_endpoints() -> Result<Vec<Endpoint>, String> {
             let Some(id) = device_id(&device) else {
                 continue;
             };
-            let name = device
-                .OpenPropertyStore(STGM_READ)
-                .and_then(|s| s.GetValue(&PKEY_Device_FriendlyName))
-                .map(|v| v.to_string())
-                .unwrap_or_default();
-            out.push(Endpoint { id, name });
+            let store = device.OpenPropertyStore(STGM_READ);
+            let read = |key| store.as_ref().ok().and_then(|s| s.GetValue(key).ok());
+            let name = read(&PKEY_Device_FriendlyName).map(|v| v.to_string()).unwrap_or_default();
+            let on_screen = read(&PKEY_AudioEndpoint_FormFactor)
+                .and_then(|v| u32::try_from(&v).ok())
+                .is_some_and(|form| form == DigitalAudioDisplayDevice.0 as u32);
+            out.push(Endpoint { id, name, on_screen });
         }
     }
     Ok(out)
@@ -159,6 +171,61 @@ fn find_endpoint(list: &[Endpoint], wanted: &Wanted) -> Option<Endpoint> {
     .cloned()
 }
 
+/// Called just before the TV is lit: the output that comes next is probably its own.
+pub fn remember_outputs() {
+    let ids = active_endpoints().into_iter().map(|e| e.id).collect();
+    *BEFORE_TV.lock().unwrap_or_else(|e| e.into_inner()) = ids;
+}
+
+/// The output of a TV that does not give its exact name: an amplifier or a soundbar stands in between, or the
+/// driver has its own names. `other_screens` are never chosen. `None` when several could be the one.
+fn guess_tv_output(
+    list: &[Endpoint],
+    tv: &str,
+    before: &[String],
+    other_screens: &[String],
+) -> Option<Endpoint> {
+    let letters = |s: &str| -> String { s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() };
+    let tv = letters(tv);
+    let is_near = |e: &&&Endpoint| {
+        let label = letters(&endpoint_label(&e.name));
+        label.len() >= 3 && tv.len() >= 3 && (label.contains(&tv) || tv.contains(&label))
+    };
+    let screens: Vec<&Endpoint> = list
+        .iter()
+        .filter(|e| e.on_screen)
+        .filter(|e| !other_screens.iter().any(|s| s.trim().to_lowercase() == endpoint_label(&e.name)))
+        .collect();
+    let only = |found: Vec<&&Endpoint>| match found[..] {
+        [one] => Some((*one).clone()),
+        _ => None,
+    };
+    only(screens.iter().filter(is_near).collect())
+        .or_else(|| only(screens.iter().filter(|e| !before.contains(&e.id)).collect()))
+        .or_else(|| only(screens.iter().collect()))
+}
+
+/// What is known about this TV, without its name in the list. A guess is kept for the next time.
+fn find_unnamed(list: &[Endpoint], tv: &str) -> Option<Endpoint> {
+    let mut known = GUESSED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, id)) = known.as_ref().filter(|(name, _)| name == tv) {
+        if let Some(found) = list.iter().find(|e| &e.id == id) {
+            return Some(found.clone());
+        }
+    }
+    let others: Vec<String> = crate::displays::list_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| m.name)
+        .filter(|name| !name.is_empty() && name != tv)
+        .collect();
+    let before = BEFORE_TV.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let found = guess_tv_output(list, tv, &before, &others)?;
+    crate::logs::info(format!("Son : « {} » choisi pour la télé « {tv} »", found.name));
+    *known = Some((tv.to_string(), found.id.clone()));
+    Some(found)
+}
+
 /// Switches the given roles and checks that Windows really took the change into account.
 fn switch_to(id: &str, roles: &[ERole]) -> Result<(), String> {
     for &role in roles {
@@ -169,20 +236,30 @@ fn switch_to(id: &str, roles: &[ERole]) -> Result<(), String> {
     if roles.iter().all(|&r| default_for(r).as_deref() == Some(id)) {
         Ok(())
     } else {
-        Err("Windows n’a pas changé la sortie audio".to_string())
+        Err(tr!("Windows n’a pas changé la sortie audio"))
     }
 }
 
 /// One attempt. `None` = superseded by a newer switch.
-fn attempt(generation: u64, wanted: &Wanted) -> Option<Result<String, String>> {
+fn attempt(generation: u64, wanted: &Wanted, may_guess: bool) -> Option<Result<String, String>> {
     let _guard = SWITCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if GENERATION.load(Ordering::SeqCst) != generation {
         return None;
     }
-    Some(match find_endpoint(&active_endpoints(), wanted) {
+    let list = active_endpoints();
+    let found = find_endpoint(&list, wanted).or_else(|| match wanted {
+        Wanted::MonitorNamed(tv) if may_guess || knows(tv) => find_unnamed(&list, tv),
+        _ => None,
+    });
+    Some(match found {
         Some(e) => switch_to(&e.id, &[eConsole, eMultimedia, eCommunications]).map(|_| e.name),
-        None => Err("sortie audio absente".to_string()),
+        None => Err(tr!("sortie audio absente")),
     })
+}
+
+fn knows(tv: &str) -> bool {
+    let known = GUESSED.lock().unwrap_or_else(|e| e.into_inner());
+    known.as_ref().is_some_and(|(name, _)| name == tv)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -211,31 +288,36 @@ fn search(
     end
 }
 
-fn late_switch(end: SearchEnd) -> Option<LateSwitch> {
+fn late_switch(end: SearchEnd, wanted: &Wanted) -> Option<LateSwitch> {
     match end {
         SearchEnd::Switched(name) => Some(LateSwitch {
             ok: true,
-            message: format!("Son de la télé activé : {name}"),
+            message: tr!("Son de la télé activé : {name}", name),
+            choose: false,
         }),
         SearchEnd::TimedOut(reason) => Some(LateSwitch {
             ok: false,
-            message: format!("Le son n’est pas passé sur la télé : {reason}"),
+            message: tr!("Le son n’est pas passé sur la télé : {reason}", reason),
+            choose: matches!(wanted, Wanted::MonitorNamed(_)),
         }),
         SearchEnd::Superseded => None,
     }
 }
 
-/// Switches to the TV sound. HDMI outputs often appear a few seconds after the picture, so after a short
+/// Switches to the TV sound, and gives a line for the journal. HDMI outputs often appear a few seconds after the picture, so after a short
 /// wait the search goes on in the background instead of delaying the display of Vesper.
 pub fn switch_to_tv(wanted: Wanted) -> String {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    match search(Duration::from_millis(1500), || attempt(generation, &wanted)) {
+    match search(Duration::from_millis(1500), || attempt(generation, &wanted, false)) {
         SearchEnd::Switched(name) => return format!("Son : {name}"),
         SearchEnd::Superseded => {}
         SearchEnd::TimedOut(_) => {
             thread::spawn(move || {
-                let end = search(Duration::from_secs(30), || attempt(generation, &wanted));
-                if let (Some(late), Some(tell)) = (late_switch(end), LATE_LISTENER.get()) {
+                let start = Instant::now();
+                let end = search(Duration::from_secs(30), || {
+                    attempt(generation, &wanted, start.elapsed() >= GUESS_AFTER)
+                });
+                if let (Some(late), Some(tell)) = (late_switch(end, &wanted), LATE_LISTENER.get()) {
                     tell(late);
                 }
             });
@@ -248,12 +330,12 @@ pub fn switch_to_tv(wanted: Wanted) -> String {
 pub(crate) fn select_endpoint(id: &str) -> Result<Endpoint, String> {
     let trimmed = id.trim();
     if trimmed.is_empty() {
-        return Err("Cette sortie audio est introuvable ou débranchée.".to_string());
+        return Err(tr!("Cette sortie audio est introuvable ou débranchée."));
     }
     let _guard = SWITCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let endpoints = try_active_endpoints()?;
     let Some(endpoint) = find_endpoint(&endpoints, &Wanted::Id(trimmed.to_string())) else {
-        return Err("Cette sortie audio est introuvable ou débranchée.".to_string());
+        return Err(tr!("Cette sortie audio est introuvable ou débranchée."));
     };
     GENERATION.fetch_add(1, Ordering::SeqCst);
     switch_to(&endpoint.id, &[eConsole, eMultimedia, eCommunications])?;
@@ -270,7 +352,7 @@ pub fn restore(saved: &DefaultOutputs) -> Result<(), String> {
         (&saved.communications, &[eCommunications][..]),
     ] {
         let Some(id) = id else { continue };
-        let mut last = Err("la sortie du bureau n’est pas disponible".to_string());
+        let mut last = Err(tr!("la sortie du bureau n’est pas disponible"));
         // Sound carried by a desk monitor comes back after the monitor itself.
         wait_until(Duration::from_secs(5), || {
             if active_endpoints().iter().any(|e| &e.id == id) {
@@ -308,11 +390,11 @@ fn set_default_endpoint(device_id: &str, role: ERole) -> Result<(), String> {
     let _com = Com::init();
     unsafe {
         let unknown: IUnknown = CoCreateInstance(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL)
-            .map_err(|_| "Service audio Windows inaccessible".to_string())?;
+            .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
         let mut raw: *mut c_void = std::ptr::null_mut();
         let hr = (unknown.vtable().QueryInterface)(unknown.as_raw(), &IID_POLICY_CONFIG, &mut raw);
         if hr.is_err() || raw.is_null() {
-            return Err("Interface audio Windows indisponible".to_string());
+            return Err(tr!("Windows n’a pas changé le son. Réessayez."));
         }
         let vtbl = *(raw as *mut *const PolicyConfigVtbl);
         let hr = ((*vtbl).set_default_endpoint)(raw, PCWSTR(id_w.as_ptr()), role);
@@ -320,7 +402,7 @@ fn set_default_endpoint(device_id: &str, role: ERole) -> Result<(), String> {
         if hr.is_ok() {
             Ok(())
         } else {
-            Err("Échec de la bascule audio Windows".to_string())
+            Err(tr!("Windows n’a pas changé le son. Réessayez."))
         }
     }
 }
@@ -334,6 +416,7 @@ mod tests {
         let ep = |id: &str, name: &str| Endpoint {
             id: id.to_string(),
             name: name.to_string(),
+            on_screen: id != "r",
         };
         let list = [
             ep("r", "Haut-parleurs (Realtek(R) Audio)"),
@@ -348,6 +431,32 @@ mod tests {
         assert_eq!(find_endpoint(&list, &Wanted::Id("R".into())).unwrap().id, "r");
     }
 
+    /// An amplifier, a soundbar or a driver may give another name to the output of the TV.
+    #[test]
+    fn guesses_the_output_of_a_tv_behind_an_amplifier() {
+        let ep = |id: &str, name: &str, on_screen: bool| Endpoint {
+            id: id.to_string(),
+            name: name.to_string(),
+            on_screen,
+        };
+        let speakers = ep("r", "Haut-parleurs (Realtek(R) Audio)", false);
+        let desk = ep("mon", "1 - DESK MONITOR (AMD High Definition Audio Device)", true);
+        let amp = ep("amp", "4 - DENON-AVR (AMD High Definition Audio Device)", true);
+        let generic = ep("gen", "Digital Audio (HDMI) (High Definition Audio Device)", true);
+        let desks = ["DESK MONITOR".to_string()];
+        let guess = |list: &[Endpoint], before: &[&str]| {
+            let before: Vec<String> = before.iter().map(|b| b.to_string()).collect();
+            guess_tv_output(list, "LG TV SSCR2", &before, &desks).map(|e| e.id)
+        };
+
+        let near = ep("lg", "3 - LG TV (NVIDIA High Definition Audio)", true);
+        assert_eq!(guess(&[near, amp.clone()], &["amp"]).as_deref(), Some("lg"), "the name is close");
+        assert_eq!(guess(&[speakers.clone(), desk.clone(), amp.clone()], &["r", "mon"]).as_deref(), Some("amp"));
+        assert_eq!(guess(&[amp.clone(), generic.clone()], &["gen"]).as_deref(), Some("amp"), "it came with the TV");
+        assert_eq!(guess(&[amp.clone(), generic], &[]), None, "two of them: the user knows better");
+        assert_eq!(guess(&[speakers, desk], &[]), None, "never the desk, nor the speakers");
+    }
+
     #[test]
     fn late_searches_report_success_and_failure_but_not_replacement() {
         let mut tries = 0;
@@ -360,21 +469,24 @@ mod tests {
             })
         });
         assert_eq!(tries, 3);
-        let late = late_switch(end).unwrap();
-        assert!(late.ok && late.message.contains("LIVINGROOM TV"));
+        let tv = Wanted::MonitorNamed("LIVINGROOM TV".into());
+        let late = late_switch(end, &tv).unwrap();
+        assert!(late.ok && !late.choose && late.message.contains("LIVINGROOM TV"));
 
         let end = search(Duration::ZERO, || Some(Err("sortie audio absente".to_string())));
-        let late = late_switch(end).unwrap();
-        assert!(!late.ok && late.message.contains("sortie audio absente"));
+        let late = late_switch(end, &tv).unwrap();
+        assert!(!late.ok && late.choose && late.message.contains("sortie audio absente"));
+        let end = SearchEnd::TimedOut("sortie audio absente".into());
+        assert!(!late_switch(end, &Wanted::Id("amp".into())).unwrap().choose, "the user already chose");
 
-        assert_eq!(late_switch(search(Duration::from_secs(5), || None)), None);
+        assert_eq!(late_switch(search(Duration::from_secs(5), || None), &tv), None);
     }
 
     #[test]
     fn bumping_generation_supersedes_older_attempts() {
         let old = GENERATION.fetch_add(1, Ordering::SeqCst);
         GENERATION.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(attempt(old, &Wanted::Id("unused".into())), None);
+        assert_eq!(attempt(old, &Wanted::Id("unused".into()), true), None);
     }
 
     #[test]
@@ -387,7 +499,7 @@ mod tests {
         }
         for m in crate::displays::list_monitors().unwrap() {
             let found = find_endpoint(&list, &Wanted::MonitorNamed(m.name.clone()));
-            println!("{} -> {found:?}", m.name);
+            println!("{} -> {found:?}, guess {:?}", m.name, guess_tv_output(&list, &m.name, &[], &[]));
         }
     }
 }

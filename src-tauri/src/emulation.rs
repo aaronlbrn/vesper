@@ -11,7 +11,7 @@ const SYSTEMS: &[(&str, &str)] = &[
     ("ds", "Nintendo DS"),
     ("3ds", "Nintendo 3DS"),
     ("switch", "Nintendo Switch"),
-    ("gamecube-wii", "GameCube et Wii"),
+    ("gamecube-wii", fr!("GameCube et Wii")),
     ("wiiu", "Wii U"),
     ("gb-gbc-gba", "Game Boy"),
     ("nes", "NES"),
@@ -134,7 +134,7 @@ fn system_display_name(system_id: &str) -> Option<&'static str> {
     SYSTEMS
         .iter()
         .find(|(id, _)| *id == system_id)
-        .map(|(_, name)| *name)
+        .map(|(_, name)| crate::lang::text(name))
 }
 
 /// Returns internal fixed drives only (`DRIVE_FIXED`), never network or removable drives.

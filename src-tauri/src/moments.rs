@@ -75,7 +75,7 @@ pub fn forget_player(player: &str) {
 fn remove(dir: &Path) -> Result<(), String> {
     match fs::remove_dir_all(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("Impossible d’effacer les images des parties : {e}"))
+            Err(tr!("Impossible d’effacer les images des parties : {e}", e))
         }
         _ => Ok(()),
     }

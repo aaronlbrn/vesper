@@ -113,18 +113,18 @@ fn token(account: &IgdbAccount) -> Result<String, String> {
             ("client_secret", account.client_secret.as_str()),
             ("grant_type", "client_credentials"),
         ])
-        .map_err(|_| "IGDB ne répond pas : vérifiez la connexion internet.".to_string())?;
+        .map_err(|_| tr!("IGDB ne répond pas : vérifiez la connexion internet."))?;
     if !answer.status().is_success() {
-        return Err("IGDB refuse ces identifiants : vérifiez l’ID client et le secret.".to_string());
+        return Err(tr!("IGDB refuse ces identifiants : vérifiez l’ID client et le secret."));
     }
     let body = answer
         .body_mut()
         .read_to_string()
-        .map_err(|_| "Réponse d’IGDB illisible.".to_string())?;
-    let json: Value = serde_json::from_str(&body).map_err(|_| "Réponse d’IGDB illisible.".to_string())?;
+        .map_err(|_| tr!("Réponse d’IGDB illisible."))?;
+    let json: Value = serde_json::from_str(&body).map_err(|_| tr!("Réponse d’IGDB illisible."))?;
     let token = json["access_token"]
         .as_str()
-        .ok_or("Réponse d’IGDB illisible.")?
+        .ok_or_else(|| tr!("Réponse d’IGDB illisible."))?
         .to_string();
     let lasts = json["expires_in"].as_u64().unwrap_or(3600).clamp(120, 30 * DAY);
     *kept = Some((
@@ -142,19 +142,19 @@ fn query(endpoint: &str, body: &str, account: &IgdbAccount) -> Result<Value, Str
         .header("Client-ID", &account.client_id)
         .header("Authorization", &format!("Bearer {token}"))
         .send(body)
-        .map_err(|_| "IGDB ne répond pas : vérifiez la connexion internet.".to_string())?;
+        .map_err(|_| tr!("IGDB ne répond pas : vérifiez la connexion internet."))?;
     let status = answer.status().as_u16();
     if status == 401 {
         *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     if !answer.status().is_success() {
-        return Err(format!("IGDB a refusé la recherche ({status})."));
+        return Err(tr!("IGDB a refusé la recherche ({status}).", status));
     }
     let text = answer
         .body_mut()
         .read_to_string()
-        .map_err(|_| "Réponse d’IGDB illisible.".to_string())?;
-    serde_json::from_str(&text).map_err(|_| "Réponse d’IGDB illisible.".to_string())
+        .map_err(|_| tr!("Réponse d’IGDB illisible."))?;
+    serde_json::from_str(&text).map_err(|_| tr!("Réponse d’IGDB illisible."))
 }
 
 fn ask(title: &str, account: &IgdbAccount) -> Result<GameDuration, String> {

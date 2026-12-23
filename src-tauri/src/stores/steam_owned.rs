@@ -264,7 +264,7 @@ pub fn install_uri(game_id: &str) -> Result<String, String> {
         .filter(|app| app.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|app| app.parse::<u32>().ok())
         .map(|app| format!("steam://install/{app}"))
-        .ok_or_else(|| "Ce jeu ne peut pas être installé depuis Vesper.".to_string())
+        .ok_or_else(|| tr!("Ce jeu ne peut pas être installé depuis Vesper."))
 }
 
 #[cfg(test)]

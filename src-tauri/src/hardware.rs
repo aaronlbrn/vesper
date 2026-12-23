@@ -360,27 +360,27 @@ fn list_displays() -> Vec<DisplayInfo> {
             let base_name = if !mon.friendly_name.is_empty() {
                 mon.friendly_name
             } else if mon.is_virtual {
-                "Écran Virtuel".to_string()
+                tr!("Écran Virtuel")
             } else {
-                format!("Moniteur {number}")
+                tr!("Moniteur {number}", number)
             };
 
             let suffix = if is_primary {
-                " (Principal)"
+                tr!(" (Principal)")
             } else if !mon.is_active && mon.is_virtual {
-                " (Virtuel · Déconnecté)"
+                tr!(" (Virtuel · Déconnecté)")
             } else if !mon.is_active {
-                " (Déconnecté)"
+                tr!(" (Déconnecté)")
             } else if mon.is_virtual {
-                " (Virtuel)"
+                tr!(" (Virtuel)")
             } else {
-                ""
+                String::new()
             };
 
             displays.push(DisplayInfo {
                 id: mon.device_path,
                 gdi_name: dev_name,
-                label: format!("Écran {number} — {base_name}{suffix}"),
+                label: tr!("Écran {number} — {name}", number, name = format!("{base_name}{suffix}")),
                 name: base_name,
                 is_primary,
                 is_active: mon.is_active,
@@ -401,7 +401,7 @@ fn list_displays() -> Vec<DisplayInfo> {
     });
     for (idx, d) in displays.iter_mut().enumerate() {
         if let Some(rest) = d.label.split_once(" — ").map(|(_, r)| r.to_string()) {
-            d.label = format!("Écran {} — {}", idx + 1, rest);
+            d.label = tr!("Écran {number} — {name}", number = idx + 1, name = rest);
         }
     }
 
@@ -409,8 +409,8 @@ fn list_displays() -> Vec<DisplayInfo> {
         displays.push(DisplayInfo {
             id: "primary".to_string(),
             gdi_name: String::new(),
-            name: "Écran principal".to_string(),
-            label: "Écran principal Windows".to_string(),
+            name: tr!("Écran principal"),
+            label: tr!("Écran principal"),
             is_primary: true,
             is_active: true,
             current_width: 1920,
@@ -493,10 +493,10 @@ fn list_audio_outputs() -> Vec<AudioOutputInfo> {
                         }
                     }
                     if friendly.is_empty() {
-                        friendly = format!("Sortie audio {}", idx + 1);
+                        friendly = tr!("Sortie audio {number}", number = idx + 1);
                     }
                     if is_unplugged {
-                        friendly = format!("{friendly} (Hors ligne)");
+                        friendly = tr!("{friendly} (Hors ligne)", friendly);
                     }
 
                     outputs.push(AudioOutputInfo {
@@ -525,7 +525,7 @@ fn list_audio_outputs() -> Vec<AudioOutputInfo> {
     if outputs.is_empty() {
         outputs.push(AudioOutputInfo {
             id: "default".to_string(),
-            name: "Sortie HDMI / Audio Windows par défaut".to_string(),
+            name: tr!("Sortie audio de Windows"),
             is_default: true,
             is_unplugged: false,
         });

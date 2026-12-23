@@ -221,6 +221,57 @@ html[data-brand='logo'] .brand-name {
   flex-shrink: 0;
 }
 
+/* Trop de boutons ou des mots trop longs : l'en-tête se resserre par étapes (header.js) */
+.tv-header:is([data-tight='1'], [data-tight='2'], [data-tight='3']) .brand-name {
+  display: none;
+}
+
+.tv-header:is([data-tight='1'], [data-tight='2'], [data-tight='3']) .header-brand {
+  margin-right: 0.8rem;
+}
+
+/* Le nom du bouton choisi reste écrit en bas de l'écran */
+.tv-header:is([data-tight='2'], [data-tight='3']) :is(.tv-switch-btn:not(:disabled), .app-update-btn) {
+  font-size: 0;
+}
+
+.tv-header:is([data-tight='2'], [data-tight='3']) :is(.tv-switch-btn:not(:disabled), .app-update-btn)::before {
+  content: '';
+  width: 1.55rem;
+  height: 1.55rem;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.tv-switch-btn {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='5' width='19' height='12.5' rx='2'/%3E%3Cpath d='M7 21h10'/%3E%3C/svg%3E");
+}
+
+.tv-switch-btn.active-tv {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6L4 11l5 5M4 11h11a5 5 0 0 1 5 5v2'/%3E%3C/svg%3E");
+}
+
+.app-update-btn {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.4-5.7M20 3.5V8h-4.5'/%3E%3C/svg%3E");
+}
+
+.tv-header[data-tight='3'] {
+  gap: 0.4rem;
+}
+
+.tv-header[data-tight='3'] .screen-tab {
+  margin-right: 0.2rem;
+  padding-inline: 0.45rem;
+}
+
+.tv-header[data-tight='3'] .tv-header-right {
+  gap: 0.1rem;
+}
+
+.tv-header[data-tight='3'] .pad-battery span {
+  display: none;
+}
+
 @media (max-width: 1120px) {
   .tv-stage {
     --stage-x: 1.8rem;
@@ -822,6 +873,45 @@ body:has(#tvCheck.open) .cursor {
 
 .setup-picture.is-sound strong {
   position: static;
+}
+
+.setup-picture.is-pad {
+  width: 17rem;
+}
+
+.setup-picture.is-small {
+  width: 11rem;
+  margin: 0;
+}
+
+/* Quels boutons maintenir, manette par manette */
+.setup-ways {
+  display: grid;
+  gap: 1rem;
+  width: min(58rem, 100%);
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.setup-ways > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 1.5rem;
+}
+
+.setup-ways dt {
+  font-weight: 600;
+}
+
+.setup-ways dd {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.setup-sub.is-busy {
+  animation: setup-wave 1.2s ease-in-out infinite alternate;
 }
 
 .setup-wave {
@@ -5793,6 +5883,11 @@ html[data-density='tv'] .tv-stage.library-mode {
 html[data-density='tv'] .tv-stage:not(.library-mode) .game-rail {
   --card: 10.2rem;
   --card-gap: 1.65rem;
+}
+
+/* Un peu moins de jaquette, pour que tout tienne au-dessus du bord de l'écran */
+html.size-large .tv-stage:not(.library-mode) .game-rail {
+  --card: 9.2rem;
 }
 
 html[data-density='tv'] .tv-stage:not(.library-mode) .poster.selected {

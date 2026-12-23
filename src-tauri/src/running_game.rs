@@ -94,7 +94,7 @@ pub fn foreground_game() -> Option<(isize, String, String)> {
                 .file_stem()
                 .map(|s| s.to_string_lossy().trim().to_string())
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Jeu".to_string())
+                .unwrap_or_else(|| tr!("Jeu"))
         });
     Some((hwnd, path, title))
 }
@@ -150,7 +150,7 @@ pub fn kill(target: &WatchTarget) -> Result<(), String> {
     if wait_for_exit(target) {
         Ok(())
     } else {
-        Err("Windows a refusé de fermer ce jeu : fermez-le depuis le jeu lui-même.".to_string())
+        Err(tr!("Windows a refusé de fermer ce jeu : fermez-le depuis le jeu lui-même."))
     }
 }
 

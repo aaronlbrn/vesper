@@ -409,7 +409,7 @@ pub fn game_achievements(key: &str, accounts: &AchievementAccounts) -> Result<Ve
             let mut list = SteamFiles::locate()
                 .and_then(|s| s.read(id))
                 .map(|g| g.achievements)
-                .ok_or("Steam n’a plus les succès de ce jeu sur ce PC.")?;
+                .ok_or_else(|| tr!("Steam n’a plus les succès de ce jeu sur ce PC."))?;
             add_steam_rarity(id, &mut list);
             list
         }
@@ -417,18 +417,18 @@ pub fn game_achievements(key: &str, accounts: &AchievementAccounts) -> Result<Ve
         "xbox" => fetch_xbox_game(&accounts.xbox, id)?,
         "epic" => fetch_epic_game(&accounts.epic, id)?,
         "galaxy" => {
-            let db = GalaxyDb::open().ok_or("La base locale de GOG Galaxy n’est pas lisible.")?;
+            let db = GalaxyDb::open().ok_or_else(|| tr!("Les succès de ce jeu ne sont pas lisibles."))?;
             db.read_game(id)
         }
         "playnite" => {
-            let db = PlayniteDb::open().ok_or("Les succès de Playnite ne sont pas lisibles.")?;
+            let db = PlayniteDb::open().ok_or_else(|| tr!("Les succès de ce jeu ne sont pas lisibles."))?;
             let mut list = db.read_game(id.parse().unwrap_or(0));
             if let Some(folder) = PlayniteFolder::locate() {
                 list.iter_mut().for_each(|a| folder.load_icon(a));
             }
             list
         }
-        _ => return Err("Jeu inconnu.".to_string()),
+        _ => return Err(tr!("Jeu introuvable.")),
     };
     list.sort_by(|a, b| {
         b.unlocked
@@ -644,20 +644,18 @@ fn trophy_text(a: &Achievement) -> String {
     match a.rarity.filter(|r| *r > 0.0) {
         Some(r) => {
             parts.push(if r < 10.0 {
-                "Succès rare".to_string()
+                tr!("Succès rare")
             } else {
-                "Succès débloqué".to_string()
+                tr!("Succès débloqué")
             });
             if let Some(pts) = a.points.filter(|p| *p > 0) {
                 parts.push(format!("{pts} G"));
             }
-            parts.push(format!(
-                "{} % des joueurs l’ont",
-                format!("{r:.1}").replace('.', ",")
-            ));
+            let percent = crate::lang::decimal(r);
+            parts.push(tr!("{percent} % des joueurs l’ont", percent));
         }
         None => {
-            parts.push("Succès débloqué".to_string());
+            parts.push(tr!("Succès débloqué"));
             if let Some(pts) = a.points.filter(|p| *p > 0) {
                 parts.push(format!("{pts} G"));
             }
@@ -704,7 +702,7 @@ impl Watch {
                                 "trophy",
                                 format!("100 % — {title_owned}"),
                             )
-                            .body("Tous les succès débloqués !")
+                            .body(tr!("Tous les succès débloqués !"))
                             .duration_ms(8500),
                         );
                     }
@@ -742,7 +740,7 @@ impl SteamGame {
 
     fn fallback_title(&self) -> String {
         if self.name.is_empty() || self.name.starts_with("ValveTestApp") {
-            format!("Jeu Steam {}", self.appid)
+            tr!("Jeu Steam {id}", id = self.appid)
         } else {
             self.name.clone()
         }
@@ -1013,10 +1011,9 @@ enum FetchError {
 impl FetchError {
     fn retro_message(self) -> String {
         match self {
-            FetchError::Refused => "RetroAchievements refuse ce nom ou cette clé.",
-            FetchError::Unreachable => "RetroAchievements ne répond pas.",
+            FetchError::Refused => tr!("RetroAchievements refuse ce nom ou cette clé."),
+            FetchError::Unreachable => tr!("RetroAchievements ne répond pas."),
         }
-        .to_string()
     }
 }
 
@@ -1137,7 +1134,7 @@ fn retro_recent(list: &Value) -> Vec<RecentUnlock> {
 
 fn fetch_retro_game(account: &RetroAccount, id: &str) -> Result<Vec<Achievement>, String> {
     if !account.is_complete() {
-        return Err("Connectez RetroAchievements dans votre profil.".to_string());
+        return Err(tr!("Connectez RetroAchievements dans votre profil."));
     }
     let game = retro_call(
         &agent(),
@@ -1848,8 +1845,8 @@ fn xbl_get_json(agent: &ureq::Agent, api_key: &str, path: &str) -> Result<Value,
 
 fn xbl_error_message(err: FetchError) -> String {
     match err {
-        FetchError::Refused => "OpenXBL refuse cette clé API Xbox.".to_string(),
-        FetchError::Unreachable => "OpenXBL (Xbox) ne répond pas.".to_string(),
+        FetchError::Refused => tr!("OpenXBL refuse cette clé API Xbox."),
+        FetchError::Unreachable => tr!("OpenXBL (Xbox) ne répond pas."),
     }
 }
 
@@ -1941,7 +1938,7 @@ fn parse_xbox_titles(json: &Value) -> (Vec<GameProgress>, u64) {
 
 fn fetch_xbox_game(account: &XboxAccount, title_id: &str) -> Result<Vec<Achievement>, String> {
     if !account.is_complete() {
-        return Err("Connectez votre clé OpenXBL (Xbox) dans votre profil.".to_string());
+        return Err(tr!("Connectez votre clé OpenXBL (Xbox) dans votre profil."));
     }
     let json = xbl_get_json(
         &agent(),
@@ -2018,7 +2015,7 @@ pub fn check_epic_account(account: &EpicAccount) -> Result<String, String> {
     if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(id.to_ascii_lowercase())
     } else {
-        Err("L’identifiant de compte Epic doit contenir 32 caractères hexadécimaux (visible dans Compte Epic → Général → ID de compte).".to_string())
+        Err(tr!("L’identifiant de compte Epic doit contenir 32 caractères hexadécimaux (visible dans Compte Epic → Général → ID de compte)."))
     }
 }
 
@@ -2170,7 +2167,7 @@ fn fetch_epic(account: &EpicAccount, library: &[DetectedGame]) -> Result<EpicDat
     }
 
     if !any_ok && !installed_epic_sandboxes(library).is_empty() {
-        return Err("Epic Games ne répond pas ou votre profil Epic est privé.".to_string());
+        return Err(tr!("Epic Games ne répond pas ou votre profil Epic est privé."));
     }
 
     Ok(EpicData {
@@ -2256,7 +2253,7 @@ fn fetch_epic_game(account: &EpicAccount, sandbox_id: &str) -> Result<Vec<Achiev
     }
     let account_id = check_epic_account(account)?;
     if account_id.is_empty() {
-        return Err("Ajoutez votre ID de compte Epic dans votre profil.".to_string());
+        return Err(tr!("Ajoutez votre ID de compte Epic dans votre profil."));
     }
     let agent = agent();
     let def_json = epic_graphql(
@@ -2266,7 +2263,7 @@ fn fetch_epic_game(account: &EpicAccount, sandbox_id: &str) -> Result<Vec<Achiev
             "variables": { "sandboxId": sandbox_id, "locale": crate::official::current_language() }
         }),
     )
-    .map_err(|_| "Impossible de lire les succès Epic de ce jeu.".to_string())?;
+    .map_err(|_| tr!("Les succès de ce jeu ne sont pas lisibles."))?;
     let prog_json = epic_graphql(
         &agent,
         &serde_json::json!({

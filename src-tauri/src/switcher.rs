@@ -46,6 +46,39 @@ pub struct TvModeStatus {
     pub last_actions: Vec<String>,
 }
 
+/// What a change of screen did, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Notes(Vec<(bool, String)>);
+
+impl Notes {
+    /// As planned: a console does not tell it, only the journal keeps it.
+    pub fn usual(&mut self, text: impl Into<String>) {
+        self.0.push((false, text.into()));
+    }
+
+    /// The user must know.
+    pub fn tell(&mut self, text: impl Into<String>) {
+        self.0.push((true, text.into()));
+    }
+
+    /// Before these ones.
+    pub fn after(mut self, first: Notes) -> Notes {
+        self.0.splice(0..0, first.0);
+        self
+    }
+
+    pub fn told(&self) -> Vec<String> {
+        self.0.iter().filter(|(told, _)| *told).map(|(_, text)| text.clone()).collect()
+    }
+}
+
+impl std::fmt::Display for Notes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let all: Vec<&str> = self.0.iter().map(|(_, text)| text.as_str()).collect();
+        f.write_str(&all.join(" ; "))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct EffectiveTvSettings {
     pub target_display: String,
@@ -107,10 +140,10 @@ pub fn load_snapshot() -> Option<DesktopSnapshot> {
 
 fn save_snapshot(snap: &DesktopSnapshot) -> Result<(), String> {
     let json =
-        serde_json::to_string_pretty(snap).map_err(|e| format!("Erreur sérialisation : {e}"))?;
+        serde_json::to_string_pretty(snap).map_err(|e| crate::lang::technical(format!("Erreur sérialisation : {e}")))?;
     for path in [last_desktop_file_path(), snapshot_file_path()] {
         write_atomic(&path, &json)
-            .map_err(|e| format!("Impossible de sauvegarder la disposition du bureau : {e}"))?;
+            .map_err(|e| tr!("Impossible de sauvegarder la disposition du bureau : {e}", e))?;
     }
     Ok(())
 }
@@ -180,9 +213,9 @@ fn resolve_target(wanted: &str, name: Option<&str>) -> Result<Monitor, String> {
         displays::find_monitor(&monitors, wanted)
     };
     found.cloned().ok_or_else(|| {
-        format!(
-            "Télé non détectée ({}) : allumez-la, vérifiez le câble ou choisissez-la à nouveau dans Réglages, Télé",
-            name.unwrap_or("écran inconnu")
+        tr!(
+            "Télé non détectée ({name}) : allumez-la, vérifiez le câble ou choisissez-la à nouveau dans Réglages, Télé",
+            name = name.unwrap_or(crate::lang::text(fr!("écran inconnu")))
         )
     })
 }
@@ -225,7 +258,7 @@ pub fn tv_sight(global: &GlobalTvProfile) -> TvSight {
     }
 }
 
-/// Changes the sound alone, e.g. while a game is running.
+/// Changes the sound alone, e.g. while a game is running. What it did is for the journal.
 pub fn apply_tv_audio(global: &GlobalTvProfile) -> Option<String> {
     let _guard = lock_switch();
     if global.audio_device_id == "keep" {
@@ -250,9 +283,9 @@ fn wanted_audio(device_id: &str, tv_name: &str) -> Option<Wanted> {
 pub fn enter_tv_mode(
     global: &GlobalTvProfile,
     game_ov: Option<&GameTvOverride>,
-) -> Result<Vec<String>, String> {
+) -> Result<Notes, String> {
     let _guard = lock_switch();
-    let mut notes = Vec::new();
+    let mut notes = Notes::default();
     let eff = EffectiveTvSettings::from_profile(global, game_ov);
 
     // Checked first: nothing must change if the TV is not there.
@@ -266,10 +299,7 @@ pub fn enter_tv_mode(
     if must_capture(pending.as_ref(), in_session, desk_is_back) {
         let snap = capture_desktop(&eff.multi_monitor_mode, global.excluded_desktop_display())?;
         save_snapshot(&snap)?;
-        notes.push(format!(
-            "Bureau sauvegardé ({} écran(s))",
-            snap.layout.paths.len()
-        ));
+        notes.usual(format!("Bureau sauvegardé ({} écran(s))", snap.layout.paths.len()));
     }
 
     if let Err(err) = apply_tv_settings(&eff, &mut notes) {
@@ -277,7 +307,7 @@ pub fn enter_tv_mode(
             return Err(err);
         }
         return Err(match restore_locked() {
-            Ok(_) => format!("{err}. Le bureau a été conservé."),
+            Ok(_) => tr!("{err}. Le bureau a été conservé.", err),
             Err(e) => format!("{err}. {e}"),
         });
     }
@@ -302,7 +332,7 @@ pub fn enter_tv_mode(
 static LAST_OVERRIDE: std::sync::Mutex<Option<GameTvOverride>> = std::sync::Mutex::new(None);
 
 /// Same screen settings as before Windows left the TV.
-pub fn reenter_tv_mode(global: &GlobalTvProfile) -> Result<Vec<String>, String> {
+pub fn reenter_tv_mode(global: &GlobalTvProfile) -> Result<Notes, String> {
     let game_ov = LAST_OVERRIDE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -311,14 +341,17 @@ pub fn reenter_tv_mode(global: &GlobalTvProfile) -> Result<Vec<String>, String> 
 }
 
 /// Only the topology is mandatory: an unsupported refresh rate or HDR must not prevent playing.
-fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Result<(), String> {
+fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Notes) -> Result<(), String> {
     let name = eff.target_display_name.as_deref();
     let tv = resolve_target(&eff.target_display, name)?;
+    if !tv.is_active() {
+        audio::remember_outputs();
+    }
 
     // 1. Topology
     let tv_only = eff.multi_monitor_mode == "tv_only";
     if displays::activate(tv.target, tv_only, parse_resolution_pair(&eff.resolution), eff.refresh_hz)? {
-        notes.push(if tv_only {
+        notes.usual(if tv_only {
             format!("{} allumée, écrans du bureau éteints", tv.display_name())
         } else {
             format!("{} allumée", tv.display_name())
@@ -329,20 +362,24 @@ fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Resu
         displays::list_monitors()?
             .into_iter()
             .find(|m| m.target == tv.target && m.is_active())
-            .ok_or_else(|| "La télé s’est éteinte pendant la bascule".to_string())
+            .ok_or_else(|| tr!("La télé s’est éteinte pendant la bascule"))
     };
 
     // 2. Resolution and refresh rate
     let resolution = parse_resolution_pair(&eff.resolution);
     match displays::apply_mode(&refresh()?, resolution, eff.refresh_hz) {
-        Ok(msg) => notes.push(msg),
-        Err(warn) => notes.push(format!("Affichage inchangé : {warn}")),
+        Ok((width, height, hz)) if eff.refresh_hz > 0 && hz != eff.refresh_hz => {
+            let wanted = eff.refresh_hz;
+            notes.tell(tr!("{width}×{height} à {hz} Hz ({wanted} Hz non disponible)", width, height, hz, wanted));
+        }
+        Ok((width, height, hz)) => notes.usual(format!("{width}×{height}, {hz} Hz")),
+        Err(warn) => notes.tell(tr!("Affichage inchangé : {warn}", warn)),
     }
 
     // 3. Primary screen (games open on it), once the TV has its final size
     if eff.multi_monitor_mode == "tv_primary" {
         if let Err(warn) = displays::make_primary(tv.target) {
-            notes.push(format!("Télé non définie comme écran principal : {warn}"));
+            notes.tell(tr!("Télé non définie comme écran principal : {warn}", warn));
         }
     }
 
@@ -351,10 +388,10 @@ fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Resu
         let want = eff.hdr_mode == "on";
         match displays::hdr_enabled(tv.target) {
             Some(current) if current != want => match displays::set_hdr(tv.target, want) {
-                Ok(()) => notes.push(if want { "HDR activé" } else { "HDR désactivé" }.to_string()),
-                Err(warn) => notes.push(warn),
+                Ok(()) => notes.usual(if want { "HDR activé" } else { "HDR désactivé" }),
+                Err(warn) => notes.tell(warn),
             },
-            None if want => notes.push("HDR non pris en charge par cet écran".to_string()),
+            None if want => notes.tell(tr!("HDR non pris en charge par cet écran")),
             _ => {}
         }
     }
@@ -363,26 +400,27 @@ fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Vec<String>) -> Resu
     if eff.dpi_scale > 0 {
         if let Some(source) = refresh()?.source {
             if let Err(warn) = displays::set_dpi_percent(source, eff.dpi_scale) {
-                notes.push(warn);
+                notes.tell(warn);
             }
         }
     }
 
     // 6. Sound
     if let Some(wanted) = wanted_audio(&eff.audio_device_id, &tv.name) {
-        notes.push(audio::switch_to_tv(wanted));
+        notes.usual(audio::switch_to_tv(wanted));
     }
     Ok(())
 }
 
 /// Puts the desk back exactly as it was. The snapshot is deleted only once the screens really are back;
 /// on error it is kept, so that the user can try again.
-pub fn restore_desktop_snapshot() -> Result<Vec<String>, String> {
+pub fn restore_desktop_snapshot() -> Result<Notes, String> {
     let _guard = lock_switch();
     restore_locked()
 }
 
-fn restore_locked() -> Result<Vec<String>, String> {
+fn restore_locked() -> Result<Notes, String> {
+    let mut notes = Notes::default();
     let snap = match load_snapshot().filter(|s| s.active) {
         Some(s) => s,
         None => {
@@ -391,25 +429,30 @@ fn restore_locked() -> Result<Vec<String>, String> {
             let monitors = displays::list_monitors()?;
             match last {
                 Some(s) if !s.layout.same_screens_active(&monitors) => s,
-                _ => return Ok(vec!["Le bureau est déjà en place".to_string()]),
+                _ => {
+                    notes.usual("Le bureau est déjà en place");
+                    return Ok(notes);
+                }
             }
         }
     };
 
-    let mut notes = snap.layout.restore()?;
+    for warning in snap.layout.restore()? {
+        notes.tell(warning);
+    }
     restore_screen_settings(&snap)?;
     if let Err(err) = note_incomplete_desk(&snap) {
         crate::logs::error(format!("Bureau incomplet non noté : {err}"));
     }
 
     if let Err(e) = audio::restore(&snap.audio) {
-        notes.push(format!("Son du bureau non rétabli : {e}"));
+        notes.tell(tr!("Son du bureau non rétabli : {e}", e));
     }
 
     let _ = fs::remove_file(snapshot_file_path());
     let _ = crate::autostart::give_desk_back_at_next_start(false);
     TV_SESSION.store(false, Ordering::SeqCst);
-    notes.push("Bureau restauré".to_string());
+    notes.usual("Bureau restauré");
     Ok(notes)
 }
 
@@ -701,7 +744,8 @@ pub fn spawn_game_watchdog(
             // When something else than Vesper is on screen, it may well be the game, only not recognised:
             // its picture settings are left alone.
             if has_override && crate::gamepad::is_vesper_foreground() {
-                let note = format!("{game_title} n’a pas démarré : réglages de la Télé rétablis");
+                let mut note = Notes::default();
+                note.tell(tr!("{game_title} n’a pas démarré : réglages de la Télé rétablis", game_title));
                 let _ = crate::return_to_tv_home_internal(&app, Some(note));
             } else {
                 crate::forget_active_game(&app);
@@ -775,9 +819,7 @@ pub fn spawn_game_watchdog(
 
         // Phase 3: route through AppState single source of truth
         let slowed = lowered_hz.map(|hz| {
-            format!(
-                "{game_title} a fait passer la Télé à {hz} Hz : vérifiez la fréquence dans ses réglages vidéo"
-            )
+            tr!("{game_title} a fait passer la Télé à {hz} Hz : vérifiez la fréquence dans ses réglages vidéo", game_title, hz)
         });
         if global_profile.after_game_close == "restore_desktop" {
             let restored = crate::restore_desktop_internal(&app, false);
@@ -785,12 +827,13 @@ pub fn spawn_game_watchdog(
                 crate::emit_tv_error(&app, &message);
             }
         } else {
-            let note = match slowed {
-                None if welcomed && !has_override => None,
-                None => Some(format!("{game_title} fermé — retour à l’accueil Télé")),
-                slowed => slowed,
-            };
-            let _ = crate::return_to_tv_home_internal(&app, note);
+            let mut note = Notes::default();
+            match slowed {
+                Some(message) => note.tell(message),
+                None => note.usual(format!("{game_title} fermé — retour à l’accueil Télé")),
+            }
+            let already_home = welcomed && !has_override && note.told().is_empty();
+            let _ = crate::return_to_tv_home_internal(&app, (!already_home).then_some(note));
         }
     });
 
@@ -1016,6 +1059,18 @@ pub(crate) fn is_pid_alive(_pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_did_not_go_as_planned_is_told() {
+        let mut notes = Notes::default();
+        notes.usual("TV on");
+        notes.tell("no HDR");
+        let mut before = Notes::default();
+        before.usual("game closed");
+        let notes = notes.after(before);
+        assert_eq!(notes.told(), ["no HDR"]);
+        assert_eq!(notes.to_string(), "game closed ; TV on ; no HDR", "the journal keeps everything");
+    }
 
     /// The browser of a media app is often the one used every day: only the window Vesper opened counts.
     #[cfg(windows)]

@@ -13,7 +13,7 @@ pub fn media_apps_list(state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, 
     let urls = state
         .persisted
         .lock()
-        .map_err(|_| "Verrou des réglages indisponible.".to_string())?
+        .map_err(crate::lang::technical)?
         .media_app_urls
         .clone();
     Ok(list_media_apps(&urls))
@@ -29,7 +29,7 @@ pub fn save_media_app_url(
     let mut persisted = state
         .persisted
         .lock()
-        .map_err(|_| "Verrou des réglages indisponible.".to_string())?;
+        .map_err(crate::lang::technical)?;
     if clean.is_empty() {
         persisted.media_app_urls.remove(&app_id);
     } else {
@@ -49,7 +49,7 @@ pub async fn launch_media_app(
         let p = state
             .persisted
             .lock()
-            .map_err(|_| "Verrou des réglages indisponible.".to_string())?;
+            .map_err(crate::lang::technical)?;
         (p.media_app_urls.clone(), p.global_profile.clone())
     };
 
@@ -58,7 +58,7 @@ pub async fn launch_media_app(
         launch_media_app_process(&app_id, &urls)
     })
     .await
-    .map_err(|e| format!("Lancement multimédia interrompu : {e}"))??;
+    .map_err(|e| crate::lang::technical(format!("Lancement multimédia interrompu : {e}")))??;
 
     // The browser may also be the one used every day: only the process just opened is followed and closed
     let target = if launched.in_browser {
@@ -108,13 +108,13 @@ pub async fn launch_media_app(
                 &app,
                 crate::overlay::OverlayNotification::new(
                     "pad",
-                    format!("Télécommande média active — {}", launched.name),
+                    tr!("La manette commande {app}", app = launched.name),
                 )
                 .body(match profile {
-                    PointerProfile::TvRemote => "Flèches ou stick G : choisir · Croix/A : valider · Rond/B : retour · Carré/X : pause · R3 : clavier · L2/R2 : volume",
-                    PointerProfile::AppRemote if !crate::playstation::poll_missed_by_browsers().connected => "Cette manette est lue par l’application : activez « prise en charge de la manette de jeu » dans ses réglages",
-                    PointerProfile::AppRemote => "Stick D : curseur · Croix : clic · Stick G : défiler · Rond : retour · Carré : pause · Triangle : plein écran · R3 : clavier · L2/R2 : volume",
-                    _ => "Stick G : curseur · Valider : clic · Carré/X : pause · Triangle/Y : plein écran · Retour : page préc. · R3 : clavier · L2/R2 : volume",
+                    PointerProfile::TvRemote => tr!("Flèches ou stick G : choisir · Croix/A : valider · Rond/B : retour · Carré/X : pause · R3 : clavier · L2/R2 : volume"),
+                    PointerProfile::AppRemote if !crate::playstation::poll_missed_by_browsers().connected => tr!("Cette manette est lue par l’application : activez « prise en charge de la manette de jeu » dans ses réglages"),
+                    PointerProfile::AppRemote => tr!("Stick D : curseur · Croix : clic · Stick G : défiler · Rond : retour · Carré : pause · Triangle : plein écran · R3 : clavier · L2/R2 : volume"),
+                    _ => tr!("Stick G : curseur · Valider : clic · Carré/X : pause · Triangle/Y : plein écran · Retour : page préc. · R3 : clavier · L2/R2 : volume"),
                 })
                 .duration_ms(7500),
             );

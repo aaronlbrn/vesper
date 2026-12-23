@@ -27,7 +27,7 @@ impl Until {
             ("minutes", Some(m)) if (1..=MAX_MINUTES).contains(&m) => Ok(Self::Minutes(m)),
             ("game", _) => Ok(Self::GameEnd),
             ("downloads", _) => Ok(Self::DownloadsEnd),
-            _ => Err("Minuterie inconnue".to_string()),
+            _ => Err(crate::lang::technical("Minuterie inconnue")),
         }
     }
 
@@ -194,9 +194,9 @@ pub fn set(
 ) -> Result<(), String> {
     let now = around(app);
     match until {
-        Until::GameEnd if !now.playing => return Err("Aucun jeu n’est en cours.".to_string()),
+        Until::GameEnd if !now.playing => return Err(tr!("Aucun jeu n’est en cours.")),
         Until::DownloadsEnd if !now.downloading => {
-            return Err("Aucun téléchargement n’est en cours.".to_string())
+            return Err(tr!("Aucun téléchargement n’est en cours."))
         }
         _ => {}
     }

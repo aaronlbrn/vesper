@@ -172,7 +172,7 @@ fn set_no_delay(subkey: &str, enabled: bool) -> Result<(), String> {
             }
         };
         if result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND {
-            return Err("Windows a refusé de changer l’attente au démarrage.".to_string());
+            return Err(tr!("Windows a refusé de changer le démarrage de Vesper."));
         }
     }
     Ok(())
@@ -212,12 +212,12 @@ fn set_command(subkey: &str, value: &str, argument: Option<&str>) -> Result<(), 
                 None,
             ) != ERROR_SUCCESS
             {
-                return Err("Impossible d'ouvrir la clé Run du registre Windows.".to_string());
+                return Err(tr!("Windows a refusé de changer le démarrage de Vesper."));
             }
 
             let res = if let Some(argument) = argument {
                 let exe = std::env::current_exe()
-                    .map_err(|e| format!("Chemin de l'exécutable introuvable : {e}"))?;
+                    .map_err(|e| crate::lang::technical(format!("Chemin de l'exécutable introuvable : {e}")))?;
                 let cmd = format!("\"{}\" {argument}", exe.to_string_lossy());
                 let cmd_u16: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
                 let bytes: Vec<u8> = cmd_u16
@@ -234,7 +234,7 @@ fn set_command(subkey: &str, value: &str, argument: Option<&str>) -> Result<(), 
                 if st == ERROR_SUCCESS {
                     Ok(())
                 } else {
-                    Err("Impossible d'enregistrer Vesper au démarrage de Windows.".to_string())
+                    Err(tr!("Windows a refusé de changer le démarrage de Vesper."))
                 }
             } else {
                 let _ = RegDeleteValueW(hkey, PCWSTR(val_w.as_ptr()));

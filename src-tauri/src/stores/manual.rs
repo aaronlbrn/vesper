@@ -80,7 +80,7 @@ impl StoreConnector for ManualConnector {
     }
 
     fn name(&self) -> &'static str {
-        "Ajoutés"
+        crate::lang::text(fr!("Ajoutés"))
     }
 
     fn scan(&self) -> Vec<DetectedGame> {
@@ -112,7 +112,7 @@ pub fn manual_entry_to_detected_game(entry: &ManualGameEntry) -> DetectedGame {
     DetectedGame {
         id: entry.id.clone(),
         store_id: "manual".to_string(),
-        store_name: "Ajoutés".to_string(),
+        store_name: tr!("Ajoutés"),
         title: entry.title.clone(),
         install_dir: default_dir,
         launch_target: LaunchTarget::Executable {
@@ -316,9 +316,9 @@ pub fn resolve_lnk_shortcut(path: &Path) -> Result<ResolvedShortcut, String> {
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 
     if !path.is_file() {
-        return Err(format!(
-            "Raccourci introuvable : {}. Le fichier a peut-être été déplacé ou supprimé.",
-            path.display()
+        return Err(tr!(
+            "Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé.",
+            path = path.display()
         ));
     }
 
@@ -334,17 +334,17 @@ pub fn resolve_lnk_shortcut(path: &Path) -> Result<ResolvedShortcut, String> {
 
         let result = (|| -> Result<ResolvedShortcut, String> {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
-                .map_err(|_| "Impossible d'initialiser le lecteur de raccourcis Windows.".to_string())?;
+                .map_err(|_| crate::lang::technical("Impossible d'initialiser le lecteur de raccourcis Windows."))?;
             let persist: IPersistFile = link
                 .cast()
-                .map_err(|_| "Interface de raccourci Windows indisponible.".to_string())?;
+                .map_err(|_| tr!("Impossible de lire le raccourci : {path}", path = path.display()))?;
             persist
                 .Load(PCWSTR(wide_path.as_ptr()), STGM_READ)
-                .map_err(|_| format!("Impossible de lire le raccourci : {}", path.display()))?;
+                .map_err(|_| tr!("Impossible de lire le raccourci : {path}", path = path.display()))?;
 
             let mut target_buf = vec![0u16; 1024];
             link.GetPath(&mut target_buf, std::ptr::null_mut(), 0)
-                .map_err(|_| format!("Impossible de résoudre la cible du raccourci : {}", path.display()))?;
+                .map_err(|_| tr!("Impossible de lire le raccourci : {path}", path = path.display()))?;
             let target_end = target_buf
                 .iter()
                 .position(|&c| c == 0)
@@ -354,9 +354,9 @@ pub fn resolve_lnk_shortcut(path: &Path) -> Result<ResolvedShortcut, String> {
                 .to_string();
 
             if target_path.is_empty() {
-                return Err(format!(
-                    "Ce raccourci ne pointe pas vers un exécutable local : {}",
-                    path.display()
+                return Err(tr!(
+                    "Le raccourci ne pointe pas vers un exécutable (.exe) : {path}.",
+                    path = path.display()
                 ));
             }
 
@@ -397,35 +397,29 @@ pub fn resolve_lnk_shortcut(path: &Path) -> Result<ResolvedShortcut, String> {
 
 #[cfg(not(windows))]
 pub fn resolve_lnk_shortcut(path: &Path) -> Result<ResolvedShortcut, String> {
-    Err(format!(
-        "Les raccourcis .lnk ne sont pris en charge que sous Windows : {}",
-        path.display()
-    ))
+    Err(crate::lang::technical(format!("raccourci {} hors de Windows", path.display())))
 }
 
 /// Validates user-supplied manual game fields on the Rust side (never trusting JS paths).
 pub fn validate_manual_game_input(input: &ManualGameInput) -> Result<ManualGameInput, String> {
     let title = input.title.trim().to_string();
     if title.is_empty() {
-        return Err("Veuillez indiquer un nom pour le jeu.".to_string());
+        return Err(tr!("Veuillez indiquer un nom pour le jeu."));
     }
 
     let exe_str = input.exe_path.trim().to_string();
     if exe_str.is_empty() {
-        return Err("Veuillez choisir un fichier exécutable (.exe) ou un raccourci (.lnk).".to_string());
+        return Err(tr!("Veuillez choisir un fichier exécutable (.exe) ou un raccourci (.lnk)."));
     }
 
     let exe_path = Path::new(&exe_str);
     if !exe_path.is_file() {
-        return Err(format!(
-            "Fichier introuvable : {exe_str}. Vérifiez que le fichier existe toujours."
-        ));
+        return Err(tr!("Fichier introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé.", path = exe_str));
     }
 
     if !is_exe_path(exe_path) && !is_lnk_path(exe_path) {
         return Err(
-            "Format non pris en charge : choisissez un fichier .exe ou un raccourci .lnk."
-                .to_string(),
+            tr!("Format non pris en charge : choisissez un fichier .exe ou un raccourci .lnk."),
         );
     }
 
@@ -433,15 +427,15 @@ pub fn validate_manual_game_input(input: &ManualGameInput) -> Result<ManualGameI
         let resolved = resolve_lnk_shortcut(exe_path)?;
         let target = Path::new(&resolved.target_path);
         if !target.is_file() {
-            return Err(format!(
-                "La cible du raccourci est introuvable : {}.",
-                resolved.target_path
+            return Err(tr!(
+                "La cible du raccourci est introuvable : {path}. Le jeu a peut-être été déplacé ou supprimé.",
+                path = resolved.target_path
             ));
         }
         if !is_exe_path(target) {
-            return Err(format!(
-                "Le raccourci doit pointer vers un exécutable (.exe) : {}.",
-                resolved.target_path
+            return Err(tr!(
+                "Le raccourci ne pointe pas vers un exécutable (.exe) : {path}.",
+                path = resolved.target_path
             ));
         }
     }
@@ -456,7 +450,7 @@ pub fn validate_manual_game_input(input: &ManualGameInput) -> Result<ManualGameI
     let working_dir = match input.working_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(dir) => {
             if !Path::new(dir).is_dir() {
-                return Err(format!("Le dossier de travail est introuvable : {dir}."));
+                return Err(tr!("Dossier introuvable : {path}.", path = dir));
             }
             Some(dir.to_string())
         }
@@ -466,7 +460,7 @@ pub fn validate_manual_game_input(input: &ManualGameInput) -> Result<ManualGameI
     let install_dir = match input.install_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(dir) => {
             if !Path::new(dir).is_dir() {
-                return Err(format!("Le dossier d’installation est introuvable : {dir}."));
+                return Err(tr!("Dossier introuvable : {path}.", path = dir));
             }
             Some(dir.to_string())
         }
@@ -477,18 +471,17 @@ pub fn validate_manual_game_input(input: &ManualGameInput) -> Result<ManualGameI
         Some(cp) => {
             let p = Path::new(cp);
             let meta = fs::metadata(p)
-                .map_err(|_| format!("L’image de jaquette est introuvable : {cp}."))?;
+                .map_err(|_| tr!("Fichier image introuvable."))?;
             if !meta.is_file() {
-                return Err(format!("L’image de jaquette n’est pas un fichier valide : {cp}."));
+                return Err(tr!("Fichier image introuvable."));
             }
             if !is_allowed_cover_extension(p) {
                 return Err(
-                    "Format d’image non pris en charge (utilisez PNG, JPG, WEBP ou BMP)."
-                        .to_string(),
+                    tr!("Format d’image non pris en charge (PNG, JPG, WebP ou BMP)."),
                 );
             }
             if meta.len() == 0 || meta.len() > MAX_COVER_BYTES {
-                return Err("L’image de jaquette est vide ou dépasse 4 Mo.".to_string());
+                return Err(tr!("L’image de jaquette est vide ou dépasse 4 Mo."));
             }
             Some(cp.to_string())
         }
@@ -508,11 +501,11 @@ pub fn validate_manual_game_input(input: &ManualGameInput) -> Result<ManualGameI
 pub fn validate_watched_folder(folder: &str) -> Result<String, String> {
     let trimmed = folder.trim();
     if trimmed.is_empty() {
-        return Err("Veuillez choisir un dossier valide.".to_string());
+        return Err(tr!("Veuillez choisir un dossier valide."));
     }
     let path = Path::new(trimmed);
     if !path.is_dir() {
-        return Err(format!("Dossier introuvable : {trimmed}."));
+        return Err(tr!("Dossier introuvable : {path}.", path = trimmed));
     }
     Ok(trimmed.to_string())
 }
@@ -702,7 +695,7 @@ pub fn suggest_title_from_path(path: &Path) -> String {
         if let Some(folder_name) = find_meaningful_game_folder_name(path) {
             return clean_folder_title(&folder_name);
         }
-        return "Nouveau jeu".to_string();
+        return tr!("Nouveau jeu");
     }
 
     humanize_compact_title(&cleaned)
@@ -1061,7 +1054,7 @@ pub fn scan_folder_for_candidates(
     watched_folders: &[String],
 ) -> Result<FolderScanResult, String> {
     if !root.is_dir() {
-        return Err(format!("Dossier introuvable : {}.", root.display()));
+        return Err(tr!("Dossier introuvable : {path}.", path = root.display()));
     }
 
     let profile = env::var("USERPROFILE").ok().map(PathBuf::from);

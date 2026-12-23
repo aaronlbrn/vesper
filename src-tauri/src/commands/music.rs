@@ -85,7 +85,7 @@ pub(crate) async fn music_lyrics(
 ) -> Result<lyrics::LyricsResult, String> {
     tauri::async_runtime::spawn_blocking(move || lyrics::fetch(&title, &artist, &album, duration_ms))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))
+        .map_err(crate::lang::technical)
 }
 
 #[derive(Serialize)]
@@ -123,7 +123,7 @@ pub(crate) async fn spotify_connect(app: AppHandle) -> Result<SpotifyAccount, St
         Ok(account.into())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -140,7 +140,7 @@ pub(crate) fn spotify_disconnect() -> SpotifyAccount {
 pub(crate) async fn spotify_playlists() -> Result<Vec<spotify::Playlist>, String> {
     tauri::async_runtime::spawn_blocking(spotify::playlists)
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -153,5 +153,5 @@ pub(crate) async fn spotify_play(uri: String, app: AppHandle) -> Result<MusicSta
         Ok(MusicState::read_soon())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }

@@ -288,11 +288,12 @@ export function applyLaunchState({ game_id: id, state: step, message }) {
   }
 }
 
-function openLaunchModeModal(kind, game) {
+function openLaunchModeModal(kind, game, outputs = []) {
   state.launchModeModal = {
     open: true,
     kind,
     game: game || null,
+    outputs,
     always: false,
     focusIndex: 0
   };
@@ -307,8 +308,34 @@ export function closeLaunchModeModal() {
   document.getElementById('launchModeModal').classList.remove('open');
 }
 
-// Où lancer le jeu, quelle boutique l'installe, ou quelle version de Minecraft
-function launchChoices({ kind, game, always }) {
+/** Le son de la télé n'a pas été trouvé tout seul. Rend faux si ce n'est pas le moment de demander */
+export async function askTvSound() {
+  const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
+  const busy = () => state.launching || state.setupOpen || state.overGame || state.launchModeModal.open || state.confirmModal.open;
+  if (!tv || title || busy()) return false;
+  const sound = await invokeBackend('sound_mixer').catch(() => null);
+  if (!sound || !sound.outputs.length || busy()) return false;
+  openLaunchModeModal('tv-sound', null, sound.outputs);
+  return true;
+}
+
+async function keepTvSound({ id, name }) {
+  const { globalProfile } = state;
+  const before = globalProfile.audio_device_id;
+  globalProfile.audio_device_id = id;
+  try {
+    // L'enregistrer change aussi la sortie
+    await invokeBackend('save_global_profile', { profile: globalProfile });
+    showToast(t('sound.tv_done', { name }), false, { kind: 'audio' });
+  } catch (err) {
+    globalProfile.audio_device_id = before;
+    showToast(String(err), true);
+  }
+}
+
+// Où lancer le jeu, quelle boutique l'installe, quelle version de Minecraft, ou par où sort le son
+function launchChoices({ kind, game, always, outputs }) {
+  if (kind === 'tv-sound') return outputs.map((output) => ({ title: output.name, run: () => keepTvSound(output) }));
   if (kind === 'store') return storeCopies(game).map((copy) => ({ title: copy.store_name, run: () => installOwnedGame(copy) }));
   if (kind === 'version') {
     return game.versions.map((g) => {
@@ -395,13 +422,27 @@ export async function confirmLaunchModeChoice(index = state.launchModeModal.focu
   await choice.run();
 }
 
+// Titre et phrase de la fenêtre, selon ce qu'elle demande
+function launchQuestion({ kind, game }) {
+  switch (kind) {
+    case 'tv-sound':
+      return [t('sound.tv_title'), t('sound.tv_sub')];
+    case 'version':
+      return [t('minecraft.choose_title'), t('minecraft.choose_sub')];
+    case 'admin':
+      return [t('admin.title', { title: game.title }), `${t('admin.trust')} ${t('admin.how')}`];
+    case 'store':
+      return [t('owned.choose_title', { title: game.title }), t('owned.choose_sub')];
+    default:
+      return [t('launch.mode.title', { title: game.title }), t('launch.mode.sub')];
+  }
+}
+
 export function renderLaunchModeModal() {
   const body = document.getElementById('launchModeModalBody');
   const lm = state.launchModeModal;
   const install = lm.kind === 'store';
-  const admin = lm.kind === 'admin';
-  const title = lm.kind === 'version' ? t('minecraft.choose_title') : t(admin ? 'admin.title' : install ? 'owned.choose_title' : 'launch.mode.title', { title: lm.game.title });
-  const sub = admin ? `${t('admin.trust')} ${t('admin.how')}` : lm.kind === 'version' ? t('minecraft.choose_sub') : t(install ? 'owned.choose_sub' : 'launch.mode.sub');
+  const [title, sub] = launchQuestion(lm);
   document.getElementById('launchModeModal').setAttribute('aria-label', title);
 
   body.innerHTML = `

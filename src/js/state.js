@@ -75,7 +75,7 @@ export const state = {
   },
   hotkeyWarning: null,
   setupOpen: false,
-  setupStep: 'tv', // 'tv', 'sound', 'power' et, si on veut, 'signin' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done' ; sans télé : 'mode'
+  setupStep: 'tv', // 'pad' et 'pair' sans manette, 'tv', 'sound', 'power' et, si on veut, 'signin' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done' ; sans télé : 'mode'
   setupFocusIndex: 0,
   setupTrail: [], // étapes déjà passées, pour revenir
   setupTv: null, // écran proposé, quand le premier n'était pas le bon
@@ -125,12 +125,13 @@ export const state = {
   },
   launchModeModal: {
     open: false,
-    kind: null, // 'game' | 'playnite'
+    kind: null, // 'game', 'version', 'store', 'admin' ou 'tv-sound'
     game: null,
+    outputs: [],
     focusIndex: 0
   },
   detectedPadBrand: null, // 'xbox' | 'playstation' | null
-  padBattery: null, // { percent, charging }, inconnue sur beaucoup de manettes
+  padBattery: null, // { percent, charging, rough } ; rough : quatre niveaux seulement
   padConflicts: [], // [{ id, app_name, detail, advice }] (DS4Windows, Steam Big Picture…)
   bluetooth: { loaded: false, available: true, loading: false, scanning: false, busyAddress: null, devices: [], nearby: [] },
   systemBattery: null, // { present, percent, charging, plugged_in, power_saver, remaining_minutes }
@@ -143,7 +144,7 @@ export const state = {
   batchMode: false,
   batchSelectedIds: new Set(),
   pendingUndo: null,
-  appUpdate: { current_version: '0.12.0', state: 'idle', version: null, notes: null, progress: null, message: null },
+  appUpdate: { current_version: '0.12.1', state: 'idle', version: null, notes: null, progress: null, message: null },
   tour: { open: false, step: 0 },
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.js

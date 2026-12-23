@@ -10,14 +10,14 @@ pub(crate) async fn power_action(action: String, app: AppHandle) -> Result<(), S
         run_power(&app, &action)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 fn power_function(action: &str) -> Result<fn() -> Result<(), String>, String> {
     match action {
         "sleep" => Ok(power::sleep),
         "shut_down" => Ok(power::shut_down),
-        _ => Err("Action inconnue".to_string()),
+        _ => Err(crate::lang::technical("Action inconnue")),
     }
 }
 
@@ -68,6 +68,19 @@ pub(crate) fn open_logs() -> Result<(), String> {
     logs::reveal()
 }
 
+/// The report of a problem, for the user to read and send.
+#[tauri::command]
+pub(crate) async fn problem_report(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || report::write(&app.state::<AppState>()))
+        .await
+        .map_err(crate::lang::technical)
+}
+
+#[tauri::command(async)]
+pub(crate) fn open_report_page() -> Result<(), String> {
+    report::open_page()
+}
+
 #[tauri::command]
 pub(crate) fn sign_in_state() -> sign_in::SignIn {
     sign_in::state()
@@ -90,8 +103,22 @@ pub(crate) fn log_frontend_error(message: String) {
 }
 
 #[tauri::command]
-pub(crate) fn set_app_locale(locale: String) {
+pub(crate) fn set_app_locale(app: AppHandle, locale: String) {
     official::set_language(&locale);
+    let language = official::current_language();
+    let state = app.state::<AppState>();
+    let Ok(mut persisted) = state.persisted.lock() else {
+        return;
+    };
+    if persisted.language == language {
+        return;
+    }
+    persisted.language = language.to_string();
+    if let Err(err) = save_state(&persisted) {
+        logs::error(format!("Langue non enregistrée : {err}"));
+    }
+    drop(persisted);
+    tray::relabel(&app);
 }
 
 #[tauri::command(async)]
@@ -114,8 +141,8 @@ pub(crate) fn overlay_ready() -> Vec<overlay::OverlayNotification> {
 pub(crate) fn test_overlay_notification(app: AppHandle) {
     overlay::notify_overlay_now(
         &app,
-        overlay::OverlayNotification::new("trophy", "Premier pas")
-            .body("Succès rare · 3,4 % des joueurs l’ont (exemple)")
+        overlay::OverlayNotification::new("trophy", tr!("Premier pas"))
+            .body(tr!("Succès rare · 3,4 % des joueurs l’ont (exemple)"))
             .duration_ms(6000),
     );
 }
@@ -124,7 +151,7 @@ pub(crate) fn test_overlay_notification(app: AppHandle) {
 pub(crate) async fn quit_vesper(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || quit_internal(&app))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 #[tauri::command(async)]
@@ -136,14 +163,14 @@ pub(crate) fn system_battery() -> handheld::SystemBattery {
 pub(crate) async fn get_brightness() -> Result<handheld::BrightnessState, String> {
     tauri::async_runtime::spawn_blocking(handheld::get_brightness)
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))
+        .map_err(crate::lang::technical)
 }
 
 #[tauri::command]
 pub(crate) async fn set_brightness(percent: u8) -> Result<handheld::BrightnessState, String> {
     tauri::async_runtime::spawn_blocking(move || handheld::set_brightness(percent))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 #[tauri::command(async)]
@@ -165,7 +192,7 @@ pub(crate) async fn install_app_update(app: AppHandle) -> Result<(), String> {
         app_update::install_downloaded_and_restart(&app)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Looks for new games in the watched folders, without delaying the caller, and tells the interface.
@@ -217,22 +244,26 @@ pub(crate) async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPaylo
 
         let hardware = probe_hardware();
         state.library_ready.wait();
+        // Read before the games: asking again for nothing is harmless, missing the new ones is not
+        let library_is_last = state.library_scanned.get().is_none();
         let library = state
             .library
             .lock()
             .map_err(|_| "Library lock poisoned".to_string())?
             .clone();
-        spawn_watched_candidates_scan(&app);
-
-        covers::spawn_artwork_refresh(
-            app.clone(),
-            Arc::clone(&state.library),
-            persisted.global_profile.steamgriddb_api_key.clone(),
-            false,
-        );
+        if !library_is_last {
+            spawn_watched_candidates_scan(&app);
+            covers::spawn_artwork_refresh(
+                app.clone(),
+                Arc::clone(&state.library),
+                persisted.global_profile.steamgriddb_api_key.clone(),
+                false,
+            );
+        }
 
         Ok(BootstrapPayload {
             library,
+            library_is_last,
             hardware,
             tv_status: current_tv_status(&state, Vec::new()),
             hotkey_warning: hotkeys::warning(),
@@ -243,7 +274,59 @@ pub(crate) async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPaylo
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
+}
+
+/// The games really installed today, once the search started with Vesper is over.
+#[tauri::command]
+pub(crate) async fn scanned_library(app: AppHandle) -> Result<LibraryPayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        state.library_scanned.wait();
+        spawn_watched_candidates_scan(&app);
+        let library = state.library.lock().map_err(|_| "Library lock poisoned".to_string())?;
+        Ok(library.clone())
+    })
+    .await
+    .map_err(crate::lang::technical)?
+}
+
+/// What changes the games found, apart from the disk itself.
+fn scan_depends_on(settings: &PersistedState) -> impl PartialEq + '_ {
+    (
+        &settings.manual_games,
+        &settings.hidden_game_ids,
+        &settings.emulation,
+        &settings.local_last_played,
+        &settings.global_profile.custom_playnite_path,
+    )
+}
+
+/// Looks for the games and puts them in place of those known so far. The home screen is in use meanwhile:
+/// a game just hidden or added must not come back as it was, so the search starts again.
+fn renew_library(state: &AppState) -> Result<LibraryPayload, String> {
+    let settings = || state.persisted.lock().map_err(|_| "State lock poisoned".to_string());
+    let mut persisted = settings()?.clone();
+    loop {
+        let found = scan_all_stores(
+            &persisted.local_last_played,
+            persisted.global_profile.custom_playnite_path.as_deref(),
+            &persisted.manual_games,
+            &persisted.hidden_game_ids,
+            &persisted.emulation,
+        );
+        let now = settings()?;
+        if scan_depends_on(&now) != scan_depends_on(&persisted) {
+            persisted = now.clone();
+            continue;
+        }
+        let mut named = found.clone();
+        apply_custom_titles(&mut named, &now.custom_titles);
+        *state.library.lock().map_err(|_| "Library lock poisoned".to_string())? = named.clone();
+        drop(now);
+        stores::last::save(&found);
+        return Ok(named);
+    }
 }
 
 #[tauri::command]
@@ -257,23 +340,7 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
             .clone();
         sync_autostart_fields(&mut persisted.global_profile);
 
-        let mut fresh_lib = scan_all_stores(
-            &persisted.local_last_played,
-            persisted.global_profile.custom_playnite_path.as_deref(),
-            &persisted.manual_games,
-            &persisted.hidden_game_ids,
-            &persisted.emulation,
-        );
-        apply_custom_titles(&mut fresh_lib, &persisted.custom_titles);
-
-        {
-            let mut lib_guard = state
-                .library
-                .lock()
-                .map_err(|_| "Library lock poisoned".to_string())?;
-            *lib_guard = fresh_lib.clone();
-        }
-
+        let library = renew_library(&state)?;
         let hardware = probe_hardware();
         spawn_watched_candidates_scan(&app);
 
@@ -285,7 +352,8 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
         );
 
         Ok(BootstrapPayload {
-            library: fresh_lib,
+            library,
+            library_is_last: false,
             hardware,
             tv_status: current_tv_status(&state, Vec::new()),
             hotkey_warning: hotkeys::warning(),
@@ -296,7 +364,7 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Screens and sound outputs as they are now, e.g. after the TV was plugged in or turned on.
@@ -304,7 +372,7 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
 pub(crate) async fn refresh_hardware() -> Result<HardwareSnapshot, String> {
     tauri::async_runtime::spawn_blocking(probe_hardware)
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))
+        .map_err(crate::lang::technical)
 }
 
 #[tauri::command]
@@ -322,14 +390,14 @@ pub(crate) async fn hide_to_tray(app: AppHandle) -> Result<(), String> {
         Ok(())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
-/// Looks for the installed games without delaying the window; `get_bootstrap_state` waits for the result.
+/// Gives the games of last time at once, then looks for the installed ones without delaying the window.
 pub(crate) fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
     /// The interface must never wait forever, even if a store could not be read
-    struct Ready(Arc<OnceLock<()>>);
-    impl Drop for Ready {
+    struct Done(Arc<OnceLock<()>>);
+    impl Drop for Done {
         fn drop(&mut self) {
             let _ = self.0.set(());
         }
@@ -337,22 +405,24 @@ pub(crate) fn spawn_first_scan(app: AppHandle, sgdb_key: Option<String>) {
 
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        let ready = Ready(Arc::clone(&state.library_ready));
+        let ready = Done(Arc::clone(&state.library_ready));
+        let scanned = Done(Arc::clone(&state.library_scanned));
         let Ok(persisted) = state.persisted.lock().map(|p| p.clone()) else {
             return;
         };
-        let mut found = scan_all_stores(
-            &persisted.local_last_played,
-            persisted.global_profile.custom_playnite_path.as_deref(),
-            &persisted.manual_games,
-            &persisted.hidden_game_ids,
-            &persisted.emulation,
-        );
-        apply_custom_titles(&mut found, &persisted.custom_titles);
-        if let Ok(mut library) = state.library.lock() {
-            *library = found;
+        let last = stores::last::load(&persisted);
+        // The very first time, the assistant has its questions to ask meanwhile
+        let may_show = last.is_some() || !persisted.global_profile.setup_completed;
+        if let (Some(last), Ok(mut library)) = (last, state.library.lock()) {
+            *library = last;
         }
-        drop(ready);
+        if may_show {
+            let _ = state.library_ready.set(());
+        }
+        if let Err(err) = renew_library(&state) {
+            logs::error(format!("Recherche des jeux interrompue : {err}"));
+        }
+        drop((scanned, ready));
         covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), sgdb_key, false);
     });
 }

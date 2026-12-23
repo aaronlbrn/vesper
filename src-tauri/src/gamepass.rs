@@ -167,7 +167,7 @@ pub fn games() -> Result<Vec<PassGame>, String> {
         }
         // In the previous language, or a little old: better than nothing
         None if !known.games.is_empty() => Ok(known.games),
-        None => Err("Le catalogue du Game Pass ne répond pas. Réessayez plus tard.".to_string()),
+        None => Err(tr!("Le catalogue du Game Pass ne répond pas. Réessayez plus tard.")),
     }
 }
 
@@ -384,7 +384,7 @@ fn plain_title(title: &str) -> String {
 /// Page of the game in the Xbox app, or in the Microsoft Store when the app is not there.
 pub fn page_uri(id: &str, xbox_app: bool) -> Result<String, String> {
     if !is_product_id(id) {
-        return Err("Ce jeu ne peut pas être ouvert depuis Vesper.".to_string());
+        return Err(tr!("Ce jeu ne peut pas être ouvert depuis Vesper."));
     }
     Ok(if xbox_app {
         format!("msxbox://game/?productId={id}")

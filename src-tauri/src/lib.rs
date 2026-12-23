@@ -1,3 +1,6 @@
+// Before the others: they use its macros
+#[macro_use]
+pub mod lang;
 pub mod achievements;
 pub mod admin_games;
 pub(crate) mod app_keyboard;
@@ -36,6 +39,7 @@ pub mod pointer;
 pub mod power;
 pub mod power_timer;
 pub mod running_game;
+pub mod report;
 pub mod secrets;
 pub mod settings;
 pub mod sign_in;
@@ -94,8 +98,10 @@ pub struct ExternalGame {
 pub struct AppState {
     pub persisted: Mutex<PersistedState>,
     pub library: Arc<Mutex<LibraryPayload>>,
-    /// Set once the games have been looked for, in the background, at startup
+    /// Set as soon as there is something to show: the games of last time, or those found
     pub library_ready: Arc<OnceLock<()>>,
+    /// Set once the games have been looked for, in the background, at startup
+    pub library_scanned: Arc<OnceLock<()>>,
     pub tv_mode_active: AtomicBool,
     pub stream_mode_active: AtomicBool,
     pub transition_in_progress: AtomicBool,
@@ -115,6 +121,8 @@ pub struct AppState {
 #[derive(Debug, Serialize)]
 pub struct BootstrapPayload {
     pub library: LibraryPayload,
+    /// Still the games of last time: `scanned_library` gives those found today
+    pub library_is_last: bool,
     pub hardware: HardwareSnapshot,
     pub settings: PersistedState,
     pub tv_status: TvModeStatus,
@@ -137,7 +145,7 @@ pub struct EmulationSystem {
 fn emulation_systems() -> Vec<EmulationSystem> {
     emulation::systems()
         .iter()
-        .map(|(id, name)| EmulationSystem { id, name })
+        .map(|(id, name)| EmulationSystem { id, name: lang::text(name) })
         .collect()
 }
 
@@ -330,7 +338,7 @@ impl<'a> TransitionGuard<'a> {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err("Un changement d’écran est déjà en cours…".to_string());
+            return Err(tr!("Un changement d’écran est déjà en cours…"));
         }
         logs::info(format!("Écran : {message}"));
         Ok(Self {
@@ -407,7 +415,7 @@ pub(crate) fn emit_tv_error(app: &AppHandle, message: &str) {
     if !gamepad::is_vesper_foreground() {
         overlay::notify(
             app,
-            overlay::OverlayNotification::new("error", "Mode Télé").body(message),
+            overlay::OverlayNotification::new("error", tr!("Mode Télé")).body(message),
         );
     }
 }
@@ -436,7 +444,7 @@ fn position_window_on_tv(app: &AppHandle, profile: &GlobalTvProfile) {
 pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String> {
     let state = app.state::<AppState>();
     let _guard =
-        TransitionGuard::try_acquire(&state.transition_in_progress, app, "Passage sur la Télé…")?;
+        TransitionGuard::try_acquire(&state.transition_in_progress, app, &tr!("Passage sur la Télé…"))?;
     over_game::clear_desktop_overlay(app);
     mixer::clear_manual_choice();
 
@@ -461,9 +469,9 @@ pub fn activate_tv_mode_internal(app: &AppHandle) -> Result<TvModeStatus, String
     state.tv_mode_active.store(true, Ordering::SeqCst);
     state.stream_mode_active.store(false, Ordering::SeqCst);
     position_window_on_tv(app, &profile);
-    logs::info(format!("Mode Télé actif : {}", notes.join(" ; ")));
+    logs::info(format!("Mode Télé actif : {notes}"));
 
-    let status = current_tv_status(&state, notes);
+    let status = current_tv_status(&state, notes.told());
     let _ = app.emit("vesper://tv-state", status.clone());
     tv_check::begin(app, &profile, None);
     Ok(status)
@@ -475,7 +483,7 @@ pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, St
     let _guard = TransitionGuard::try_acquire(
         &state.transition_in_progress,
         app,
-        "Passage en mode Streaming (Moonlight)…",
+        &tr!("Passage en mode Streaming (Moonlight)…"),
     )?;
     over_game::clear_desktop_overlay(app);
     mixer::clear_manual_choice();
@@ -512,9 +520,9 @@ pub fn activate_stream_mode_internal(app: &AppHandle) -> Result<TvModeStatus, St
     state.stream_mode_active.store(true, Ordering::SeqCst);
     position_window_on_tv(app, &stream_profile);
     tv_check::cancel(app);
-    logs::info(format!("Mode Streaming actif : {}", notes.join(" ; ")));
+    logs::info(format!("Mode Streaming actif : {notes}"));
 
-    let status = current_tv_status(&state, notes);
+    let status = current_tv_status(&state, notes.told());
     let _ = app.emit("vesper://tv-state", status.clone());
     Ok(status)
 }
@@ -562,7 +570,7 @@ pub fn restore_desktop_internal(
 ) -> Result<TvModeStatus, String> {
     let state = app.state::<AppState>();
     let _guard =
-        TransitionGuard::try_acquire(&state.transition_in_progress, app, "Retour au Bureau…")?;
+        TransitionGuard::try_acquire(&state.transition_in_progress, app, &tr!("Retour au Bureau…"))?;
     over_game::clear_desktop_overlay(app);
 
     state.watchdog.cancel();
@@ -595,9 +603,9 @@ pub fn restore_desktop_internal(
             let _ = win.hide();
         }
     }
-    logs::info(format!("Bureau rendu : {}", notes.join(" ; ")));
+    logs::info(format!("Bureau rendu : {notes}"));
 
-    let status = current_tv_status(&state, notes);
+    let status = current_tv_status(&state, notes.told());
     let _ = app.emit("vesper://tv-state", status.clone());
     Ok(status)
 }
@@ -605,7 +613,7 @@ pub fn restore_desktop_internal(
 /// Re-applies the global TV profile and refocuses Vesper after a game closes in TV mode.
 /// When the TV is gone, the desk is given back instead.
 /// Without note, the home screen is already there: the TV is only checked, and nothing is said.
-pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<String>) -> Result<TvModeStatus, String> {
+pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<switcher::Notes>) -> Result<TvModeStatus, String> {
     let state = app.state::<AppState>();
     clear_active_game_title(app);
 
@@ -615,7 +623,7 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<String>) -> Resu
     } else {
         TransitionGuard::try_acquire
     };
-    let guard = acquire(&state.transition_in_progress, app, "Retour à l’accueil Télé…")?;
+    let guard = acquire(&state.transition_in_progress, app, &tr!("Retour à l’accueil Télé…"))?;
 
     // Checked under the guard: the user may just have gone back to the desk.
     if !state.tv_mode_active.load(Ordering::SeqCst) {
@@ -642,15 +650,10 @@ pub fn return_to_tv_home_internal(app: &AppHandle, note: Option<String>) -> Resu
     }
 
     match result {
-        Ok(mut notes) => {
-            if let Some(note) = note {
-                notes.insert(0, note);
-            }
-            logs::info(format!("Accueil Télé : {}", notes.join(" ; ")));
-            if quiet {
-                notes.clear();
-            }
-            let status = current_tv_status(&state, notes);
+        Ok(notes) => {
+            let notes = notes.after(note.unwrap_or_default());
+            logs::info(format!("Accueil Télé : {notes}"));
+            let status = current_tv_status(&state, if quiet { Vec::new() } else { notes.told() });
             let _ = app.emit("vesper://tv-state", status.clone());
             tv_check::begin(app, &global_profile, None);
             Ok(status)
@@ -683,7 +686,7 @@ pub(crate) fn relight_tv(app: &AppHandle) -> Result<(), String> {
         .clone();
     keep_chosen_output(&mut profile);
     let notes = switcher::reenter_tv_mode(&profile)?;
-    logs::info(format!("Télé rallumée : {}", notes.join(" ; ")));
+    logs::info(format!("Télé rallumée : {notes}"));
     position_window_on_tv(app, &profile);
     commands::game::bring_game_back(app);
     Ok(())
@@ -1037,6 +1040,10 @@ pub fn run() {
     let initial_cli = parse_cli_action(&cli_args).at_session_start(autostart::current_mode);
     let start_in_tray = matches!(initial_cli, CliAction::Tray | CliAction::Desktop);
     let (mut persisted, loaded_from) = load_state();
+    official::set_language(match persisted.language.as_str() {
+        "" => lang::of_windows(),
+        chosen => chosen,
+    });
     SETTINGS_FROM_BACKUP.store(
         loaded_from == settings::LoadedFrom::Backup,
         Ordering::SeqCst,
@@ -1105,6 +1112,7 @@ pub fn run() {
                 playnite_path: None,
             })),
             library_ready: Arc::new(OnceLock::new()),
+            library_scanned: Arc::new(OnceLock::new()),
             tv_mode_active: AtomicBool::new(false),
             stream_mode_active: AtomicBool::new(false),
             transition_in_progress: AtomicBool::new(false),
@@ -1173,7 +1181,7 @@ pub fn run() {
                         &audio_app,
                         overlay::OverlayNotification::new(
                             if late.ok { "audio" } else { "error" },
-                            "Sortie audio",
+                            tr!("Sortie audio"),
                         )
                         .body(&late.message),
                     );
@@ -1228,6 +1236,7 @@ pub fn run() {
         })
         .invoke_handler(guard_overlay_ipc(tauri::generate_handler![
             commands::system::get_bootstrap_state,
+            commands::system::scanned_library,
             commands::system::rescan_library,
             commands::system::refresh_hardware,
             commands::system::system_battery,
@@ -1316,6 +1325,8 @@ pub fn run() {
             commands::system::cancel_power_timer,
             commands::system::quit_vesper,
             commands::system::open_logs,
+            commands::system::problem_report,
+            commands::system::open_report_page,
             commands::system::sign_in_state,
             commands::system::open_sign_in,
             commands::system::set_opens_at_once,
@@ -1328,6 +1339,7 @@ pub fn run() {
             commands::bluetooth::bluetooth_disconnect,
             commands::bluetooth::bluetooth_pair,
             commands::bluetooth::bluetooth_remove,
+            commands::bluetooth::open_bluetooth_settings,
             commands::media_apps::media_apps_list,
             commands::media_apps::launch_media_app,
             commands::media_apps::save_media_app_url,
@@ -1408,7 +1420,7 @@ fn guard_overlay_ipc<R: tauri::Runtime>(
         if !may_call(invoke.message.webview().label(), invoke.message.command()) {
             invoke
                 .resolver
-                .reject("Commande non autorisée depuis cette fenêtre.");
+                .reject(lang::technical("Commande non autorisée depuis cette fenêtre."));
             return true;
         }
         handler(invoke)

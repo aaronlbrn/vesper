@@ -112,7 +112,7 @@ pub(crate) fn resume_game(app: AppHandle) -> Result<(), String> {
     if bring_game_back(&app) {
         Ok(())
     } else {
-        Err("Impossible de revenir au jeu : il a peut-être été fermé.".to_string())
+        Err(tr!("Impossible de revenir au jeu : il a peut-être été fermé."))
     }
 }
 
@@ -134,7 +134,7 @@ pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Resul
         let _ = pointer::set_active(&app, true);
         Ok(())
     } else {
-        Err("Aucune fenêtre à afficher pour le moment.".to_string())
+        Err(tr!("Aucune fenêtre à afficher pour le moment."))
     }
 }
 
@@ -145,7 +145,7 @@ fn direct_launch(game_id: &str, state: &AppState) -> Result<Option<(String, stor
             .games
             .iter()
             .find(|g| g.id == game_id)
-            .ok_or_else(|| format!("Jeu introuvable dans la bibliothèque : {game_id}"))?;
+            .ok_or_else(|| tr!("Jeu introuvable."))?;
         (game.title.clone(), game.launch_target.clone())
     };
     match target {
@@ -168,7 +168,7 @@ pub(crate) fn admin_access(game_id: String, state: State<'_, AppState>) -> Resul
 pub(crate) async fn set_admin_access(game_id: String, allowed: bool, app: AppHandle) -> Result<admin_games::AdminAccess, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some((title, launch)) = direct_launch(&game_id, &app.state::<AppState>())? else {
-            return Err("Ce jeu est lancé par sa boutique : c’est elle qui demande les droits.".to_string());
+            return Err(tr!("Ce jeu est lancé par sa boutique : c’est elle qui demande les droits."));
         };
         if allowed {
             admin_games::allow(&game_id, &title, &launch)?;
@@ -179,7 +179,7 @@ pub(crate) async fn set_admin_access(game_id: String, allowed: bool, app: AppHan
         Ok(admin_games::access(&game_id, &launch))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Returns false when the game is still there, e.g. because it asks whether to save.
@@ -209,7 +209,7 @@ pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, Stri
         closed
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 fn close_running(watchdog: &switcher::WatchdogState, force: bool) -> Result<bool, String> {
@@ -243,12 +243,12 @@ impl<'a> Replacing<'a> {
             return Ok(Self { app, done: false });
         }
         state.watchdog.set_replaced(false);
-        Err(still_open(title.as_deref().unwrap_or("Le jeu")))
+        Err(still_open(title.as_deref().unwrap_or(lang::text(fr!("Le jeu")))))
     }
 }
 
 fn still_open(title: &str) -> String {
-    format!("{title} est toujours ouvert : il attend peut-être une réponse de votre part.")
+    tr!("{title} est toujours ouvert : il attend peut-être une réponse de votre part.", title)
 }
 
 /// Same for a game or an application that the TV does not follow: on the desktop, or opened without Vesper.
@@ -276,7 +276,7 @@ impl Drop for Replacing<'_> {
 
 #[tauri::command]
 pub(crate) fn pad_battery() -> Option<playstation::PadBattery> {
-    playstation::battery()
+    gamepad::battery()
 }
 
 #[tauri::command(async)]
@@ -319,7 +319,7 @@ pub(crate) fn active_session_info() -> Option<play::ActiveSessionInfo> {
 #[tauri::command(async)]
 pub(crate) fn pad_turn_off() -> Result<usize, String> {
     match playstation::turn_off() {
-        0 => Err("Aucune manette PlayStation en Bluetooth : branchée en USB, elle reste allumée. Pour une manette Xbox, gardez le bouton Xbox appuyé.".to_string()),
+        0 => Err(tr!("Aucune manette PlayStation en Bluetooth : branchée en USB, elle reste allumée. Pour une manette Xbox, gardez le bouton Xbox appuyé.")),
         n => Ok(n),
     }
 }
@@ -350,7 +350,7 @@ pub(crate) async fn storage_overview(app: AppHandle) -> Result<storage::StorageO
         Ok(storage::compute_storage_overview(&games))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -371,7 +371,7 @@ pub(crate) async fn game_disk_size(game_id: String, app: AppHandle) -> Result<u6
         Ok(storage::game_disk_size(&install_dir))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command(async)]
@@ -388,7 +388,7 @@ pub(crate) fn open_pcgamingwiki(title: String) -> Result<(), String> {
 pub(crate) async fn save_year_review_png(year: u32, data_url: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || storage::save_year_review_png(year, &data_url))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 #[tauri::command(async)]
@@ -457,7 +457,7 @@ pub(crate) struct LaunchGuard<'a>(&'a AtomicBool);
 impl<'a> LaunchGuard<'a> {
     fn try_acquire(flag: &'a AtomicBool) -> Result<Self, String> {
         if flag.swap(true, Ordering::SeqCst) {
-            Err(format!("{BUSY}Un jeu est déjà en train de démarrer…"))
+            Err(format!("{BUSY}{}", tr!("Un jeu est déjà en train de démarrer…")))
         } else {
             Ok(Self(flag))
         }
@@ -493,7 +493,7 @@ pub(crate) async fn launch_installed_game(
                 .games
                 .iter()
                 .find(|g| g.id == game_id)
-                .ok_or_else(|| format!("Jeu introuvable dans la bibliothèque : {game_id}"))?;
+                .ok_or_else(|| tr!("Jeu introuvable."))?;
             (
                 g.launch_target.clone(),
                 g.install_dir.clone(),
@@ -533,7 +533,7 @@ pub(crate) async fn launch_installed_game(
             .lock()
             .is_ok_and(|last| just_launched(last.as_ref(), &game_id, Instant::now()));
         if is_recent {
-            return Err(format!("{BUSY}{title} est déjà en train de démarrer…"));
+            return Err(format!("{BUSY}{}", tr!("{title} est déjà en train de démarrer…", title)));
         }
         let is_active = state
             .active_game_title
@@ -570,7 +570,7 @@ pub(crate) async fn launch_installed_game(
                 let _guard = TransitionGuard::try_acquire(
                     &state.transition_in_progress,
                     &app,
-                    "Passage sur la Télé…",
+                    &tr!("Passage sur la Télé…"),
                 )?;
                 let notes = match enter_tv_mode(&global_profile, game_override.as_ref()) {
                     Ok(n) => n,
@@ -583,18 +583,18 @@ pub(crate) async fn launch_installed_game(
                 };
                 state.tv_mode_active.store(true, Ordering::SeqCst);
                 position_window_on_tv(&app, &global_profile);
-                let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
+                let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes.told()));
                 tv_check::begin(&app, &global_profile, game_override.as_ref());
             }
             LaunchTvAction::ApplyGameOverride => {
                 let _guard = TransitionGuard::try_acquire(
                     &state.transition_in_progress,
                     &app,
-                    "Application du profil Télé du jeu…",
+                    &tr!("Application du profil Télé du jeu…"),
                 )?;
                 if !state.tv_mode_active.load(Ordering::SeqCst) {
                     return Err(
-                        "Le PC vient de repasser sur le Bureau : relancez le jeu.".to_string(),
+                        tr!("Le PC vient de repasser sur le Bureau : relancez le jeu."),
                     );
                 }
                 keep_chosen_output(&mut global_profile);
@@ -707,7 +707,7 @@ pub(crate) async fn launch_installed_game(
         Ok(lib.clone())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[cfg(test)]

@@ -17,11 +17,10 @@ export async function refreshBattery() {
   const isLow = (b) => Boolean(b && !b.charging && b.percent <= LOW_BATTERY);
   // Le Centre de contrôle a déjà une carte pour ça
   if (isLow(battery) && !isLow(state.padBattery) && !state.quickMenu.open) {
-    showToast(t('padhelp.battery_low_toast', { percent: battery.percent }), true, {
-      kind: 'battery',
-      title: t('padhelp.battery_low_title'),
-      body: t('padhelp.battery_low_body', { percent: battery.percent })
-    });
+    const { percent, rough } = battery;
+    const title = t('padhelp.battery_low_title');
+    const body = rough ? t('padhelp.battery_low_rough') : t('padhelp.battery_low_body', { percent });
+    showToast(rough ? `${title}. ${body}` : t('padhelp.battery_low_toast', { percent }), true, { kind: 'battery', title, body });
   }
   state.padBattery = battery;
   const el = document.getElementById('padBattery');
@@ -29,11 +28,15 @@ export async function refreshBattery() {
   if (!battery) return;
   el.classList.toggle('low', isLow(battery));
   el.querySelector('i').style.width = `${battery.percent}%`;
-  el.querySelector('span').textContent = batteryText(battery);
+  // Quatre niveaux seulement : la jauge les dit déjà
+  el.querySelector('span').textContent = battery.rough ? '' : batteryText(battery);
+  el.title = t('header.pad_battery_level', { level: batteryText(battery) });
 }
 
-export function batteryText(battery) {
-  return battery.charging ? t('padhelp.battery_charging', { percent: battery.percent }) : `${battery.percent} %`;
+/** Une manette Xbox ne donne que quatre niveaux : un mot plutôt qu'un faux pourcentage */
+export function batteryText({ percent, charging, rough }) {
+  if (rough) return t(`padhelp.battery_${percent > 80 ? 'full' : percent > 30 ? 'medium' : percent > 10 ? 'low' : 'empty'}`);
+  return charging ? t('padhelp.battery_charging', { percent }) : `${percent} %`;
 }
 
 export async function checkPadConflicts(announce = false) {

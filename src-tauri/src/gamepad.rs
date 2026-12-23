@@ -1,3 +1,4 @@
+use crate::playstation::PadBattery;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
@@ -43,32 +44,32 @@ pub(crate) fn classify_pad_conflicts(
         out.push(PadConflict {
             id: "ds4windows".into(),
             app_name: "DS4Windows".into(),
-            detail: "DS4Windows émule une manette virtuelle Xbox en parallèle de la manette PlayStation, ce qui peut provoquer des doubles entrées dans Vesper.".into(),
-            advice: "Vesper gère déjà les manettes DualSense / DualShock en natif : fermez DS4Windows ou masquez la manette réelle avec HidHide.".into(),
+            detail: tr!("DS4Windows émule une manette virtuelle Xbox en parallèle de la manette PlayStation, ce qui peut provoquer des doubles entrées dans Vesper."),
+            advice: tr!("Vesper gère déjà les manettes DualSense / DualShock en natif : fermez DS4Windows ou masquez la manette réelle avec HidHide."),
         });
     }
     if has_exe(&["dualsensex.exe", "dsx.exe"]) {
         out.push(PadConflict {
             id: "dsx".into(),
             app_name: "DualSenseX (DSX)".into(),
-            detail: "DualSenseX crée une manette virtuelle qui peut déclencher des doubles appuis.".into(),
-            advice: "Fermez DualSenseX dans Vesper ou passez-le en mode natif sans émulation Xbox.".into(),
+            detail: tr!("DualSenseX crée une manette virtuelle qui peut déclencher des doubles appuis."),
+            advice: tr!("Fermez DualSenseX ou passez-le en mode natif sans émulation Xbox."),
         });
     }
     if has_exe(&["rewasd.exe", "rewasdengine.exe"]) {
         out.push(PadConflict {
             id: "rewasd".into(),
             app_name: "reWASD".into(),
-            detail: "reWASD remappe la manette en arrière-plan et peut interférer avec les raccourcis.".into(),
-            advice: "Désactivez le remapping global pour Vesper ou utilisez L1 + R1 + Options (LB + RB + Menu).".into(),
+            detail: tr!("reWASD remappe la manette en arrière-plan et peut interférer avec les raccourcis."),
+            advice: tr!("Désactivez reWASD pour Vesper ou utilisez L1 + R1 + Options (LB + RB + Menu)."),
         });
     }
     if steam_big_picture_visible {
         out.push(PadConflict {
             id: "steam_big_picture".into(),
             app_name: "Steam Big Picture".into(),
-            detail: "Steam Big Picture est ouvert et intercepte aussi le bouton Guide / PS et les directions.".into(),
-            advice: "Fermez Big Picture ou ouvrez Vesper avec le raccourci alternatif L1 + R1 + Options (LB + RB + Menu).".into(),
+            detail: tr!("Steam Big Picture est ouvert et intercepte aussi le bouton Guide / PS et les directions."),
+            advice: tr!("Fermez Big Picture ou ouvrez Vesper avec le raccourci alternatif L1 + R1 + Options (LB + RB + Menu)."),
         });
     }
     out
@@ -594,6 +595,46 @@ pub(crate) fn last_active_xinput_slot() -> Option<u32> {
     }
 }
 
+/// Battery of the controller in use, or of the other brand when that one says nothing.
+pub(crate) fn battery() -> Option<PadBattery> {
+    let playstation = crate::playstation::battery;
+    if PLAYSTATION_LAST.load(Ordering::Relaxed) {
+        playstation().or_else(xbox_battery)
+    } else {
+        xbox_battery().or_else(playstation)
+    }
+}
+
+/// Windows gives four levels, and nothing at all for a wired controller.
+fn rough_battery(kind: u8, level: u8) -> Option<PadBattery> {
+    const ALKALINE: u8 = 2;
+    const NIMH: u8 = 3;
+    let percent = match (kind, level) {
+        (ALKALINE | NIMH, 0) => 5,
+        (ALKALINE | NIMH, 1) => 15,
+        (ALKALINE | NIMH, 2) => 60,
+        (ALKALINE | NIMH, 3) => 100,
+        _ => return None,
+    };
+    Some(PadBattery { percent, charging: false, rough: true })
+}
+
+#[cfg(windows)]
+fn xbox_battery() -> Option<PadBattery> {
+    use windows::Win32::UI::Input::XboxController::{
+        XInputGetBatteryInformation, BATTERY_DEVTYPE_GAMEPAD, XINPUT_BATTERY_INFORMATION,
+    };
+    let slot = last_active_xinput_slot()?;
+    let mut info = XINPUT_BATTERY_INFORMATION::default();
+    let code = unsafe { XInputGetBatteryInformation(slot, BATTERY_DEVTYPE_GAMEPAD, &mut info) };
+    (code == 0).then(|| rough_battery(info.BatteryType.0, info.BatteryLevel.0)).flatten()
+}
+
+#[cfg(not(windows))]
+fn xbox_battery() -> Option<PadBattery> {
+    None
+}
+
 /// Windows ignores controllers when it decides to turn the screen off.
 pub(crate) fn keep_screen_awake() {
     #[cfg(windows)]
@@ -803,20 +844,14 @@ fn listen(app: AppHandle) {
 
         if started_at.elapsed() >= Duration::from_secs(3) {
             if cur.connected && !prev.connected {
-                let title = if lost.is_some() { "Manette de retour" } else { "Manette connectée" };
+                let title = if lost.is_some() { tr!("Manette de retour") } else { tr!("Manette connectée") };
                 let mut detail = if brand == "playstation" {
-                    "Manette PlayStation".to_string()
+                    tr!("Manette PlayStation")
                 } else {
-                    "Manette Xbox".to_string()
+                    tr!("Manette Xbox")
                 };
-                if brand == "playstation" {
-                    if let Some(bat) = crate::playstation::battery() {
-                        detail.push_str(&format!(
-                            " · {} %{}",
-                            bat.percent,
-                            if bat.charging { " (en charge)" } else { "" }
-                        ));
-                    }
+                if let Some(level) = battery().map(|b| b.text()) {
+                    detail.push_str(&format!(" · {level}"));
                 }
                 // Before the answer: closing hides the window a moment later, unless a message came
                 if lost.take().is_some() {
@@ -829,7 +864,7 @@ fn listen(app: AppHandle) {
                         .duration_ms(3800),
                 );
             } else if !cur.connected && prev.connected {
-                let told = crate::overlay::OverlayNotification::new("pad", "Manette déconnectée");
+                let told = crate::overlay::OverlayNotification::new("pad", tr!("Manette déconnectée"));
                 // Whoever plays with the keyboard has no use for it
                 let needed = !fg
                     && crate::play::is_playing()
@@ -838,10 +873,10 @@ fn listen(app: AppHandle) {
                     lost = Some(LostPad::new(last_other_input()));
                     crate::overlay::notify(
                         &app,
-                        told.body("Rallumez-la ou branchez-la pour continuer").until_closed(LOST_PAD),
+                        told.body(tr!("Rallumez-la ou branchez-la pour continuer")).until_closed(LOST_PAD),
                     );
                 } else {
-                    crate::overlay::notify(&app, told.body("Rebranchez ou rallumez la manette").duration_ms(4000));
+                    crate::overlay::notify(&app, told.body(tr!("Rebranchez ou rallumez la manette")).duration_ms(4000));
                 }
             }
         }
@@ -926,8 +961,8 @@ fn listen(app: AppHandle) {
                             crate::volume::notify(false);
                             crate::overlay::notify(
                                 &app,
-                                crate::overlay::OverlayNotification::new("tv", "Mode Télé ignoré")
-                                    .body("Un jeu tourne sur le Bureau · Ctrl+Alt+T pour forcer")
+                                crate::overlay::OverlayNotification::new("tv", tr!("Mode Télé ignoré"))
+                                    .body(tr!("Un jeu tourne sur le Bureau · Ctrl+Alt+T pour forcer"))
                                     .duration_ms(4200),
                             );
                         }
@@ -1423,6 +1458,17 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_xbox_controller_gives_a_rough_level_unless_it_is_wired() {
+        let percent = |kind, level| rough_battery(kind, level).map(|b| b.percent);
+        assert_eq!([0, 1, 2, 3].map(|level| percent(2, level)), [Some(5), Some(15), Some(60), Some(100)]);
+        assert_eq!(percent(3, 1), Some(15), "rechargeable batteries");
+        assert_eq!(percent(0, 0), None, "disconnected");
+        assert_eq!(percent(1, 3), None, "wired");
+        assert_eq!(percent(255, 0), None, "unknown, just after it connects");
+        assert!(rough_battery(2, 2).unwrap().rough);
+    }
 
     #[test]
     fn a_lost_controller_is_waited_for_unless_the_keyboard_plays() {

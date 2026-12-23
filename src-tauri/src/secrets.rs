@@ -27,7 +27,7 @@ pub fn open(value: &str) -> Result<String, String> {
     let Some(encoded) = value.strip_prefix(PREFIX) else {
         return Ok(value.to_string());
     };
-    let unreadable = || "Clé chiffrée illisible sur ce PC : saisissez-la à nouveau.".to_string();
+    let unreadable = || tr!("Clé chiffrée illisible sur ce PC : saisissez-la à nouveau.");
     let cipher = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .map_err(|_| unreadable())?;
@@ -72,7 +72,7 @@ pub mod dpapi {
                 &mut out,
             );
             if done.is_err() || out.pbData.is_null() {
-                return Err("Windows n’a pas pu chiffrer cette donnée.".to_string());
+                return Err(tr!("Windows n’a pas pu protéger cette clé."));
             }
             Ok(take(out))
         }
@@ -92,7 +92,7 @@ pub mod dpapi {
                 &mut out,
             );
             if done.is_err() || out.pbData.is_null() {
-                return Err("Windows n’a pas pu déchiffrer cette donnée.".to_string());
+                return Err(tr!("Clé chiffrée illisible sur ce PC : saisissez-la à nouveau."));
             }
             Ok(take(out))
         }

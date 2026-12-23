@@ -166,7 +166,7 @@ impl Default for ClipManager {
         Self {
             options: ClipOptions::default(),
             active_game: false,
-            game_title: "Jeu".to_string(),
+            game_title: tr!("Jeu"),
             monitor: None,
             available: None,
             session: None,
@@ -235,7 +235,7 @@ pub fn set_active(active: bool, title: Option<String>, monitor: Option<isize>) {
         if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
             mgr.game_title = t;
         } else if !active {
-            mgr.game_title = "Jeu".to_string();
+            mgr.game_title = tr!("Jeu");
         }
 
         let monitor_changed = mgr.monitor != monitor;
@@ -317,7 +317,7 @@ fn ensure_hw_probed(mgr: &mut ClipManager) -> Result<String, String> {
     #[cfg(windows)]
     let res = encoder::probe_hardware_h264_encoder();
     #[cfg(not(windows))]
-    let res = Err("Capture vidéo prise en charge uniquement sous Windows.".to_string());
+    let res = Err(crate::lang::technical("Capture vidéo prise en charge uniquement sous Windows."));
     mgr.available = Some(res.clone());
     res
 }
@@ -330,7 +330,7 @@ pub fn status() -> ClipStatus {
             enabled: false,
             recording: false,
             buffered_seconds: 0,
-            message: "État de capture indisponible.".to_string(),
+            message: crate::lang::technical("État de capture indisponible."),
         };
     };
 
@@ -354,9 +354,9 @@ pub fn status() -> ClipStatus {
         let message = if !err_msg.is_empty() {
             err_msg
         } else if recording {
-            format!("Enregistrement en mémoire actif ({buffered_seconds} s).")
+            tr!("Les {buffered_seconds} dernières secondes sont gardées.", buffered_seconds)
         } else {
-            "Initialisation de la capture en cours…".to_string()
+            tr!("La capture se prépare…")
         };
         return ClipStatus {
             available,
@@ -369,8 +369,8 @@ pub fn status() -> ClipStatus {
 
     let message = match hw_res {
         Err(err) => err,
-        Ok(_) if !enabled => "Capture de clips désactivée.".to_string(),
-        Ok(_) => "En attente d’un jeu actif.".to_string(),
+        Ok(_) if !enabled => tr!("L’enregistrement de clips est désactivé."),
+        Ok(_) => tr!("En attente d’un jeu actif."),
     };
 
     ClipStatus {
@@ -395,21 +395,21 @@ pub fn save_clip() -> Result<Clip, String> {
         let (folder, game_title, snapshot) = {
             let mgr = manager()
                 .lock()
-                .map_err(|_| "Verrou interne des clips indisponible.".to_string())?;
+                .map_err(crate::lang::technical)?;
             if !mgr.options.enabled {
-                return Err("L’enregistrement de clips est désactivé.".to_string());
+                return Err(tr!("L’enregistrement de clips est désactivé."));
             }
             let session = mgr
                 .session
                 .as_ref()
-                .ok_or_else(|| "Aucun jeu en cours d’enregistrement.".to_string())?;
+                .ok_or_else(|| tr!("Aucun jeu n’est en cours."))?;
             let snap = session
                 .ring
                 .lock()
-                .map_err(|_| "Mémoire tampon inaccessible.".to_string())?
+                .map_err(|_| crate::lang::technical("Mémoire tampon inaccessible."))?
                 .snapshot()
                 .ok_or_else(|| {
-                    "La mémoire tampon est encore vide, réessayez dans un instant.".to_string()
+                    tr!("L’enregistrement vient de commencer : réessayez dans un instant.")
                 })?;
             (mgr.options.folder.clone(), mgr.game_title.clone(), snap)
         };
@@ -430,7 +430,7 @@ pub fn save_clip() -> Result<Clip, String> {
         let thumb_url = generate_clip_thumbnail(&folder, &rel_id, &final_path);
 
         let meta = fs::metadata(&final_path)
-            .map_err(|e| format!("Impossible de lire les informations du clip : {e}"))?;
+            .map_err(|e| crate::lang::technical(format!("Impossible de lire les informations du clip : {e}")))?;
         let created = meta
             .modified()
             .ok()
@@ -476,7 +476,7 @@ fn generate_clip_thumbnail(folder: &Path, video_rel_id: &str, mp4_path: &Path) -
 pub fn screenshot() -> Result<Clip, String> {
     #[cfg(not(windows))]
     {
-        Err("Capture d’écran disponible uniquement sous Windows.".to_string())
+        Err(crate::lang::technical("Capture d’écran disponible uniquement sous Windows."))
     }
 
     #[cfg(windows)]
@@ -484,7 +484,7 @@ pub fn screenshot() -> Result<Clip, String> {
         let (folder, game_title, monitor, live_slot) = {
             let mgr = manager()
                 .lock()
-                .map_err(|_| "Verrou interne des clips indisponible.".to_string())?;
+                .map_err(crate::lang::technical)?;
             let slot = mgr.session.as_ref().map(|s| Arc::clone(&s.screenshot_req));
             (
                 mgr.options.folder.clone(),
@@ -530,7 +530,7 @@ pub fn screenshot() -> Result<Clip, String> {
         storage::commit_temp_file(&temp_path, &final_path)?;
 
         let meta = fs::metadata(&final_path)
-            .map_err(|e| format!("Impossible de lire la capture d’écran : {e}"))?;
+            .map_err(|e| crate::lang::technical(format!("Impossible de lire la capture d’écran : {e}")))?;
         let created = meta
             .modified()
             .ok()
@@ -645,7 +645,7 @@ fn start_windows_session(
                 v_stop, v_ring, v_rec, v_err, v_shot, height, fps, monitor, ready_tx,
             );
         })
-        .map_err(|e| format!("Impossible de démarrer le fil de capture vidéo : {e}"))?;
+        .map_err(|e| crate::lang::technical(format!("Impossible de démarrer le fil de capture vidéo : {e}")))?;
 
     // Wait briefly for initial hardware pipeline verification so hard errors surface immediately.
     match ready_rx.recv_timeout(Duration::from_secs(4)) {
@@ -826,7 +826,7 @@ fn run_video_loop(
                     // Resolution/HDR change or exclusive fullscreen: cleanly rebuild with backoff.
                     set_error(
                         &last_error,
-                        Some("Reprise de la capture après changement d’affichage…".to_string()),
+                        Some(tr!("La capture se prépare…")),
                     );
                     recording.store(false, Ordering::Relaxed);
                     break;

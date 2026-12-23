@@ -25,7 +25,7 @@ impl Com {
         } else if hr == RPC_E_CHANGED_MODE {
             Ok(Self(false))
         } else {
-            Err("Initialisation du service audio Windows impossible".to_string())
+            Err(tr!("Windows n’a pas changé le son. Réessayez."))
         }
     }
 }
@@ -45,19 +45,19 @@ fn with_endpoint<T>(
     let _com = Com::init()?;
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|_| "Service audio Windows inaccessible".to_string())?;
+            .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
     let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-        .map_err(|_| "Aucune sortie audio par défaut disponible".to_string())?;
+        .map_err(|_| tr!("Aucune sortie audio n’est disponible."))?;
     let endpoint: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None) }
-        .map_err(|_| "Contrôle du volume Windows indisponible".to_string())?;
+        .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
     f(&endpoint)
 }
 
 fn read_state(endpoint: &IAudioEndpointVolume) -> Result<VolumeState, String> {
     let scalar = unsafe { endpoint.GetMasterVolumeLevelScalar() }
-        .map_err(|_| "Impossible de lire le volume Windows".to_string())?;
+        .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
     let muted = unsafe { endpoint.GetMute() }
-        .map_err(|_| "Impossible de lire l’état muet Windows".to_string())?
+        .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?
         .as_bool();
     Ok(VolumeState {
         percent: scalar_to_percent(scalar),
@@ -101,11 +101,11 @@ pub fn change(delta: i32) -> Result<VolumeState, String> {
                     std::ptr::null(),
                 )
             }
-            .map_err(|_| "Impossible de modifier le volume Windows".to_string())?;
+            .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
         }
         if target.muted != state.muted {
             unsafe { endpoint.SetMute(target.muted, std::ptr::null()) }
-                .map_err(|_| "Impossible de modifier l’état muet Windows".to_string())?;
+                .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
         }
         read_state(endpoint)
     })
@@ -115,7 +115,7 @@ pub fn toggle_mute() -> Result<VolumeState, String> {
     with_endpoint(|endpoint| {
         let state = read_state(endpoint)?;
         unsafe { endpoint.SetMute(!state.muted, std::ptr::null()) }
-            .map_err(|_| "Impossible de modifier l’état muet Windows".to_string())?;
+            .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
         read_state(endpoint)
     })
 }

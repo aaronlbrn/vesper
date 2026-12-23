@@ -103,7 +103,7 @@ mod native {
             } else if hr == RPC_E_CHANGED_MODE {
                 Ok(Self(false))
             } else {
-                Err("Initialisation COM impossible.".to_string())
+                Err(tr!("La luminosité de cet écran ne se règle pas d’ici."))
             }
         }
     }
@@ -119,7 +119,7 @@ mod native {
         unsafe {
             let locator: IWbemLocator =
                 CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
-                    .map_err(|_| "Service WMI inaccessible.".to_string())?;
+                    .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
             let services = locator
                 .ConnectServer(
                     &BSTR::from("ROOT\\WMI"),
@@ -130,7 +130,7 @@ mod native {
                     &BSTR::new(),
                     None,
                 )
-                .map_err(|_| "Espace WMI écran inaccessible.".to_string())?;
+                .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
             let _ = CoSetProxyBlanket(
                 &services,
                 RPC_C_AUTHN_WINNT,
@@ -193,13 +193,13 @@ mod native {
             &services,
             "SELECT __RELPATH FROM WmiMonitorBrightnessMethods",
         )
-        .ok_or_else(|| "Aucun écran interne réglable trouvé.".to_string())?;
+        .ok_or_else(|| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
 
         let mut relpath_var = VARIANT::default();
         unsafe { instance.Get(w!("__RELPATH"), 0, &mut relpath_var, None, None) }
-            .map_err(|_| "Chemin WMI de l’écran introuvable.".to_string())?;
+            .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
         let relpath = BSTR::try_from(&relpath_var)
-            .map_err(|_| "Chemin WMI de l’écran invalide.".to_string())?;
+            .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
 
         let mut class_obj: Option<IWbemClassObject> = None;
         unsafe {
@@ -211,26 +211,26 @@ mod native {
                 None,
             )
         }
-        .map_err(|_| "Classe WMI de luminosité indisponible.".to_string())?;
-        let class_obj = class_obj.ok_or_else(|| "Classe WMI introuvable.".to_string())?;
+        .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
+        let class_obj = class_obj.ok_or_else(|| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
 
         let mut in_sig: Option<IWbemClassObject> = None;
         unsafe { class_obj.GetMethod(w!("WmiSetBrightness"), 0, &mut in_sig, std::ptr::null_mut()) }
-            .map_err(|_| "Méthode WmiSetBrightness introuvable.".to_string())?;
-        let in_sig = in_sig.ok_or_else(|| "Signature WmiSetBrightness absente.".to_string())?;
+            .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
+        let in_sig = in_sig.ok_or_else(|| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
 
         let in_params = unsafe { in_sig.SpawnInstance(0) }
-            .map_err(|_| "Paramètres WMI impossibles à créer.".to_string())?;
+            .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
 
         let timeout_var = VARIANT::from(0u32);
         let level_var = VARIANT::from(percent);
         unsafe {
             in_params
                 .Put(w!("Timeout"), 0, &timeout_var, 0)
-                .map_err(|_| "Paramètre Timeout refusé.".to_string())?;
+                .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
             in_params
                 .Put(w!("Brightness"), 0, &level_var, 0)
-                .map_err(|_| "Paramètre Brightness refusé.".to_string())?;
+                .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
             services
                 .ExecMethod(
                     &relpath,
@@ -241,7 +241,7 @@ mod native {
                     None,
                     None,
                 )
-                .map_err(|_| "Windows a refusé le changement de luminosité.".to_string())?;
+                .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
         }
         Ok(())
     }
@@ -275,13 +275,13 @@ mod native {
             let hmon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
             let mut count = 0u32;
             GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, &mut count)
-                .map_err(|_| "Luminosité non prise en charge sur cet écran.".to_string())?;
+                .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
             if count == 0 {
-                return Err("Luminosité non prise en charge sur cet écran.".to_string());
+                return Err(tr!("La luminosité de cet écran ne se règle pas d’ici."));
             }
             let mut mons = vec![PHYSICAL_MONITOR::default(); count as usize];
             GetPhysicalMonitorsFromHMONITOR(hmon, &mut mons)
-                .map_err(|_| "Impossible d’accéder à l’écran physique.".to_string())?;
+                .map_err(|_| tr!("La luminosité de cet écran ne se règle pas d’ici."))?;
             let mut min = 0u32;
             let mut cur = 0u32;
             let mut max = 0u32;
@@ -292,10 +292,10 @@ mod native {
                 if SetMonitorBrightness(mons[0].hPhysicalMonitor, target.clamp(min, max)) != 0 {
                     Ok(())
                 } else {
-                    Err("Impossible de régler la luminosité de cet écran.".to_string())
+                    Err(tr!("La luminosité de cet écran ne se règle pas d’ici."))
                 }
             } else {
-                Err("Cet écran ne prend pas en charge le réglage logiciel de la luminosité.".to_string())
+                Err(tr!("La luminosité de cet écran ne se règle pas d’ici."))
             };
             let _ = DestroyPhysicalMonitors(&mons);
             res
@@ -323,7 +323,7 @@ mod native {
                 percent,
             })
         } else {
-            Err("Le réglage de luminosité n’est pas pris en charge sur cet écran.".to_string())
+            Err(tr!("La luminosité de cet écran ne se règle pas d’ici."))
         }
     }
 }
@@ -342,7 +342,7 @@ mod native {
         }
     }
     pub fn set_brightness(_percent: u8) -> Result<BrightnessState, String> {
-        Err("Luminosité disponible uniquement sous Windows.".to_string())
+        Err(tr!("La luminosité de cet écran ne se règle pas d’ici."))
     }
 }
 

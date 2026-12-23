@@ -47,7 +47,7 @@ pub(crate) async fn emulation_search(app: AppHandle) -> Result<LibrarySettingsUp
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 fn validate_emulator_exe_path(path: &str) -> Result<(), String> {
@@ -56,7 +56,7 @@ fn validate_emulator_exe_path(path: &str) -> Result<(), String> {
         || trimmed.chars().any(|c| c.is_control())
         || !trimmed.to_ascii_lowercase().ends_with(".exe")
     {
-        return Err("Chemin d’émulateur non valide (un fichier .exe est attendu).".to_string());
+        return Err(tr!("Chemin d’émulateur non valide (un fichier .exe est attendu)."));
     }
     Ok(())
 }
@@ -73,7 +73,7 @@ pub(crate) async fn save_emulation(
         apply_emulation(&app, |persisted| persisted.emulation = settings)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -83,19 +83,19 @@ pub(crate) async fn pick_emulator(app: AppHandle) -> Result<Option<emulation::Fo
         let picked = app
             .dialog()
             .file()
-            .set_title("Choisir un émulateur")
-            .add_filter("Émulateurs", &["exe"])
+            .set_title(tr!("Choisir un émulateur"))
+            .add_filter(tr!("Émulateurs"), &["exe"])
             .blocking_pick_file();
         let Some(file) = picked else {
             return Ok(None);
         };
         let path = file
             .into_path()
-            .map_err(|_| "Chemin de fichier non valide.".to_string())?;
+            .map_err(|_| crate::lang::technical("Chemin de fichier non valide."))?;
         emulation::emulator_for(&path.to_string_lossy())
             .map(Some)
-            .ok_or_else(|| "Cet émulateur n’est pas pris en charge par Vesper.".to_string())
+            .ok_or_else(|| tr!("Cet émulateur n’est pas pris en charge par Vesper."))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }

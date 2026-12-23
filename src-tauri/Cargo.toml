@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "0.12.0"
+version = "0.12.1"
 description = "Desktop-to-TV switcher and 10-foot game launcher for Windows"
 edition = "2021"
 
@@ -44,6 +44,7 @@ windows = { version = "0.62", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Devices_HumanInterfaceDevice",
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dwm",

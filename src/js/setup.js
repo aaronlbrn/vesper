@@ -14,14 +14,15 @@ import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './ha
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
+import { isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
 
-/* Le départ : Vesper trouve la télé, bascule dessus, demande seulement si l'image et le son arrivent,
+/* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, bascule dessus, demande seulement si l'image et le son arrivent,
    puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
-export function openSetupWizard(step = 'tv') {
+export function openSetupWizard(step = needsPad() ? 'pad' : 'tv') {
   Object.assign(state, { setupOpen: true, setupStep: step, setupFocusIndex: 0, setupTrail: [], setupTv: null, setupToast: null });
   if (step === 'signin') focusLast();
   renderSetupWizard();
@@ -30,7 +31,7 @@ export function openSetupWizard(step = 'tv') {
   loadSignIn();
 }
 
-function goTo(step) {
+export function goTo(step) {
   state.setupTrail.push(state.setupStep);
   state.setupStep = step;
   state.setupFocusIndex = 0;
@@ -220,6 +221,7 @@ function signInChoices() {
 
 /** Les trois seules questions. Aucun chiffre à lire */
 function guidedChoices() {
+  if (isPadStep()) return padChoices();
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
     const { displays } = state.hardware;
@@ -253,7 +255,7 @@ function guidedChoices() {
   ];
 }
 
-const isGuided = () => ['tv', 'sound', 'power'].includes(state.setupStep);
+const isGuided = () => ['pad', 'pair', 'tv', 'sound', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -482,6 +484,7 @@ const POWER_ICON =
 
 /** Le dessin, le nom de l'appareil et la question */
 function question() {
+  if (isPadStep()) return padQuestion();
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
     return { icon: TV_ICON, name: tv && tv.label, heading: tv ? 'setup.tv.heading' : 'setup.tv.missing', sub: 'setup.tv.sub' };
@@ -494,16 +497,17 @@ function question() {
 }
 
 function guidedHtml(choices) {
-  const onTv = state.setupStep === 'tv';
+  const isFirst = ['pad', 'tv'].includes(state.setupStep);
   const games = state.games.length;
-  const { icon, look = '', name, heading, sub } = question();
+  const { icon, look = '', name, heading, ways = [], sub, vars, busy } = question();
   return `
     <p class="setup-progress">${escapeHtml(
-      games && onTv ? t(games > 1 ? 'setup.found_many' : 'setup.found_one', { count: games }) : t('setup.step0.prog')
+      games && isFirst ? t(games > 1 ? 'setup.found_many' : 'setup.found_one', { count: games }) : t('setup.step0.prog')
     )}</p>
     <h1>${escapeHtml(t(heading))}</h1>
     <div class="setup-picture ${look}">${icon}${name ? `<strong>${escapeHtml(name)}</strong>` : ''}</div>
-    <p class="setup-sub">${escapeHtml(t(sub))}</p>
+    ${ways.length ? `<dl class="setup-ways">${ways.map(([who, how]) => `<div><dt>${escapeHtml(who)}</dt><dd>${escapeHtml(how)}</dd></div>`).join('')}</dl>` : ''}
+    <p class="setup-sub ${busy ? 'is-busy' : ''}" aria-live="polite">${escapeHtml(t(sub, vars))}</p>
     <div class="setup-actions">${choices
       .map(
         ({ title }, idx) =>

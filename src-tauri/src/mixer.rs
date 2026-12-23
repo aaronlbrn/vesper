@@ -28,7 +28,7 @@ use windows::Win32::System::Threading::{
 };
 
 const SYSTEM_ID: &str = "system";
-const SYSTEM_NAME: &str = "Sons système";
+const SYSTEM_NAME: &str = fr!("Sons système");
 const MAX_VERSION_INFO_BYTES: u32 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -106,7 +106,7 @@ pub fn change(id: &str, delta: i32) -> Result<AppSound, String> {
     with_com(|| {
         let matching = matching_live_sessions(&target_id, game_pid)?;
         let current = aggregate_group(&matching_raw(&matching))
-            .ok_or_else(|| "Cette application n’a plus de session audio active.".to_string())?;
+            .ok_or_else(|| tr!("Cette application ne joue plus de son."))?;
         let (target_vol, target_muted) = apply_volume_delta(current.volume, current.muted, delta);
         let scalar = percent_to_scalar(target_vol);
 
@@ -134,12 +134,12 @@ pub fn change(id: &str, delta: i32) -> Result<AppSound, String> {
             }
         }
         if applied == 0 {
-            return Err("Impossible de modifier le volume de cette application.".to_string());
+            return Err(tr!("Windows n’a pas changé le son. Réessayez."));
         }
 
         let refreshed = refresh_live_sessions(&matching);
         aggregate_group(&refreshed)
-            .ok_or_else(|| "Impossible de relire le volume de cette application.".to_string())
+            .ok_or_else(|| tr!("Windows n’a pas changé le son. Réessayez."))
     })
 }
 
@@ -150,7 +150,7 @@ pub fn toggle_mute(id: &str) -> Result<AppSound, String> {
     with_com(|| {
         let matching = matching_live_sessions(&target_id, game_pid)?;
         let current = aggregate_group(&matching_raw(&matching))
-            .ok_or_else(|| "Cette application n’a plus de session audio active.".to_string())?;
+            .ok_or_else(|| tr!("Cette application ne joue plus de son."))?;
         let target_muted = !current.muted;
 
         let mut applied = 0usize;
@@ -161,13 +161,13 @@ pub fn toggle_mute(id: &str) -> Result<AppSound, String> {
         }
         if applied == 0 {
             return Err(
-                "Impossible de couper ou réactiver le son de cette application.".to_string(),
+                tr!("Windows n’a pas changé le son. Réessayez."),
             );
         }
 
         let refreshed = refresh_live_sessions(&matching);
         aggregate_group(&refreshed)
-            .ok_or_else(|| "Impossible de relire l’état muet de cette application.".to_string())
+            .ok_or_else(|| tr!("Windows n’a pas changé le son. Réessayez."))
     })
 }
 
@@ -216,7 +216,7 @@ impl Com {
         } else if hr == RPC_E_CHANGED_MODE {
             Ok(Self(false))
         } else {
-            Err("Initialisation du service audio Windows impossible.".to_string())
+            Err(tr!("Windows n’a pas changé le son. Réessayez."))
         }
     }
 }
@@ -267,7 +267,7 @@ fn matching_live_sessions(
     let live = collect_live_sessions(game_pid)?;
     let matching: Vec<LiveSession> = live.into_iter().filter(|s| s.raw.id == target_id).collect();
     if matching.is_empty() {
-        return Err("Cette application n’a plus de session audio active.".to_string());
+        return Err(tr!("Cette application ne joue plus de son."));
     }
     Ok(matching)
 }
@@ -311,7 +311,7 @@ fn render_endpoints(enumerator: &IMMDeviceEnumerator) -> Result<Vec<IMMDevice>, 
         }
     }
     if devices.is_empty() {
-        return Err("Aucune sortie audio par défaut disponible.".to_string());
+        return Err(tr!("Aucune sortie audio n’est disponible."));
     }
     Ok(devices)
 }
@@ -323,7 +323,7 @@ fn default_device_for(enumerator: &IMMDeviceEnumerator, role: ERole) -> Option<I
 fn collect_live_sessions(game_pid: Option<u32>) -> Result<Vec<LiveSession>, String> {
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|_| "Service audio Windows inaccessible.".to_string())?;
+            .map_err(|_| tr!("Windows n’a pas changé le son. Réessayez."))?;
     let endpoints = render_endpoints(&enumerator)?;
 
     let procs = snapshot_processes();
@@ -369,7 +369,7 @@ fn collect_live_sessions(game_pid: Option<u32>) -> Result<Vec<LiveSession>, Stri
             let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
 
             let (id, name) = if is_system {
-                (SYSTEM_ID.to_string(), SYSTEM_NAME.to_string())
+                (SYSTEM_ID.to_string(), crate::lang::text(SYSTEM_NAME).to_string())
             } else {
                 let raw_path = path_cache
                     .entry(pid)
@@ -625,7 +625,7 @@ fn file_description(exe_path: &str) -> Option<String> {
 fn normalize_target_id(id: &str) -> Result<String, String> {
     let trimmed = id.trim();
     if trimmed.is_empty() {
-        return Err("Application audio introuvable.".to_string());
+        return Err(tr!("Cette application ne joue plus de son."));
     }
     if trimmed.eq_ignore_ascii_case(SYSTEM_ID) {
         return Ok(SYSTEM_ID.to_string());
@@ -1060,7 +1060,7 @@ fn is_generic_driver_name(iface: &str) -> bool {
 fn short_output_name(raw: &str) -> String {
     let cleaned_raw = strip_trademarks(raw.trim());
     if cleaned_raw.is_empty() {
-        return "Sortie audio".to_string();
+        return tr!("Sortie audio");
     }
     let (desc, iface) = split_endpoint_friendly_name(&cleaned_raw);
     let desc = strip_numeric_prefix(desc, " - ");
@@ -1332,7 +1332,7 @@ mod tests {
         let raw = vec![
             RawSession {
                 id: SYSTEM_ID.to_string(),
-                name: SYSTEM_NAME.to_string(),
+                name: crate::lang::text(SYSTEM_NAME).to_string(),
                 volume: 50,
                 muted: false,
                 active: false,

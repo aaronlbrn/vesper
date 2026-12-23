@@ -419,12 +419,12 @@ pub fn start(app: AppHandle) {
                         comeback = expected.then(Comeback::default);
                         emit_tv_error(
                             &app,
-                            if in_stream {
-                                "Écran virtuel déconnecté : retour au Bureau."
+                            &if in_stream {
+                                tr!("Écran virtuel déconnecté : retour au Bureau.")
                             } else if expected {
-                                "Télé introuvable au réveil : retour au Bureau. Allumez-la et Vesper y reviendra."
+                                tr!("Télé introuvable au réveil : retour au Bureau. Allumez-la et Vesper y reviendra.")
                             } else {
-                                "Télé éteinte ou débranchée : retour au Bureau."
+                                tr!("Télé éteinte ou débranchée : retour au Bureau.")
                             },
                         );
                     }
@@ -435,7 +435,7 @@ pub fn start(app: AppHandle) {
 }
 
 const GPU_CRASHED: &str =
-    "Le pilote de la carte graphique a planté et Windows l’a relancé : le jeu a pu se fermer.";
+    fr!("Le pilote de la carte graphique a planté et Windows l’a relancé : le jeu a pu se fermer.");
 
 #[cfg(windows)]
 mod gpu {

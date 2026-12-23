@@ -103,7 +103,7 @@ export function showToast(msg, isError, extra) {
 const HAPTIC_OF = { tab: 'move', open: 'confirm', close: 'back', launch: 'launch', trophy: 'trophy', limit: 'limit' };
 
 // Son et petite vibration des menus
-function feedback(kind, how) {
+export function feedback(kind, how) {
   const { menu_vibrations: vibrations } = state.globalProfile;
   if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind, how);
   if (hasTauri && state.usingPad && vibrations !== false && !state.night) {
@@ -221,20 +221,9 @@ export function hidePointer(hidden) {
   document.documentElement.classList.toggle('no-pointer', hidden);
 }
 
-// Une console ne raconte pas ce qui se passe comme prévu : seul le reste est dit. Tout est dans les journaux
-const ROUTINE = [
-  /^Bureau (sauvegardé|restauré)/,
-  /^Le bureau est déjà en place$/,
-  / allumée(, écrans du bureau éteints)?$/,
-  /^\d+×\d+ à \d+ Hz$/,
-  /^HDR (dés)?activé$/,
-  /^Son : /,
-  / fermé — retour à l’accueil Télé$/
-];
-
+// Une console ne raconte pas ce qui se passe comme prévu : le moteur le garde pour ses journaux, et n'envoie que le reste
 export function tellUnexpected(actions) {
-  const said = (actions || []).filter((text) => !ROUTINE.some((usual) => usual.test(text)));
-  if (said.length) showToast(said.join(' · '), false, { kind: 'tv' });
+  if (actions?.length) showToast(actions.join(' · '), false, { kind: 'tv' });
 }
 
 export function refreshGlyphs() {

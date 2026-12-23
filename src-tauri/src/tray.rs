@@ -3,42 +3,42 @@ use crate::{
 };
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::AppHandle;
+use tauri::{AppHandle, Wry};
+
+const TRAY: &str = "vesper-tray";
+
+fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let item = |id: &str, text: String| MenuItem::with_id(app, id, text, true, None::<&str>);
+    Menu::with_items(
+        app,
+        &[
+            &item("switch_tv", tr!("Passer sur la Télé"))?,
+            &item("switch_stream", tr!("Passer en Streaming (Moonlight)"))?,
+            &item("open_window", tr!("Ouvrir Vesper"))?,
+            &item("restore_desktop", tr!("Rendre le PC au Bureau"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("quit", tr!("Quitter Vesper"))?,
+        ],
+    )
+}
+
+fn tooltip() -> String {
+    tr!("Vesper — la télé d’un bouton (Guide ou PS)")
+}
+
+/// The language has changed.
+pub fn relabel(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY), menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+        let _ = tray.set_tooltip(Some(tooltip()));
+    }
+}
 
 pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
-    let item_tv = MenuItem::with_id(app, "switch_tv", "Passer sur la Télé", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
-    let item_stream = MenuItem::with_id(
-        app,
-        "switch_stream",
-        "Passer en Streaming (Moonlight)",
-        true,
-        None::<&str>,
-    )
-    .map_err(|e| e.to_string())?;
-    let item_open = MenuItem::with_id(app, "open_window", "Ouvrir Vesper", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
-    let item_desk = MenuItem::with_id(
-        app,
-        "restore_desktop",
-        "Rendre le PC au Bureau",
-        true,
-        None::<&str>,
-    )
-    .map_err(|e| e.to_string())?;
-    let sep = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
-    let item_quit = MenuItem::with_id(app, "quit", "Quitter Vesper", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
-
-    let menu = Menu::with_items(
-        app,
-        &[&item_tv, &item_stream, &item_open, &item_desk, &sep, &item_quit],
-    )
-    .map_err(|e| e.to_string())?;
-
-    let mut builder = TrayIconBuilder::with_id("vesper-tray")
+    let menu = menu(app).map_err(|e| e.to_string())?;
+    let mut builder = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
-        .tooltip("Vesper — Veille Bureau ↔ Télé (Bouton Guide / PS)")
+        .tooltip(tooltip())
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "switch_tv" => {

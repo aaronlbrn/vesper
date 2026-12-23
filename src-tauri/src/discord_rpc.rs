@@ -111,13 +111,13 @@ pub fn activity_for_game(title: &str, platform: Option<&str>) -> PresenceActivit
     let plat = platform.map(str::trim).filter(|s| !s.is_empty());
     let details = match plat {
         Some(p) if !clean_title.to_ascii_lowercase().contains(&p.to_ascii_lowercase()) => {
-            format!("Joue à {clean_title} ({p})")
+            tr!("Joue à {clean_title} ({p})", clean_title, p)
         }
-        _ => format!("Joue à {clean_title}"),
+        _ => tr!("Joue à {clean_title}", clean_title),
     };
     PresenceActivity {
         details,
-        state: "sur Vesper".to_string(),
+        state: tr!("sur Vesper"),
         started_at: Some(unix_now()),
     }
 }
@@ -125,8 +125,8 @@ pub fn activity_for_game(title: &str, platform: Option<&str>) -> PresenceActivit
 /// Formats a clean console-style activity for a Multimedia app (YouTube TV, Stremio, Plex...).
 pub fn activity_for_media(app_name: &str) -> PresenceActivity {
     PresenceActivity {
-        details: format!("Regarde {}", app_name.trim()),
-        state: "Multimédia · sur Vesper".to_string(),
+        details: tr!("Regarde {app}", app = app_name.trim()),
+        state: tr!("Multimédia · sur Vesper"),
         started_at: Some(unix_now()),
     }
 }
@@ -134,20 +134,20 @@ pub fn activity_for_media(app_name: &str) -> PresenceActivity {
 /// Formats a clean console-style activity while browsing Vesper menus.
 pub fn activity_for_screen(screen: &str, tv_mode: bool, handheld: bool) -> PresenceActivity {
     let details = match screen {
-        "library" => "Parcourt sa bibliothèque",
-        "media" => "Onglet Multimédia",
-        _ => "Écran d’accueil",
+        "library" => tr!("Parcourt sa bibliothèque"),
+        "media" => tr!("Onglet Multimédia"),
+        _ => tr!("Écran d’accueil"),
     };
     let mode = if tv_mode {
-        "Mode Télé · sur Vesper"
+        tr!("Mode Télé · sur Vesper")
     } else if handheld {
-        "Console portable · sur Vesper"
+        tr!("Console portable · sur Vesper")
     } else {
-        "sur Vesper"
+        tr!("sur Vesper")
     };
     PresenceActivity {
-        details: details.to_string(),
-        state: mode.to_string(),
+        details,
+        state: mode,
         started_at: None,
     }
 }

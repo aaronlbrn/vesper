@@ -30,6 +30,13 @@ jobs:
       - run: npm ci
       - run: npm test
 
+      - name: Read the changes of this version in the changelog
+        id: notes
+        shell: bash
+        run: |
+          notes="$(node .github/release-notes.mjs)"
+          { echo "body<<FIN_DES_NOTES"; echo "$notes"; echo "FIN_DES_NOTES"; } >> "$GITHUB_OUTPUT"
+
       - name: Configure updater overlay for signed release
         shell: pwsh
         env:
@@ -61,6 +68,6 @@ jobs:
           args: --config src-tauri/tauri.updater.conf.json
           tagName: v__VERSION__
           releaseName: 'Vesper v__VERSION__'
-          releaseBody: 'Voir le journal des modifications dans la release.'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false

@@ -239,8 +239,7 @@ impl GlobalTvProfile {
         let sp = &self.stream_profile;
         if sp.target_display.trim().is_empty() {
             return Err(
-                "Aucun écran virtuel choisi : configurez-le dans Réglages, Streaming (Moonlight)"
-                    .to_string(),
+                tr!("Aucun écran virtuel choisi : configurez-le dans Réglages, Streaming (Moonlight)"),
             );
         }
         let mut p = self.clone();
@@ -522,6 +521,9 @@ impl GameMeta {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PersistedState {
     pub global_profile: GlobalTvProfile,
+    /// Language of the interface the last time, for what is said before it opens. Empty: the one of Windows
+    #[serde(default)]
+    pub language: String,
     #[serde(default)]
     pub game_overrides: HashMap<String, GameTvOverride>,
     #[serde(default)]
@@ -620,7 +622,7 @@ impl PersistedState {
     pub fn save_player(&mut self, player: Player) -> Result<(), String> {
         let name: String = player.name.trim().chars().take(24).collect();
         if player.id.trim().is_empty() || name.is_empty() {
-            return Err("Il faut un nom.".to_string());
+            return Err(tr!("Il faut un nom."));
         }
         let color = sanitize_hex_color(&player.color);
         let full = self.players.len() >= MAX_PLAYERS;
@@ -632,7 +634,7 @@ impl PersistedState {
                 known.theme = player.theme;
             }
             None if full => {
-                return Err(format!("Vesper garde {MAX_PLAYERS} joueurs au plus."));
+                return Err(tr!("Vesper garde {count} joueurs au plus.", count = MAX_PLAYERS));
             }
             None => self.players.push(Player { name, color, favorite_game_ids: Vec::new(), collections: Vec::new(), layout: Layout::default(), ..player }),
         }
@@ -645,7 +647,7 @@ impl PersistedState {
             return Ok(());
         }
         if !self.players.iter().any(|p| p.id == id) {
-            return Err("Ce joueur n’existe plus.".to_string());
+            return Err(tr!("Ce joueur n’existe plus."));
         }
         let leaving = self.active_player().to_string();
         let favorites = std::mem::take(&mut self.favorite_game_ids);
@@ -678,7 +680,7 @@ impl PersistedState {
     /// The owner stays; the one playing gives the place back to the owner first.
     pub fn remove_player(&mut self, id: &str) -> Result<(), String> {
         if id == OWNER {
-            return Err("Le premier joueur ne peut pas être supprimé.".to_string());
+            return Err(tr!("Le premier joueur ne peut pas être supprimé."));
         }
         if id == self.active_player() {
             self.switch_player(OWNER)?;
@@ -695,7 +697,7 @@ impl PersistedState {
     /// An empty entry erases what was written about the game.
     pub fn set_game_meta(&mut self, player: &str, game_id: &str, meta: GameMeta) -> Result<(), String> {
         if !self.knows_player(player) {
-            return Err("Ce joueur n’existe plus.".to_string());
+            return Err(tr!("Ce joueur n’existe plus."));
         }
         let games = self.game_meta.entry(player.to_string()).or_default();
         let meta = meta.cleaned();
@@ -839,19 +841,17 @@ fn to_json(state: &PersistedState) -> Result<String, String> {
             Ok(sealed) => *key = sealed,
             Err(e) => {
                 logs::error(format!("Chiffrement DPAPI impossible : {e}"));
-                return Err(format!(
-                    "Windows n’a pas pu chiffrer vos clés en toute sécurité : {e}"
-                ));
+                return Err(tr!("Vos réglages ne sont pas enregistrés : {e}", e));
             }
         }
     }
     serde_json::to_string_pretty(&state)
-        .map_err(|e| format!("Impossible de sérialiser les réglages : {e}"))
+        .map_err(|e| crate::lang::technical(format!("Impossible de sérialiser les réglages : {e}")))
 }
 
 pub fn save_state_to_path(path: &Path, state: &PersistedState) -> Result<(), String> {
     let json = to_json(state)?;
-    write_atomic(path, &json).map_err(|e| format!("Impossible d'écrire settings.json : {e}"))
+    write_atomic(path, &json).map_err(|e| tr!("Vos réglages ne sont pas enregistrés : {e}", e))
 }
 
 pub fn load_state() -> (PersistedState, LoadedFrom) {

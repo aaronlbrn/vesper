@@ -5,7 +5,6 @@ use crate::stores::DetectedGame;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -27,7 +26,31 @@ const LOCALES: [(&str, &str, &str, &str, &str); 9] = [
     ("zh", "schinese", "CN", "CN", "zh-CN"),
 ];
 
-static ACTIVE_LOCALE: AtomicU8 = AtomicU8::new(0);
+/// Place of the current language in `LOCALES`.
+#[cfg(not(test))]
+mod active {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static PLACE: AtomicUsize = AtomicUsize::new(0);
+    pub fn get() -> usize {
+        PLACE.load(Ordering::Relaxed)
+    }
+    pub fn set(place: usize) {
+        PLACE.store(place, Ordering::Relaxed);
+    }
+}
+
+/// Tests run side by side: each has its own language.
+#[cfg(test)]
+mod active {
+    use std::cell::Cell;
+    thread_local!(static PLACE: Cell<usize> = const { Cell::new(0) });
+    pub fn get() -> usize {
+        PLACE.get()
+    }
+    pub fn set(place: usize) {
+        PLACE.set(place);
+    }
+}
 
 /// Sets the active backend locale used for Steam, Microsoft Store and achievement API requests.
 /// Accepts short codes (`"en"`, `"de"`, …) or regional tags (`"en-US"`, `"pt_BR"`, …).
@@ -42,20 +65,18 @@ pub fn set_language(code: &str) {
     let idx = LOCALES
         .iter()
         .position(|(c, _, _, _, _)| *c == base)
-        .unwrap_or(0) as u8;
-    ACTIVE_LOCALE.store(idx, Ordering::Relaxed);
+        .unwrap_or(0);
+    active::set(idx);
 }
 
 /// Returns the active 2-letter locale code (default `"fr"`).
 pub fn current_language() -> &'static str {
-    let idx = ACTIVE_LOCALE.load(Ordering::Relaxed) as usize;
-    LOCALES.get(idx).map_or("fr", |(c, _, _, _, _)| *c)
+    LOCALES.get(active::get()).map_or("fr", |(c, _, _, _, _)| *c)
 }
 
 /// Returns `(steam_lang, steam_cc, ms_market, ms_lang)` for the active locale.
 pub fn locale_api_params() -> (&'static str, &'static str, &'static str, &'static str) {
-    let idx = ACTIVE_LOCALE.load(Ordering::Relaxed) as usize;
-    let (_, steam_lang, steam_cc, ms_market, ms_lang) = LOCALES.get(idx).copied().unwrap_or(LOCALES[0]);
+    let (_, steam_lang, steam_cc, ms_market, ms_lang) = LOCALES.get(active::get()).copied().unwrap_or(LOCALES[0]);
     (steam_lang, steam_cc, ms_market, ms_lang)
 }
 
@@ -79,7 +100,7 @@ pub struct GameDetails {
     pub metacritic: Option<u8>,
     /// Share of positive Steam reviews, 0 to 100 (only with at least 10 reviews).
     pub steam_review_score: Option<u8>,
-    /// Steam summary of the reviews, in French ("Très positif").
+    /// Steam summary of the reviews, in the language of the interface ("Très positif").
     pub steam_review_desc: Option<String>,
     /// Up to 6 HTTPS screenshots.
     pub screenshots: Vec<String>,
@@ -271,27 +292,22 @@ fn parse_steam_reviews(json: &Value) -> Option<(u8, Option<String>)> {
         .as_str()
         .and_then(|raw| {
             let trimmed = raw.trim();
-            let fr = french_review_desc(trimmed)?;
-            Some(if current_language() == "fr" {
-                fr.to_string()
-            } else {
-                trimmed.to_string()
-            })
+            french_review_desc(trimmed).map(|desc| crate::lang::text(desc).to_string())
         });
     Some((score, desc))
 }
 
 fn french_review_desc(english: &str) -> Option<&'static str> {
     Some(match english.trim() {
-        "Overwhelmingly Positive" => "Extrêmement positif",
-        "Very Positive" => "Très positif",
-        "Mostly Positive" => "Plutôt positif",
-        "Positive" => "Positif",
-        "Mixed" => "Variables",
-        "Mostly Negative" => "Plutôt négatif",
-        "Negative" => "Négatif",
-        "Very Negative" => "Très négatif",
-        "Overwhelmingly Negative" => "Extrêmement négatif",
+        "Overwhelmingly Positive" => fr!("Extrêmement positif"),
+        "Very Positive" => fr!("Très positif"),
+        "Mostly Positive" => fr!("Plutôt positif"),
+        "Positive" => fr!("Positif"),
+        "Mixed" => fr!("Variables"),
+        "Mostly Negative" => fr!("Plutôt négatif"),
+        "Negative" => fr!("Négatif"),
+        "Very Negative" => fr!("Très négatif"),
+        "Overwhelmingly Negative" => fr!("Extrêmement négatif"),
         _ => return None,
     })
 }
@@ -640,12 +656,11 @@ fn parse_ms_product(product: &Value) -> OfficialArt {
     };
 
     let mut genres: Vec<String> = Vec::new();
-    let is_fr = current_language() == "fr";
     let categories = product["Properties"]["Categories"].as_array();
     for raw in categories.into_iter().flatten() {
         if let Some(cat) = raw.as_str() {
             if let Some(fr_name) = french_genre(cat) {
-                let name = if is_fr { fr_name } else { cat };
+                let name = crate::lang::text(fr_name);
                 if genres.len() < 2 && !genres.iter().any(|g| g == name) {
                     genres.push(name.to_string());
                 }
@@ -704,20 +719,20 @@ fn parse_ms_product(product: &Value) -> OfficialArt {
 
 fn french_genre(category: &str) -> Option<&'static str> {
     Some(match category {
-        "Action & adventure" => "Action et aventure",
-        "Shooter" => "Tir",
-        "Racing & flying" => "Course et vol",
-        "Role playing" => "Jeu de rôle",
-        "Strategy" => "Stratégie",
-        "Simulation" => "Simulation",
-        "Sports" => "Sport",
-        "Fighting" => "Combat",
-        "Platformer" => "Plateforme",
-        "Puzzle & trivia" => "Réflexion",
-        "Family & kids" => "Famille",
-        "Music" => "Musique",
-        "Card & board" => "Cartes et plateau",
-        "Multi-player Online Battle Arena" => "MOBA",
+        "Action & adventure" => fr!("Action et aventure"),
+        "Shooter" => fr!("Tir"),
+        "Racing & flying" => fr!("Course et vol"),
+        "Role playing" => fr!("Jeu de rôle"),
+        "Strategy" => fr!("Stratégie"),
+        "Simulation" => fr!("Simulation"),
+        "Sports" => fr!("Sport"),
+        "Fighting" => fr!("Combat"),
+        "Platformer" => fr!("Plateforme"),
+        "Puzzle & trivia" => fr!("Réflexion"),
+        "Family & kids" => fr!("Famille"),
+        "Music" => fr!("Musique"),
+        "Card & board" => fr!("Cartes et plateau"),
+        "Multi-player Online Battle Arena" => fr!("MOBA"),
         _ => return None,
     })
 }
@@ -953,13 +968,13 @@ mod tests {
         assert_eq!(current_language(), "fr");
         assert_eq!(locale_api_params(), ("french", "FR", "FR", "fr-FR"));
 
-        // Non-French review summary keeps English wording
+        // The review summary comes in the language of the interface
         set_language("en");
         let answer = json!({"success": 1, "query_summary": {
             "review_score_desc": "Very Positive", "total_positive": 905, "total_negative": 95, "total_reviews": 1000}});
         assert_eq!(
             parse_steam_reviews(&answer),
-            Some((91, Some("Very Positive".to_string())))
+            Some((91, Some("Very positive".to_string())))
         );
 
         set_language("fr");

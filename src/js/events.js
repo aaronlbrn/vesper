@@ -42,6 +42,7 @@ import { checkIdle, wakeUp } from './idle.js';
 import {
   activatePrimaryAction,
   applyLaunchState,
+  askTvSound,
   closeLaunchModeModal,
   closeLaunchScreen,
   confirmLaunchModeChoice,
@@ -780,9 +781,11 @@ export function bindEvents() {
       if (!ev.payload.seconds) setupHeard();
     });
 
-    window.__TAURI__.event.listen('vesper://tv-audio', (ev) => {
+    window.__TAURI__.event.listen('vesper://tv-audio', async (ev) => {
       if (!ev || !ev.payload) return;
-      if (!ev.payload.ok) showToast(ev.payload.message, true);
+      if (!ev.payload.ok) {
+        if (!ev.payload.choose || !(await askTvSound())) showToast(ev.payload.message, true);
+      }
       else if (state.tvStatus.tv_mode_active && !setupHeard()) playSound('welcome'); // le son sort maintenant de la télé
     });
 

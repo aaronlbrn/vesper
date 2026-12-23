@@ -55,7 +55,7 @@ impl Monitor {
 
     pub fn display_name(&self) -> &str {
         if self.name.is_empty() {
-            "Écran sans nom"
+            crate::lang::text(fr!("Écran sans nom"))
         } else {
             &self.name
         }
@@ -136,7 +136,7 @@ fn query(flags: QUERY_DISPLAY_CONFIG_FLAGS) -> Result<Config, String> {
             return Ok(Config { paths, modes });
         }
     }
-    Err("Impossible de lire la configuration des écrans Windows".to_string())
+    Err(tr!("Impossible de lire la configuration des écrans Windows"))
 }
 
 fn active_config() -> Result<Config, String> {
@@ -279,9 +279,7 @@ fn set_config(cfg: &Config, flags: SET_DISPLAY_CONFIG_FLAGS) -> Result<(), Strin
     let flags = flags | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
     match unsafe { SetDisplayConfig(Some(&cfg.paths), modes, flags) } {
         0 => Ok(()),
-        rc => Err(format!(
-            "Windows a refusé la disposition des écrans (code {rc})"
-        )),
+        rc => Err(tr!("Windows a refusé la disposition des écrans (code {rc})", rc)),
     }
 }
 
@@ -332,7 +330,7 @@ fn switch_config(target: Key, (width, height, hz): (u32, u32, u32)) -> Result<Co
     let all = query(QDC_ALL_PATHS)?;
     let mut path = without_modes(
         pick_main_path(&all.paths, target)
-            .ok_or_else(|| "Aucune sortie vidéo pour allumer la télé".to_string())?,
+            .ok_or_else(|| tr!("Aucune sortie vidéo libre pour allumer la télé"))?,
     );
     path.sourceInfo.Anonymous.modeInfoIdx = 0;
     path.targetInfo.refreshRate = DISPLAYCONFIG_RATIONAL {
@@ -373,7 +371,7 @@ fn switch_to_only(target: Key, res: Option<(u32, u32)>, hz: u32) -> Result<(), S
     }
     let all = query(QDC_ALL_PATHS)?;
     let path = pick_main_path(&all.paths, target)
-        .ok_or_else(|| "Aucune sortie vidéo pour allumer la télé".to_string())?;
+        .ok_or_else(|| tr!("Aucune sortie vidéo libre pour allumer la télé"))?;
     let cfg = Config {
         paths: vec![without_modes(path)],
         modes: Vec::new(),
@@ -395,7 +393,7 @@ fn without_modes(mut p: DISPLAYCONFIG_PATH_INFO) -> DISPLAYCONFIG_PATH_INFO {
 fn config_with_target(target: Key, only: bool) -> Result<Config, String> {
     let all = query(QDC_ALL_PATHS)?;
     let path = pick_path(&all.paths, target)
-        .ok_or_else(|| "Aucune sortie vidéo libre pour allumer la télé".to_string())?;
+        .ok_or_else(|| tr!("Aucune sortie vidéo libre pour allumer la télé"))?;
     let mut cfg = if only {
         Config::default()
     } else {
@@ -430,9 +428,9 @@ pub fn activate(target: Key, only: bool, res: Option<(u32, u32)>, hz: u32) -> Re
     if wait_until(Duration::from_secs(4), is_done) {
         Ok(true)
     } else if only {
-        Err("La télé ne s’est pas allumée seule comme demandé".to_string())
+        Err(tr!("La télé ne s’est pas allumée seule comme demandé"))
     } else {
-        Err("La télé ne s’est pas allumée".to_string())
+        Err(tr!("La télé ne s’est pas allumée"))
     }
 }
 
@@ -450,7 +448,7 @@ pub fn remember_layout() -> Result<(), String> {
 pub fn make_primary(target: Key) -> Result<(), String> {
     let mut cfg = active_config()?;
     let Some(&(_, x, y, _, _)) = cfg.layout().iter().find(|p| p.0 == target) else {
-        return Err("La télé n’est pas active".to_string());
+        return Err(tr!("La télé ne s’est pas allumée"));
     };
     if (x, y) == (0, 0) {
         return Ok(());
@@ -518,7 +516,7 @@ pub fn capture_layout_excluding(exclude_device_path: Option<&str>) -> Result<Sav
     let mut all_paths = Vec::new();
     for p in &cfg.paths {
         let (device_path, name) = target_identity(key(p.targetInfo.adapterId, p.targetInfo.id))
-            .ok_or_else(|| "Un écran du bureau n’a pas pu être identifié".to_string())?;
+            .ok_or_else(|| tr!("Un écran du bureau n’a pas pu être identifié"))?;
         all_paths.push(SavedPath {
             device_path,
             name,
@@ -526,7 +524,7 @@ pub fn capture_layout_excluding(exclude_device_path: Option<&str>) -> Result<Sav
         });
     }
     if all_paths.is_empty() {
-        return Err("Aucun écran actif à sauvegarder".to_string());
+        return Err(tr!("Aucun écran du bureau n’est détecté"));
     }
     let paths = if let Some(excluded) = exclude_device_path.filter(|s| !s.trim().is_empty()) {
         let filtered: Vec<SavedPath> = all_paths
@@ -675,17 +673,17 @@ impl SavedLayout {
         let monitors = list_monitors()?;
         let missing = self.missing(&monitors);
         if missing.len() == self.paths.len() {
-            return Err("Aucun écran du bureau n’est détecté".to_string());
+            return Err(tr!("Aucun écran du bureau n’est détecté"));
         }
         let mut warnings = Vec::new();
         if !missing.is_empty() {
-            warnings.push(format!("Écran(s) non détecté(s) : {}", missing.join(", ")));
+            warnings.push(tr!("Écran non détecté : {names}", names = missing.join(", ")));
         }
 
         let wanted = self.rebuild(&monitors);
         let expected = wanted.layout();
         if expected.is_empty() {
-            return Err("La disposition sauvegardée est illisible".to_string());
+            return Err(tr!("La disposition sauvegardée est illisible"));
         }
         let exact = || active_config().is_ok_and(|c| c.layout() == expected);
         let screens_on = || {
@@ -700,7 +698,7 @@ impl SavedLayout {
         for _ in 0..3 {
             match set_config(&wanted, SDC_APPLY | SDC_SAVE_TO_DATABASE) {
                 Ok(()) if wait_until(Duration::from_secs(3), exact) => return Ok(warnings),
-                Ok(()) => last_err = "disposition obtenue différente".to_string(),
+                Ok(()) => last_err = tr!("disposition obtenue différente"),
                 Err(e) => last_err = e,
             }
             thread::sleep(Duration::from_millis(500));
@@ -714,12 +712,10 @@ impl SavedLayout {
         if exact() {
             Ok(warnings)
         } else if screens_on() {
-            warnings.push("Écrans rallumés, mais leur position est à vérifier".to_string());
+            warnings.push(tr!("Écrans rallumés, mais leur position est à vérifier"));
             Ok(warnings)
         } else {
-            Err(format!(
-                "Les écrans du bureau ne sont pas revenus : {last_err}"
-            ))
+            Err(tr!("Les écrans du bureau ne sont pas revenus : {last_err}", last_err))
         }
     }
 }
@@ -756,7 +752,7 @@ pub fn current_hz(mon: &Monitor) -> Option<u32> {
 pub fn remember_mode(mon: &Monitor) -> Result<(), String> {
     use windows::Win32::Graphics::Gdi::*;
 
-    let gdi = mon.gdi_name.as_deref().ok_or("Écran inactif")?;
+    let gdi = mon.gdi_name.as_deref().ok_or_else(|| tr!("Impossible de lire le mode d’affichage actuel"))?;
     let dev_w: Vec<u16> = gdi.encode_utf16().chain(std::iter::once(0)).collect();
     let dev = PCWSTR(dev_w.as_ptr());
     let read = |which| {
@@ -770,7 +766,7 @@ pub fn remember_mode(mon: &Monitor) -> Result<(), String> {
     };
     let size_and_rate = |m: &DEVMODEW| (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
     let mut current =
-        read(ENUM_CURRENT_SETTINGS).ok_or("Impossible de lire le mode d’affichage actuel")?;
+        read(ENUM_CURRENT_SETTINGS).ok_or_else(|| tr!("Impossible de lire le mode d’affichage actuel"))?;
     let wanted = size_and_rate(&current);
     let is_saved = || read(ENUM_REGISTRY_SETTINGS).is_some_and(|m| size_and_rate(&m) == wanted);
     if is_saved() {
@@ -782,18 +778,16 @@ pub fn remember_mode(mon: &Monitor) -> Result<(), String> {
     if rc == DISP_CHANGE_SUCCESSFUL && is_saved() {
         Ok(())
     } else {
-        Err(format!(
-            "Windows n’a pas retenu {}×{} à {} Hz (code {})",
-            wanted.0, wanted.1, wanted.2, rc.0
-        ))
+        let (width, height, hz) = wanted;
+        Err(tr!("Windows a refusé {width}×{height} à {hz} Hz", width, height, hz))
     }
 }
 
-/// `res == None` / `hz == 0` mean "native for this screen".
-pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<String, String> {
+/// `res == None` / `hz == 0` mean "native for this screen". Gives the width, height and refresh rate obtained.
+pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<(u32, u32, u32), String> {
     use windows::Win32::Graphics::Gdi::*;
 
-    let gdi = mon.gdi_name.as_deref().ok_or("Écran inactif")?;
+    let gdi = mon.gdi_name.as_deref().ok_or_else(|| tr!("Impossible de lire le mode d’affichage actuel"))?;
     let dev_w: Vec<u16> = gdi.encode_utf16().chain(std::iter::once(0)).collect();
     let dev = PCWSTR(dev_w.as_ptr());
     let mut current = DEVMODEW {
@@ -804,7 +798,7 @@ pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<Str
     unsafe {
         let mut dm = current;
         if !EnumDisplaySettingsW(dev, ENUM_CURRENT_SETTINGS, &mut current).as_bool() {
-            return Err("Impossible de lire le mode d’affichage actuel".to_string());
+            return Err(tr!("Impossible de lire le mode d’affichage actuel"));
         }
         let mut i = 0;
         while EnumDisplaySettingsW(dev, ENUM_DISPLAY_SETTINGS_MODE(i), &mut dm).as_bool() {
@@ -821,7 +815,7 @@ pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<Str
     let native = preferred_mode(mon.target).unwrap_or(cur);
     let res = res.unwrap_or((native.0, native.1));
     let chosen = pick_mode(&modes, res, if hz > 0 { hz } else { native.2 })
-        .ok_or_else(|| format!("{}×{} non pris en charge par cet écran", res.0, res.1))?;
+        .ok_or_else(|| tr!("{width}×{height} non pris en charge par cet écran", width = res.0, height = res.1))?;
 
     if chosen != cur {
         let mut dm = current;
@@ -833,18 +827,12 @@ pub fn apply_mode(mon: &Monitor, res: Option<(u32, u32)>, hz: u32) -> Result<Str
         for flags in [CDS_TEST, CDS_TYPE(0)] {
             let rc = unsafe { ChangeDisplaySettingsExW(dev, Some(&dm), None, flags, None) };
             if rc != DISP_CHANGE_SUCCESSFUL {
-                return Err(format!(
-                    "Windows a refusé {}×{} à {} Hz",
-                    chosen.0, chosen.1, chosen.2
-                ));
+                let (width, height, hz) = chosen;
+                return Err(tr!("Windows a refusé {width}×{height} à {hz} Hz", width, height, hz));
             }
         }
     }
-    let mut msg = format!("{}×{} à {} Hz", chosen.0, chosen.1, chosen.2);
-    if hz > 0 && chosen.2 != hz {
-        msg.push_str(&format!(" ({hz} Hz non disponible)"));
-    }
-    Ok(msg)
+    Ok(chosen)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -925,7 +913,7 @@ pub fn set_hdr(target: Key, enable: bool) -> Result<(), String> {
     if unsafe { DisplayConfigSetDeviceInfo(&req.header) } == 0 {
         Ok(())
     } else {
-        Err("Impossible de modifier le HDR sur cet écran".to_string())
+        Err(tr!("Impossible de modifier le HDR sur cet écran"))
     }
 }
 
@@ -973,7 +961,7 @@ pub fn dpi_percent(source: Key) -> Option<u32> {
 
 /// Returns the percentage really applied.
 pub fn set_dpi_percent(source: Key, percent: u32) -> Result<u32, String> {
-    let fail = || "Impossible de modifier la mise à l’échelle".to_string();
+    let fail = || tr!("Impossible de modifier la mise à l’échelle");
     let info = dpi_info(source).ok_or_else(fail)?;
     let rel = dpi_relative(info.min_rel, info.max_rel, percent).ok_or_else(fail)?;
     if rel != info.cur_rel {

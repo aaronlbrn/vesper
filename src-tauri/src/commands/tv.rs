@@ -85,26 +85,28 @@ pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
     } else {
         base_profile
     };
-    let tell = |notes| {
-        let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes));
+    let tell = |notes: switcher::Notes| {
+        let _ = app.emit("vesper://tv-state", current_tv_status(&state, notes.told()));
     };
     let game_running = state.watchdog.phase() != WatchdogPhase::Idle;
 
     if game_running || !(change.picture || change.screens) {
-        let mut notes = Vec::new();
-        if change.sound && state.tv_mode_active.load(Ordering::SeqCst) {
-            notes.extend(switcher::apply_tv_audio(&profile));
-        }
+        let mut notes = switcher::Notes::default();
         if change.picture || change.screens {
             // A game does not like its screen changing under it
-            notes.insert(0, "L’image changera à la fermeture du jeu".to_string());
+            notes.tell(tr!("L’image changera à la fermeture du jeu"));
+        }
+        if change.sound && state.tv_mode_active.load(Ordering::SeqCst) {
+            if let Some(done) = switcher::apply_tv_audio(&profile) {
+                notes.usual(done);
+            }
         }
         tell(notes);
         return;
     }
 
     let Ok(_guard) =
-        TransitionGuard::try_acquire(&state.transition_in_progress, app, "Réglage de la Télé…")
+        TransitionGuard::try_acquire(&state.transition_in_progress, app, &tr!("Réglage de la Télé…"))
     else {
         return;
     };
@@ -133,7 +135,7 @@ pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
                     let _ = win.set_fullscreen(false);
                 }
             }
-            tell(Vec::new());
+            tell(switcher::Notes::default());
             emit_tv_error(app, &err);
         }
     }
@@ -215,7 +217,7 @@ pub(crate) fn save_game_tv_override(
 pub(crate) async fn activate_tv_mode(app: AppHandle) -> Result<TvModeStatus, String> {
     tauri::async_runtime::spawn_blocking(move || activate_tv_mode_internal(&app))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 /// The user sees the TV: these picture settings are good.
@@ -228,7 +230,7 @@ pub(crate) fn keep_tv_settings(app: AppHandle) -> Result<(), String> {
 pub(crate) async fn activate_stream_mode(app: AppHandle) -> Result<TvModeStatus, String> {
     tauri::async_runtime::spawn_blocking(move || activate_stream_mode_internal(&app))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 #[derive(Debug, Serialize)]
@@ -254,7 +256,7 @@ pub(crate) fn stream_sunshine_commands() -> SunshineCommands {
 pub(crate) async fn restore_desktop_now(app: AppHandle) -> Result<TvModeStatus, String> {
     tauri::async_runtime::spawn_blocking(move || restore_desktop_internal(&app, false))
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 #[cfg(test)]

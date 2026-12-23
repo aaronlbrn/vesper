@@ -59,13 +59,13 @@ pub(crate) async fn list_sgdb_artworks(game_id: String, app: AppHandle) -> Resul
                 .iter()
                 .find(|g| g.id == game_id)
                 .cloned()
-                .ok_or_else(|| "Jeu introuvable.".to_string())?
+                .ok_or_else(|| tr!("Jeu introuvable."))?
         };
 
         list_sgdb_artworks_for_game(&api_key, &game)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -76,7 +76,7 @@ pub(crate) async fn apply_sgdb_artwork(
     app: AppHandle,
 ) -> Result<CoverReadyEvent, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let kind = ArtKind::parse(&kind).ok_or_else(|| "Type d'image inconnu.".to_string())?;
+        let kind = ArtKind::parse(&kind).ok_or_else(|| crate::lang::technical("Type d'image inconnu."))?;
         let ev = apply_chosen_artwork(&game_id, kind, &url)?;
         let state = app.state::<AppState>();
         if let Ok(mut lib) = state.library.lock() {
@@ -101,7 +101,7 @@ pub(crate) async fn apply_sgdb_artwork(
         Ok(ev)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Picks a local image file and applies it as poster, hero or logo for any game.
@@ -112,11 +112,11 @@ pub(crate) async fn pick_local_artwork(
     app: AppHandle,
 ) -> Result<Option<CoverReadyEvent>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let parsed = ArtKind::parse(&kind).ok_or_else(|| "Type d’image inconnu.".to_string())?;
+        let parsed = ArtKind::parse(&kind).ok_or_else(|| crate::lang::technical("Type d’image inconnu."))?;
         let dialog_title = match parsed {
-            ArtKind::Poster => "Choisir une jaquette locale",
-            ArtKind::Hero => "Choisir un fond d’écran local",
-            ArtKind::Logo => "Choisir un logo local",
+            ArtKind::Poster => tr!("Choisir une jaquette"),
+            ArtKind::Hero => tr!("Choisir un fond d’écran"),
+            ArtKind::Logo => tr!("Choisir un logo"),
         };
         let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app
@@ -130,7 +130,7 @@ pub(crate) async fn pick_local_artwork(
         };
         let path_buf = file_path
             .into_path()
-            .map_err(|_| "Chemin d’image non valide.".to_string())?;
+            .map_err(|_| crate::lang::technical("Chemin d’image non valide."))?;
         let ev = covers::apply_local_artwork(&game_id, parsed, &path_buf)?;
         let state = app.state::<AppState>();
         if let Ok(mut lib) = state.library.lock() {
@@ -142,7 +142,7 @@ pub(crate) async fn pick_local_artwork(
         Ok(Some(ev))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Forgets the pictures chosen by hand: the official ones come back, and follow their updates again.
@@ -216,7 +216,7 @@ pub(crate) async fn pick_game_theme_audio(
         let picked = app
             .dialog()
             .file()
-            .set_title("Choisir un thème musical local")
+            .set_title(tr!("Choisir une musique"))
             .add_filter("Audio", &["mp3", "ogg", "wav"])
             .blocking_pick_file();
         let Some(file_path) = picked else {
@@ -224,16 +224,16 @@ pub(crate) async fn pick_game_theme_audio(
         };
         let path_buf = file_path
             .into_path()
-            .map_err(|_| "Chemin audio non valide.".to_string())?;
+            .map_err(|_| crate::lang::technical("Chemin audio non valide."))?;
         let ext = path_buf
             .extension()
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase())
             .filter(|e| matches!(e.as_str(), "mp3" | "ogg" | "wav"))
-            .ok_or_else(|| "Format audio non pris en charge (MP3, OGG ou WAV).".to_string())?;
-        let meta = std::fs::metadata(&path_buf).map_err(|_| "Impossible de lire le fichier audio.".to_string())?;
+            .ok_or_else(|| tr!("Format audio non pris en charge (MP3, OGG ou WAV)."))?;
+        let meta = std::fs::metadata(&path_buf).map_err(|_| tr!("Impossible de lire le fichier audio."))?;
         if meta.len() == 0 || meta.len() > artwork_protocol::MAX_AUDIO_BYTES {
-            return Err("Le fichier audio doit faire entre 1 octet et 15 Mo.".to_string());
+            return Err(tr!("Le fichier audio doit faire entre 1 octet et 15 Mo."));
         }
         let dir = covers::covers_cache_dir();
         let _ = std::fs::create_dir_all(&dir);
@@ -246,9 +246,9 @@ pub(crate) async fn pick_game_theme_audio(
         }
         let dest = dir.join(format!("{stem}.{ext}"));
         std::fs::copy(&path_buf, &dest)
-            .map_err(|e| format!("Impossible d’enregistrer le thème musical : {e}"))?;
+            .map_err(|e| tr!("Impossible d’enregistrer le thème musical : {e}", e))?;
         Ok(artwork_protocol::audio_url_for_file(&dest))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }

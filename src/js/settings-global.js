@@ -32,6 +32,7 @@ import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
 import { densityRow, getSoundRows, getThemeRows, prefRow } from './theme.js';
+import { askReport } from './report.js';
 import { startTour } from './tour.js';
 import { activateStreamModeHardware, toggleFullscreenWindow } from './tv.js';
 
@@ -300,7 +301,8 @@ function advancedRows() {
       label: t('settings.open_logs'),
       hint: t('settings.open_logs_hint'),
       run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
-    }
+    },
+    { id: 'report', label: t('settings.report'), hint: t('settings.report_hint'), run: askReport }
   ];
 }
 

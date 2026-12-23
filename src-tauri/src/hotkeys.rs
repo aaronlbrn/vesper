@@ -152,11 +152,8 @@ fn unregister() -> Vec<&'static str> {
 fn conflict_message(refused: &[&str]) -> Option<String> {
     match refused {
         [] => None,
-        [one] => Some(format!("{one} est déjà utilisé par une autre application")),
-        many => Some(format!(
-            "{} sont déjà utilisés par une autre application",
-            many.join(" et ")
-        )),
+        [one] => Some(tr!("{one} est déjà utilisé par une autre application", one)),
+        many => Some(tr!("{keys} sont déjà utilisés par une autre application", keys = many.join(" + "))),
     }
 }
 
@@ -220,7 +217,10 @@ mod tests {
             conflict_message(&["Ctrl+Alt+T"]).unwrap(),
             "Ctrl+Alt+T est déjà utilisé par une autre application"
         );
-        assert!(conflict_message(&["A", "B"]).unwrap().starts_with("A et B sont"));
+        assert_eq!(
+            conflict_message(&["A", "B"]).unwrap(),
+            "A + B sont déjà utilisés par une autre application"
+        );
     }
 
     #[test]

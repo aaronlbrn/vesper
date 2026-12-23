@@ -178,8 +178,8 @@ pub fn friendly_app_name(aumid: &str) -> String {
         ("youtube-music", "YouTube Music"),
         ("youtubemusic", "YouTube Music"),
         ("ytmdesktop", "YouTube Music"),
-        ("zunemusic", "Lecteur multimédia"),
-        ("wmplayer", "Lecteur multimédia"),
+        ("zunemusic", fr!("Lecteur multimédia")),
+        ("wmplayer", fr!("Lecteur multimédia")),
         ("vlc", "VLC"),
         ("foobar2000", "foobar2000"),
         ("musicbee", "MusicBee"),
@@ -196,7 +196,7 @@ pub fn friendly_app_name(aumid: &str) -> String {
     ];
     for (needle, label) in KNOWN {
         if lower.contains(needle) {
-            return (*label).to_string();
+            return crate::lang::text(label).to_string();
         }
     }
     let stem = aumid
@@ -391,7 +391,7 @@ pub fn now_playing() -> Option<NowPlaying> {
 /// Sends a transport action (`"toggle"`, `"next"`, `"previous"`) to Spotify's GSMTC session.
 pub fn control(action: &str) -> Result<(), String> {
     let parsed = parse_action(action)
-        .ok_or_else(|| "Action média inconnue (utilisez toggle, next ou previous).".to_string())?;
+        .ok_or_else(|| crate::lang::technical("Action média inconnue (utilisez toggle, next ou previous)."))?;
     native::control(parsed)
 }
 
@@ -490,7 +490,7 @@ mod native {
             } else if hr == RPC_E_CHANGED_MODE {
                 Ok(Self(false))
             } else {
-                Err("Initialisation du service audio Windows impossible.".to_string())
+                Err(tr!("Windows n’a pas changé le son. Réessayez."))
             }
         }
     }
@@ -516,14 +516,14 @@ mod native {
                 std::thread::spawn(move || {
                     let res = match WinRtGuard::try_init_mta() {
                         Ok(_guard) => f(),
-                        Err(_) => Err("Initialisation WinRT impossible.".to_string()),
+                        Err(_) => Err(tr!("Windows ne répond pas pour la musique. Réessayez.")),
                     };
                     let _ = tx.send(res);
                 });
                 rx.recv_timeout(STA_THREAD_TIMEOUT)
-                    .map_err(|_| "Délai dépassé lors de la communication avec Spotify.".to_string())?
+                    .map_err(|_| tr!("Le service Spotify rencontre une erreur temporaire : réessayez dans un instant."))?
             }
-            Err(_) => Err("Initialisation WinRT impossible.".to_string()),
+            Err(_) => Err(tr!("Windows ne répond pas pour la musique. Réessayez.")),
         }
     }
 
@@ -543,7 +543,7 @@ mod native {
             Ok(())
         });
         op.SetCompleted(&handler)
-            .map_err(|_| "Appel média Windows impossible.".to_string())?;
+            .map_err(|_| tr!("Windows ne répond pas pour la musique. Réessayez."))?;
 
         let (lock, cvar) = &*signal;
         let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -551,7 +551,7 @@ mod native {
         while !*done {
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
                 let _ = op.Cancel();
-                return Err("Délai dépassé lors de l’appel média Windows.".to_string());
+                return Err(tr!("Windows ne répond pas pour la musique. Réessayez."));
             };
             let (guard, wait_res) = cvar
                 .wait_timeout(done, remaining)
@@ -559,17 +559,17 @@ mod native {
             done = guard;
             if wait_res.timed_out() && !*done {
                 let _ = op.Cancel();
-                return Err("Délai dépassé lors de l’appel média Windows.".to_string());
+                return Err(tr!("Windows ne répond pas pour la musique. Réessayez."));
             }
         }
         op.GetResults()
-            .map_err(|_| "Échec de l’opération média Windows.".to_string())
+            .map_err(|_| tr!("Windows ne répond pas pour la musique. Réessayez."))
     }
 
     fn find_media_session(
     ) -> Result<Option<(GlobalSystemMediaTransportControlsSession, String)>, String> {
         let req = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-            .map_err(|_| "Service média Windows inaccessible.".to_string())?;
+            .map_err(|_| tr!("Windows ne répond pas pour la musique. Réessayez."))?;
         let manager = await_op(&req, ASYNC_TIMEOUT)?;
 
         // Check Windows' current preferred session first if it's a non-browser actively playing
@@ -592,7 +592,7 @@ mod native {
 
         let sessions = manager
             .GetSessions()
-            .map_err(|_| "Impossible de lister les sessions média Windows.".to_string())?;
+            .map_err(|_| tr!("Windows ne répond pas pour la musique. Réessayez."))?;
         let count = sessions.Size().unwrap_or(0);
         let mut fallback: Option<(GlobalSystemMediaTransportControlsSession, String)> = None;
 
@@ -665,7 +665,7 @@ mod native {
             }
             let props_op = session
                 .TryGetMediaPropertiesAsync()
-                .map_err(|_| "Lecture des métadonnées audio impossible.".to_string())?;
+                .map_err(|_| tr!("Windows ne répond pas pour la musique. Réessayez."))?;
             let props = await_op(&props_op, ASYNC_TIMEOUT)?;
 
             let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
@@ -748,7 +748,7 @@ mod native {
     pub fn control(action: MediaAction) -> Result<(), String> {
         run_in_mta(move || {
             let Some((session, aumid)) = find_media_session()? else {
-                return Err("Aucun lecteur audio ouvert.".to_string());
+                return Err(tr!("Aucun lecteur audio ouvert."));
             };
             let name = friendly_app_name(&aumid);
             let op = match action {
@@ -756,12 +756,12 @@ mod native {
                 MediaAction::Next => session.TrySkipNextAsync(),
                 MediaAction::Previous => session.TrySkipPreviousAsync(),
             }
-            .map_err(|_| format!("Commande impossible vers {name}."))?;
+            .map_err(|_| tr!("{name} n’a pas accepté cette commande.", name))?;
             let ok = await_op(&op, ASYNC_TIMEOUT)?;
             if ok {
                 Ok(())
             } else {
-                Err(format!("{name} n’a pas accepté cette commande."))
+                Err(tr!("{name} n’a pas accepté cette commande.", name))
             }
         })
     }
@@ -861,7 +861,7 @@ mod native {
         let target_aumid = target_audio_aumid();
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-                .map_err(|_| "Service audio Windows inaccessible.".to_string())?;
+                .map_err(|_| tr!("Le volume de ce lecteur ne se règle pas d’ici."))?;
 
         // Check default render output first; fall back to any other active render output.
         if let Ok(default_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
@@ -883,7 +883,7 @@ mod native {
                 }
             }
         }
-        Err("Le lecteur audio n’a pas de session sonore active.".to_string())
+        Err(tr!("Le volume de ce lecteur ne se règle pas d’ici."))
     }
 
     fn read_session_percent(sessions: &[(bool, ISimpleAudioVolume)]) -> Result<u32, String> {
@@ -891,15 +891,15 @@ mod native {
             .iter()
             .find(|(active, _)| *active)
             .or_else(|| sessions.first())
-            .ok_or_else(|| "Le lecteur audio n’a pas de session sonore active.".to_string())?;
+            .ok_or_else(|| tr!("Le volume de ce lecteur ne se règle pas d’ici."))?;
         let muted = unsafe { vol.GetMute() }
-            .map_err(|_| "Impossible de lire le volume du lecteur audio.".to_string())?
+            .map_err(|_| tr!("Le volume de ce lecteur ne se règle pas d’ici."))?
             .as_bool();
         if muted {
             return Ok(0);
         }
         let scalar = unsafe { vol.GetMasterVolume() }
-            .map_err(|_| "Impossible de lire le volume du lecteur audio.".to_string())?;
+            .map_err(|_| tr!("Le volume de ce lecteur ne se règle pas d’ici."))?;
         Ok(scalar_to_percent(scalar))
     }
 
@@ -914,7 +914,7 @@ mod native {
             let scalar = percent_to_scalar(target);
             for (_, vol) in sessions {
                 unsafe { vol.SetMasterVolume(scalar, std::ptr::null()) }
-                    .map_err(|_| "Impossible de modifier le volume du lecteur audio.".to_string())?;
+                    .map_err(|_| tr!("Le volume de ce lecteur ne se règle pas d’ici."))?;
                 if delta > 0 || target > 0 {
                     let _ = unsafe { vol.SetMute(false, std::ptr::null()) };
                 }
@@ -995,7 +995,7 @@ mod native {
         if code > 32 {
             Ok(())
         } else {
-            Err(format!("Impossible d’ouvrir Spotify (code Windows {code})."))
+            Err(tr!("Impossible d’ouvrir Spotify : {e}", e = code))
         }
     }
 
@@ -1030,7 +1030,7 @@ mod native {
             return cmd
                 .spawn()
                 .map(|_| ())
-                .map_err(|e| format!("Impossible d’ouvrir Spotify : {e}"));
+                .map_err(|e| tr!("Impossible d’ouvrir Spotify : {e}", e));
         }
         if is_store_package_installed() {
             return launch_store_spotify();
@@ -1038,7 +1038,7 @@ mod native {
         if has_spotify_protocol_registration() {
             return shell_open(w!("spotify:"));
         }
-        Err("Spotify n’est pas installé sur ce PC.".to_string())
+        Err(tr!("Spotify n’est pas installé sur ce PC."))
     }
 }
 
@@ -1050,7 +1050,7 @@ mod native {
         None
     }
     pub fn control(_action: MediaAction) -> Result<(), String> {
-        Err("Pilotage média disponible uniquement sous Windows.".to_string())
+        Err(crate::lang::technical("Pilotage média disponible uniquement sous Windows."))
     }
     pub fn app_volume() -> Option<u32> {
         None

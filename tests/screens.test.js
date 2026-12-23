@@ -100,8 +100,8 @@ test('un lancement raté reste à l’écran, dit pourquoi, et propose de quoi s
 
 test('aller sur la télé, puis revenir au Bureau', async () => {
   $('toast').textContent = '';
-  replies.activate_tv_mode = status(true, 'Bureau sauvegardé (2 écran(s))', 'HISENSE allumée, écrans du bureau éteints', '3840×2160 à 120 Hz', 'Son : en attente de la sortie de la télé');
-  replies.restore_desktop_now = status(false, 'Bureau restauré');
+  replies.activate_tv_mode = status(true);
+  replies.restore_desktop_now = status(false);
   $('btnToggleTvMode').click();
   assert.ok(state.busyMessage, 'les boutons sont bloqués pendant la bascule');
   await pad('right');
@@ -113,8 +113,9 @@ test('aller sur la télé, puis revenir au Bureau', async () => {
   await settle();
   assert.equal(state.tvStatus.tv_mode_active, false);
   assert.equal(toast(), '');
-  emit('vesper://tv-state', status(true, 'Jeu fermé — retour à l’accueil Télé', 'Affichage inchangé : refusé'));
-  assert.equal(toast(), 'Affichage inchangé : refusé', 'un problème est toujours dit');
+  // Le moteur garde pour ses journaux ce qui se passe comme prévu : tout ce qu'il envoie est dit
+  emit('vesper://tv-state', status(true, 'HDR is not supported by this screen', 'Son : refusé'));
+  assert.equal(toast(), 'HDR is not supported by this screen · Son : refusé');
 });
 
 test('accueil laissé sur la télé : l’écran se repose, le premier appui ne fait que le réveiller', async () => {
@@ -644,7 +645,7 @@ test('réglages Streaming (Moonlight) et passage en mode Streaming', async () =>
     stream_mode_active: true,
     pending_crash_recovery: false,
     active_game_title: null,
-    last_actions: ['Écran Virtuel allumé, écrans du bureau éteints']
+    last_actions: []
   });
   const row = cat.rows.find((r) => r.label === 'Passer en mode Streaming maintenant');
   row.run();

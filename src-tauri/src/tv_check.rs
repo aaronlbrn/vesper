@@ -160,7 +160,7 @@ fn give_desk_back(app: &AppHandle) {
     if restore_desktop_internal(app, false).is_ok() {
         emit_tv_error(
             app,
-            "Image de la télé non confirmée : le Bureau est de retour. Vérifiez l’entrée HDMI, ou choisissez une autre résolution dans Réglages.",
+            &tr!("Image de la télé non confirmée : le Bureau est de retour. Vérifiez l’entrée HDMI, ou choisissez une autre résolution dans Réglages."),
         );
     }
 }
@@ -168,7 +168,7 @@ fn give_desk_back(app: &AppHandle) {
 /// « Garder »: these settings will not be asked about again.
 pub fn keep(app: &AppHandle) -> Result<(), String> {
     let settings =
-        answer(Outcome::Kept).ok_or_else(|| "Le Bureau est déjà en train de revenir".to_string())?;
+        answer(Outcome::Kept).ok_or_else(|| tr!("Le Bureau est déjà en train de revenir"))?;
     tell(app, 0);
     let state = app.state::<AppState>();
     let mut persisted = state
@@ -196,7 +196,7 @@ pub fn wait() -> Result<(), String> {
         check = ANSWERED.wait(check).unwrap_or_else(|e| e.into_inner());
     }
     if asked && (check.turn != turn || check.outcome == Outcome::Refused) {
-        return Err("Jeu non lancé : l’image de la télé n’a pas été confirmée.".to_string());
+        return Err(tr!("Jeu non lancé : l’image de la télé n’a pas été confirmée."));
     }
     Ok(())
 }

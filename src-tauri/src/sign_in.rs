@@ -85,7 +85,7 @@ pub fn open(step: Step) -> Result<(), String> {
     };
     opened.map_err(|err| {
         crate::logs::error(format!("Page de connexion de Windows : {err}"));
-        "Windows n’a pas ouvert cette page.".to_string()
+        tr!("Windows n’a pas ouvert cette page.")
     })
 }
 

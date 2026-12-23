@@ -88,6 +88,41 @@ export function renderHeader() {
   document
     .getElementById('recoveryBanner')
     .classList.toggle('visible', Boolean(state.tvStatus && state.tvStatus.pending_crash_recovery));
+  fitHeader();
+}
+
+const MAX_TIGHT = 3;
+let fittedFor = '';
+
+/** Grande taille, langue longue, mise à jour prête : l'en-tête se resserre par étapes (voir data-tight) pour tout montrer */
+export function fitHeader(force = false) {
+  const header = document.getElementById('tvHeader');
+  const root = document.documentElement;
+  const shown = [...header.querySelectorAll('button, .tv-header-status > span')].filter((el) => !el.hidden);
+  const key = [
+    window.innerWidth,
+    root.className,
+    root.dataset.density,
+    root.dataset.brand,
+    ...shown.map((el) => el.id + el.textContent.trim().length)
+  ].join('|');
+  // Mesurer coûte un calcul de la page : seulement quand l'en-tête a changé
+  if (!force && key === fittedFor) return;
+  fittedFor = key;
+  const right = header.querySelector('.tv-header-right');
+  for (let tight = 0; tight <= MAX_TIGHT; tight++) {
+    header.dataset.tight = tight;
+    if (right.scrollWidth <= right.clientWidth + 1) break;
+  }
+}
+
+/** Ce qui change la place sans passer par renderHeader : fenêtre, polices, batterie, minuteur */
+export function watchHeaderFit() {
+  window.addEventListener('resize', () => fitHeader());
+  if (document.fonts) document.fonts.ready.then(() => fitHeader(true));
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => fitHeader()).observe(document.querySelector('.tv-header-status'));
+  }
 }
 
 export function getHeaderButtons() {

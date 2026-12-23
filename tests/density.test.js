@@ -42,6 +42,27 @@ test('le réglage propose « Automatique » en premier', () => {
   assert.equal(row.options[0].value, 'auto');
 });
 
+test('l’en-tête se resserre jusqu’à tout montrer, et pas plus', async () => {
+  const { fitHeader } = await import('../src/js/header.js');
+  const header = document.getElementById('tvHeader');
+  const right = header.querySelector('.tv-header-right');
+  // Largeur demandée par les boutons selon le resserrement : 900, 700, 500, 300 px
+  Object.defineProperty(right, 'scrollWidth', { configurable: true, get: () => 900 - 200 * Number(header.dataset.tight || 0) });
+  const room = (px) => Object.defineProperty(right, 'clientWidth', { configurable: true, get: () => px });
+  const tightFor = (px) => (room(px), fitHeader(true), header.dataset.tight);
+  assert.equal(tightFor(900), '0');
+  assert.equal(tightFor(720), '1');
+  assert.equal(tightFor(510), '2');
+  assert.equal(tightFor(100), '3', 'au plus serré, on s’arrête là');
+  assert.equal(tightFor(900), '0', 'la place revenue, tout revient');
+  // Rien n’a changé dans l’en-tête : un déplacement à la manette ne mesure rien
+  room(100);
+  fitHeader();
+  assert.equal(header.dataset.tight, '0');
+  delete right.scrollWidth;
+  delete right.clientWidth;
+});
+
 test('aucune erreur inattendue', async () => {
   await press('right');
   assert.ok(state);

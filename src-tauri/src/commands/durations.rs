@@ -28,12 +28,12 @@ pub(crate) async fn game_duration(
             .igdb
             .clone();
         if !account.is_complete() {
-            return Err("Ajoutez d’abord vos identifiants IGDB.".to_string());
+            return Err(tr!("Ajoutez d’abord vos identifiants IGDB."));
         }
         durations::find(&game_id, stores::search_title(&game_id, &title), &account)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 /// Saved only once IGDB accepts the pair. An incomplete account is kept as is.
@@ -73,7 +73,7 @@ pub(crate) async fn save_igdb_account(
         Ok(account.redacted())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command(async)]

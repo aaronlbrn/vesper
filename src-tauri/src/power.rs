@@ -21,12 +21,12 @@ fn enable_shutdown_privilege() -> Result<(), String> {
             TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
             &mut raw_token,
         )
-        .map_err(|e| format!("Impossible d’accéder aux privilèges du processus : {e}"))?;
+        .map_err(|e| crate::lang::technical(format!("Impossible d’accéder aux privilèges du processus : {e}")))?;
         let token = Owned::new(raw_token);
 
         let mut luid = LUID::default();
         LookupPrivilegeValueW(PCWSTR::null(), SE_SHUTDOWN_NAME, &mut luid)
-            .map_err(|e| format!("Privilège d’alimentation Windows introuvable : {e}"))?;
+            .map_err(|e| crate::lang::technical(format!("Privilège d’alimentation Windows introuvable : {e}")))?;
 
         let privileges = TOKEN_PRIVILEGES {
             PrivilegeCount: 1,
@@ -37,14 +37,13 @@ fn enable_shutdown_privilege() -> Result<(), String> {
         };
 
         AdjustTokenPrivileges(*token, false, Some(&privileges), 0, None, None).map_err(|e| {
-            format!("Impossible d’activer le privilège d’alimentation Windows : {e}")
+            crate::lang::technical(format!("Impossible d’activer le privilège d’alimentation Windows : {e}"))
         })?;
 
         // AdjustTokenPrivileges can succeed without assigning every requested privilege.
         if GetLastError() == ERROR_NOT_ALL_ASSIGNED {
             return Err(
-                "Autorisation Windows insuffisante pour mettre en veille ou éteindre le PC"
-                    .to_string(),
+                tr!("Windows n’a pas accepté de mettre en veille ou d’éteindre le PC."),
             );
         }
     }
@@ -60,7 +59,7 @@ pub fn sleep() -> Result<(), String> {
         Ok(())
     } else {
         let err = Error::from_thread();
-        Err(format!("Impossible de mettre le PC en veille : {err}"))
+        Err(tr!("Impossible de mettre le PC en veille : {err}", err))
     }
 }
 
@@ -71,5 +70,5 @@ pub fn shut_down() -> Result<(), String> {
     let reason =
         SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
     unsafe { ExitWindowsEx(flags, reason) }
-        .map_err(|e| format!("Impossible d’éteindre le PC : {e}"))
+        .map_err(|e| tr!("Impossible d’éteindre le PC : {e}", e))
 }

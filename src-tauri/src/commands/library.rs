@@ -8,7 +8,7 @@ use crate::*;
 pub(crate) async fn owned_games() -> Result<Vec<stores::steam_owned::OwnedGame>, String> {
     tauri::async_runtime::spawn_blocking(stores::owned::games)
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))
+        .map_err(crate::lang::technical)
 }
 
 /// The store asks where to install: the controller becomes a mouse when it is being used.
@@ -37,7 +37,7 @@ pub(crate) fn game_pass_plan() -> Option<&'static str> {
 pub(crate) async fn game_pass_games() -> Result<Vec<gamepass::PassGame>, String> {
     tauri::async_runtime::spawn_blocking(gamepass::games)
         .await
-        .map_err(|e| format!("Erreur tâche interne : {e}"))?
+        .map_err(crate::lang::technical)?
 }
 
 /// Installing or subscribing happens on the page of the game, outside Vesper. Returns what opened.
@@ -62,8 +62,8 @@ pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFi
         let picked = app
             .dialog()
             .file()
-            .set_title("Choisir un jeu (.exe ou .lnk)")
-            .add_filter("Jeux et raccourcis", &["exe", "lnk"])
+            .set_title(tr!("Choisir un jeu (.exe ou .lnk)"))
+            .add_filter(tr!("Jeux et raccourcis"), &["exe", "lnk"])
             .blocking_pick_file();
 
         let Some(file_path) = picked else {
@@ -71,7 +71,7 @@ pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFi
         };
         let path_buf = file_path
             .into_path()
-            .map_err(|_| "Chemin de fichier non valide.".to_string())?;
+            .map_err(|_| crate::lang::technical("Chemin de fichier non valide."))?;
 
         let suggested_title = suggest_title_from_path(&path_buf);
         let (suggested_arguments, suggested_working_dir) = if is_lnk_path(&path_buf) {
@@ -91,7 +91,7 @@ pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFi
         }))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -101,7 +101,7 @@ pub(crate) async fn pick_cover_image(app: AppHandle) -> Result<Option<String>, S
         let picked = app
             .dialog()
             .file()
-            .set_title("Choisir une image de jaquette")
+            .set_title(tr!("Choisir une jaquette"))
             .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
             .blocking_pick_file();
 
@@ -110,11 +110,11 @@ pub(crate) async fn pick_cover_image(app: AppHandle) -> Result<Option<String>, S
         };
         let path_buf = file_path
             .into_path()
-            .map_err(|_| "Chemin d’image non valide.".to_string())?;
+            .map_err(|_| crate::lang::technical("Chemin d’image non valide."))?;
         Ok(Some(path_buf.to_string_lossy().to_string()))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -124,7 +124,7 @@ pub(crate) async fn pick_watched_folder(app: AppHandle) -> Result<Option<String>
         let picked = app
             .dialog()
             .file()
-            .set_title("Choisir un dossier de jeux à analyser")
+            .set_title(tr!("Choisir un dossier de jeux à analyser"))
             .blocking_pick_folder();
 
         let Some(folder_path) = picked else {
@@ -132,11 +132,11 @@ pub(crate) async fn pick_watched_folder(app: AppHandle) -> Result<Option<String>
         };
         let path_buf = folder_path
             .into_path()
-            .map_err(|_| "Chemin de dossier non valide.".to_string())?;
+            .map_err(|_| crate::lang::technical("Chemin de dossier non valide."))?;
         Ok(Some(path_buf.to_string_lossy().to_string()))
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -154,7 +154,7 @@ pub(crate) async fn add_manual_games_batch(
 ) -> Result<LibrarySettingsUpdate, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if inputs.is_empty() {
-            return Err("Aucun jeu sélectionné.".to_string());
+            return Err(tr!("Aucun jeu sélectionné."));
         }
 
         let mut validated = Vec::with_capacity(inputs.len());
@@ -225,7 +225,7 @@ pub(crate) async fn add_manual_games_batch(
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -247,7 +247,7 @@ pub(crate) async fn update_manual_game(
                 .manual_games
                 .iter_mut()
                 .find(|m| m.id == id)
-                .ok_or_else(|| "Jeu manuel introuvable.".to_string())?;
+                .ok_or_else(|| tr!("Jeu introuvable."))?;
             // The form does not show the install folder: keep it as long as the game is the same file.
             let same_file = normalize_windows_path(&entry.exe_path)
                 == normalize_windows_path(&valid.exe_path);
@@ -303,7 +303,7 @@ pub(crate) async fn update_manual_game(
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -322,7 +322,7 @@ pub(crate) async fn remove_manual_game(
             let before = persisted.manual_games.len();
             persisted.manual_games.retain(|m| m.id != id);
             if persisted.manual_games.len() == before {
-                return Err("Jeu manuel introuvable.".to_string());
+                return Err(tr!("Jeu introuvable."));
             }
             persisted.game_overrides.remove(&id);
             persisted.hidden_game_ids.retain(|hid| hid != &id);
@@ -349,7 +349,7 @@ pub(crate) async fn remove_manual_game(
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -392,7 +392,7 @@ pub(crate) async fn set_game_hidden(
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -454,7 +454,7 @@ pub(crate) async fn set_game_title(
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -486,7 +486,7 @@ pub(crate) async fn unhide_all_games(app: AppHandle) -> Result<LibrarySettingsUp
         })
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -512,7 +512,7 @@ pub(crate) async fn add_watched_folder(folder: String, app: AppHandle) -> Result
         Ok(persisted.redacted_for_frontend())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -533,7 +533,7 @@ pub(crate) async fn remove_watched_folder(folder: String, app: AppHandle) -> Res
         Ok(persisted.redacted_for_frontend())
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]
@@ -563,5 +563,5 @@ pub(crate) async fn scan_watched_folder(
         scan_folder_for_candidates(Path::new(&valid_folder), &known_games, &watched_folders)
     })
     .await
-    .map_err(|e| format!("Erreur tâche interne : {e}"))?
+    .map_err(crate::lang::technical)?
 }

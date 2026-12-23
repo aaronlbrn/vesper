@@ -332,25 +332,31 @@ pub fn overlay_rect_for_monitor(left: i32, top: i32, right: i32, bottom: i32) ->
 struct BatteryAlertState {
     /// Last level announced
     told: Option<u8>,
+    /// Already low the last time
+    was_low: bool,
 }
 
 impl BatteryAlertState {
-    /// Returns `Some(percent)` once at 20 %, then once at 10 %, while discharging.
-    fn update(&mut self, battery: Option<playstation::PadBattery>) -> Option<u8> {
+    /// Returns the battery once at 20 %, then once at 10 %, while discharging.
+    fn update(&mut self, battery: Option<playstation::PadBattery>) -> Option<playstation::PadBattery> {
         let Some(bat) = battery else {
-            self.told = None;
+            *self = Self::default();
             return None;
         };
         if bat.charging || bat.percent >= LOW_BATTERY_REARM {
-            self.told = None;
+            *self = Self::default();
             return None;
         }
         let level = LOW_BATTERY.into_iter().find(|l| bat.percent <= *l)?;
+        // Just turned on, an Xbox controller may be called empty for a moment
+        if !std::mem::replace(&mut self.was_low, true) && bat.rough {
+            return None;
+        }
         if self.told.is_some_and(|told| told <= level) {
             return None;
         }
         self.told = Some(level);
-        Some(bat.percent)
+        Some(bat)
     }
 }
 
@@ -361,19 +367,23 @@ pub fn start_monitors(app: AppHandle) {
         let mut pc_battery_state = BatteryAlertState::default();
         loop {
             std::thread::sleep(Duration::from_secs(25));
-            if let Some(percent) = pad_battery_state.update(playstation::battery()) {
+            if let Some(bat) = pad_battery_state.update(gamepad::battery()) {
                 if !gamepad::is_vesper_foreground() {
                     notify(
                         &app,
                         OverlayNotification::new(
                             "battery",
-                            if percent <= LOW_BATTERY[0] {
-                                "Manette presque vide"
+                            if bat.percent <= LOW_BATTERY[0] {
+                                tr!("Manette presque vide")
                             } else {
-                                "Batterie de la manette faible"
+                                tr!("Batterie de la manette faible")
                             },
                         )
-                        .body(format!("{percent} % restants · Branchez la manette"))
+                        .body(if bat.rough {
+                            tr!("Rechargez-la ou changez ses piles")
+                        } else {
+                            tr!("{percent} % restants · Branchez la manette", percent = bat.percent)
+                        })
                         .duration_ms(6000),
                     );
                 }
@@ -382,19 +392,20 @@ pub fn start_monitors(app: AppHandle) {
             let sys_sample = sys_bat.present.then_some(playstation::PadBattery {
                 percent: sys_bat.percent,
                 charging: sys_bat.charging || sys_bat.plugged_in,
+                rough: false,
             });
-            if let Some(percent) = pc_battery_state.update(sys_sample) {
+            if let Some(bat) = pc_battery_state.update(sys_sample) {
                 notify(
                     &app,
                     OverlayNotification::new(
                         "battery",
-                        if percent <= LOW_BATTERY[0] {
-                            "Batterie du PC presque vide"
+                        if bat.percent <= LOW_BATTERY[0] {
+                            tr!("Batterie du PC presque vide")
                         } else {
-                            "Batterie du PC faible"
+                            tr!("Batterie du PC faible")
                         },
                     )
-                    .body(format!("{percent} % restants · Branchez le chargeur"))
+                    .body(tr!("{percent} % restants · Branchez le chargeur", percent = bat.percent))
                     .duration_ms(6500),
                 );
             }
@@ -484,7 +495,7 @@ mod tests {
     #[test]
     fn battery_alerts_at_20_then_10_and_rearm_when_charged() {
         let mut s = BatteryAlertState::default();
-        let mut at = |percent, charging| s.update(Some(PadBattery { percent, charging }));
+        let mut at = |percent, charging| s.update(Some(PadBattery { percent, charging, rough: false })).map(|b| b.percent);
         assert_eq!(at(40, false), None);
         assert_eq!(at(20, false), Some(20));
         assert_eq!(at(15, false), None);
@@ -495,8 +506,22 @@ mod tests {
         assert_eq!(at(5, false), Some(5));
         assert_eq!(at(60, false), None);
         assert_eq!(at(15, false), Some(15));
-        assert_eq!(s.update(None), None);
-        assert_eq!(s.update(Some(PadBattery { percent: 12, charging: false })), Some(12));
+        s.update(None);
+        let mut at = |percent| s.update(Some(PadBattery { percent, charging: false, rough: false }));
+        assert!(at(12).is_some());
+    }
+
+    /// Windows may call an Xbox controller empty for a moment after it is turned on.
+    #[test]
+    fn a_rough_level_must_be_seen_twice() {
+        let mut s = BatteryAlertState::default();
+        let mut at = |percent| s.update(Some(PadBattery { percent, charging: false, rough: true })).map(|b| b.percent);
+        assert_eq!(at(5), None);
+        assert_eq!(at(100), None);
+        assert_eq!(at(20), None);
+        assert_eq!(at(20), Some(20));
+        assert_eq!(at(20), None);
+        assert_eq!(at(5), Some(5), "it was already low");
     }
 
     #[test]

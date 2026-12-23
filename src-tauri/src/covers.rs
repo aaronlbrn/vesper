@@ -906,7 +906,7 @@ pub fn list_sgdb_artworks_for_game(
     let key = api_key.trim();
     if key.is_empty() {
         return Err(
-            "Aucune clé API SteamGridDB configurée dans Réglages, Bibliothèque.".to_string(),
+            tr!("Aucune clé API SteamGridDB configurée dans Réglages, Bibliothèque."),
         );
     }
     let agent = build_download_agent();
@@ -915,12 +915,11 @@ pub fn list_sgdb_artworks_for_game(
         HttpFetch::Ok(Some(id)) => id,
         HttpFetch::RateLimited => {
             return Err(
-                "SteamGridDB limite temporairement les demandes : réessayez dans un instant."
-                    .to_string(),
+                tr!("SteamGridDB limite temporairement les demandes : réessayez dans un instant."),
             );
         }
         HttpFetch::Ok(None) | HttpFetch::NotFoundOrError => {
-            return Err(format!("Jeu introuvable sur SteamGridDB : {}", game.search_title()));
+            return Err(tr!("Jeu introuvable sur SteamGridDB : {title}", title = game.search_title()));
         }
     };
 
@@ -1006,11 +1005,11 @@ pub fn apply_chosen_artwork(
     url: &str,
 ) -> Result<CoverReadyEvent, String> {
     if !is_allowed_sgdb_image_url(url) {
-        return Err("URL d’image non autorisée (seul SteamGridDB HTTPS est accepté).".to_string());
+        return Err(crate::lang::technical("URL d’image non autorisée (seul SteamGridDB HTTPS est accepté)."));
     }
     let store = global_store();
     fs::create_dir_all(&store.cache_dir)
-        .map_err(|e| format!("Impossible de créer le cache : {e}"))?;
+        .map_err(|e| crate::lang::technical(format!("Impossible de créer le cache : {e}")))?;
 
     let agent = build_strict_download_agent();
     let limiter = global_rate_limiter();
@@ -1018,18 +1017,17 @@ pub fn apply_chosen_artwork(
         HttpFetch::Ok(img) => img,
         HttpFetch::RateLimited => {
             return Err(
-                "SteamGridDB limite temporairement les demandes : réessayez dans un instant."
-                    .to_string(),
+                tr!("SteamGridDB limite temporairement les demandes : réessayez dans un instant."),
             );
         }
         HttpFetch::NotFoundOrError => {
-            return Err("Échec du téléchargement de l'image SteamGridDB.".to_string());
+            return Err(tr!("Échec du téléchargement de l’image SteamGridDB."));
         }
     };
 
     let data_url = save_downloaded_image(&store, &kind.stem(game_id), image.ext, &image.bytes)
         .and_then(|(saved, _)| artwork_url_for_file(&saved))
-        .ok_or_else(|| "Échec du téléchargement de l'image SteamGridDB.".to_string())?;
+        .ok_or_else(|| tr!("Échec du téléchargement de l’image SteamGridDB."))?;
 
     // User-pinned choices must be persisted immediately.
     store.update_record(game_id, true, false, |record| {
@@ -1060,27 +1058,27 @@ pub fn apply_local_artwork(
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
-        .ok_or_else(|| "Format d’image non pris en charge.".to_string())?;
+        .ok_or_else(|| tr!("Format d’image non pris en charge (PNG, JPG, WebP ou BMP)."))?;
     let normalized_ext: &'static str = match ext.as_str() {
         "png" => "png",
         "jpg" | "jpeg" => "jpg",
         "webp" => "webp",
         "bmp" => "bmp",
-        _ => return Err("Format d’image non pris en charge (PNG, JPG, WebP ou BMP).".to_string()),
+        _ => return Err(tr!("Format d’image non pris en charge (PNG, JPG, WebP ou BMP).")),
     };
-    let meta = fs::metadata(file_path).map_err(|_| "Fichier image introuvable.".to_string())?;
+    let meta = fs::metadata(file_path).map_err(|_| tr!("Fichier image introuvable."))?;
     if meta.len() == 0 || meta.len() > 20 * 1024 * 1024 {
-        return Err("L’image doit faire moins de 20 Mo.".to_string());
+        return Err(tr!("L’image doit faire moins de 20 Mo."));
     }
-    let bytes = fs::read(file_path).map_err(|e| format!("Lecture de l’image impossible : {e}"))?;
+    let bytes = fs::read(file_path).map_err(|e| crate::lang::logged(e, tr!("L’image est illisible.")))?;
 
     let store = global_store();
     fs::create_dir_all(&store.cache_dir)
-        .map_err(|e| format!("Impossible de créer le cache : {e}"))?;
+        .map_err(|e| crate::lang::technical(format!("Impossible de créer le cache : {e}")))?;
 
     let data_url = save_downloaded_image(&store, &kind.stem(game_id), normalized_ext, &bytes)
         .and_then(|(saved, _)| artwork_url_for_file(&saved))
-        .ok_or_else(|| "Impossible d’enregistrer l’image locale.".to_string())?;
+        .ok_or_else(|| tr!("Impossible d’enregistrer l’image."))?;
 
     store.update_record(game_id, true, false, |record| {
         record

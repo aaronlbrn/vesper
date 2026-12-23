@@ -2,6 +2,19 @@
 
 Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr/)).
 
+## [0.12.1] — Premier démarrage simple, neuf langues et signaler un problème
+
+### Nouveautés
+- **Premier démarrage, manette d'abord** : sans manette reliée, l'assistant demande d'en allumer une, montre les boutons à maintenir pour l'associer en Bluetooth et la cherche tout seul. Les manettes Xbox récentes passent par la page Bluetooth de Windows, qu'un bouton ouvre.
+- **L'accueil n'attend plus** : vos jeux s'affichent dès l'ouverture, tels qu'ils étaient la dernière fois. La recherche des nouveaux se fait derrière, sans déplacer votre choix.
+- **Batterie des manettes Xbox** : son niveau s'affiche, avec une alerte quand elle est presque vide.
+- **Signaler un problème** (Réglages → Avancé) : Vesper copie un rapport sans nom, sans e-mail et sans clé, puis ouvre la page où le coller. Rien ne part sans vous.
+
+### Correctifs
+- **Vesper parle votre langue partout** : les messages sur la manette, la télé, le Bluetooth, les mises à jour et les erreurs restaient en français dans les huit autres langues. L'icône près de l'horloge et les fenêtres de Windows sont traduites aussi.
+- **Très grande taille** : le Centre de contrôle et le profil ne sortent plus de l'écran, dans les neuf langues.
+- **Son sur un ampli ou une barre de son** : Vesper trouve la bonne sortie même si elle ne porte pas le nom de la télé. S'il hésite, il demande une fois et retient la réponse.
+
 ## [0.12.0] — Feeling console, veille sur la télé & musique du soir
 
 ### Nouveautés
@@ -49,19 +62,26 @@ Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr
 
 ## [0.11.0] — Lunar Client, une seule jaquette Minecraft & sélecteur de jeux
 
-- Sélecteur (bouton PS) : vos 5 derniers jeux s'y trouvent. En choisir un ferme le jeu ouvert, après confirmation, et lance l'autre au même endroit.
-- « À installer » : un jeu présent dans plusieurs boutiques n'a plus qu'une jaquette, et Vesper demande laquelle l'installe. R3 n'affiche qu'une boutique.
-- Prism Launcher / MultiMC : une instance nommée d'après sa version (« 26.3 ») s'affiche « Minecraft 26.3 » et trouve ses images, sa description et ses durées.
+### Nouveautés
+- **Sélecteur** (bouton PS) : vos 5 derniers jeux s'y trouvent. En choisir un ferme le jeu ouvert, après confirmation, et lance l'autre au même endroit.
+- **Lunar Client** : ses profils sont dans la bibliothèque et se lancent sans passer par la fenêtre de Lunar.
+- **Minecraft** : une seule jaquette pour toutes les versions, de Lunar comme de Prism. *Jouer* demande laquelle, la dernière jouée en premier. Une version mise en favori garde sa propre jaquette dans cette rangée.
+- **« À installer »** : un jeu présent dans plusieurs boutiques n'a plus qu'une jaquette, et Vesper demande laquelle l'installe. R3 n'affiche qu'une boutique.
+
+### Correctifs
 - Prism Launcher / MultiMC : Vesper reconnaît enfin que Minecraft tourne. Le temps de jeu est compté, l'écran de lancement s'efface, et le bouton PS permet d'y revenir ou de le fermer.
-- Lunar Client : ses profils sont dans la bibliothèque et se lancent sans passer par la fenêtre de Lunar.
-- Minecraft : une seule jaquette pour toutes les versions, de Lunar comme de Prism. *Jouer* demande laquelle, la dernière jouée en premier. Une version mise en favori garde sa propre jaquette dans cette rangée.
+- Prism Launcher / MultiMC : une instance nommée d'après sa version (« 26.3 ») s'affiche « Minecraft 26.3 » et trouve ses images, sa description et ses durées.
+- En-tête : le nombre de filtres actifs ne pousse plus l'image de profil hors de l'écran.
 
 ## [0.10.1] — Clavier dans les applications, jeux Epic et GOG à installer
 
-- Multimédia : L2 / R2 règlent le volume dans YouTube TV, Stremio et les sites.
-- Clavier à l'écran dans les applications multimédia : R3 l'ouvre par-dessus Netflix, Stremio ou YouTube TV, dans la disposition de votre langue.
-- « À installer » montre aussi vos jeux Epic Games et GOG. Epic est lu dans son lanceur, GOG dans GOG Galaxy, sans compte ni clé à donner.
-- Discord : « Joue à… » fonctionne sans identifiant à saisir, avec l'icône de Vesper.
+### Nouveautés
+- **Clavier à l'écran dans les applications multimédia** : R3 l'ouvre par-dessus Netflix, Stremio ou YouTube TV, dans la disposition de votre langue.
+- **Volume** : L2 / R2 le règlent dans YouTube TV, Stremio et les sites.
+- **« À installer »** montre aussi vos jeux Epic Games et GOG. Epic est lu dans son lanceur, GOG dans GOG Galaxy, sans compte ni clé à donner.
+- **Discord** : « Joue à… » fonctionne sans identifiant à saisir, avec l'icône de Vesper.
+
+### Correctifs
 - Les messages de Vesper s'affichent de nouveau par-dessus les jeux et les applications.
 
 ## [0.10.0] — Multimédia à la manette, jeux à installer & nouvelle identité
@@ -92,22 +112,21 @@ Ce projet suit le versionnement sémantique ([SemVer](https://semver.org/lang/fr
 
 ## [0.9.1] — Barre lumineuse DualSense & bouton « Mettre à jour »
 
-### Nouveautés & correctifs
-- **Barre lumineuse DualSense** : ajout de `Access-Control-Allow-Origin: *` sur `vesper-art` pour débloquer l'extraction de couleur par jaquette, couleurs LED vives et saturées dédiées (`toLedRgb`), et pause de 20 ms après `LightbarSetup` en Bluetooth.
-- **Bouton « Mettre à jour » dans l'en-tête** : affiché juste à gauche de *Passer sur la Télé* / *Rendre au Bureau* dès qu'une nouvelle version est prête (traduit dans les 9 langues).
+### Nouveautés
+- **Bouton « Mettre à jour »** dans l'en-tête, à gauche de *Passer sur la Télé* / *Rendre au Bureau*, dès qu'une nouvelle version est prête. Traduit dans les 9 langues.
+
+### Correctifs
+- Barre lumineuse de la DualSense : elle prend enfin la couleur de la jaquette choisie, avec des teintes plus vives, et répond mieux en Bluetooth.
 
 ## [0.9.0] — Internationalisation (9 langues), nouvelles boutiques PC & allègement
 
 ### Nouveautés
-- **Traduction complète en 9 langues** : Français, English, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文 (1 267 clés vérifiées, changement en direct dans *Réglages → Apparence et ambiance*, installateur NSIS multilingue).
-- **Clavier virtuel multi-dispositions** : AZERTY, QWERTY, QWERTZ et Cyrillique avec libellés traduits.
-- **i18n backend** : synchronisation de la langue active (`set_app_locale`) pour les métadonnées et succès Steam, Microsoft Store, GOG Galaxy, Xbox et Epic.
-- **5 nouvelles boutiques PC + raccourcis non-Steam** : **itch.io**, **Amazon Games**, **Heroic**, **HoYoPlay**, **Prism Launcher / MultiMC** et lecture binaire de `shortcuts.vdf` (Steam).
-- **Auto-updater GitHub Releases** : pipeline de signature minisign configuré pour les mises à jour automatiques.
-
-### Nettoyage & allègement
-- Suppression des 6 images AAA de démo (~4 Mo retirés de l'installateur, remplacées par des couvertures SVG générées).
-- Nettoyage de `emulation.rs` (retrait des dossiers personnels et tokens de scène) et ajout du `README.md`.
+- **Vesper en 9 langues** : Français, English, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文. La langue se change en direct dans *Réglages → Apparence et ambiance*, et l'installateur est traduit aussi.
+- **Clavier à l'écran** en AZERTY, QWERTY, QWERTZ et cyrillique.
+- **Descriptions et succès dans votre langue** pour Steam, Microsoft Store, GOG Galaxy, Xbox et Epic.
+- **5 nouvelles boutiques PC** : itch.io, Amazon Games, Heroic, HoYoPlay et Prism Launcher / MultiMC. Les raccourcis ajoutés à la main dans Steam sont lus aussi.
+- **Mises à jour automatiques**, signées, depuis GitHub.
+- **Installateur plus léger** : les 6 images de démonstration sont retirées (environ 4 Mo).
 
 ## [0.8.0] — Immersion console, stockage, temps de jeu multi-launchers & plein écran auto
 

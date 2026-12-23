@@ -93,3 +93,11 @@ test('changement de langue, normalisation et interpolation fonctionnent', () => 
 
   setLocale('auto');
 });
+
+test('une langue de Windows sans traduction donne l’anglais, pas le français', async () => {
+  const { localeFrom } = await import('../src/js/i18n.js');
+  assert.equal(localeFrom(['pl-PL', 'de-DE']), 'de', 'la première langue que Vesper connaît');
+  assert.equal(localeFrom(['fr-CA']), 'fr');
+  assert.equal(localeFrom(['pl-PL', undefined]), 'en');
+  assert.equal(localeFrom([]), 'en');
+});

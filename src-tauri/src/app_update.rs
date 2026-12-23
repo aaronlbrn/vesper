@@ -82,7 +82,7 @@ fn publish(app: &AppHandle, next: AppUpdateStatus) -> AppUpdateStatus {
 pub fn start_background_check(app: AppHandle) {
     if configured_pubkey().is_none() {
         let mut st = AppUpdateStatus::base("unconfigured");
-        st.message = Some("Mises à jour automatiques actives sur les versions publiées.".to_string());
+        st.message = Some(tr!("Vesper se met à jour tout seul."));
         if let Ok(mut guard) = status_lock().lock() {
             *guard = st;
         }
@@ -107,8 +107,7 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
     let Some(pubkey) = configured_pubkey() else {
         let mut st = AppUpdateStatus::base("unconfigured");
         st.message = Some(
-            "Version locale sans clé de signature : les mises à jour automatiques fonctionnent avec les versions officielles GitHub Releases."
-                .to_string(),
+            tr!("Cette copie de Vesper a été fabriquée à la main : elle ne se met pas à jour toute seule."),
         );
         return Ok(publish(app, st));
     };
@@ -116,24 +115,24 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
     publish(app, AppUpdateStatus::base("checking"));
 
     let endpoint = Url::parse(UPDATE_ENDPOINT)
-        .map_err(|e| format!("URL de mise à jour invalide : {e}"))?;
+        .map_err(|e| crate::lang::technical(format!("URL de mise à jour invalide : {e}")))?;
     let updater = app
         .updater_builder()
         .endpoints(vec![endpoint])
-        .map_err(|e| format!("Configuration de mise à jour invalide : {e}"))?
+        .map_err(|e| crate::lang::technical(format!("Configuration de mise à jour invalide : {e}")))?
         .pubkey(pubkey)
         .build()
-        .map_err(|e| format!("Impossible d’initialiser le module de mise à jour : {e}"))?;
+        .map_err(|e| crate::lang::technical(format!("Impossible d’initialiser le module de mise à jour : {e}")))?;
 
     let update = match updater.check().await {
         Ok(Some(u)) => u,
         Ok(None) => {
             let mut st = AppUpdateStatus::base("up_to_date");
-            st.message = Some("Vesper est à jour.".to_string());
+            st.message = Some(tr!("Vesper est à jour."));
             return Ok(publish(app, st));
         }
         Err(err) => {
-            let msg = format!("Vérification des mises à jour impossible : {err}");
+            let msg = tr!("Vérification des mises à jour impossible : {err}", err);
             logs::error(&msg);
             let mut st = AppUpdateStatus::base("error");
             st.message = Some(msg.clone());
@@ -186,7 +185,7 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
     {
         Ok(b) => b,
         Err(err) => {
-            let msg = format!("Téléchargement de la mise à jour impossible : {err}");
+            let msg = tr!("Téléchargement de la mise à jour impossible : {err}", err);
             logs::error(&msg);
             let mut st = AppUpdateStatus::base("error");
             st.message = Some(msg.clone());
@@ -207,15 +206,13 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
     ready.version = Some(target_version.clone());
     ready.notes = notes;
     ready.progress = Some(100);
-    ready.message = Some(format!(
-        "Vesper {target_version} est prête et sera installée au redémarrage."
-    ));
+    ready.message = Some(tr!("Vesper {target_version} est prête et sera installée au redémarrage.", target_version));
     let published = publish(app, ready);
 
     overlay::notify(
         app,
-        overlay::OverlayNotification::new("update", format!("Vesper {target_version} prête"))
-            .body("Téléchargée en arrière-plan · Sera appliquée au redémarrage")
+        overlay::OverlayNotification::new("update", tr!("Vesper {target_version} prête", target_version))
+            .body(tr!("Téléchargée en arrière-plan · Sera appliquée au redémarrage"))
             .duration_ms(6000),
     );
 
@@ -226,15 +223,15 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
 pub fn install_downloaded_and_restart(app: &AppHandle) -> Result<(), String> {
     let pending = pending_lock()
         .lock()
-        .map_err(|_| "Verrou de mise à jour indisponible.".to_string())?
+        .map_err(crate::lang::technical)?
         .take();
     let Some((update, bytes)) = pending else {
-        return Err("Aucune mise à jour téléchargée en attente.".to_string());
+        return Err(tr!("Aucune mise à jour téléchargée en attente."));
     };
     logs::info(format!("Installation de Vesper {}…", update.version));
     update
         .install(bytes)
-        .map_err(|e| format!("Échec de l’installation de la mise à jour : {e}"))?;
+        .map_err(|e| tr!("Échec de l’installation de la mise à jour : {e}", e))?;
     app.restart();
 }
 

@@ -155,8 +155,7 @@ pub(crate) fn classify_foreground(
 pub(crate) fn can_activate(fg: ForegroundKind) -> Result<(), String> {
     if fg == ForegroundKind::Game {
         return Err(
-            "Impossible d’activer le mode souris pendant qu’un jeu est au premier plan."
-                .to_string(),
+            tr!("Impossible d’activer le mode souris pendant qu’un jeu est au premier plan."),
         );
     }
     Ok(())
@@ -739,8 +738,8 @@ impl DialogPointerGuard {
         if enabled_here && crate::gamepad::poll_all_controllers().connected {
             crate::overlay::notify(
                 app,
-                crate::overlay::OverlayNotification::new("pad", "Sélecteur Windows à la manette")
-                    .body("Stick gauche : curseur · Valider : clic · Retour : annuler")
+                crate::overlay::OverlayNotification::new("pad", tr!("Sélecteur Windows à la manette"))
+                    .body(tr!("Stick gauche : curseur · Valider : clic · Retour : annuler"))
                     .duration_ms(5500),
             );
         }
@@ -864,7 +863,7 @@ fn set_active_with_profile(
             ACTIVE.store(false, Ordering::SeqCst);
             PROFILE.store(PointerProfile::Standard as u8, Ordering::SeqCst);
             emit_state(app, false);
-            format!("Impossible de démarrer le mode souris : {e}")
+            tr!("Impossible de démarrer le mode souris : {e}", e)
         })?;
     *guard = Some(handle);
     Ok(())

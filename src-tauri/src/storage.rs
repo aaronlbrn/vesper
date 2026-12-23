@@ -189,7 +189,7 @@ fn disk_space(_root: &str) -> Option<(u64, u64)> {
 
 /// Folder to show for `install_dir`: itself, or the one that holds it when it is a file.
 fn folder_to_open(install_dir: &str) -> Result<PathBuf, String> {
-    let missing = || "Le dossier du jeu est introuvable.".to_string();
+    let missing = || tr!("Le dossier du jeu est introuvable.");
     // Explorer opens "Documents" when it is given forward slashes
     let path = PathBuf::from(install_dir.trim().replace('/', std::path::MAIN_SEPARATOR_STR));
     if !path.is_absolute() {
@@ -214,13 +214,13 @@ pub fn open_game_folder(install_dir: &str) -> Result<(), String> {
         std::process::Command::new("explorer.exe")
             .arg(&folder)
             .spawn()
-            .map_err(|e| format!("Impossible d’ouvrir l’Explorateur Windows : {e}"))?;
+            .map_err(|e| tr!("Impossible d’ouvrir l’Explorateur Windows : {e}", e))?;
         Ok(())
     }
     #[cfg(not(windows))]
     {
         let _ = folder;
-        Err("Non pris en charge hors de Windows.".to_string())
+        Err(crate::lang::technical("Non pris en charge hors de Windows."))
     }
 }
 
@@ -249,7 +249,7 @@ pub fn save_year_review_png(year: u32, data_url: &str) -> Result<String, String>
         Some(Ok(path)) => path,
         // Pictures may be protected against unknown apps
         _ => write_in(&crate::settings::data_dir(), &name, &png)
-            .map_err(|e| format!("Impossible d’enregistrer l’image : {e}"))?,
+            .map_err(|e| crate::lang::logged(e, tr!("Impossible d’enregistrer l’image.")))?,
     };
     Ok(saved.to_string_lossy().into_owned())
 }
@@ -266,19 +266,19 @@ fn decode_png(data_url: &str) -> Result<Vec<u8>, String> {
     let encoded = data_url
         .strip_prefix("data:image/png;base64,")
         .unwrap_or(data_url);
-    let too_large = || "L’image est trop volumineuse.".to_string();
+    let too_large = || tr!("L’image est trop volumineuse.");
     // Checked before decoding: base64 takes 4 characters for 3 bytes
     if encoded.len() > MAX_PNG_BYTES.div_ceil(3) * 4 {
         return Err(too_large());
     }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(encoded)
-        .map_err(|_| "L’image est illisible.".to_string())?;
+        .map_err(|_| tr!("L’image est illisible."))?;
     if bytes.len() > MAX_PNG_BYTES {
         return Err(too_large());
     }
     if !bytes.starts_with(PNG_MAGIC) {
-        return Err("L’image n’est pas un PNG.".to_string());
+        return Err(tr!("L’image est illisible."));
     }
     Ok(bytes)
 }

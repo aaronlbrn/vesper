@@ -76,7 +76,7 @@ fn task_xml(user: &str, title: &str, launch: &ExecutableLaunch, run_level: &str)
   <Actions Context="Author"><Exec><Command>{command}</Command>{arguments}<WorkingDirectory>{dir}</WorkingDirectory></Exec></Actions>
 </Task>
 "#,
-        title = xml_text(&format!("{title} : lancé par Vesper avec les droits administrateur")),
+        title = xml_text(&tr!("{title} : lancé par Vesper avec les droits administrateur", title)),
         user = xml_text(user),
         command = xml_text(&launch.exe),
         dir = xml_text(&launch.dir),
@@ -271,7 +271,7 @@ mod native {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
             task.Run(&VARIANT::default())
                 .map(|_| ())
-                .map_err(|e| format!("Impossible de lancer le jeu avec les droits administrateur : {}", e.message()))
+                .map_err(|e| tr!("Impossible de lancer le jeu avec les droits administrateur : {e}", e = e.message()))
         }
     }
 
@@ -301,10 +301,10 @@ mod native {
     /// Windows asks its question here, for the last time.
     pub fn allow(game_id: &str, title: &str, launch: &ExecutableLaunch) -> Result<(), String> {
         if !windows_asks() {
-            return Err("Il faut un compte Windows administrateur.".to_string());
+            return Err(tr!("Il faut un compte Windows administrateur."));
         }
         if ![&launch.exe, &launch.dir, &launch.command_line()].iter().all(|text| is_literal(text)) {
-            return Err("Le chemin ou les options de ce jeu contiennent un signe que Windows remplacerait (% ou $).".to_string());
+            return Err(tr!("Le chemin ou les options de ce jeu contiennent un signe que Windows remplacerait (% ou $)."));
         }
         let path = task_path(&user(), game_id);
         let xml = task_xml(&user(), title, launch, "HighestAvailable");
@@ -313,13 +313,13 @@ mod native {
         if is_allowed(game_id, launch) {
             Ok(())
         } else {
-            Err("Windows n’a pas gardé cette autorisation.".to_string())
+            Err(tr!("Windows n’a pas gardé cette autorisation."))
         }
     }
 
     /// The file cannot change between its writing and its reading by Windows with full rights.
     pub(super) fn register(xml: &str, run: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
-        let failed = |e: std::io::Error| format!("Impossible de préparer l’autorisation : {e}");
+        let failed = |e: std::io::Error| tr!("Impossible de préparer l’autorisation : {e}", e);
         let file = std::env::temp_dir().join(format!("vesper-tache-{}.xml", std::process::id()));
         let bytes: Vec<u8> = std::iter::once(0xfeff).chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
         let result = (|| {
@@ -332,7 +332,7 @@ mod native {
             let mut written = Vec::new();
             held.read_to_end(&mut written).map_err(failed)?;
             if written != bytes {
-                return Err("Impossible de préparer l’autorisation : le fichier a changé.".to_string());
+                return Err(crate::lang::technical("Impossible de préparer l’autorisation : le fichier a changé."));
             }
             run(&file)
         })();
@@ -369,9 +369,9 @@ mod native {
         unsafe {
             ShellExecuteExW(&mut info).map_err(|e| {
                 if e.code() == ERROR_CANCELLED.to_hresult() {
-                    "Autorisation refusée : rien n’a changé.".to_string()
+                    tr!("Autorisation refusée : rien n’a changé.")
                 } else {
-                    format!("Windows n’a pas pu demander l’autorisation : {}", e.message())
+                    tr!("Windows n’a pas pu demander l’autorisation : {e}", e = e.message())
                 }
             })?;
             let mut code = 1;
@@ -381,7 +381,7 @@ mod native {
             if code == 0 {
                 Ok(())
             } else {
-                Err(format!("Windows a refusé d’enregistrer cette autorisation (code {code})."))
+                Err(tr!("Windows a refusé d’enregistrer cette autorisation (code {code}).", code))
             }
         }
     }
