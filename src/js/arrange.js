@@ -7,14 +7,15 @@ import { getHomeRows, getVisibleItems, homeRowIds, homeRowIndex } from './games.
 import { confirmFocus, renderStage, showScreen } from './home.js';
 import { t } from './i18n.js';
 import { getMediaApps } from './media-apps.js';
-import { prefersReducedMotion } from './prefs.js';
+import { prefersReducedMotion, prefs, setPref } from './prefs.js';
+import { openQuickMenu, startDockEdit } from './quick-menu.js';
 import { closeSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { openLayer } from './tab-focus.js';
 
 export const HOLD_MS = 800; // un appui franc dure moins ; la barre se montre après 0,3 s
 
-export const emptyLayout = () => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [] });
+export const emptyLayout = () => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [] });
 
 /** Ceux dont la place est choisie d'abord, dans cet ordre ; les autres ensuite, comme ils étaient */
 export function inOrder(list, ids, idOf = (item) => item.id) {
@@ -387,6 +388,20 @@ export function getLayoutRows() {
   const custom = layout.rows.length > 0 && !isFavoritesFirst();
   return [
     {
+      id: 'home_look',
+      label: t('cinema.label'),
+      hint: t('cinema.hint'),
+      value: prefs.home_look,
+      options: [
+        { value: 'covers', label: t('cinema.covers'), sub: t('cinema.covers_sub') },
+        { value: 'cinema', label: t('cinema.cinema'), sub: t('cinema.cinema_sub') }
+      ],
+      set: (value) => {
+        setPref('home_look', value);
+        renderStage();
+      }
+    },
+    {
       id: 'home_layout',
       label: t('arrange.home_layout'),
       hint: t('arrange.home_layout_hint'),
@@ -420,6 +435,16 @@ export function getLayoutRows() {
       }
     },
     { id: 'arrange_home', label: t('arrange.open_home'), hint: t('arrange.open_hint', { confirm: padLabels().confirm }), run: arrangeFrom('home') },
-    { id: 'arrange_media', label: t('arrange.open_media'), hint: t('arrange.open_hint', { confirm: padLabels().confirm }), run: arrangeFrom('media') }
+    { id: 'arrange_media', label: t('arrange.open_media'), hint: t('arrange.open_hint', { confirm: padLabels().confirm }), run: arrangeFrom('media') },
+    {
+      id: 'arrange_dock',
+      label: t('arrange.open_dock'),
+      hint: t('arrange.open_dock_hint', { north: padLabels().north }),
+      run: () => {
+        closeSettings();
+        openQuickMenu();
+        startDockEdit();
+      }
+    }
   ];
 }

@@ -1,13 +1,15 @@
 /* Centre de contrôle façon PlayStation 5 (bouton PS / Guide) */
 import { syncAmbienceVeil } from './ambience.js';
+import { saveLayout } from './arrange.js';
 import { installAppUpdate } from './app-update.js';
 import { invokeBackend } from './backend.js';
 import { bluetoothSummary, getBluetoothItems, loadBluetooth } from './bluetooth.js';
 import { clipLength, getClipItems, openClips } from './clips.js';
 import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
+import { arrangedDock, dockEditHtml, dockEditNote, isDockHidden, moveDockIcon, resetDock, toggleDockIcon } from './dock-edit.js';
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
-import { refreshGlyphs, setBusy, setUsingPad, showToast } from './feedback.js';
+import { refreshGlyphs, setBusy, setUsingPad, showToast, withFeedback } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
 import { sayGoodNight } from './good-night.js';
 import { getVisibleGames } from './games.js';
@@ -18,6 +20,7 @@ import { getIntlLocale, t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
+import { prefersReducedMotion } from './prefs.js';
 import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
 import { achievementsOfGame, nextAchievements, openAchievements } from './profile.js';
 import { keepOverGameUntil, setOverGame } from './over-game.js';
@@ -254,7 +257,7 @@ function getDockItems() {
     }
   );
 
-  return items;
+  return arrangedDock(items);
 }
 
 const artOf = (game) => (game && (game.hero_data_url || game.cover_data_url)) || null;
@@ -788,6 +791,7 @@ function loadNextAchievementsFor(title, menu) {
 }
 
 export async function openQuickMenu(title = null) {
+  finishDockEdit();
   state.quickMenu = {
     open: true,
     page: 'main',
@@ -801,7 +805,8 @@ export async function openQuickMenu(title = null) {
     volume: null,
     session: null,
     nextAchievements: null,
-    drives: null
+    drives: null,
+    edit: null
   };
   renderQuickMenu();
   document.getElementById('quickMenu').classList.add('open');
@@ -862,6 +867,7 @@ export async function openQuickMenu(title = null) {
 }
 
 export function closeQuickMenu() {
+  finishDockEdit();
   state.quickMenu.open = false;
   clearInterval(sessionTicker);
   sessionTicker = null;
@@ -951,6 +957,12 @@ export function renderQuickMenu() {
   const isMain = qm.page === 'main';
   const isMusic = qm.page === 'music';
 
+  // Une réponse tardive peut ajouter une icône : on tient toujours la même
+  if (qm.edit) {
+    const at = dock.findIndex((item) => item.id === qm.edit.id);
+    if (at >= 0) qm.dockIndex = qm.index = at;
+    qm.edit.id = dock[qm.dockIndex].id;
+  }
   qm.dockIndex = Math.max(0, Math.min(qm.dockIndex || 0, dock.length - 1));
   qm.cardIndex = Math.max(0, Math.min(qm.cardIndex || 0, Math.max(0, cards.length - 1)));
 
@@ -983,7 +995,11 @@ export function renderQuickMenu() {
     surface.style.setProperty('--music-art', art);
   }
 
-  if (isMain) {
+  if (qm.edit) {
+    topEl.innerHTML = '';
+    itemsEl.className = 'dock-edit';
+    itemsEl.innerHTML = dockEditHtml(qm.edit.id);
+  } else if (isMain) {
     topEl.innerHTML = '';
     itemsEl.className = 'quick-cards';
     itemsEl.innerHTML = cards
@@ -1056,6 +1072,7 @@ export function renderQuickMenu() {
   const dockEl = document.getElementById('quickMenuDock');
   const openDockTarget = dockPage(qm.page);
   if (dockEl) {
+    dockEl.classList.toggle('is-editing', Boolean(qm.edit));
     dockEl.innerHTML = dock
       .map((item, idx) => {
         const focused = isMain && qm.zone === 'dock' && qm.index === idx;
@@ -1065,7 +1082,8 @@ export function renderQuickMenu() {
           focused ? 'focused-row' : '',
           active ? 'is-active' : '',
           item.danger ? 'is-danger' : '',
-          item.avatar ? 'is-avatar' : ''
+          item.avatar ? 'is-avatar' : '',
+          isDockHidden(item.id) ? 'is-hidden' : ''
         ]
           .filter(Boolean)
           .join(' ');
@@ -1075,22 +1093,31 @@ export function renderQuickMenu() {
         const dot = item.activeDot ? '<span class="quick-dock-dot" aria-hidden="true"></span>' : '';
         const badge = item.badge ? `<span class="quick-dock-badge mono">${escapeHtml(item.badge)}</span>` : '';
         const bat = miniBatteryHtml(item.battery);
-        return `<button type="button" class="${cls}" data-quick-dock="${idx}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${inner}${bat}${dot}${badge}</button>`;
+        return `<button type="button" class="${cls}" data-quick-dock="${idx}" data-dock-id="${item.id}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${inner}${bat}${dot}${badge}</button>`;
       })
       .join('');
   }
 
   const current = activeList[qm.index];
-  document.getElementById('quickMenuHints').innerHTML = `${padHintsHtml([
-    ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
-    ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
-    ['confirm', (current && current.confirmLabel) || t('settings.choose')],
-    ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
-  ])}`;
+  document.getElementById('quickMenuHints').innerHTML = hintsHtml(current);
 
   refreshGlyphs();
   renderCaption(dock, cards);
   syncMusicProgressTicker();
+}
+
+function hintsHtml(current) {
+  const { page, zone, edit } = state.quickMenu;
+  // Valider, annuler et masquer sont déjà des boutons, au-dessus de la barre
+  if (edit) return padHintsHtml([['dpad', t('dock.move')], ['lb rb', t('dock.pick')]]);
+  const isMain = page === 'main';
+  return padHintsHtml([
+    ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
+    ...(isMain && zone === 'dock' ? [['north', t('dock.arrange')]] : []),
+    ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
+    ['confirm', (current && current.confirmLabel) || t('settings.choose')],
+    ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
+  ]);
 }
 
 /** Le nom de ce qui est choisi, sous son icône */
@@ -1102,7 +1129,7 @@ function renderCaption(dock, cards) {
   const icon = dock[qm.index];
   if (qm.page !== 'main') caption.innerHTML = ''; // la page ouverte porte déjà son nom
   else if (qm.zone === 'cards') caption.innerHTML = card ? lines(card.title, card.eyebrow) : '';
-  else caption.innerHTML = icon ? lines(icon.label, icon.sub) : '';
+  else caption.innerHTML = icon ? lines(icon.label, qm.edit ? dockEditNote(icon.id) : icon.sub) : '';
 
   const under = document.querySelector('#quickMenuDock .focused-row');
   caption.style.translate = 'none';
@@ -1116,18 +1143,12 @@ function renderCaption(dock, cards) {
 
 function updateQuickMenuMeta(dock, cards, activeList) {
   const qm = state.quickMenu;
-  const isMain = qm.page === 'main';
   const current = activeList[qm.index];
   const hintsEl = document.getElementById('quickMenuHints');
-  const hintsHtml = `${padHintsHtml([
-    ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
-    ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
-    ['confirm', (current && current.confirmLabel) || t('settings.choose')],
-    ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
-  ])}`;
-  if (hintsEl && hintsEl.dataset.shown !== hintsHtml) {
-    hintsEl.dataset.shown = hintsHtml;
-    hintsEl.innerHTML = hintsHtml;
+  const hints = hintsHtml(current);
+  if (hintsEl && hintsEl.dataset.shown !== hints) {
+    hintsEl.dataset.shown = hints;
+    hintsEl.innerHTML = hints;
     refreshGlyphs();
   }
   renderCaption(dock, cards);
@@ -1163,8 +1184,72 @@ function updateQuickMenuFocus() {
   updateQuickMenuMeta(dock, cards, activeList);
 }
 
+/** Un bouton de la manette, ou sa touche au clavier */
+export function quickMenuAction(action) {
+  const qm = state.quickMenu;
+  if (qm.edit) dockEditAction(action);
+  else if (action === 'cancel') quickMenuBack();
+  else if (action === 'lb' || action === 'rb') quickMenuCyclePopover(action === 'rb' ? 1 : -1);
+  else if (['left', 'right', 'up', 'down'].includes(action)) quickMenuDirection(action);
+  else if (action === 'confirm') runQuickItem(qm.index);
+  else if (action === 'north' && qm.page === 'main' && qm.zone === 'dock') startDockEdit();
+}
+
+/* Ranger la barre */
+
+export function startDockEdit() {
+  const qm = state.quickMenu;
+  const held = getDockItems()[qm.dockIndex];
+  Object.assign(qm, { page: 'main', zone: 'dock', edit: { id: held.id, layout: structuredClone(state.layout) } });
+  renderQuickMenu();
+}
+
+/** Sans rien à l'écran : sert aussi quand le menu se ferme pendant le rangement */
+function finishDockEdit(keep = true) {
+  const { edit } = state.quickMenu;
+  if (!edit) return;
+  if (!keep) state.layout = edit.layout;
+  else if (JSON.stringify(edit.layout) !== JSON.stringify(state.layout)) saveLayout();
+  state.quickMenu.edit = null;
+}
+
+function dockEditAction(action) {
+  const qm = state.quickMenu;
+  const dock = getDockItems();
+  const { id } = qm.edit;
+  const at = dock.findIndex((item) => item.id === id);
+  const delta = { left: -1, lb: -1, right: 1, rb: 1 }[action];
+  if (delta) {
+    const next = dock[at + delta];
+    if (!next) return;
+    if (action === 'lb' || action === 'rb') qm.edit.id = next.id;
+    else return slideDock(() => moveDockIcon(id, next.id, delta));
+  } else if (action === 'west') toggleDockIcon(id);
+  else if (action === 'north') return slideDock(resetDock);
+  else if (action === 'confirm' || action === 'cancel') {
+    finishDockEdit(action === 'confirm');
+    // Masquée ou remise à sa place : on reste sur elle si elle est encore là
+    const now = getDockItems().findIndex((item) => item.id === id);
+    qm.index = qm.dockIndex = now >= 0 ? now : at;
+  } else return;
+  renderQuickMenu();
+}
+
+/** Les icônes qui changent de place glissent vers la nouvelle */
+function slideDock(change) {
+  const buttons = () => [...document.querySelectorAll('#quickMenuDock [data-dock-id]')];
+  const before = new Map(buttons().map((el) => [el.dataset.dockId, el.offsetLeft]));
+  change();
+  renderQuickMenu();
+  if (prefersReducedMotion()) return;
+  for (const el of buttons()) {
+    const gap = before.get(el.dataset.dockId) - el.offsetLeft;
+    if (gap) el.animate([{ translate: `${gap}px` }, { translate: '0px' }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  }
+}
+
 // Directions dans le Centre de contrôle, à la manette comme au clavier
-export function quickMenuDirection(direction) {
+function quickMenuDirection(direction) {
   const qm = state.quickMenu;
 
   if (qm.page === 'main') {
@@ -1243,7 +1328,7 @@ export function quickMenuDirection(direction) {
 }
 
 // L1 / R1 dans un tiroir : glisser directement au tiroir suivant ou précédent du dock
-export function quickMenuCyclePopover(delta) {
+function quickMenuCyclePopover(delta) {
   const qm = state.quickMenu;
   if (!qm.open || qm.page === 'main') return false;
   const dock = getDockItems();
@@ -1257,13 +1342,13 @@ export function quickMenuCyclePopover(delta) {
   return true;
 }
 
-export function quickMenuBack() {
+function quickMenuBack() {
   const { page } = state.quickMenu;
   if (page === 'main') dismissQuickMenu();
   else showQuickPage(PARENT_PAGE[page] || 'main');
 }
 
-export function runQuickItem(index) {
+function runQuickItem(index) {
   const list = getActiveList();
   const item = list[index];
   if (!item) return;
@@ -1347,6 +1432,17 @@ export function handleQuickMenuPointerDown(e) {
 }
 
 export function handleQuickMenuClick(e) {
+  if (state.quickMenu.edit) {
+    const button = e.target.closest('[data-dock-edit]');
+    const icon = e.target.closest('[data-dock-id]');
+    if (button) withFeedback(button.dataset.dockEdit, () => dockEditAction(button.dataset.dockEdit));
+    else if (icon) {
+      state.quickMenu.edit.id = icon.dataset.dockId;
+      renderQuickMenu();
+    }
+    return;
+  }
+
   const slider = e.target.closest('[data-quick-slider]');
   if (slider) {
     const idx = Number(slider.getAttribute('data-quick-slider'));

@@ -29,7 +29,7 @@ import {
   moveLaunchChoice
 } from './launch.js';
 import { libraryModalAction } from './library.js';
-import { quickMenuBack, quickMenuCyclePopover, quickMenuDirection, runQuickItem, toggleQuickMenu } from './quick-menu.js';
+import { quickMenuAction, toggleQuickMenu } from './quick-menu.js';
 import { mediaNorth, mediaWest } from './media-apps.js';
 import { sessionEndAction } from './session-end.js';
 import { openSettings, settingsAction } from './settings.js';
@@ -159,10 +159,7 @@ function runPadAction(action) {
   }
 
   if (state.quickMenu.open) {
-    if (action === 'cancel') quickMenuBack();
-    else if (action === 'lb' || action === 'rb') quickMenuCyclePopover(action === 'rb' ? 1 : -1);
-    else if (['left', 'right', 'up', 'down'].includes(action)) quickMenuDirection(action);
-    else if (action === 'confirm') runQuickItem(state.quickMenu.index);
+    quickMenuAction(action);
     return;
   }
 

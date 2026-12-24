@@ -483,10 +483,12 @@ pub struct Layout {
     pub rows: Vec<String>,
     /// "" (last played) | "name" | "custom"
     pub favorites_sort: String,
-    /// Row id ("favorites", "main", "media", a console, a collection) -> ids in the chosen order
+    /// Row id ("favorites", "main", "media", "dock" for the Control Center, a console, a collection) -> ids in the chosen order
     pub orders: HashMap<String, Vec<String>>,
     /// Media apps this player does not want to see
     pub hidden_media: Vec<String>,
+    /// Icons of the Control Center this player does not want to see
+    pub hidden_dock: Vec<String>,
 }
 
 impl Layout {
@@ -499,6 +501,7 @@ impl Layout {
         }
         unique(&mut self.rows, 200);
         unique(&mut self.hidden_media, 200);
+        unique(&mut self.hidden_dock, 50);
         if !matches!(self.favorites_sort.as_str(), "name" | "custom") {
             self.favorites_sort.clear();
         }
@@ -978,6 +981,7 @@ mod tests {
             favorites_sort: "autre".into(),
             orders: HashMap::from([("favorites".into(), vec!["b".into(), "a".into(), "b".into()]), ("media".into(), vec![])]),
             hidden_media: vec!["netflix".into(), "netflix".into(), "".into()],
+            hidden_dock: vec!["night".into(), "night".into()],
         };
         s.layout = sent.cleaned();
         assert_eq!(s.layout.rows, ["favorites", "recent"]);
@@ -985,6 +989,7 @@ mod tests {
         assert_eq!(s.layout.orders.len(), 1);
         assert_eq!(s.layout.orders["favorites"], ["b", "a"]);
         assert_eq!(s.layout.hidden_media, ["netflix"]);
+        assert_eq!(s.layout.hidden_dock, ["night"]);
 
         let mine = s.layout.clone();
         s.switch_player("p2").unwrap();

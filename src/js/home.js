@@ -588,6 +588,15 @@ export function changeHomeRow(delta) {
   return true;
 }
 
+/** Accueil Cinéma : l'image du jeu en grand. Sans jeu, l'accueil habituel guide mieux */
+function showCinema(on, current = null) {
+  document.querySelector('.tv-stage').classList.toggle('cinema', on);
+  const { classList } = document.querySelector('.backdrop');
+  classList.toggle('cinema', on);
+  // Une jaquette étirée sur tout l'écran n'est qu'une couleur d'ambiance
+  classList.toggle('from-cover', Boolean(on && current.game && !current.game.hero_data_url));
+}
+
 export function renderStage() {
   applyDensity();
   forgetHomeRows();
@@ -602,6 +611,7 @@ export function renderStage() {
     stopBackdropVideo();
     renderHeader();
     renderStageHints();
+    showCinema(false);
   }
   renderMediaStage();
   renderArrange();
@@ -620,6 +630,7 @@ export function renderStage() {
   document.querySelector('.hero').style.display = items.length ? '' : 'none';
 
   if (items.length === 0) {
+    showCinema(false);
     clearTimeout(backdropTimer);
     stopBackdropVideo();
     swapBackdrop(null);
@@ -632,6 +643,7 @@ export function renderStage() {
   }
 
   const current = items[state.selectedIndex];
+  showCinema(prefs.home_look === 'cinema' && !library, current);
   showBackdrop(current.game ? current.hero || current.cover : null);
   applyGameAmbilight(current.game);
   scheduleBackdropVideo(current);
@@ -844,7 +856,8 @@ function storeLine(game) {
 
 // « Vous en étiez là, hier » et la note laissée en partant
 function renderHeroNote({ kind, game }) {
-  const moment = kind === 'game' && state.screen === 'home' && momentOf(game);
+  // En Cinéma, elle se lit dans la Fiche : rien ne cache l'image
+  const moment = kind === 'game' && state.screen === 'home' && prefs.home_look !== 'cinema' && momentOf(game);
   const html = moment ? momentHtml(moment, { note: getGameMeta(game.id).note }) : '';
   const el = document.getElementById('heroNote');
   el.hidden = !moment;
@@ -953,8 +966,8 @@ function renderHero(current) {
   const favBtnEl = document.getElementById('btnGameFavorite');
   if (favBtnEl) favBtnEl.style.display = '';
   const hubBtnEl = document.getElementById('btnGameHub');
-  // À l'accueil, la Fiche s'ouvre vers le bas : la ligne sous le jeu le dit déjà
-  if (hubBtnEl) hubBtnEl.style.display = state.screen === 'home' ? 'none' : '';
+  // À l'accueil, la Fiche s'ouvre vers le bas : la ligne sous le jeu le dit déjà, sauf en Cinéma
+  if (hubBtnEl) hubBtnEl.style.display = state.screen === 'home' && prefs.home_look !== 'cinema' ? 'none' : '';
   const { versions } = current.game;
   const name = versions ? 'Minecraft' : current.game.title;
   // Le logo remplace le nom ; dans la bibliothèque le nom reste en texte, sur une ligne

@@ -2867,6 +2867,61 @@ html[data-density='tv'] .library-mode .game-rail {
   background: #38c996;
 }
 
+/* Ranger la barre : l'icône tenue se soulève, les masquées s'estompent */
+.quick-dock-btn.is-hidden > :not(.quick-dock-dot, .quick-dock-badge) {
+  opacity: 0.32;
+}
+
+.quick-dock-btn.is-hidden::after {
+  content: "";
+  position: absolute;
+  width: 62%;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+
+.quick-dock.is-editing .quick-dock-btn.focused-row {
+  transform: translateY(-0.3rem) scale(1.18);
+  box-shadow: 0 14px 26px rgba(0, 0, 0, 0.5);
+}
+
+.dock-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 68rem;
+  padding: 1.6rem 2.2rem;
+  border-radius: 1.6rem;
+  background: linear-gradient(180deg, rgb(var(--surface-rgb) / 0.88), rgb(var(--bg-rgb) / 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  text-align: center;
+}
+
+.dock-edit-title {
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+
+.dock-edit-sub {
+  margin: 0.4rem 0 1.4rem;
+  font-size: 1.1rem;
+  color: var(--ink-soft);
+}
+
+.dock-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.8rem;
+}
+
+.dock-edit-arrow svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
 /* Légende sous le dock + aides manette */
 .quick-footer {
   width: calc(100vw - 6.5rem);
@@ -7702,4 +7757,156 @@ html.input-pad .storage-row-actions {
 .reduced-motion :is(.poster.selected, .launch-pulse)::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* ==========================================================================
+   Accueil Cinéma : l'image du jeu en grand, de petites jaquettes en bas
+   ========================================================================== */
+
+html:not(.high-contrast, [data-backdrop='color']) .backdrop.cinema .backdrop-scrim {
+  background:
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.95) 0%, rgb(var(--bg-rgb) / 0.78) 20%, rgb(var(--bg-rgb) / 0.26) 44%, transparent 62%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.6) 0%, transparent 15%);
+}
+
+html:not([data-backdrop='soft']) .backdrop.cinema:not(.from-cover) .backdrop-img.active {
+  animation: cinema-drift 16s ease-out both;
+}
+
+@keyframes cinema-drift {
+  from {
+    transform: scale(1.07);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.backdrop.cinema.from-cover .backdrop-img {
+  filter: blur(2.6rem) saturate(1.2);
+  transform: scale(1.15);
+}
+
+html.reduced-motion .backdrop.cinema:not(.from-cover) .backdrop-img.active {
+  animation: none;
+}
+
+/* Le jeu d'abord, puis le nom de la rangée et ses jaquettes */
+.tv-stage.cinema main.hero {
+  order: 1;
+  margin-top: auto;
+}
+
+.tv-stage.cinema .row-name {
+  order: 2;
+  max-width: 52%; /* le reste de la ligne est à l'aide des boutons */
+  margin-top: 1.3rem;
+}
+
+/* L'aide des boutons partage la ligne du nom de la rangée : en bas, elle couvrirait les jaquettes */
+.tv-stage.cinema .stage-hints {
+  order: 2;
+  position: static;
+  align-self: flex-end;
+  margin-top: -1.9rem;
+}
+
+.tv-stage.cinema .row-name[hidden] ~ .stage-hints {
+  margin-top: 1.3rem;
+}
+
+.tv-stage.cinema .hero-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 3rem;
+}
+
+.tv-stage.cinema .hero-main > :not(.hero-actions) {
+  grid-column: 1;
+}
+
+.tv-stage.cinema .hero-actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  margin-top: 0;
+}
+
+.tv-stage.cinema .hero-meta {
+  margin-top: 0.7rem;
+}
+
+.tv-stage.cinema .hero-title {
+  font-size: 4.4rem;
+  max-width: 100%;
+  text-shadow: 0 0.2rem 1.6rem rgba(0, 0, 0, 0.5);
+}
+
+.tv-stage.cinema .hero-logo {
+  max-width: 30rem;
+  max-height: 10rem;
+}
+
+/* La Fiche dit le reste */
+.tv-stage.cinema :is(.hero-details, .row-counter, .details-peek) {
+  display: none;
+}
+
+/* Les tailles servent aussi au défilement (home.js) */
+html .tv-stage.cinema:not(.library-mode) .game-rail {
+  order: 3;
+  --card: 5.4rem;
+  --card-gap: 1.1rem;
+  align-items: flex-end;
+  margin-top: 0;
+  margin-bottom: -1.2rem;
+  padding-top: 3.1rem;
+  padding-bottom: 1.6rem;
+}
+
+.tv-stage.cinema .poster {
+  border-radius: 0.5rem;
+  transform-origin: center bottom;
+}
+
+html .tv-stage.cinema:not(.library-mode) .poster.selected {
+  transform: translate3d(0, 0, 0) scale(1.24);
+  margin-inline: 0.35rem;
+}
+
+html .tv-stage.cinema:not(.library-mode) .poster.selected:is(:active, .is-pressed, .is-holding) {
+  transform: translate3d(0, 0, 0) scale(1.18);
+}
+
+/* À cette taille, elles ne montrent que leur image */
+.tv-stage.cinema .poster :is(.poster-badge, .poster-fav, .poster-version, .poster-fallback-store) {
+  display: none;
+}
+
+.tv-stage.cinema .poster-name {
+  font-size: 0.8rem;
+}
+
+.tv-stage.cinema .poster-update {
+  padding: 1.2rem 0.35rem 0.35rem;
+  font-size: 0.75rem;
+}
+
+.tv-stage.cinema .see-all-count {
+  font-size: 1.2rem;
+}
+
+.tv-stage.cinema .see-all-label {
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+/* Les boutons de l'en-tête reviennent quand on y monte, ou à la souris */
+.tv-stage.cinema .tv-header-right {
+  transition: opacity 0.22s var(--ease);
+}
+
+.with-pad .tv-stage.cinema:not(.header-focus) .tv-header-right {
+  opacity: 0;
 }

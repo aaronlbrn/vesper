@@ -246,6 +246,7 @@
     if (el.closest('.hero-actions')) {
       return { confirm: keys.enter, west: 'F', view: 'I', north: 'Y' }[btn] || null;
     }
+    if (el.closest('#quickMenu') && (btn === 'west' || btn === 'north')) return btn === 'west' ? 'F' : 'Y';
     if (el.closest('#rowName')) {
       return { lt: keys.pgup, rt: keys.pgdn }[btn] || null;
     }

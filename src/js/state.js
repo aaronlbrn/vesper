@@ -84,7 +84,7 @@ export const state = {
   manualGames: [],
   hiddenGameIds: [],
   favoriteGameIds: [],
-  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [] }, // rangées et ordres choisis, voir arrange.js
+  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [] }, // rangées et ordres choisis, voir arrange.js
   adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.js
   arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }
   watchedFolders: [],
@@ -150,7 +150,7 @@ export const state = {
   zone: 'cards', // 'cards' | 'header' | 'moment'
   headerIndex: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.js
-  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null },
+  quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null, edit: null },
   profile: loadProfile(),
   passPlan: null, // abonnement Game Pass lu dans l'application Xbox : 'pc' | 'essential' | 'premium' | 'ultimate'
   passGames: [], // catalogue du Game Pass, voir game-pass.js

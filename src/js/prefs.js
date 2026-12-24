@@ -9,6 +9,7 @@ const DEFAULTS = {
   saver: 'images',
   sounds: 'auto',
   backdrop: 'game',
+  home_look: 'covers', // 'covers' | 'cinema' (l'image du jeu en grand)
   brand_logo: true,
   brand_name: true,
   density: 'auto', // 'auto' | 'compact' | 'standard' | 'tv' | 'large'

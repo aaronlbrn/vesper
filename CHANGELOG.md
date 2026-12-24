@@ -5,6 +5,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **Cinema home screen**: the game's picture fills the screen, with small covers at the bottom. Choose it in Settings → Appearance → Home screen look.
+- **Your own Control Center**: press △ / Y on its icons to move or hide them. Each player keeps their own. Also in Settings → Appearance.
 - **Recompiled games**: Pokémon Pokopia (Recompia), Ocarina of Time (Longshot), Mario Kart World (mkw-recomp) and Majora's Mask (Zelda 64: Recompiled) appear in the Library under "Recomp", once built on your PC. The last two are looked for in your watched folders. Recompia's co-op has its own card, which opens Recompia to host or join.
 
 ### Fixed

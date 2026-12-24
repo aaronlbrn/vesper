@@ -72,12 +72,9 @@ import {
   handleQuickMenuPointerDown,
   openMenuFromGame,
   openQuickMenu,
-  quickMenuBack,
-  quickMenuCyclePopover,
-  quickMenuDirection,
+  quickMenuAction,
   recoverDesktop,
   renderQuickMenu,
-  runQuickItem,
   toggleQuickMenu
 } from './quick-menu.js';
 import {
@@ -600,11 +597,13 @@ export function bindEvents() {
     if (state.quickMenu.open) {
       e.preventDefault();
       const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (e.key === 'Escape' || e.key === 'Backspace') quickMenuBack();
-      else if (low === 'q' || low === '[') quickMenuCyclePopover(-1);
-      else if (low === 'e' || low === ']') quickMenuCyclePopover(1);
-      else if (e.key.startsWith('Arrow')) quickMenuDirection(e.key.slice(5).toLowerCase());
-      else if (e.key === 'Enter' || e.key === ' ') runQuickItem(state.quickMenu.index);
+      if (e.key === 'Escape' || e.key === 'Backspace') quickMenuAction('cancel');
+      else if (low === 'q' || low === '[') quickMenuAction('lb');
+      else if (low === 'e' || low === ']') quickMenuAction('rb');
+      else if (e.key.startsWith('Arrow')) quickMenuAction(e.key.slice(5).toLowerCase());
+      else if (e.key === 'Enter' || e.key === ' ') quickMenuAction('confirm');
+      else if (low === 'y') quickMenuAction('north');
+      else if (low === 'f') quickMenuAction('west');
       return;
     }
 
