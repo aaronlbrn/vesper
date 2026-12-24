@@ -181,7 +181,15 @@ pub(crate) async fn check_app_update(app: AppHandle) -> Result<app_update::AppUp
 #[tauri::command]
 pub(crate) async fn install_app_update(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if app.state::<AppState>().tv_mode_active.load(Ordering::SeqCst) {
+        let state = app.state::<AppState>();
+        let on_tv = state.tv_mode_active.load(Ordering::SeqCst);
+        let streaming = state.stream_mode_active.load(Ordering::SeqCst);
+        // The TV stays on: the new Vesper takes it back as it is
+        let reopen = if streaming { "--stream" } else if on_tv { "--tv" } else { "--foreground" };
+        if app_update::install_behind_screen(vec![reopen.to_string()], crate::area_of_vesper(&app)) {
+            crate::leave_for_update();
+        }
+        if on_tv {
             restore_desktop_internal(&app, false)?;
         }
         app_update::install_downloaded_and_restart(&app)
