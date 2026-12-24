@@ -233,12 +233,13 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   padding: 1.9rem var(--stage-x) 2.4rem;
-  transition: opacity 0.22s var(--ease);
+  transition: opacity 0.28s var(--ease), transform 0.34s var(--ease);
 }
 
-/* La scène s'efface sans bouger : la jaquette part de sa place et y revient (from-poster.js) */
+/* L'accueil glisse vers le haut pendant que la Fiche monte */
 body.hub-open .tv-stage {
   opacity: 0;
+  transform: translateY(-2.4rem);
   pointer-events: none;
 }
 
@@ -6141,13 +6142,15 @@ html.over-game .quick-menu {
   z-index: 40;
   background: rgb(var(--bg-rgb) / 0.42);
   opacity: 0;
+  transform: translateY(2.8rem);
   pointer-events: none;
-  transition: opacity 0.22s var(--ease);
+  transition: opacity 0.28s var(--ease), transform 0.34s var(--ease);
   overflow: hidden;
 }
 
 .hub-open .game-hub {
   opacity: 1;
+  transform: translateY(0);
   pointer-events: auto;
 }
 

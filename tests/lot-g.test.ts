@@ -200,10 +200,8 @@ test('Transitions jaquette -> Fiche -> lancement : utilisent transform/opacity e
   try {
     openGameHub(state.games[0].id);
     assert.equal(state.gameHub.open, true);
-    assert.ok(log.some(([who, keys]) => who === 'poster-flight' && keys.includes('transform')), 'vol depuis la jaquette');
-    assert.ok(log.every(([, keys]) => !keys.includes('clipPath')), 'jamais clipPath : seulement transform et opacity');
-    await settle();
-    assert.equal(document.querySelector('.poster-flight'), null, 'jaquette volante nettoyée');
+    assert.equal(log.some(([who]) => who === 'poster-flight'), false, 'la Fiche s’ouvre en fondu sans zoom sur la jaquette');
+    assert.equal(document.querySelector('.poster-flight'), null, 'aucune jaquette volante sur la Fiche');
 
     // Fiche -> Lancement : ferme la Fiche une fois couverte
     await launchGame(state.games[0]);
@@ -211,11 +209,20 @@ test('Transitions jaquette -> Fiche -> lancement : utilisent transform/opacity e
     assert.equal($('launchScreen').classList.contains('open'), true);
     assert.equal(state.gameHub.open, false, 'la Fiche s’est refermée derrière le lancement');
 
+    // Accueil -> Lancement : vol depuis la jaquette, nettoyé sans fuite
+    closeLaunchScreen();
+    log.length = 0;
+    await launchGame(state.games[0]);
+    assert.ok(log.some(([who, keys]) => who === 'poster-flight' && keys.includes('transform')), 'vol depuis la jaquette au lancement');
+    assert.ok(log.every(([, keys]) => !keys.includes('clipPath')), 'jamais clipPath : seulement transform et opacity');
+    await settle();
+    assert.equal(document.querySelector('.poster-flight'), null, 'jaquette volante nettoyée');
+
     // Mode animations réduites : aucun vol
     closeLaunchScreen();
     log.length = 0;
     prefs.motion = 'reduced';
-    openGameHub(state.games[0].id);
+    await launchGame(state.games[0]);
     assert.equal(log.some(([who]) => who === 'poster-flight'), false, 'reduced-motion respecté');
   } finally {
     prefs.motion = 'auto';

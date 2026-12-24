@@ -7,7 +7,6 @@ import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.
 import { DURATION_KINDS, durationsOf } from './durations.js';
 import { refreshGlyphs, sayDone } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
-import { growFrom, onceLanded, posterOf, shrinkTo } from './from-poster.js';
 import { getGameRating, renderStarsText, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { durationGaugeHtml, durationGoal, fallbackHue, refreshGameFacts, renderStage, selectGame } from './home.js';
@@ -102,8 +101,9 @@ export function openGameHub(gameId?: string | null) {
   const game = state.games.find((g) => g.id === id);
   if (!game) return;
 
-  const poster = state.gameHub.open || state.launching ? null : posterOf(game);
   reachedTopAt = 0;
+  const hubEl = document.getElementById('gameHub');
+  if (hubEl && typeof hubEl.getAnimations === 'function') hubEl.getAnimations().forEach((a) => a.cancel());
   // Sur « Jouer », juste sous la dernière image de la partie
   state.gameHub = { open: true, gameId: game.id, focusIndex: momentOf(game) ? 1 : 0, editingNote: false, picker: null };
   document.body.classList.add('hub-open');
@@ -111,12 +111,10 @@ export function openGameHub(gameId?: string | null) {
   renderGameHub();
   const shell = document.querySelector<HTMLElement>('#gameHub .hub-shell');
   if (shell) shell.scrollTop = 0;
-  if (poster) growFrom(document.getElementById('gameHub')!, poster, hubTexts());
 
-  const refresh = () =>
-    onceLanded(() => {
-      if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
-    });
+  const refresh = () => {
+    if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+  };
   loadGameExtras(refresh);
   if (hasTauri) {
     if (!hubDiskSizeCache.has(game.id) && game.install_dir) {
@@ -153,14 +151,11 @@ export function loadGameExtras(refresh: () => unknown) {
   if (hasTauri && !state.achievements) loadAchievements().then(refresh);
 }
 
-const hubTexts = () => [...document.querySelectorAll<HTMLElement>('#gameHub :is(.hub-shell, .hub-clock, .hub-foot)')];
-
 /** `covered` : un autre écran la cache déjà, elle s'en va sans se montrer */
 export function closeGameHub({ covered = false } = {}) {
   if (!state.gameHub.open) return;
   closeKeyboard();
   const el = document.getElementById('gameHub');
-  const game = state.games.find((g) => g.id === state.gameHub.gameId);
   state.gameHub.open = false;
   state.gameHub.editingNote = false;
   state.gameHub.picker = null;
@@ -176,10 +171,8 @@ export function closeGameHub({ covered = false } = {}) {
     if (state.gameHub.open) return;
     el.innerHTML = '';
   };
-  const poster = !covered && game && posterOf(game);
-  if (poster) shrinkTo(el, poster, hubTexts(), clear);
-  else if (covered || prefersReducedMotion()) clear();
-  else el.animate([{ opacity: 1 }, { opacity: 0 }], 200).finished.then(clear, clear);
+  if (covered || prefersReducedMotion()) clear();
+  else el.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(2.8rem)' }], { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).finished.then(clear, clear);
 }
 
 const hubFocusElements = () => Array.from(document.querySelectorAll<HTMLElement>('#gameHub [data-hub-focus]'));
