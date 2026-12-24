@@ -4,6 +4,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [0.16.0] — All your playtime, deeper personalization, and a smoother TV experience
+
 ### New
 - **All your playtime, added up**: a game played on several stores now shows one total. 500 h of Fortnite on Epic and 1,000 h on Xbox make 1,500 h, with the share of each store on the game's page. Hours that two launchers both counted, such as a Ubisoft game started from Steam or Epic, are only counted once.
 - **Two more sources**: playtime is also read from the new Epic Games launcher, and from Prism Launcher and MultiMC for Minecraft.
@@ -19,7 +21,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Lighter home screen and clearer header**: shows two key tags by default (configurable to full, short or none), header icons show their name when focused or hovered, and the favorite star always sits in the same corner on a readable badge.
 - **Smarter search, compact keyboard and side-panel filters**: titles starting with your query come first, recent searches appear above a slimmer keyboard that leaves results visible, the Library footer shows playtime and last session, and filters slide in from the right with live updates.
 - **Focused Control Center and safer closing**: eight default icons for new layouts (keeping any custom layout you already made), one-line labels in Accessories and Power, initials for games without cover art in the Switcher, and "Close game" placed away from "Resume" with a short hold to confirm.
-- **Richer game pages and smoother launch**: game pages stay well composed even without achievements, display the clock, glide from the chosen cover, and keep the centered launch screen readable over any backdrop.
+- **Richer game pages and smoother launch**: game pages stay well composed even without achievements, display the clock, slide smoothly from the home screen, and keep the centered launch screen readable over any backdrop.
 - **Refined Storage, Year Review and Guided Tour**: Storage removes the duplicate legend to highlight your drives, the Year Review tightens large figures and softens low-resolution art, and the Guided Tour removes duplicate buttons and all-caps titles.
 - **A brighter picture behind your games**: on the default home screen, the shade now sits behind the text and lets more light through elsewhere. The picture also slides in from the side you are moving to.
 - **Button hints that never move**: they sit at the exact same spot on the home screen, the Library, Settings, a game's page and the Control Center.
