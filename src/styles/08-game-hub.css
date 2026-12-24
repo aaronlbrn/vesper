@@ -1,0 +1,718 @@
+/* Raccourci Favori & Badge statut */
+.btn-fav-star {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  color: var(--ink-soft);
+  transition: color 0.18s ease, transform 0.22s var(--ease);
+}
+
+.btn-fav.is-fav {
+  border-color: rgba(242, 193, 78, 0.45);
+  background: rgba(242, 193, 78, 0.14);
+}
+
+.btn-fav.is-fav .btn-fav-star {
+  color: #f2c14e;
+  transform: scale(1.1);
+}
+
+.hero-details {
+  cursor: pointer;
+}
+
+.hero-status-pill,
+.hub-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.96rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.hub-pill-accent {
+  background: rgb(var(--accent-rgb) / 0.14);
+  border-color: rgb(var(--accent-rgb) / 0.36);
+  color: #cfe3ff;
+}
+
+.status-backlog {
+  background: rgba(154, 163, 178, 0.16);
+  border-color: rgba(154, 163, 178, 0.35);
+  color: #d6dce6;
+}
+
+.status-playing {
+  background: rgb(var(--accent-rgb) / 0.18);
+  border-color: rgb(var(--accent-rgb) / 0.42);
+  color: #bfe0ff;
+}
+
+.status-completed {
+  background: var(--ok-bg);
+  border-color: rgba(56, 178, 135, 0.45);
+  color: #8ee6c5;
+}
+
+.status-platinum {
+  background: rgba(242, 193, 78, 0.18);
+  border-color: rgba(242, 193, 78, 0.48);
+  color: #fbe192;
+}
+
+.status-dropped {
+  background: var(--alert-bg);
+  border-color: rgba(224, 82, 82, 0.42);
+  color: #ffb2b2;
+}
+
+/* Fiche d'un jeu : l'image plein écran, jouer, votre partie, à propos */
+.game-hub {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(var(--bg-rgb) / 0.42);
+  opacity: 0;
+  transform: translateY(2.8rem);
+  pointer-events: none;
+  transition: opacity 0.28s var(--ease), transform 0.34s var(--ease);
+  overflow: hidden;
+}
+
+.hub-open .game-hub {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+/* On renonce au lancement : l'écran redevient la jaquette (from-poster.ts) */
+.poster-flight {
+  position: fixed;
+  object-fit: cover;
+  border-radius: 0.78rem;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.from-poster {
+  transition: none !important;
+}
+
+.hub-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* Sans image à elle : rien de l'accueil ne se voit derrière */
+.hub-backdrop.is-soft {
+  background: var(--bg);
+}
+
+/* Ni image ni jaquette : la couleur de sa jaquette de remplacement */
+.is-plain:is(.hub-backdrop, .launch-image) {
+  background:
+    radial-gradient(70% 90% at 78% 18%, hsl(var(--poster-hue, 220) 42% 34% / 0.75), transparent 70%),
+    linear-gradient(200deg, hsl(var(--poster-hue, 220) 32% 22%), hsl(var(--poster-hue, 220) 28% 9%));
+}
+
+/* L'heure de l'accueil, sans bouger d'un pixel (placeHubClock) */
+.hub-clock {
+  position: absolute;
+  top: var(--clock-top, 1.9rem);
+  right: var(--clock-right, var(--screen-x));
+  z-index: 7;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+.hub-backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: translateY(calc(var(--hub-scroll, 0) * -3.2rem)) scale(calc(1 + var(--hub-scroll, 0) * 0.05));
+  filter: brightness(calc(1 - var(--hub-scroll, 0) * 0.28));
+  will-change: transform;
+}
+
+/* Rien qu'une jaquette : agrandie, elle ne sert que de couleur */
+.hub-backdrop.is-soft img {
+  opacity: 0.4;
+  filter: blur(18px) saturate(1.15) brightness(calc(1 - var(--hub-scroll, 0) * 0.24));
+  transform: translateY(calc(var(--hub-scroll, 0) * -2rem)) scale(1.08);
+}
+
+/* Aussi floue que l'écran d'où l'on vient : l'accueil, ou la Fiche */
+.launch-image.is-soft {
+  filter: blur(2.6rem) saturate(1.2);
+}
+
+.from-hub .launch-image.is-soft {
+  filter: blur(18px) saturate(1.15);
+}
+
+/* Barre collante discrète qui descend quand le titre du hero sort de l'écran */
+.hub-sticky-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  height: max(4.2rem, var(--clock-line, 0px));
+  padding: 0 calc(var(--clock-room, var(--screen-x)) + 1.4rem) 0 var(--screen-x);
+  background: var(--glass-panel);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(24px) saturate(1.35);
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease), transform 0.26s var(--ease);
+}
+
+.game-hub.is-scrolled .hub-sticky-bar {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.hub-sticky-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-sticky-logo {
+  max-height: 2.35rem;
+  max-width: 14rem;
+  object-fit: contain;
+}
+
+.hub-sticky-bar .btn-play {
+  height: 2.65rem;
+  min-width: auto;
+  padding: 0 1.3rem;
+  font-size: 1rem;
+}
+
+.hub-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(var(--bg-rgb) / 0.86) 0%, rgb(var(--bg-rgb) / 0.5) 38%, transparent 72%),
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.98) 0%, rgb(var(--bg-rgb) / 0.88) 34%, rgb(var(--bg-rgb) / 0.12) 74%);
+}
+
+.hub-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2.2rem;
+  height: 100%;
+  padding: 3rem var(--screen-x) 7rem;
+  overflow-y: auto;
+}
+
+/* Le clavier à l'écran ne cache pas la note qu'on écrit */
+.keyboard-open .hub-shell {
+  padding-bottom: 28rem;
+}
+
+.hub-hero {
+  flex: none;
+  min-height: 49vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 1.1rem;
+}
+
+.hub-moment {
+  font-size: 1.13rem;
+  font-weight: 600;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+}
+
+.hub-title {
+  max-width: 22ch;
+  font-size: 3.4rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.hub-logo {
+  display: block;
+  max-width: 30rem;
+  max-height: 10rem;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 0.1rem 0.9rem rgba(0, 0, 0, 0.65));
+}
+
+.hub-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--ink-soft);
+  font-size: 1.05rem;
+}
+
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin-top: 0.3rem;
+}
+
+.hub-play,
+.hub-about {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.game-hub h3 {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+/* Les cartes se partagent toute la largeur : pas de vide à droite, qu'il y en ait deux ou quatre */
+.hub-tiles {
+  display: flex;
+  gap: 1rem;
+}
+
+.hub-tile {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 11rem;
+  padding: 1.2rem 1.4rem;
+  border-radius: 1rem;
+  background: var(--glass-card);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34), var(--rim-light);
+  backdrop-filter: blur(18px) saturate(1.2);
+  text-align: left;
+  overflow: hidden;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s var(--ease);
+}
+
+button.hub-tile:hover,
+button.hub-tile.focused-row {
+  background: var(--surface-hover);
+}
+
+/* Barres et jauges s'alignent en bas des cartes */
+.hub-tile > :is(.hero-duration-gauge, .set-progress) {
+  margin-top: auto;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* Les Options s'ouvrent par-dessus : il ne reste que l'image */
+.settings-open:not(.settings-live) :is(.hub-shell, .hub-foot, .hub-clock) {
+  visibility: hidden;
+}
+
+.hub-tile-label,
+.hub-tile-sub {
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.hub-tile-value {
+  font-size: 1.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* La dernière ligne d'une carte se pose en bas : elles finissent toutes à la même hauteur */
+.hub-tile:not(.hub-tile-clip) > .hub-tile-sub:last-child:not(:nth-child(2)) {
+  margin-top: auto;
+}
+
+.hub-stars {
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+}
+
+.hub-stars.is-stars {
+  color: #f6ca5b;
+}
+
+/* Les sept derniers jours, un trait par jour */
+.hub-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.hub-week .hub-tile-value {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* À côté de la durée tant que les sept lettres s'y lisent, sinon dessous */
+.hub-days {
+  flex: 1 1 8.4rem;
+  max-width: 11.5rem;
+  display: flex;
+  gap: 0.35rem;
+  height: 4.6rem;
+}
+
+.hub-days > span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.hub-days i {
+  width: 100%;
+  max-width: 1.1rem;
+  min-height: 0.22rem;
+  border-radius: 0.25rem;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.hub-days .played i {
+  background: var(--live-accent);
+}
+
+.hub-days small {
+  flex: none;
+  font-size: 0.85rem;
+  line-height: 1.1;
+  color: var(--ink-soft);
+}
+
+.hub-days > span:last-child small {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hub-durations {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.hub-durations > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.hub-durations b {
+  flex: none;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Jamais lancé : la carte est elle-même le bouton */
+.hub-first-play {
+  flex-grow: 2;
+  flex-direction: row;
+  align-items: center;
+  gap: 1.6rem;
+  min-height: 9rem;
+}
+
+.hub-first-play-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.hub-first-play-icon svg {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.hub-first-play-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.hub-next {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+.hub-next img {
+  flex: none;
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 0.5rem;
+}
+
+.hub-next strong,
+.hub-next small,
+.hub-note-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.hub-next strong {
+  font-size: 1.13rem;
+  line-height: 1.3;
+}
+
+.hub-next small {
+  margin-top: 0.2rem;
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.hub-note-text {
+  -webkit-line-clamp: 4;
+  font-size: 1.13rem;
+  line-height: 1.4;
+}
+
+/* Le dernier clip remplit sa carte */
+.hub-tile-clip {
+  justify-content: flex-end;
+  gap: 0.15rem;
+}
+
+.hub-tile-clip img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hub-tile-clip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(var(--bg-rgb) / 0.94) 0%, rgb(var(--bg-rgb) / 0.55) 42%, rgb(var(--bg-rgb) / 0.08) 78%);
+}
+
+.hub-tile-clip span {
+  z-index: 1;
+  color: var(--ink);
+}
+
+.hub-note-input {
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--bg-rgb) / 0.85);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+}
+
+.hub-note-actions {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.hub-description {
+  max-width: 78ch;
+  font-size: 1.13rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+/* Ce que l'accueil ne dit pas : une case par information, sur toute la largeur */
+.hub-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.3rem 1.6rem;
+}
+
+.hub-facts > div {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line-strong);
+}
+
+.hub-facts dt {
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.hub-facts dd {
+  margin-top: 0.2rem;
+  font-size: 1.13rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.hub-shots {
+  display: grid;
+  grid-template-columns: repeat(var(--shots), minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 0.4rem;
+}
+
+.hub-shot-card {
+  position: relative;
+  width: 100%;
+  max-height: 17rem;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: rgb(var(--surface-rgb));
+}
+
+.hub-shot-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hub-shot-named span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 1.6rem 0.9rem 0.6rem;
+  background: linear-gradient(0deg, rgb(var(--bg-rgb) / 0.9), transparent);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.hub-foot {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 3.2rem var(--screen-x) var(--legend-bottom);
+  background: linear-gradient(0deg, var(--bg) 35%, transparent);
+  pointer-events: none;
+}
+
+.keyboard-open .hub-foot {
+  display: none;
+}
+
+/* Une petite liste : deux appuis suffisent pour changer le statut */
+.hub-picker {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 10, 14, 0.66);
+}
+
+.hub-picker-panel {
+  width: 30rem;
+  max-width: 90vw;
+  max-height: 86vh;
+  padding: 1.8rem 1.2rem 1.2rem;
+  border-radius: 1.2rem;
+  background: var(--glass-panel);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.3);
+  overflow-y: auto;
+}
+
+.hub-picker-panel h3 {
+  padding: 0 1.2rem 1rem;
+}
+
+/* Le cadre passe d'une couleur à l'autre en douceur : lui seul est recalculé, pas la page */
+.cursor {
+  transition: opacity 0.12s linear, --live-accent 0.4s var(--ease);
+}
+
+/* Style du cadre (prefs.frame, posé par theme.js). 'glow' est celui d'origine ; 'thin' un trait fin, presque sans halo ;
+   'flat' un trait net, sans halo ni animation. Un filet sombre de chaque côté le détache d'une image claire.
+   Avec le contraste élevé, l'épaisseur et le blanc du cadre restent ceux du contraste élevé */
+html[data-frame='thin']:not(.high-contrast) {
+  --focus-width: 0.15rem;
+  --focus-line: color-mix(in srgb, var(--ink) 88%, var(--live-accent) 12%);
+}
+
+html[data-frame='flat']:not(.high-contrast) {
+  --focus-width: 0.24rem;
+}
+
+html:is([data-frame='thin'], [data-frame='flat']) #cursor::before {
+  --edge: 0 0 0 0.07rem rgba(0, 0, 0, 0.55), inset 0 0 0 0.07rem rgba(0, 0, 0, 0.55);
+  animation: none;
+  box-shadow: var(--edge);
+}
+
+/* Si la respiration du halo passe par un calque enfant (.cursor-glow), seul le style 'glow' l'affiche */
+html:is([data-frame='thin'], [data-frame='flat']) #cursor .cursor-glow {
+  display: none;
+  animation: none;
+}
+
+html[data-frame='thin'] #cursor::before {
+  box-shadow: var(--edge), 0 0 0.7rem color-mix(in srgb, var(--live-accent) 24%, transparent);
+}
+
+html[data-frame='thin'] #cursor.pressing::before {
+  box-shadow: var(--edge), 0 0 1rem color-mix(in srgb, var(--live-accent) 50%, transparent);
+}
+
+html[data-frame='flat'] #cursor {
+  transition: none;
+}
+
+html[data-frame='flat'] #cursor::before {
+  transform: none;
+  transition: none;
+}
+
+/* La jaquette choisie a sa propre lueur : elle suit le style du cadre */
+html[data-frame='thin'] .poster.selected {
+  box-shadow: 0 1.3rem 2.8rem rgba(0, 0, 0, 0.7), 0 0 1.4rem color-mix(in srgb, var(--live-accent) 14%, transparent);
+}
+
+html[data-frame='flat'] .poster.selected {
+  box-shadow: 0 1.3rem 2.8rem rgba(0, 0, 0, 0.7);
+}
+

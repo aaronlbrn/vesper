@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, beforeEach, test } from 'node:test';
 import { errors, replies, settle, state, tap } from './helpers.js';
+import { css } from './css.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
 const { fallbackHue, showScreen } = await js('home');
@@ -83,7 +84,6 @@ test('M5 : la Fiche du jeu met à jour --hub-scroll et la barre collante au déf
 });
 
 test('C1, C2, C3, C4, C5, P4 & M4 : règles CSS de matière, grain OLED, verre, profondeur et transitions présentes', () => {
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const kbCss = readFileSync(new URL('../src/keyboard.css', import.meta.url), 'utf8');
   assert.match(css, /--oled-grain:/);
   assert.match(css, /--glass-panel:/);

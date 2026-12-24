@@ -129,7 +129,8 @@ test('réglages : chaque chose à sa place, et un seul assistant', async () => {
   const categories = [...getGlobalSettings(), ...getSettingsPages()];
   const where = (label: string) => categories.filter((c) => c.rows.some((r) => r.label === label)).map((c) => c.label);
   assert.deepEqual(where('Sons de Vesper'), ['Son']);
-  assert.deepEqual(where('ID d’application Discord'), ['Comptes et clés']);
+  assert.deepEqual(where('ID d’application Discord'), ['Discord']);
+  assert.deepEqual(where('Discord'), ['Pour aller plus loin']);
   assert.deepEqual(where('Refaire la configuration initiale'), []);
   assert.deepEqual(where('Refaire l’assistant de premier démarrage'), ['Avancé']);
 

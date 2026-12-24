@@ -3,8 +3,9 @@ import { getLayoutRows } from './arrange.js';
 import { appUpdateSettingsRow } from './app-update.js';
 import { getCollectionRows } from './collections.js';
 import { checkPadConflicts, padLabels } from './controller-help.js';
-import { getIgdbRows } from './durations.js';
+import { getIgdbRows, igdbReady } from './durations.js';
 import { invokeBackend } from './backend.js';
+import { CLIP_GESTURES, captureWords } from './clip-gesture.js';
 import { openClips } from './clips.js';
 import { BUTTON_STYLE_LABELS, BUTTON_STYLE_MODES, DPI_OPTIONS } from './constants.js';
 import {
@@ -19,6 +20,7 @@ import {
 } from './displays.js';
 import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
+import { capitalize } from './format.js';
 import { getHiddenGames } from './games.js';
 import { t, tCount } from './i18n.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
@@ -26,7 +28,9 @@ import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
 import { forgetMoments } from './moments.js';
+import { getSpotifyPage, loadMusicAccount, spotifyText } from './music.js';
 import { getPowerOnRows, loadSignIn } from './power-on.js';
+import { getAchievementServicePages, getAchievementServiceRows } from './profile.js';
 import { closeSettings, openSettingsPage } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
@@ -322,7 +326,10 @@ function appearanceRows(): SettingsRow[] {
     languageRow(),
     ...group('theme', getThemeRows()),
     ...group('home', [...getHomeLookRows(look), pageRow('layout', t('settings.layout_hint'))]),
-    ...group('boot', getBootRows()),
+    ...group('boot', [
+      ...getBootRows(),
+      setting('idle_sleep', { id: 'idle_sleep', label: t('settings.idle_sleep'), hint: t('settings.idle_sleep_hint'), toggle: true })
+    ]),
     ...group('brand', [brandRow()])
   ];
 }
@@ -341,7 +348,13 @@ function advancedRows(): SettingsRow[] {
     },
     pageRow('stream', t('settings.stream_hint')),
     pageRow('emulation', t('settings.emulation_note')),
-    pageRow('services', t('settings.services_hint')),
+    {
+      ...pageRow('services', t('settings.services_hint')),
+      run: () => {
+        openSettingsPage('services');
+        return loadMusicAccount();
+      }
+    },
     pageRow('notifications', t('settings.notifications_hint')),
     setting('global_hotkeys_enabled', {
       label: t('settings.hotkeys'),
@@ -512,44 +525,73 @@ function clipRows(): SettingsRow[] {
         { value: 2160, label: '4K' }
       ]
     }),
+    setting('clip_gesture', {
+      id: 'clip_gesture',
+      label: t('settings.clips.gesture'),
+      hint: t('settings.clips.gesture_hint'),
+      value: state.globalProfile.clip_gesture || 'double',
+      options: CLIP_GESTURES.map((value) => {
+        const { clip, image } = captureWords(value, padLabels(true));
+        return { value, label: capitalize(clip), sub: capitalize(t('settings.clips.gesture_image', { image })) };
+      })
+    }),
+    ...(state.clipStatus?.share_button
+      ? [setting('clip_share_button', { id: 'clip_share_button', label: t('settings.clips.share'), hint: t('settings.clips.share_hint'), toggle: true })]
+      : []),
     {
       label: t('settings.clips.view'),
       hint: state.usingPad
-        ? t('settings.clips.view_hint_pad', { create: padLabels().create, guide: padLabels().guide })
+        ? t('settings.clips.view_hint_pad', { ...captureWords(state.globalProfile.clip_gesture, padLabels()), guide: padLabels().guide })
         : t('settings.clips.view_hint_kb'),
       run: openClips
     }
   ];
 }
 
+/** Ce que chaque service ajoute. Son nom suffit : la clé à créer n'est demandée que dans sa page */
 function serviceRows(): SettingsRow[] {
   const gp = state.globalProfile;
+  const row = (id: string, label: string, hint: string, text: string): SettingsRow => ({ id, label, hint, text, run: () => openSettingsPage(id) });
   return [
+    row('service-spotify', 'Spotify', t('services.spotify'), spotifyText()),
+    row('service-sgdb', 'SteamGridDB', t('settings.lib.sgdb_hint'), gp.steamgriddb_api_key ? t('settings.saved_fem') : t('settings.none_fem')),
+    row('service-igdb', 'IGDB', t('services.igdb'), igdbReady() ? t('settings.saved_fem') : t('settings.none_fem')),
+    ...getAchievementServiceRows(),
+    row('service-discord', 'Discord', t('settings.adv.discord_id_hint'), gp.discord_client_id || t('settings.adv.discord_id_default'))
+  ];
+}
+
+function servicePages(): SettingsCategory[] {
+  const gp = state.globalProfile;
+  return [
+    getSpotifyPage(),
     {
-      id: 'sgdb',
-      label: t('settings.lib.sgdb'),
-      hint: t('settings.lib.sgdb_hint'),
-      text: gp.steamgriddb_api_key ? t('settings.saved_fem') : t('settings.none_fem'),
-      input: {
-        secret: true,
-        hasSaved: Boolean(gp.steamgriddb_api_key),
-        current: '',
-        note: t('settings.lib.sgdb_note'),
-        save: saveSgdbKey
-      }
+      id: 'service-sgdb',
+      label: 'SteamGridDB',
+      rows: [
+        {
+          id: 'sgdb',
+          label: t('settings.lib.sgdb'),
+          hint: t('settings.lib.sgdb_hint'),
+          text: gp.steamgriddb_api_key ? t('settings.saved_fem') : t('settings.none_fem'),
+          input: { secret: true, hasSaved: Boolean(gp.steamgriddb_api_key), current: '', note: t('settings.lib.sgdb_note'), save: saveSgdbKey }
+        }
+      ]
     },
-    ...getIgdbRows(),
+    { id: 'service-igdb', label: 'IGDB', rows: getIgdbRows() },
+    ...getAchievementServicePages(),
     {
-      id: 'discord_client_id',
-      label: t('settings.adv.discord_id'),
-      hint: t('settings.adv.discord_id_hint'),
-      text: gp.discord_client_id || t('settings.adv.discord_id_default'),
-      input: {
-        current: gp.discord_client_id || '',
-        maxLength: 24,
-        note: t('settings.adv.discord_id_note'),
-        save: saveDiscordClientId
-      }
+      id: 'service-discord',
+      label: 'Discord',
+      rows: [
+        {
+          id: 'discord_client_id',
+          label: t('settings.adv.discord_id'),
+          hint: t('settings.adv.discord_id_hint'),
+          text: gp.discord_client_id || t('settings.adv.discord_id_default'),
+          input: { current: gp.discord_client_id || '', maxLength: 24, note: t('settings.adv.discord_id_note'), save: saveDiscordClientId }
+        }
+      ]
     }
   ];
 }
@@ -569,7 +611,8 @@ export function getSettingsPages(): SettingsCategory[] {
     { id: 'launch', label: t('settings.cat.launch'), rows: launchRows() },
     { id: 'stream', label: t('settings.cat.stream'), note: t('settings.stream.note'), rows: streamRows() },
     { id: 'emulation', label: t('settings.cat.emulation'), note: t('settings.emulation_note'), rows: getEmulationRows() },
-    { id: 'services', label: t('settings.cat.services'), rows: serviceRows() }
+    { id: 'services', label: t('settings.cat.services'), note: t('services.note'), rows: serviceRows() },
+    ...servicePages()
   ];
 }
 

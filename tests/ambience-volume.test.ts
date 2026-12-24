@@ -43,7 +43,7 @@ async function reachSound() {
 
 test('premier démarrage : après le son, gauche et droite règlent la musique, puis on continue', async () => {
   await reachSound();
-  await pad('confirm');
+  await pad('confirm', 'confirm');
   assert.equal(state.setupStep, 'music');
   assert.equal(slider('setupBody')!.getAttribute('aria-valuenow'), '50');
   await pad('left', 'left', 'left');
@@ -62,14 +62,14 @@ test('premier démarrage : après le son, gauche et droite règlent la musique, 
 test('premier démarrage : sans musique à entendre, rien à régler', async () => {
   prefs.ambience = false;
   await reachSound();
-  await pad('confirm');
+  await pad('confirm', 'confirm');
   assert.equal(state.setupStep, 'power');
 });
 
 test('premier démarrage : sans télé non plus, la musique se règle, et le message de fin reste', async () => {
   await reachSound();
   await pad('cancel');
-  await pad('right', 'confirm', 'confirm');
+  await pad('right', 'confirm', 'confirm', 'confirm');
   assert.equal(state.setupStep, 'music');
   const toast = state.setupToast;
   assert.ok(toast);

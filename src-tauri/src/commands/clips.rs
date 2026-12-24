@@ -18,6 +18,15 @@ pub(crate) fn record_game(app: &AppHandle, title: &str, monitor: isize) {
     }
     *recorded = Some(title.to_string());
     clips::set_active(true, Some(title.to_string()), Some(monitor));
+    drop(recorded);
+    listen_to_share(app);
+}
+
+/// The Share button is only for Vesper during a game, and if it was asked for.
+fn listen_to_share(app: &AppHandle) {
+    let asked = app.state::<AppState>().persisted.lock().is_ok_and(|p| p.global_profile.clip_share_button);
+    let in_game = RECORDED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    share_button::listen(asked && in_game);
 }
 
 pub(crate) fn stop_recording(title: &str) {
@@ -25,6 +34,7 @@ pub(crate) fn stop_recording(title: &str) {
     if recorded.as_deref() == Some(title) {
         *recorded = None;
         clips::set_active(false, None, None);
+        share_button::listen(false);
     }
 }
 
@@ -49,6 +59,7 @@ pub(crate) fn configure_clips(app: &AppHandle) {
             folder: clips_folder(&app),
             ..Default::default()
         });
+        listen_to_share(&app);
     });
 }
 
@@ -101,7 +112,7 @@ fn shown_pad(button_style: &str) -> &'static str {
 }
 
 /// Clips are off: says so, and turns them on if asked again.
-fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &str) {
+fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &str, setting: &str) {
     let answer = {
         let mut offered = OFFERED.lock().unwrap_or_else(|e| e.into_inner());
         let answer = offer(gesture, key, offered.map(|t| t.elapsed()));
@@ -110,7 +121,8 @@ fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &s
         }
         answer
     };
-    let vars = [("pad", pad)];
+    // The page turns them into words: "Create twice"
+    let vars = [("pad", pad), ("gesture", setting)];
     let message = match answer {
         Offer::Quiet => return,
         Offer::Show => {
@@ -186,16 +198,19 @@ pub(crate) fn capture_in_game(app: &AppHandle, gesture: CreateGesture, key: Capt
             }
             return;
         }
-        let Ok((enabled, style)) = app
+        let Ok((enabled, style, setting)) = app
             .state::<AppState>()
             .persisted
             .lock()
-            .map(|p| (p.global_profile.clips_enabled, p.global_profile.button_style.clone()))
+            .map(|p| {
+                let gp = &p.global_profile;
+                (gp.clips_enabled, gp.button_style.clone(), gp.clip_gesture.clone())
+            })
         else {
             return;
         };
         if !enabled {
-            offer_clips(&app, gesture, key, shown_pad(&style));
+            offer_clips(&app, gesture, key, shown_pad(&style), &setting);
             return;
         }
         let saved = match gesture {
@@ -277,6 +292,12 @@ pub(crate) fn clip_screenshot(app: AppHandle) -> Result<clips::Clip, String> {
 #[tauri::command(async)]
 pub(crate) fn clip_delete(id: String, app: AppHandle) -> Result<(), String> {
     clips::delete(&clips_folder(&app), &id)
+}
+
+/// Keeps a part of a clip as a new one: the first stays until someone deletes it.
+#[tauri::command(async)]
+pub(crate) fn clip_trim(id: String, start_ms: u64, end_ms: u64, app: AppHandle) -> Result<clips::Clip, String> {
+    clips::trim(&clips_folder(&app), &id, start_ms, end_ms)
 }
 
 #[tauri::command(async)]

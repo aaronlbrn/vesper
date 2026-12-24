@@ -75,6 +75,22 @@ export async function cancelPowerTimer() {
   sayDone(t('timer.cancelled'));
 }
 
+/** Personne depuis une heure. Le moteur refuse s'il y a un jeu, une vidéo, de la musique ou un téléchargement */
+export async function startIdleSleep() {
+  try {
+    await invokeBackend('start_idle_sleep');
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+/** Quelqu'un est là : rien à dire, l'écran se rallume */
+export function dropIdleSleep() {
+  if (state.powerTimer?.until !== 'idle') return;
+  applyPowerTimer(null);
+  invokeBackend('cancel_power_timer').catch((err) => showToast(String(err), true));
+}
+
 async function startTimer(until: string, minutes: number | null = null) {
   const verb = name(action);
   try {

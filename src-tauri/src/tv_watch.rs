@@ -12,6 +12,7 @@ use crate::{
     restore_desktop_internal, running_game, AppState,
 };
 use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -195,6 +196,16 @@ pub(crate) fn time_asleep() -> Duration {
     Duration::ZERO
 }
 
+/// What `time_asleep` said the last time the interface asked.
+static TOLD: Mutex<Duration> = Mutex::new(Duration::ZERO);
+
+/// Did the PC sleep since the last call?
+pub(crate) fn has_slept() -> bool {
+    let asleep = time_asleep();
+    let told = std::mem::replace(&mut *TOLD.lock().unwrap_or_else(|e| e.into_inner()), asleep);
+    asleep.saturating_sub(told) >= ASLEEP
+}
+
 /// Follows a TV that was missing when the PC woke up. Returns false once there is nothing left to wait for.
 fn follow_comeback(app: &AppHandle, comeback: &mut Comeback) -> bool {
     let state = app.state::<AppState>();
@@ -340,6 +351,7 @@ fn front_is_the_game(state: &AppState) -> bool {
 }
 
 pub fn start(app: AppHandle) {
+    has_slept(); // before Vesper was open: nothing to tell
     keep_vesper_full(app.clone());
     keep_games_full(app.clone());
     note_what_takes_the_focus(app.clone());
@@ -621,6 +633,8 @@ mod tests {
         let before = time_asleep();
         thread::sleep(Duration::from_millis(1500));
         assert!(time_asleep().saturating_sub(before) < ASLEEP);
+        has_slept();
+        assert!(!has_slept(), "the interface only hears of it once");
     }
 
     /// 20 December 2026: the screens left 4 s before the driver had restarted, and the desk came back

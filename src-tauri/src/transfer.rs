@@ -43,7 +43,7 @@ pub struct Transfer {
 pub struct Brought {
     /// Game or console, empty for a folder of the network
     pub title: String,
-    /// With its arguments
+    /// With its arguments, or those added to a game alone
     pub path: String,
 }
 
@@ -111,6 +111,7 @@ fn export_with(
     picture: impl Fn(&str) -> Option<Drawn>,
 ) -> Result<String, String> {
     let mut settings = settings.clone();
+    settings.page.clear(); // the page says what is worth taking elsewhere
     let keys = Keys::take_from(&mut settings);
     let keys = if password.is_empty() || keys.is_empty() {
         None
@@ -193,6 +194,12 @@ impl Known<'_> {
         chosen.chain(self.0.emulation_found.emulators.iter().map(|e| &e.path)).any(|p| is_same_path(p, path))
     }
 
+    /// Arguments can make a game open a file, or reach another computer.
+    fn arguments(&self, game_id: &str, arguments: &str) -> bool {
+        let here = self.0.game_launch.get(game_id).map_or("", |launch| &launch.arguments);
+        arguments.trim().is_empty() || here.trim() == arguments.trim()
+    }
+
     fn folder(&self, path: &str) -> bool {
         self.0.watched_folders.iter().chain(&self.0.emulation.folders).any(|p| is_same_path(p, path))
     }
@@ -208,8 +215,14 @@ impl Transfer {
         self.sessions.iter().filter(|s| s.is_plausible(now)).cloned().collect()
     }
 
-    /// Everything the user has to agree to, which `settings_for` leaves out otherwise.
-    pub fn brings(&self, here: &PersistedState, exists: impl Fn(&str) -> bool) -> Vec<Brought> {
+    /// Everything the user has to agree to, which `settings_for` leaves out otherwise. `name`: title of a game
+    /// of this PC.
+    pub fn brings(
+        &self,
+        here: &PersistedState,
+        name: impl Fn(&str) -> Option<String>,
+        exists: impl Fn(&str) -> bool,
+    ) -> Vec<Brought> {
         let known = Known(here);
         let games = self.settings.manual_games.iter().filter(|g| !known.game(g) && may_be_brought(&g.exe_path));
         let mut all: Vec<Brought> = games
@@ -230,6 +243,19 @@ impl Transfer {
                 all.push(Brought { title, path: path.clone() });
             }
         }
+
+        let mut added: Vec<Brought> = self
+            .settings
+            .game_launch
+            .iter()
+            .filter(|(id, launch)| !known.arguments(id, &launch.arguments))
+            .map(|(id, launch)| Brought {
+                title: name(id).unwrap_or_else(|| id.clone()),
+                path: launch.arguments.trim().to_string(),
+            })
+            .collect();
+        added.sort_by(|a, b| a.title.cmp(&b.title));
+        all.extend(added);
 
         for folder in self.settings.watched_folders.iter().chain(&emulation.folders) {
             let seen = all.iter().any(|b| is_same_path(&b.path, folder));
@@ -261,6 +287,9 @@ impl Transfer {
         keys.put_in(&mut new, here);
         new.global_profile = of_this_pc(new.global_profile, &here.global_profile);
         new.language = here.language.clone();
+        new.page = here.page.clone();
+        new.page.extend(self.page.clone());
+        crate::page_store::check(&new.page)?;
         new.confirmed_tv_settings = here.confirmed_tv_settings.clone();
         new.emulation_found = here.emulation_found.clone();
 
@@ -285,6 +314,23 @@ impl Transfer {
         for folders in [&mut new.watched_folders, &mut new.emulation.folders] {
             folders.retain(|path| agreed || known.folder(path) || on_a_drive(path).is_some());
         }
+
+        // The programs around a game never come from the file, its arguments only once agreed to
+        for (game, launch) in &mut new.game_launch {
+            if !agreed && !known.arguments(game, &launch.arguments) {
+                launch.arguments = here.game_launch.get(game).map(|l| l.arguments.clone()).unwrap_or_default();
+            }
+            launch.arguments = launch.arguments.trim().to_string();
+            launch.before.clear();
+            launch.after.clear();
+        }
+        for (game, launch) in &here.game_launch {
+            let kept = new.game_launch.entry(game.clone()).or_default();
+            kept.before.clone_from(&launch.before);
+            kept.after.clone_from(&launch.after);
+        }
+        new.game_launch.retain(|_, launch| !launch.is_empty());
+
         // An empty path is a choice: no emulator for this console
         let is_here = |path: &String| {
             path.is_empty() || ((known.emulator(path) || (agreed && may_be_brought(path))) && exists(path))
@@ -412,6 +458,10 @@ mod tests {
         path == HERE
     }
 
+    fn no_name(_: &str) -> Option<String> {
+        None
+    }
+
     fn adopt(file: &Transfer, here: &PersistedState, password: &str) -> Result<PersistedState, String> {
         file.settings_for(here, password, true, &["speakers".into()], is_here)
     }
@@ -441,7 +491,7 @@ mod tests {
         here.emulation.folders = vec![r"\\nas\roms".into()];
         let file = file_of(&there);
 
-        let brought = file.brings(&here, is_here);
+        let brought = file.brings(&here, no_name, is_here);
         let shown: Vec<_> = brought.iter().map(|b| (b.title.as_str(), b.path.as_str())).collect();
         let expected =
             [("Celeste", r"D:\Jeux\Celeste.exe -windowed"), ("Nintendo DS", HERE), ("", r"\\NAS\Jeux")];
@@ -457,7 +507,7 @@ mod tests {
         assert_eq!(agreed.manual_games, there.manual_games);
         assert_eq!(agreed.emulation, there.emulation);
         assert_eq!(agreed.watched_folders, there.watched_folders);
-        assert!(file.brings(&agreed, is_here).is_empty(), "the same file again asks nothing");
+        assert!(file.brings(&agreed, no_name, is_here).is_empty(), "the same file again asks nothing");
     }
 
     #[test]
@@ -487,7 +537,7 @@ mod tests {
                 is_here(path);
                 true
             };
-            assert!(file.brings(&nothing, everything_exists).is_empty(), "{path}");
+            assert!(file.brings(&nothing, no_name, everything_exists).is_empty(), "{path}");
             let new = file.settings_for(&nothing, "", true, &[], everything_exists).unwrap();
             assert!(new.manual_games.is_empty(), "{path}");
             assert!(new.emulation.emulators.values().all(|p| p.is_empty()), "{path}");
@@ -558,6 +608,60 @@ mod tests {
         assert_eq!(new.retro_account, here.retro_account, "the name goes with its key");
         let new = adopt(&read(&exported(PASSWORD)).unwrap(), &PersistedState::default(), "").unwrap();
         assert_eq!((new.retro_account.user.as_str(), new.retro_account.api_key.as_str()), ("ailleurs", ""));
+    }
+
+    #[test]
+    fn what_the_page_keeps_goes_with_the_settings() {
+        let page = |pairs: &[(&str, &str)]| -> Page { pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        let mut there = PersistedState::default();
+        there.page = page(&[("vesper.prefs", "there"), ("vesper.night", "there")]);
+        let mut here = PersistedState::default();
+        here.page = page(&[("vesper.prefs", "here"), ("vesper.searches", "here")]);
+        let text = export_with(&there, page(&[("vesper.prefs", "there")]), Vec::new(), "", 0, |_| None).unwrap();
+        let new = adopt(&read(&text).unwrap(), &here, "").unwrap();
+        assert_eq!(new.page, page(&[("vesper.prefs", "there"), ("vesper.searches", "here")]));
+    }
+
+    #[test]
+    fn programs_around_a_game_stay_those_of_this_pc() {
+        let launch = |arguments: &str, before: &str| crate::game_launch::GameLaunch {
+            arguments: arguments.into(),
+            before: before.into(),
+            after: String::new(),
+        };
+        let mut there = PersistedState::default();
+        there.game_launch.insert("a".into(), launch("-there", "there.exe"));
+        there.game_launch.insert("b".into(), launch("", "there.exe"));
+        let mut here = PersistedState::default();
+        here.game_launch.insert("a".into(), launch("-here", "here.exe"));
+        let file = file_of(&there);
+        let new = adopt(&file, &here, "").unwrap();
+        assert_eq!(new.game_launch, [("a".to_string(), launch("-there", "here.exe"))].into());
+    }
+
+    #[test]
+    fn arguments_of_the_file_wait_for_an_agreement() {
+        let launch = |arguments: &str| crate::game_launch::GameLaunch { arguments: arguments.into(), ..Default::default() };
+        let mut there = PersistedState::default();
+        for (game, arguments) in [("steam:1", "-exec \\\\ailleurs\\a.cfg"), ("steam:2", "-same"), ("steam:3", "-gone"), ("steam:4", " ")] {
+            there.game_launch.insert(game.into(), launch(arguments));
+        }
+        let mut here = PersistedState::default();
+        here.game_launch.insert("steam:1".into(), launch("-mine"));
+        here.game_launch.insert("steam:2".into(), launch("-same"));
+        let file = file_of(&there);
+
+        let name = |id: &str| (id == "steam:1").then(|| "Portal 2".to_string());
+        let shown: Vec<_> = file.brings(&here, name, is_here).into_iter().map(|b| (b.title, b.path)).collect();
+        let expected = [("Portal 2", r"-exec \\ailleurs\a.cfg"), ("steam:3", "-gone")];
+        assert_eq!(shown, expected.map(|(title, path)| (title.to_string(), path.to_string())));
+
+        let refused = file.settings_for(&here, "", false, &[], is_here).unwrap();
+        assert_eq!(refused.game_launch, here.game_launch);
+        let agreed = file.settings_for(&here, "", true, &[], is_here).unwrap();
+        assert_eq!(agreed.game_launch["steam:1"], there.game_launch["steam:1"]);
+        assert_eq!(agreed.game_launch["steam:3"], launch("-gone"));
+        assert!(file.brings(&agreed, no_name, is_here).is_empty(), "the same file again asks nothing");
     }
 
     #[test]

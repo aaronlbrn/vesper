@@ -4,7 +4,7 @@ import type {
   Achievement, AppSound, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipStatus,
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
-  LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, PassGame, PlayTime,
+  LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, RetroAccount, SgdbChoicesPayload, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
@@ -529,6 +529,8 @@ export interface ViewerState {
   /** Les adresses des images voisines */
   gallery?: string[] | null;
   index?: number;
+  /** La partie d'un clip à garder, en secondes */
+  trim?: { start: number; end: number; busy?: boolean };
 }
 
 export interface PowerTimerState {
@@ -560,6 +562,7 @@ export interface AppState {
   hiddenGameIds: string[];
   favoriteGameIds: string[];
   layout: Layout;
+  gameLaunch: (GameLaunchInfo & { id: string }) | null;
   adminAccess: { id: string; needed?: boolean; allowed?: boolean; possible?: boolean } | null;
   arrange: ArrangeState | null;
   watchedFolders: string[];
@@ -579,6 +582,7 @@ export interface AppState {
   launchModeModal: LaunchModal;
   detectedPadBrand: PadBrand | null;
   padBattery: PadBattery | null;
+  pads: PadLevel[];
   padConflicts: PadConflict[];
   bluetooth: BluetoothState;
   systemBattery: SystemBattery | null;
@@ -646,7 +650,7 @@ export interface AppState {
 }
 
 /** Les réglages des clips et la version du profil ne viennent que du moteur */
-type FromEngine = 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'profile_version';
+type FromEngine = 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clip_gesture' | 'clip_share_button' | 'profile_version';
 export type GlobalProfile = Omit<GlobalTvProfile, FromEngine> & Partial<Pick<GlobalTvProfile, FromEngine>>;
 
 export interface LaunchModal {

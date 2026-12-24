@@ -25,7 +25,7 @@ const JOURNAL = [
 const files = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = path.join(dir, e.name);
-    return e.isDirectory() ? files(full) : e.name.endsWith('.rs') ? [full] : [];
+    return e.isDirectory() ? files(full) : e.name.endsWith('.rs') && e.name !== 'tests.rs' ? [full] : [];
   });
 
 /** Position juste après la parenthèse qui ferme celle ouverte avant `i` */

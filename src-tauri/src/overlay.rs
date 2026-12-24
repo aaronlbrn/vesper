@@ -3,7 +3,7 @@
 
 use crate::{gamepad, logs, playstation, AppState};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -387,15 +387,39 @@ impl BatteryAlertState {
     }
 }
 
+/// Follows each controller on its own: the second one going flat must not hide behind the first.
+#[derive(Debug, Default)]
+struct PadAlerts(HashMap<String, BatteryAlertState>);
+
+impl PadAlerts {
+    /// The controllers to speak about now.
+    fn update(&mut self, pads: Vec<gamepad::PadLevel>) -> Vec<(gamepad::PadLevel, playstation::PadBattery)> {
+        self.0.retain(|id, _| pads.iter().any(|p| p.id == *id));
+        pads.into_iter()
+            .filter_map(|pad| {
+                let low = self.0.entry(pad.id.clone()).or_default().update(pad.battery)?;
+                Some((pad, low))
+            })
+            .collect()
+    }
+}
+
 /// Lightweight background monitor for in-game battery alerts (controller + PC/handheld battery).
 pub fn start_monitors(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut pad_battery_state = BatteryAlertState::default();
+        let mut pad_alerts = PadAlerts::default();
         let mut pc_battery_state = BatteryAlertState::default();
         loop {
             std::thread::sleep(Duration::from_secs(25));
-            if let Some(bat) = pad_battery_state.update(gamepad::battery()) {
+            let pads = gamepad::pad_levels();
+            let several = pads.len() > 1;
+            for (pad, bat) in pad_alerts.update(pads) {
                 if !gamepad::is_vesper_foreground() {
+                    let advice = if bat.rough {
+                        tr!("Rechargez-la ou changez ses piles")
+                    } else {
+                        tr!("{percent} % restants · Branchez la manette", percent = bat.percent)
+                    };
                     notify(
                         &app,
                         OverlayNotification::new(
@@ -406,11 +430,7 @@ pub fn start_monitors(app: AppHandle) {
                                 tr!("Batterie de la manette faible")
                             },
                         )
-                        .body(if bat.rough {
-                            tr!("Rechargez-la ou changez ses piles")
-                        } else {
-                            tr!("{percent} % restants · Branchez la manette", percent = bat.percent)
-                        })
+                        .body(if several { format!("{} · {advice}", pad.name) } else { advice })
                         .duration_ms(6000),
                     );
                 }
@@ -536,6 +556,21 @@ mod tests {
         s.update(None);
         let mut at = |percent| s.update(Some(PadBattery { percent, charging: false, rough: false }));
         assert!(at(12).is_some());
+    }
+
+    #[test]
+    fn each_controller_has_its_own_alerts() {
+        let pad = |id: &str, percent| gamepad::PadLevel {
+            id: id.into(),
+            name: id.into(),
+            battery: Some(PadBattery { percent, charging: false, rough: false }),
+        };
+        let mut alerts = PadAlerts::default();
+        let mut told = |pads| alerts.update(pads).into_iter().map(|(p, _)| p.id).collect::<Vec<_>>();
+        assert_eq!(told(vec![pad("a", 15), pad("b", 80)]), ["a"]);
+        assert_eq!(told(vec![pad("a", 15), pad("b", 20)]), ["b"], "the first one was already said");
+        assert!(told(vec![pad("b", 20)]).is_empty());
+        assert_eq!(told(vec![pad("a", 15), pad("b", 20)]), ["a"], "back after being turned off");
     }
 
     /// Windows may call an Xbox controller empty for a moment after it is turned on.

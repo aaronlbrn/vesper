@@ -1,4 +1,5 @@
 /* Fiche d'un jeu : jouer, votre partie, à propos. Ce qui se règle est dans ses Options (settings-game.ts) */
+import { patchHtml } from './patch-html.js';
 import { syncAmbienceVeil } from './ambience.js';
 import { invokeBackend } from './backend.js';
 import { openMediaViewer, openViewer } from './clips.js';
@@ -583,14 +584,13 @@ export function renderGameHub() {
 
   // Un redessin venu du fond (succès, durées, clips) ne doit ni effacer une saisie ni remonter la page
   const scrollTop = el.querySelector<HTMLElement>('.hub-shell')?.scrollTop || 0;
-  const typing = el.querySelector<HTMLInputElement>('[data-edit]');
-  const typingFocused = typing && typing === document.activeElement;
-  const caret = typingFocused ? ([typing.selectionStart, typing.selectionEnd] as const) : null;
   // Une carte de plus arrive : le choix reste sur le même bouton
   const chosen = el.dataset.game === game.id ? hubFocusElements()[state.gameHub.focusIndex] : null;
+  // Un autre jeu est une autre page, qui part de zéro
+  if (el.dataset.game !== game.id) el.innerHTML = '';
   el.dataset.game = game.id;
 
-  el.innerHTML = `
+  const html = `
     <div class="hub-backdrop ${image ? '' : game.cover_data_url ? 'is-soft' : 'is-plain'}" style="--poster-hue:${fallbackHue(game.title)}" aria-hidden="true">
       ${image || game.cover_data_url ? `<img src="${escapeHtml(image || game.cover_data_url)}" alt="" />` : ''}
       <div class="hub-scrim"></div>
@@ -662,15 +662,9 @@ export function renderGameHub() {
     </footer>
     ${state.gameHub.picker ? pickerHtml(game.id) : ''}
   `;
+  patchHtml(el, html, 'focused-row');
 
   const fresh = el.querySelector<HTMLInputElement>('[data-edit]');
-  if (typing && fresh && typing.dataset.edit === fresh.dataset.edit) {
-    fresh.replaceWith(typing);
-    if (typingFocused) {
-      typing.focus({ preventScroll: true });
-      typing.setSelectionRange(...caret!);
-    }
-  }
   const shell = el.querySelector<HTMLElement>('.hub-shell');
   if (scrollTop && shell) shell.scrollTop = scrollTop;
   if (shell) {
@@ -683,7 +677,7 @@ export function renderGameHub() {
       const threshold = hero && hero.offsetHeight ? hero.offsetHeight * 0.65 : 220;
       el.classList.toggle('is-scrolled', y > threshold);
     };
-    shell.addEventListener('scroll', syncHubScroll, { passive: true });
+    shell.onscroll = syncHubScroll; // la page reste la même d'un dessin à l'autre
     syncHubScroll();
   }
 

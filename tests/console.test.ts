@@ -12,6 +12,7 @@ const js = (name: string) => import(`../src/js/${name}.js`);
 const status = (active: boolean, title: string | null = null) => ({ tv_mode_active: active, stream_mode_active: false, pending_crash_recovery: false, active_game_title: title, last_actions: [] });
 const { showScreen } = await js('home');
 const { setUsingPad } = await js('feedback');
+const { renderHeader } = await js('header');
 
 /** PS, puis l'icône Accueil, où qu'elle soit dans la barre */
 async function psHome() {
@@ -286,7 +287,13 @@ test('sur la télé, l’en-tête garde l’essentiel', () => {
   showScreen('home');
   assert.equal($('btnMusic')!.hidden, true);
   assert.equal($('btnAddGame')!.hidden, true);
-  assert.equal($('btnToggleTvMode')!.hidden, false, 'le retour au Bureau reste là');
+  setUsingPad(true);
+  renderHeader();
+  assert.equal($('btnToggleTvMode')!.hidden, true, 'à la manette, il est dans le Centre de contrôle');
+  setUsingPad(false);
+  renderHeader();
+  assert.equal($('btnToggleTvMode')!.hidden, false, 'à la souris, le retour au Bureau reste là');
+  setUsingPad(true);
   state.tvStatus = status(false);
   showScreen('home');
   assert.equal($('btnMusic')!.hidden, false);

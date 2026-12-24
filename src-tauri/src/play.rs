@@ -3,7 +3,7 @@
 
 use crate::{moments, running_game};
 use crate::settings::{backup_path, data_dir, write_atomic};
-use crate::switcher::{find_game_pids, WatchTarget};
+use crate::switcher::{watch_game_pids, WatchTarget};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -200,7 +200,7 @@ fn latest_running() -> Option<ActivePlay> {
     snapshot
         .into_iter()
         .rev()
-        .find(|g| !find_game_pids(&g.target).is_empty())
+        .find(|g| !watch_game_pids(&g.target).is_empty())
 }
 
 /// Title and target of the most recently started game that is still running.
@@ -406,12 +406,16 @@ fn add_time(seconds: &mut Duration, elapsed: Duration) {
 }
 
 /// Follows the game just started until it closes. `console`: the one an emulator stands for.
-pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, console: Option<String>) {
+/// `after`: program to run once the game has closed, empty for none.
+pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, console: Option<String>, after: String) {
     let (WatchTarget::Folder(path)
     | WatchTarget::ExactExe(path)
     | WatchTarget::JavaOf(path)
     | WatchTarget::Process { exe: path, .. }) = &target;
     if path.trim().is_empty() {
+        if !after.is_empty() {
+            crate::logs::error(format!("Rien ne dit quand {title} se ferme : {after} n’est pas ouvert"));
+        }
         return; // nothing tells what the game is
     }
     let is_new = FOLLOWED
@@ -424,6 +428,9 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
     let app = app.clone();
     thread::spawn(move || {
         play(&app, &game_id, &title, &target, console);
+        if let Err(err) = crate::game_launch::run_after(&after) {
+            crate::emit_tv_error(&app, &err);
+        }
         FOLLOWED
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -444,7 +451,7 @@ fn current_player(app: &AppHandle) -> String {
 
 fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget, console: Option<String>) {
     let asked = Instant::now();
-    while find_game_pids(target).is_empty() {
+    while watch_game_pids(target).is_empty() {
         if asked.elapsed() >= START_TIMEOUT {
             return;
         }
@@ -471,7 +478,7 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget, conso
     let mut gone_since: Option<Instant> = None;
     loop {
         thread::sleep(POLL);
-        let pids = find_game_pids(target);
+        let pids = watch_game_pids(target);
         let elapsed = last_look.elapsed();
         last_look = Instant::now();
         if pids.is_empty() {

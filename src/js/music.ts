@@ -1,4 +1,5 @@
 /* Écran Musique : Spotify, lecteur et paroles */
+import { keepInPage } from './page-store.js';
 import { invokeBackend } from './backend.js';
 import { sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatTrackTime } from './format.js';
@@ -6,7 +7,7 @@ import { renderHeader } from './header.js';
 import { t, tCount } from './i18n.js';
 import { prefersReducedMotion } from './prefs.js';
 import { renderQuickMenu } from './quick-menu.js';
-import { openSettings, refreshSettings, renderSettings, settingsHeadHtml } from './settings.js';
+import { openSettings, openSettingsPage, refreshSettings, renderSettings, settingsHeadHtml } from './settings.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
 import type { Commands, MusicState, NowPlaying, Playlist } from './backend-types.js';
@@ -46,7 +47,7 @@ function musicIsShown() {
 }
 
 export function isMusicPlayerCategory() {
-  return state.settings.mode === 'music' && state.settings.category === 0;
+  return state.settings.mode === 'music' && !state.settings.page && state.settings.category === 0;
 }
 
 function currentLyricsKey(now: NowPlaying | null) {
@@ -176,9 +177,7 @@ export async function loadMusicLyrics(force: boolean) {
 
 function toggleLyricsView() {
   state.music.showLyrics = !state.music.showLyrics;
-  try {
-    localStorage.setItem('vesper.music.lyrics', state.music.showLyrics ? '1' : '0');
-  } catch (_) {}
+  keepInPage('vesper.music.lyrics', state.music.showLyrics ? '1' : '0');
   renderSettings();
   if (state.music.showLyrics) loadMusicLyrics(false);
   syncMusicProgressTicker();
@@ -528,7 +527,14 @@ export async function loadMusicScreen() {
 }
 
 function refreshMusicSettings() {
-  if (state.settings.mode === 'music') refreshSettings();
+  if (state.settings.mode === 'music' || ['services', 'service-spotify'].includes(state.settings.page!)) refreshSettings();
+}
+
+/** Spotify est-il relié ? Pour les pages qui le disent sans être celle de la musique */
+export async function loadMusicAccount() {
+  if (!hasTauri) return;
+  state.music.account = await invokeBackend('spotify_account').catch(() => null);
+  refreshMusicSettings();
 }
 
 async function connectSpotify() {
@@ -564,13 +570,17 @@ async function playPlaylist(playlist: Playlist) {
   }
 }
 
-export function getMusicSettings(): SettingsCategory[] {
-  const { account, playlists, loading, connecting } = state.music;
+export function spotifyText() {
+  const { account } = state.music;
+  if (account?.connected) return account.name || t('music.connected');
+  return account?.client_id ? t('music.saved') : t('music.none');
+}
+
+/** L'identifiant à créer chez Spotify n'apparaît qu'ici, pour qui l'a cherché */
+export function getSpotifyPage(): SettingsCategory {
+  const { account, connecting } = state.music;
   const connected = Boolean(account && account.connected);
-  const note = !connected
-    ? t('music.connect_note')
-    : account!.error || (loading && !playlists ? t('music.playlists_searching') : playlists && !playlists.length ? t('music.playlists_empty') : '');
-  const accountRows: SettingsRow[] = [
+  const rows: SettingsRow[] = [
     {
       label: t('music.client_id'),
       hint: t('music.client_id_hint'),
@@ -587,14 +597,14 @@ export function getMusicSettings(): SettingsCategory[] {
     }
   ];
   if (account && account.client_id && !connected) {
-    accountRows.push({
+    rows.push({
       label: connecting ? t('music.cancel_connect') : t('music.connect'),
       hint: connecting ? t('music.waiting_browser') : t('music.connect_hint'),
       run: connectSpotify
     });
   }
   if (connected) {
-    accountRows.push({
+    rows.push({
       label: t('music.disconnect'),
       hint: account!.name ? t('music.connected_as', { name: account!.name }) : t('music.connected'),
       danger: true,
@@ -605,6 +615,24 @@ export function getMusicSettings(): SettingsCategory[] {
       }
     });
   }
+  return { id: 'service-spotify', label: 'Spotify', rows };
+}
+
+export function getMusicSettings(): SettingsCategory[] {
+  const { account, playlists, loading } = state.music;
+  const connected = Boolean(account && account.connected);
+  const note = !connected
+    ? t('music.connect_note')
+    : account!.error || (loading && !playlists ? t('music.playlists_searching') : playlists && !playlists.length ? t('music.playlists_empty') : '');
+  const accountRows: SettingsRow[] = [
+    {
+      id: 'spotify',
+      label: 'Spotify',
+      hint: t('services.spotify'),
+      text: spotifyText(),
+      run: () => openSettingsPage('service-spotify')
+    }
+  ];
   return [
     { label: t('music.cat.player'), player: true, rows: [] },
     {

@@ -33,12 +33,12 @@ export function boxOf(el: HTMLElement) {
   return { left, top, width, height, right: left + width, bottom: top + height };
 }
 
-export function tvMarginHtml() {
+export function tvMarginHtml(note = true) {
   return `<div class="level-slider" data-tv-margin role="slider" aria-label="${escapeHtml(t('settings.tv_margin'))}" aria-valuemin="0" aria-valuemax="${MAX / 10}" aria-valuenow="${(state.globalProfile.tv_margin || 0) / 10}" aria-valuetext="${tvMarginText()}">
       <div class="level-track"><i style="width:${filled()}%"></i></div>
       <span class="level-value mono">${tvMarginText()}</span>
     </div>
-    <p class="set-note">${escapeHtml(t('settings.tv_margin_note'))}</p>`;
+    ${note ? `<p class="set-note">${escapeHtml(t('settings.tv_margin_note'))}</p>` : ''}`;
 }
 
 /** Se voit tout de suite : les repères des quatre coins bougent avec l'image */

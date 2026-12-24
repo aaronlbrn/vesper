@@ -8,6 +8,7 @@ use crate::clips::storage::strip_verbatim_prefix;
 use std::path::Path;
 use windows::core::HSTRING;
 use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 
 /// Writes an MP4 file directly from compressed H.264 and AAC packets using `IMFSinkWriter`
 /// without any re-encoding (`MF_READWRITE_DISABLE_CONVERTERS = 1`).
@@ -214,6 +215,88 @@ fn write_raw_sample(
             .map_err(|e| format!("Écriture échantillon MP4 échouée : {e}"))?;
     }
     Ok(())
+}
+
+/// Copies the pictures and the sound of `source` between two moments, as they are, starting on the full picture just before.
+pub fn copy_part(source: &Path, temp_mp4_path: &Path, start_ms: u64, end_ms: u64) -> Result<(), String> {
+    const TICKS_PER_MS: i64 = 10_000;
+    let ticks = |ms: u64| i64::try_from(ms).unwrap_or(i64::MAX / TICKS_PER_MS).saturating_mul(TICKS_PER_MS);
+    let (start, end) = (ticks(start_ms), ticks(end_ms));
+    let failed = |e: windows::core::Error| e.to_string();
+    let _com = ComGuard::init();
+    let _mf = MfGuard::startup()?;
+
+    let reader_url = HSTRING::from(strip_verbatim_prefix(source).as_os_str());
+    let mut attrs: Option<IMFAttributes> = None;
+    unsafe { MFCreateAttributes(&mut attrs, 2) }.map_err(failed)?;
+    let attrs = attrs.ok_or("Attributs absents")?;
+    unsafe {
+        attrs.SetUINT32(&MF_READWRITE_DISABLE_CONVERTERS, 1).map_err(failed)?;
+        attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4).map_err(failed)?;
+    }
+    let reader = unsafe { MFCreateSourceReaderFromURL(&reader_url, Some(&attrs)) }.map_err(failed)?;
+    let writer_url = HSTRING::from(strip_verbatim_prefix(temp_mp4_path).as_os_str());
+    let writer = unsafe { MFCreateSinkWriterFromURL(&writer_url, None, Some(&attrs)) }.map_err(failed)?;
+
+    // Each track keeps its own format: nothing is decoded
+    let mut tracks: Vec<(u32, u32)> = Vec::new();
+    for from in [MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32] {
+        let format = match unsafe { reader.GetNativeMediaType(from, 0) } {
+            Ok(format) => format,
+            Err(e) if tracks.is_empty() => return Err(e.to_string()),
+            Err(_) => continue, // No sound
+        };
+        unsafe {
+            reader.SetStreamSelection(from, true).map_err(failed)?;
+            reader.SetCurrentMediaType(from, None, &format).map_err(failed)?;
+            let to = writer.AddStream(&format).map_err(failed)?;
+            writer.SetInputMediaType(to, &format, None).map_err(failed)?;
+            tracks.push((from, to));
+        }
+    }
+    unsafe { writer.BeginWriting() }.map_err(failed)?;
+
+    // Goes to the full picture just before the moment asked for
+    unsafe { reader.SetCurrentPosition(&windows::core::GUID::zeroed(), &PROPVARIANT::from(start)) }.map_err(failed)?;
+    let read = |stream: u32| -> Result<Option<(IMFSample, i64)>, String> {
+        loop {
+            let (mut flags, mut at, mut sample) = (0u32, 0i64, None);
+            unsafe { reader.ReadSample(stream, 0, None, Some(&mut flags), Some(&mut at), Some(&mut sample)) }.map_err(failed)?;
+            if let Some(sample) = sample {
+                return Ok((at < end).then_some((sample, at)));
+            }
+            if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 | MF_SOURCE_READERF_ERROR.0) as u32 != 0 {
+                return Ok(None);
+            }
+        }
+    };
+    let mut next = Vec::new();
+    for (from, _) in &tracks {
+        next.push(read(*from)?);
+    }
+    let Some(origin) = next[0].as_ref().map(|(_, at)| *at) else {
+        return Err("Aucune image dans cette partie".to_string());
+    };
+    // In the order of time, as a player reads them
+    while let Some(track) = (0..next.len()).filter(|i| next[*i].is_some()).min_by_key(|i| next[*i].as_ref().map(|(_, at)| *at)) {
+        let (from, to) = tracks[track];
+        let following = read(from)?;
+        if let Some((sample, at)) = std::mem::replace(&mut next[track], following) {
+            // The sound may start a little before the picture
+            if at >= origin {
+                unsafe {
+                    sample.SetSampleTime(at - origin).map_err(failed)?;
+                    // The file is written by this other time when a picture carries one
+                    if let Ok(decoded) = sample.GetUINT64(&MFSampleExtension_DecodeTimestamp) {
+                        let moved = (decoded as i64).saturating_sub(origin).max(0);
+                        sample.SetUINT64(&MFSampleExtension_DecodeTimestamp, moved as u64).map_err(failed)?;
+                    }
+                    writer.WriteSample(to, &sample).map_err(failed)?;
+                }
+            }
+        }
+    }
+    unsafe { writer.Finalize() }.map_err(failed)
 }
 
 /// Decodes the first video frame of `mp4_path` with `IMFSourceReader` and saves a JPEG thumbnail.

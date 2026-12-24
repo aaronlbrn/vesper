@@ -22,6 +22,18 @@ fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// Replaces what the page keeps, see `page_store.rs`.
+#[tauri::command(async)]
+pub(crate) fn save_page(page: Page, state: State<'_, AppState>) -> Result<(), String> {
+    page_store::check(&page)?;
+    let mut persisted = state.persisted.lock().map_err(crate::lang::technical)?;
+    if persisted.page == page {
+        return Ok(());
+    }
+    persisted.page = page;
+    save_state(&persisted)
+}
+
 /// `day` names the file. Returns false when the user gives up.
 #[tauri::command]
 pub(crate) async fn export_settings(app: AppHandle, page: Page, password: String, day: String) -> Result<bool, String> {
@@ -77,8 +89,12 @@ pub(crate) async fn pick_settings_file(app: AppHandle) -> Result<Option<PickedSe
         let read = transfer::read(&text)?;
         let programs = {
             let state = app.state::<AppState>();
+            let names: std::collections::HashMap<String, String> = {
+                let library = state.library.lock().map_err(crate::lang::technical)?;
+                library.games.iter().map(|g| (g.id.clone(), g.title.clone())).collect()
+            };
             let here = state.persisted.lock().map_err(crate::lang::technical)?;
-            read.brings(&here, |path| Path::new(path).is_file())
+            read.brings(&here, |id| names.get(id).cloned(), |path| Path::new(path).is_file())
         };
         let told = PickedSettings { exported_at: read.exported_at, has_keys: read.has_keys(), programs };
         *picked() = Some(read);

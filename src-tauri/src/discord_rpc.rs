@@ -7,7 +7,7 @@
 //! and reconnects automatically when Discord starts.
 
 use serde_json::{json, Value};
-use crate::switcher::{find_game_pids, WatchTarget};
+use crate::switcher::{watch_game_pids, WatchTarget};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -221,7 +221,7 @@ fn running() -> Running {
         };
     }
     if let Ok(mut media) = runtime().media.lock() {
-        if media.as_ref().is_some_and(|(_, target)| find_game_pids(target).is_empty()) {
+        if media.as_ref().is_some_and(|(_, target)| watch_game_pids(target).is_empty()) {
             *media = None;
         }
         if let Some((running, _)) = media.as_ref() {

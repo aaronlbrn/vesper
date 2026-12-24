@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, afterEach, beforeEach, test } from 'node:test';
 import { calls, replies, state } from './helpers.js';
+import { css } from './css.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
 const { refreshDualSenseLightbar, syncDualSenseLightbar } = await js('ambilight');
@@ -85,7 +86,6 @@ test('M6 : le Mode nuit tamise la barre DualSense, allume la LED mute et utilise
   assert.equal(call.args.lowBattery, false, 'pas de flash batterie vif la nuit');
   assert.equal(call.args.muteLed, 1, 'LED muet allumée en mode nuit');
 
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   assert.match(css, /html::after\s*\{[\s\S]*?transition:\s*opacity\s+0\.8s/);
   assert.match(css, /html\.night::after\s*\{\s*opacity:\s*1;/);
 });

@@ -1,4 +1,5 @@
 /* Options d’un jeu */
+import { getLaunchRows } from './game-launch.js';
 import { getAdminRows } from './admin-access.js';
 import { invokeBackend } from './backend.js';
 import { GAME_STATUSES } from './constants.js';
@@ -286,6 +287,8 @@ export function getGameSettings(game: Game): SettingsCategory[] {
     });
   }
 
+  const launchRows = getLaunchRows(game);
+
   // Ce qu'on vient faire d'abord ; ce qui se remplit vient après
   return [
     { icon: 'games', label: t('settings.cat.library'), rows: library },
@@ -302,6 +305,7 @@ export function getGameSettings(game: Game): SettingsCategory[] {
     { icon: 'image', label: t('gameopt.cat.images'), rows: images },
     { icon: 'collections', ...getGameCollectionSettings(game, () => state.settings.mode && renderSettings()) },
     { icon: 'flag', label: t('hub.your_game'), rows: playthroughRows(game) },
+    ...(launchRows.length ? [{ icon: 'advanced', label: t('gameopt.cat.launch'), rows: launchRows }] : []),
     ...(progress
       ? [{ icon: 'achievements', label: t('hub.achievements'), rows: [{ label: t('gameopt.view_achievements'), progress, run: () => openAchievements(progress) }] }]
       : [])

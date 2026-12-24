@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, beforeEach, test } from 'node:test';
 import { calls, dispatchControllerAction, errors, replies, settle, state, tap } from './helpers.js';
+import { css } from './css.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
 const { showScreen } = await js('home');
@@ -126,7 +127,6 @@ test('M1, M2 & M3 : enfoncement 0 ms sur maintien, soulèvement en rangement, et
 });
 
 test('M1, M2, M3 & C6 : styles tactiles, respiration curseur et chorégraphie d’arrivée présents dans le CSS', () => {
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const kbCss = readFileSync(new URL('../src/keyboard.css', import.meta.url), 'utf8');
   assert.match(css, /@keyframes cursor-breathe/);
   assert.match(css, /\.cursor\.pressing::before/);

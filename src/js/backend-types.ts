@@ -124,6 +124,7 @@ export interface ClipStatus {
   recording: boolean;
   buffered_seconds: number;
   message: string;
+  share_button: boolean;
 }
 
 /** settings.rs */
@@ -275,6 +276,18 @@ export interface GameDuration {
   checked: number;
 }
 
+/** game_launch.rs */
+export interface GameLaunch {
+  arguments: string;
+  before: string;
+  after: string;
+}
+
+/** game_launch.rs */
+export interface GameLaunchInfo extends GameLaunch {
+  takes_arguments: boolean;
+}
+
 /** official.rs */
 export interface GameMedia {
   trailer_url: string | null;
@@ -374,6 +387,9 @@ export interface GlobalTvProfile {
   clips_enabled: boolean;
   clips_seconds: number;
   clips_height: number;
+  idle_sleep: boolean;
+  clip_gesture: string;
+  clip_share_button: boolean;
   stream_profile: StreamProfile;
   discord_rpc_enabled: boolean;
   discord_in_menus: boolean;
@@ -622,6 +638,13 @@ export interface PadEventPayload {
   repeat: boolean;
 }
 
+/** gamepad.rs */
+export interface PadLevel {
+  id: string;
+  name: string;
+  battery: PadBattery | null;
+}
+
 /** transfer.rs */
 export type Page = Record<string, string>;
 
@@ -650,7 +673,9 @@ export interface PassGame {
 export interface PersistedState {
   global_profile: GlobalTvProfile;
   language: string;
+  page: Page;
   game_overrides: Record<string, GameTvOverride>;
+  game_launch: Record<string, GameLaunch>;
   local_last_played: Record<string, number>;
   manual_games: ManualGameEntry[];
   hidden_game_ids: string[];
@@ -943,10 +968,12 @@ export interface Commands {
   cancel_power_timer: { args: undefined; result: null };
   change_volume: { args: { delta: number }; result: VolumeState };
   check_app_update: { args: undefined; result: AppUpdateStatus };
+  clear_game_program: { args: { gameId: string; after: boolean }; result: GameLaunchInfo };
   clip_delete: { args: { id: string }; result: null };
   clip_reveal: { args: { id: string }; result: null };
   clip_save: { args: undefined; result: Clip };
   clip_screenshot: { args: undefined; result: Clip };
+  clip_trim: { args: { id: string; startMs: number; endMs: number }; result: Clip };
   clips_list: { args: undefined; result: Clip[] };
   clips_status: { args: undefined; result: ClipStatus };
   close_game: { args: { force: boolean }; result: boolean };
@@ -960,6 +987,7 @@ export interface Commands {
   game_achievements: { args: { key: string }; result: Achievement[] };
   game_disk_size: { args: { gameId: string }; result: number };
   game_duration: { args: { gameId: string; title: string }; result: GameDuration };
+  game_launch: { args: { gameId: string }; result: GameLaunchInfo };
   game_media: { args: { gameId: string }; result: GameMedia };
   game_moments: { args: undefined; result: Moment[] };
   game_pass_games: { args: undefined; result: PassGame[] };
@@ -1008,10 +1036,13 @@ export interface Commands {
   pad_conflicts: { args: undefined; result: PadConflict[] };
   pad_dualsense_lightbar: { args: { r: number; g: number; b: number; lowBattery?: boolean | null; playerSlot?: number | null; muteLed?: number | null }; result: null };
   pad_haptic: { args: { kind: string }; result: null };
+  pad_levels: { args: undefined; result: PadLevel[] };
   pad_turn_off: { args: undefined; result: number };
+  pc_has_slept: { args: undefined; result: boolean };
   pick_cover_image: { args: undefined; result: string | null };
   pick_emulator: { args: undefined; result: FoundEmulator | null };
   pick_game_file: { args: undefined; result: PickedGameFile | null };
+  pick_game_program: { args: { gameId: string; after: boolean }; result: GameLaunchInfo | null };
   pick_game_theme_audio: { args: { gameId: string }; result: string | null };
   pick_local_artwork: { args: { gameId: string; kind: string }; result: CoverReadyEvent | null };
   pick_picture: { args: undefined; result: ArrayBuffer };
@@ -1038,11 +1069,12 @@ export interface Commands {
   save_epic_account: { args: { accountId: string }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'idle_sleep' | 'clip_gesture' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };
   save_media_site: { args: { site: Partial<MediaSite>; picture?: Drawn | null }; result: MediaAppItem[] };
+  save_page: { args: { page: Page }; result: null };
   save_player: { args: { player: Partial<Player> }; result: PersistedState };
   save_retro_account: { args: { user: string; apiKey: string }; result: RetroAccount };
   save_steamgriddb_key: { args: { apiKey: string }; result: PersistedState };
@@ -1053,6 +1085,7 @@ export interface Commands {
   set_admin_access: { args: { gameId: string; allowed: boolean }; result: AdminAccess };
   set_app_locale: { args: { locale: string }; result: null };
   set_brightness: { args: { percent: number }; result: BrightnessState };
+  set_game_arguments: { args: { gameId: string; arguments: string }; result: GameLaunchInfo };
   set_game_favorite: { args: { gameId: string; favorite: boolean }; result: PersistedState };
   set_game_hidden: { args: { gameId: string; hidden: boolean }; result: LibrarySettingsUpdate };
   set_game_title: { args: { gameId: string; title: string }; result: LibrarySettingsUpdate };
@@ -1072,6 +1105,7 @@ export interface Commands {
   spotify_play: { args: { uri: string }; result: MusicState };
   spotify_playlists: { args: undefined; result: Playlist[] };
   spotify_set_client_id: { args: { id: string }; result: SpotifyAccount };
+  start_idle_sleep: { args: undefined; result: boolean };
   storage_overview: { args: undefined; result: StorageOverview };
   stream_sunshine_commands: { args: undefined; result: SunshineCommands };
   switch_player: { args: { id: string }; result: PersistedState };

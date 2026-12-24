@@ -1,4 +1,5 @@
 /* Notifications style PlayStation 5 (partagées entre le menu principal et l’overlay en jeu) */
+import { captureWords } from './clip-gesture.js';
 import { t } from './i18n.js';
 import type { NotificationLike } from './types.js';
 
@@ -32,7 +33,13 @@ function escapeText(value: unknown) {
 export function translated<T extends NotificationLike | null>(notif: T) {
   if (!notif || !notif.text) return notif;
   const { title, body, vars = {} } = notif.text;
-  const names = { ...vars, create: vars.pad === 'playstation' ? 'Create' : t('padhelp.xbox.create') };
+  const names = {
+    ...vars,
+    ...captureWords(
+      vars.gesture,
+      vars.pad === 'playstation' ? { create: 'Create', l3: 'L3', r3: 'R3' } : { create: t('padhelp.xbox.create'), l3: 'LS', r3: 'RS' }
+    )
+  };
   return { ...notif, title: t(title, names), body: body ? t(body, names) : notif.body, text: null };
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, beforeEach, test } from 'node:test';
 import { calls, errors, replies, settle, state, tap } from './helpers.js';
+import { css } from './css.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
 const { showBackdrop, showScreen } = await js('home');
@@ -109,7 +110,6 @@ test('P5 & P6 : thèmes partagés avec l’overlay, @property --live-accent et z
   assert.equal(saved.accent, '#ffa27c');
   assert.equal(saved.accentRgb, '255 162 124');
 
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const notifCss = readFileSync(new URL('../src/notifications.css', import.meta.url), 'utf8');
   assert.match(css, /@property --live-accent/);
   assert.match(css, /\.switch\s*\{[^}]*transition:/);

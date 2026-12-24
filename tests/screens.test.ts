@@ -280,6 +280,10 @@ test('premier démarrage : la télé est trouvée, Vesper y passe, et quelques a
   assert.deepEqual(last('sound_select_output'), { id: 'hdmi' });
 
   await pad('left', 'confirm');
+  assert.match($('setupBody')!.textContent, /quatre coins en entier/);
+  await pad('confirm');
+  assert.match($('setupBody')!.textContent, /Le texte se lit bien/);
+  await pad('confirm');
   assert.match($('setupBody')!.textContent, /Ouvrir Vesper quand le PC s’allume/);
   // Continuer d'appuyer ne change rien au PC : « Pas maintenant » est déjà choisi
   await pad('confirm');
@@ -329,7 +333,9 @@ test('premier démarrage : rester sur le bureau garde la télé choisie et conti
   assert.equal(state.setupStep, 'switch', 'un double appui ne saute pas la question');
   assert.deepEqual(state.setupTrail, ['tv']);
   await pad('right', 'confirm');
-  assert.equal(state.setupStep, 'power', 'pas de son à écouter : il sort encore du bureau');
+  assert.equal(state.setupStep, 'reading', 'pas de son à écouter, ni de bords : il est encore au bureau');
+  await pad('confirm');
+  assert.equal(state.setupStep, 'power');
   await pad('confirm');
   assert.equal(state.setupOpen, false);
   assert.equal(last('activate_tv_mode'), undefined);
@@ -349,7 +355,7 @@ test('premier démarrage : « Régler moi-même » garde les étapes détaillée
   assert.equal(state.setupStep, 'resolution');
   await pad('cancel');
   assert.equal(state.setupStep, 'display', 'retour en arrière');
-  for (let i = 0; i < 5; i++) await pad('confirm');
+  for (let i = 0; i < 6; i++) await pad('confirm');
   assert.equal(state.setupStep, 'power');
   await pad('confirm');
   assert.equal(state.setupStep, 'done');
@@ -374,7 +380,7 @@ test('le geste pour garder un clip est dit à la visite, puis dans le menu Clips
   await pad('up');
   startTour();
   await pad('confirm', 'confirm', 'confirm');
-  assert.match(step(), /deux fois sur (Create|Affichage \(View\))/);
+  assert.match(step(), /(Create|Affichage \(View\)) deux fois/);
   assert.match(step(), /vous propose de les activer/);
   closeTour(false);
   assert.match(getClipItems()[0].sub!, /deux fois/, 'éteints : on sait quand même');
@@ -973,6 +979,8 @@ test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et 
   await settle();
   // « Je n’ai pas de télé », puis « PC Bureau uniquement »
   await pad('down', 'confirm', 'down', 'confirm');
+  assert.equal(state.setupStep, 'reading');
+  await pad('confirm');
   assert.equal(state.setupStep, 'power');
   await pad('confirm');
   assert.equal(state.setupOpen, false);
@@ -1025,7 +1033,7 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   openSetupWizard();
   await settle();
   // « Je n’ai pas de télé », puis « Console portable »
-  await pad('down', 'confirm', 'confirm', 'confirm');
+  await pad('down', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(state.globalProfile.handheld_mode, true);
   assert.ok(document.body.classList.contains('handheld-mode'));
   assert.equal($('btnToggleTvMode')!.hidden, true);

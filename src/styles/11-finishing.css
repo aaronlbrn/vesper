@@ -1,0 +1,922 @@
+/* ==========================================================================
+   Vague 1 + Immersion Console : Ambilight, Hero, Badges, Launch, Hub, Stockage
+   ========================================================================== */
+
+/* Halo de la couleur du jeu, en bas à gauche. Deux calques se relaient en opacité (ambilight.js) : rien n'est redessiné
+   pendant le fondu. Ils ne couvrent que la partie visible du dégradé, l'écran entier pèserait lourd en 4K */
+.backdrop::before,
+.backdrop::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 40% 31% 0 0;
+  background: radial-gradient(
+    ellipse 90% 87% at 35% 63%,
+    color-mix(in srgb, var(--glow, transparent) 16%, transparent),
+    transparent 72%
+  );
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s var(--ease);
+  will-change: opacity;
+}
+
+.backdrop::before {
+  --glow: var(--glow-0);
+}
+
+.backdrop::after {
+  --glow: var(--glow-1);
+}
+
+.backdrop[data-glow='0']::before,
+.backdrop[data-glow='1']::after {
+  opacity: 1;
+}
+
+html.has-game-accent .btn-play {
+  box-shadow: 0 0.55rem 2rem color-mix(in srgb, var(--live-accent) 28%, transparent);
+  transition: background 0.18s ease, transform 0.12s var(--ease), box-shadow 0.4s var(--ease);
+}
+
+/* Chorégraphie d'entrée du Hero à chaque changement de jeu */
+.hero-main.hero-enter {
+  animation: hero-fade-slide 0.22s var(--ease) both;
+}
+
+/* On passe devant dix jeux sans en lire un : leurs détails n'arrivent que si l'on s'arrête */
+.hero-details.details-enter {
+  animation: details-enter 0.4s var(--ease) 0.6s both;
+}
+
+@keyframes details-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Accueil : l'étoile suffit, elle se remplit */
+.tv-stage:not(.library-mode) #btnGameFavoriteLabel {
+  display: none;
+}
+
+@keyframes hero-fade-slide {
+  from {
+    opacity: 0.45;
+    transform: translateY(0.55rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Badges riches sur le Hero (manette, coop, Metacritic, avis Steam, étoiles) */
+.hero-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hero-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: rgb(var(--surface-rgb) / 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hero-meta-pill.is-pad {
+  border-color: color-mix(in srgb, var(--live-accent) 45%, transparent);
+  color: color-mix(in srgb, var(--ink) 72%, var(--live-accent) 28%);
+}
+
+.hero-meta-pill.is-coop {
+  background: rgba(56, 178, 135, 0.18);
+  border-color: rgba(56, 178, 135, 0.45);
+  color: #8ee6c5;
+}
+
+.hero-meta-pill.is-mc.is-good {
+  background: rgba(56, 178, 135, 0.22);
+  border-color: rgba(56, 178, 135, 0.55);
+  color: #9bf0cf;
+}
+
+.hero-meta-pill.is-mc.is-mid {
+  background: rgba(242, 193, 78, 0.18);
+  border-color: rgba(242, 193, 78, 0.48);
+  color: #f6d57c;
+}
+
+.hero-meta-pill.is-stars {
+  color: #f6ca5b;
+  letter-spacing: 0.06em;
+}
+
+/* Jauge compacte Temps joué vs Durée estimée */
+.hero-duration-gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.6rem;
+  background: rgb(var(--bg-rgb) / 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hero-duration-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.hero-duration-track {
+  display: block;
+  width: 100%;
+  height: 0.36rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.hero-duration-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--live-accent);
+  transition: width 0.35s var(--ease);
+}
+
+.hero-duration-gauge.is-done .hero-duration-track i {
+  background: var(--ok);
+}
+
+/* Badges discrets sur les jaquettes */
+.poster-badge {
+  padding: 0.16rem 0.48rem;
+  border-radius: 0.36rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  background: rgba(11, 13, 17, 0.82);
+  color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.poster-badge.is-gold {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(242, 193, 78, 0.94), rgba(217, 146, 38, 0.94));
+  color: #161105;
+  border-color: rgba(255, 232, 160, 0.65);
+  box-shadow: 0 2px 10px rgba(242, 193, 78, 0.38);
+}
+
+/* Reflet doré lent sur la pastille 100 % lors de la sélection */
+.poster-badge.is-gold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 25%, rgba(255, 255, 255, 0.62) 50%, transparent 75%);
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+.poster.selected .poster-badge.is-gold::after {
+  animation: gold-glint 0.85s var(--ease) 0.15s forwards;
+}
+
+@keyframes gold-glint {
+  to {
+    transform: translateX(130%);
+  }
+}
+
+/* Rebond d'étoile à l'ajout en favori */
+.btn-fav-star.star-pop {
+  animation: star-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes star-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.38);
+    filter: drop-shadow(0 0 0.55rem rgba(246, 202, 91, 0.95));
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.poster-badge.is-playing {
+  background: rgba(22, 34, 56, 0.88);
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  color: #b7d7ff;
+}
+
+.poster-badge.is-done {
+  background: rgba(16, 48, 37, 0.88);
+  border-color: rgba(56, 178, 135, 0.55);
+  color: #9bf0cf;
+}
+
+/* Rappel discret des raccourcis en bas de l'accueil / Bibliothèque */
+.stage-hints {
+  position: absolute;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+/* Écran de lancement : on entre dans l'image (scale), puis elle avance encore, très lentement (transform).
+   Depuis la Fiche, elle attend que les textes soient partis (HUB_LEAVES_MS) */
+.launch-image:not(.is-plain) {
+  animation:
+    launch-zoom 0.6s cubic-bezier(0.3, 0.9, 0.25, 1) backwards,
+    launch-ken-burns 18s ease-out forwards;
+}
+
+.launch-screen.from-hub .launch-image {
+  --launch-light: 0.4; /* la Fiche est déjà sombre : aucun éclair */
+  animation-delay: 0.14s;
+}
+
+.launch-image.is-plain {
+  scale: none;
+}
+
+.reduced-motion .launch-image {
+  scale: var(--launch-from, 1);
+}
+
+.launch-screen:not(.from-hub) :is(.launch-content, .launch-hints) {
+  animation: launch-texts-in 0.35s var(--ease) 0.22s backwards;
+}
+
+@keyframes launch-zoom {
+  from {
+    scale: var(--launch-from, 1);
+    opacity: var(--launch-light, 1);
+  }
+}
+
+@keyframes launch-texts-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes launch-ken-burns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+.launch-recap {
+  margin-top: 0.4rem;
+  max-width: 48rem;
+  padding: 0.9rem 1.35rem;
+  border-radius: 0.85rem;
+  background: rgba(11, 14, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.launch-recap.has-thumb {
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  gap: 1.1rem;
+  padding: 0.75rem 1.2rem 0.75rem 0.75rem;
+}
+
+.launch-recap-thumb {
+  width: 8.5rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.launch-recap-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.launch-note {
+  font-size: 1.05rem;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.launch-note-label {
+  display: inline-block;
+  margin-right: 0.55rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--live-accent) 22%, transparent);
+  color: var(--live-accent);
+}
+
+.launch-meta {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+/* Bilan de l'année : bouton export PNG */
+.year-export-btn {
+  margin-top: 1.15rem;
+}
+
+/* ==========================================================================
+   Vue Stockage (camembert SVG interactif + classement des jeux par taille)
+   ========================================================================== */
+
+.settings-view.storage-view-open #settingsRows {
+  max-width: none;
+  padding-right: 0;
+}
+
+.storage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-height: 100%;
+}
+
+.storage-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.storage-drives,
+.storage-topbar-right,
+.storage-mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.storage-pill,
+.storage-mode-btn,
+.storage-refresh-btn {
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.storage-pill:hover,
+.storage-mode-btn:hover,
+.storage-refresh-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+}
+
+.storage-pill.active,
+.storage-mode-btn.active {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+  font-weight: 700;
+}
+
+.storage-body {
+  display: grid;
+  grid-template-columns: minmax(20rem, 24.5rem) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 1120px) {
+  .storage-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.storage-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+  min-width: 0;
+  max-width: 100%;
+  max-height: calc(100dvh - 13.6rem);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  box-sizing: border-box;
+  padding: 1rem 1.25rem;
+  border-radius: 0.95rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+
+.storage-donut-wrap {
+  position: relative;
+  flex: none;
+  width: 17rem;
+  height: 17rem;
+  display: grid;
+  place-items: center;
+}
+
+.storage-donut {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.storage-slice {
+  transition: opacity 0.2s var(--ease);
+}
+
+.storage-slice.is-interactive {
+  cursor: pointer;
+}
+
+/* Sans légende : la part du jeu choisi ressort, les autres s'effacent */
+.storage-donut.has-active .storage-slice:not(.active) {
+  opacity: 0.34;
+}
+
+.storage-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Le trou de l'anneau fait 11 rem : le texte s'arrête avant */
+.storage-center-val {
+  font-size: 1.6rem;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.storage-center-sub {
+  font-size: 0.85rem;
+  line-height: 1.2;
+  color: var(--ink-soft);
+  margin-top: 0.3rem;
+  max-width: 8rem;
+  text-wrap: balance;
+}
+
+.storage-dot {
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+}
+
+.storage-drive-cards {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.storage-drive {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.7rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  text-align: left;
+  transition: opacity 0.2s var(--ease);
+}
+
+.storage-drive:hover,
+.storage-drive.active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.storage-drive-cards.has-active .storage-drive:not(.active) {
+  opacity: 0.55;
+}
+
+/* Dès trois disques, seul le disque choisi donne son détail */
+.storage-drive-cards:has(> :nth-child(3)) .storage-drive:not(.active) .storage-drive-meta {
+  display: none;
+}
+
+.storage-drive-head,
+.storage-drive-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.8rem;
+}
+
+.storage-drive-head strong {
+  font-size: 1.2em;
+  color: var(--ink);
+}
+
+.storage-drive-meta i {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+}
+
+.storage-drive-track {
+  display: flex;
+  width: 100%;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.storage-drive .seg-games {
+  background: var(--accent);
+}
+
+.storage-drive .seg-sys {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.storage-list-col {
+  min-width: 0;
+}
+
+.storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: calc(100dvh - 13.6rem);
+  mask-image: linear-gradient(0deg, transparent, #000 2.4rem);
+  overflow-y: auto;
+  padding: 0.2rem 0 2.4rem;
+}
+
+.storage-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s var(--ease);
+}
+
+.storage-row:hover,
+.storage-row.focused-row {
+  background: var(--focus-fill);
+}
+
+.storage-thumb {
+  flex: none;
+  width: 2.6rem;
+  height: 3.6rem;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  background: #1a202b;
+  display: grid;
+  place-items: center;
+}
+
+.storage-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.storage-thumb-fallback {
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.storage-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.storage-title {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.storage-badge {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 0.3rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-soft);
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.storage-badge.drive {
+  flex-shrink: 0;
+}
+
+.storage-bar-track {
+  display: block;
+  width: 100%;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  margin-top: 0.1rem;
+}
+
+.storage-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.storage-size {
+  flex: none;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.storage-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+html.input-pad .storage-row-actions {
+  display: none;
+}
+
+.storage-open-btn,
+.storage-folder-btn {
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+}
+
+.storage-trash-btn {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  padding: 0 0.5rem;
+}
+
+.storage-trash-btn svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.storage-open-btn:hover,
+.storage-folder-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--ink);
+}
+
+.reduced-motion :is(
+  .poster,
+  .poster.selected,
+  .hero-main.hero-enter,
+  .hero-details.details-enter,
+  .session-card,
+  .empty-bear,
+  .launch-image,
+  .launch-content,
+  .launch-hints
+),
+.reduced-motion :is(.poster.selected, .launch-pulse)::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ==========================================================================
+   Accueil Cinéma : l'image du jeu en grand, de petites jaquettes en bas
+   ========================================================================== */
+
+html:not(.high-contrast, [data-backdrop='color']) .backdrop.cinema .backdrop-scrim {
+  background:
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.95) 0%, rgb(var(--bg-rgb) / 0.78) 20%, rgb(var(--bg-rgb) / 0.26) 44%, transparent 62%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.6) 0%, transparent 15%);
+}
+
+html:not(.high-contrast, [data-backdrop='color']) .backdrop.cinema.is-capture .backdrop-scrim {
+  background:
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.96) 0%, rgb(var(--bg-rgb) / 0.82) 22%, rgb(var(--bg-rgb) / 0.36) 46%, transparent 66%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.74) 0%, rgb(var(--bg-rgb) / 0.34) 20%, transparent 38%);
+}
+
+html:not([data-backdrop='soft']) .backdrop.cinema:not(.from-cover) .backdrop-img.active {
+  animation: cinema-drift 16s ease-out both;
+}
+
+@keyframes cinema-drift {
+  from {
+    transform: scale(1.07);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.backdrop.cinema.from-cover .backdrop-img {
+  filter: blur(2.6rem) saturate(1.2);
+  transform: scale(1.15);
+}
+
+html.reduced-motion .backdrop.cinema:not(.from-cover) .backdrop-img.active {
+  animation: none;
+}
+
+/* Le jeu d'abord, puis le nom de la rangée et ses jaquettes */
+.tv-stage.cinema main.hero {
+  order: 1;
+  margin-top: auto;
+}
+
+.tv-stage.cinema .row-name {
+  order: 2;
+  max-width: 52%; /* le reste de la ligne est à l'aide des boutons */
+  margin-top: 1.3rem;
+}
+
+/* L'aide des boutons partage la ligne du nom de la rangée : en bas, elle couvrirait les jaquettes */
+.tv-stage.cinema .stage-hints {
+  order: 2;
+  position: static;
+  align-self: flex-end;
+  margin-top: -1.9rem;
+}
+
+.tv-stage.cinema .row-name[hidden] ~ .stage-hints {
+  margin-top: 1.3rem;
+}
+
+.tv-stage.cinema .hero-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 3rem;
+}
+
+.tv-stage.cinema .hero-main > :not(.hero-actions) {
+  grid-column: 1;
+}
+
+.tv-stage.cinema .hero-actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  margin-top: 0;
+}
+
+.tv-stage.cinema .hero-meta {
+  margin-top: 0.7rem;
+}
+
+.tv-stage.cinema .hero-title {
+  font-size: 4.4rem;
+  max-width: 100%;
+  text-shadow: 0 0.2rem 1.6rem rgba(0, 0, 0, 0.5);
+}
+
+.tv-stage.cinema .hero-logo {
+  max-width: 30rem;
+  max-height: 10rem;
+}
+
+/* La Fiche dit le reste */
+.tv-stage.cinema :is(.hero-details, .row-counter, .details-peek) {
+  display: none;
+}
+
+/* Les tailles servent aussi au défilement (home.ts) */
+html .tv-stage.cinema:not(.library-mode) .game-rail {
+  order: 3;
+  --card: 5.4rem;
+  --card-gap: 1.1rem;
+  align-items: flex-end;
+  margin-top: 0;
+  margin-bottom: -1.2rem;
+  padding-top: 3.1rem;
+  padding-bottom: 1.6rem;
+}
+
+.tv-stage.cinema .poster {
+  border-radius: 0.5rem;
+  transform-origin: center bottom;
+}
+
+html .tv-stage.cinema:not(.library-mode) .poster.selected {
+  transform: translate3d(0, 0, 0) scale(1.24);
+  margin-inline: 0.35rem;
+}
+
+html .tv-stage.cinema:not(.library-mode) .poster.selected:is(:active, .is-pressed, .is-holding) {
+  transform: translate3d(0, 0, 0) scale(1.18);
+}
+
+/* À cette taille, elles ne montrent que leur image */
+.tv-stage.cinema .poster :is(.poster-badge, .poster-fav, .poster-version, .poster-fallback-store) {
+  display: none;
+}
+
+.tv-stage.cinema .poster-name {
+  font-size: 0.8rem;
+}
+
+.tv-stage.cinema .poster-update {
+  padding: 1.2rem 0.35rem 0.35rem;
+  font-size: 0.75rem;
+}
+
+.tv-stage.cinema .see-all-count {
+  font-size: 1.2rem;
+}
+
+.tv-stage.cinema .see-all-label {
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+/* Les boutons de l'en-tête reviennent quand on y monte, ou à la souris */
+.tv-stage.cinema .tv-header-right {
+  transition: opacity 0.22s var(--ease);
+}
+
+.with-pad .tv-stage.cinema:not(.header-focus) .tv-header-right {
+  opacity: 0;
+}

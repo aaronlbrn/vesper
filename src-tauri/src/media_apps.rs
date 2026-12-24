@@ -1,4 +1,4 @@
-//! PS5-style living-room Multimedia apps (YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll).
+//! PS5-style living-room Multimedia apps (YouTube TV, Stremio, Plex, Netflix, Disney+, Prime Video…).
 //!
 //! Automatically detects native desktop installations when present and otherwise launches a clean
 //! borderless fullscreen window of the default browser with an isolated per-app profile so
@@ -171,6 +171,42 @@ const CATALOG: &[MediaAppSpec] = &[
         tagline: fr!("Anime dès leur sortie, sous-titrés"),
         accent: "#f47521",
         default_url: "https://www.crunchyroll.com",
+        configurable_url: false,
+        tv_user_agent: false,
+        keys_when_installed: false,
+        native_candidates: &[],
+        native_args: &[],
+    },
+    MediaAppSpec {
+        id: "disney_plus",
+        name: "Disney+",
+        tagline: fr!("Disney, Pixar, Marvel et Star Wars"),
+        accent: "#1a6dff",
+        default_url: "https://www.disneyplus.com",
+        configurable_url: false,
+        tv_user_agent: false,
+        keys_when_installed: false,
+        native_candidates: &[],
+        native_args: &[],
+    },
+    MediaAppSpec {
+        id: "prime_video",
+        name: "Prime Video",
+        tagline: fr!("Films, séries et sport avec Prime"),
+        accent: "#1399ff",
+        default_url: "https://www.primevideo.com",
+        configurable_url: false,
+        tv_user_agent: false,
+        keys_when_installed: false,
+        native_candidates: &[],
+        native_args: &[],
+    },
+    MediaAppSpec {
+        id: "canal_plus",
+        name: "Canal+",
+        tagline: fr!("Chaînes en direct, films, séries et sport"),
+        accent: "#d8d8d8",
+        default_url: "https://www.canalplus.com",
         configurable_url: false,
         tv_user_agent: false,
         keys_when_installed: false,
@@ -688,6 +724,9 @@ mod tests {
             "twitch",
             "netflix",
             "crunchyroll",
+            "disney_plus",
+            "prime_video",
+            "canal_plus",
         ] {
             assert!(ids.contains(&expected), "missing {expected}");
         }

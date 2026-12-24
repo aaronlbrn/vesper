@@ -1,4 +1,5 @@
 /* Ajout, modification et masquage des jeux, dossiers surveillés */
+import { keepInPage } from './page-store.js';
 import { applyBootstrap } from './app.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
@@ -40,9 +41,7 @@ function readSearches(): Record<string, string[]> {
 }
 
 function saveSearches(list: string[]) {
-  try {
-    localStorage.setItem(SEARCHES_KEY, JSON.stringify({ ...readSearches(), [state.profile.id]: list }));
-  } catch (_) {}
+  keepInPage(SEARCHES_KEY, JSON.stringify({ ...readSearches(), [state.profile.id]: list }));
 }
 
 export const recentSearches = (): string[] => readSearches()[state.profile.id] || [];

@@ -124,7 +124,7 @@ pub fn sort_devices(devices: &mut [BluetoothDeviceItem]) {
 #[cfg(windows)]
 mod win_impl {
     use super::*;
-    use crate::logs;
+    use crate::{bluetooth_le, logs};
     use std::ffi::c_void;
     use windows::core::GUID;
     use windows::Devices::Bluetooth::BluetoothDevice;
@@ -154,6 +154,8 @@ mod win_impl {
     use windows::Win32::System::IO::DeviceIoControl;
 
     const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x0041_000C;
+    /// As long as the older search
+    const LE_SCAN: std::time::Duration = std::time::Duration::from_millis(3800);
 
     struct RadioHandle(HANDLE);
 
@@ -258,12 +260,27 @@ mod win_impl {
         })
     }
 
-    pub fn list_paired() -> Result<BluetoothSnapshot, String> {
-        find_devices(false)
+    /// Without radio, the Low Energy side has nothing to say either
+    fn with_le(snapshot: BluetoothSnapshot, le: Vec<BluetoothDeviceItem>) -> BluetoothSnapshot {
+        if !snapshot.available {
+            return snapshot;
+        }
+        bluetooth_le::leave_to_classic(&snapshot.devices);
+        let mut devices = bluetooth_le::merge(snapshot.devices, le);
+        sort_devices(&mut devices);
+        BluetoothSnapshot { available: true, devices }
     }
 
+    pub fn list_paired() -> Result<BluetoothSnapshot, String> {
+        Ok(with_le(find_devices(false)?, bluetooth_le::paired()))
+    }
+
+    /// Both families at once: searching one after the other would double the wait
     pub fn scan_nearby() -> Result<BluetoothSnapshot, String> {
-        find_devices(true)
+        let le = std::thread::spawn(|| bluetooth_le::scan(LE_SCAN));
+        let classic = find_devices(true);
+        let le = le.join().unwrap_or_default();
+        Ok(with_le(classic?, le))
     }
 
     fn device_info_for(addr: u64) -> BLUETOOTH_DEVICE_INFO {
@@ -292,6 +309,9 @@ mod win_impl {
         let addr = parse_bt_address(address)?;
         let radio = open_first_radio()
             .ok_or_else(|| tr!("Aucun adaptateur Bluetooth actif sur ce PC."))?;
+        if bluetooth_le::is_known(address) {
+            return Ok(bluetooth_le::wake_up());
+        }
         let mut info = device_info_for(addr);
         let kind = kind_hint.unwrap_or("audio");
 
@@ -356,12 +376,19 @@ mod win_impl {
             logs::info(format!("Bluetooth : déconnexion de {address}"));
             Ok(tr!("Appareil déconnecté."))
         } else {
-            Err(tr!("Impossible de déconnecter cet appareil."))
+            Err(if bluetooth_le::is_known(address) {
+                tr!("Éteignez cet appareil pour le déconnecter.")
+            } else {
+                tr!("Impossible de déconnecter cet appareil.")
+            })
         }
     }
 
     pub fn pair_device(address: &str) -> Result<String, String> {
         let addr = parse_bt_address(address)?;
+        if bluetooth_le::is_known(address) {
+            return bluetooth_le::pair(address);
+        }
         let selector = BluetoothDevice::GetDeviceSelectorFromBluetoothAddress(addr)
             .map_err(|e| crate::lang::technical(format!("Sélecteur Bluetooth indisponible : {e}")))?;
         let found = DeviceInformation::FindAllAsyncAqsFilter(&selector)
@@ -410,6 +437,9 @@ mod win_impl {
 
     pub fn remove_device(address: &str) -> Result<String, String> {
         let addr = parse_bt_address(address)?;
+        if bluetooth_le::is_known(address) {
+            return bluetooth_le::unpair(address);
+        }
         let bt_addr = BLUETOOTH_ADDRESS {
             Anonymous: BLUETOOTH_ADDRESS_0 { ullLong: addr },
         };

@@ -1,4 +1,5 @@
 /* Centre de contrôle façon PlayStation 5 (bouton PS / Guide) */
+import { patchHtml } from './patch-html.js';
 import { syncAmbienceVeil } from './ambience.js';
 import { HOLD_MS, saveLayout } from './arrange.js';
 import { installAppUpdate } from './app-update.js';
@@ -602,7 +603,7 @@ function getActiveList(): QuickItem[] {
   return zone === 'cards' ? (getActivityCards() as (QuickCard & QuickItem)[]) : getDockItems();
 }
 
-function getPadItems() {
+function getPadItems(): QuickItem[] {
   return [
     {
       label: state.pointer ? t('quick.pad.stop_mouse') : t('quick.pad.start_mouse'),
@@ -614,7 +615,15 @@ function getPadItems() {
       sub: t('quick.pad.turn_off_sub', { guide: padLabels(true).guide }),
       run: turnPadOff
     },
-    { label: t('quick.pad.settings'), sub: t('quick.pad.settings_sub'), run: () => openSettings('global', 'buttons') }
+    { label: t('quick.pad.settings'), sub: t('quick.pad.settings_sub'), run: () => openSettings('global', 'buttons') },
+    // Une seule manette : son niveau est déjà sous le titre
+    ...(state.pads.length > 1 ? state.pads : []).map((pad) => ({
+      label: pad.name,
+      sub: pad.battery ? t('quick.battery', { value: batteryText(pad.battery) }) : t('quick.pad.no_level'),
+      icon: PS_ICONS.pad,
+      keepOpen: true,
+      run: () => {}
+    }))
   ];
 }
 
@@ -652,10 +661,10 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     : '';
   // Rien à perdre, rien à rallumer : pas de question, cinq secondes pour annuler suffisent
   const atOnce = !game && !screens('sleep') && !state.quickMenu.fromDesktopOverlay;
-  const power = (action: string, title: string, confirmLabel: string) => () =>
+  const power = (action: string, title: string, confirmLabel: string, note = '') => () =>
     confirmFromMenu({
       title,
-      message: `${game}${screens(action)}`.trim() || t('quick.power.cancel_hint'),
+      message: `${game}${note}${screens(action)}`.trim() || t('quick.power.cancel_hint'),
       confirmLabel,
       onConfirm: () => runPowerAction(action)
     });
@@ -665,7 +674,7 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     {
       label: t('quick.power.sleep'),
       sub: sleepsOnTv ? t('quick.power.sleep_tv_sub') : '',
-      run: atOnce ? () => sayGoodNight(() => sendPower('sleep')) : power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'))
+      run: atOnce ? () => sayGoodNight(() => sendPower('sleep')) : power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'), game && t('quick.power.sleep_game_note'))
     },
     {
       label: t('quick.power.shutdown'),
@@ -897,6 +906,7 @@ export async function openQuickMenu(title: string | null = null) {
     drives: null,
     edit: null
   };
+  delete document.getElementById('quickMenuItems')!.dataset.view;
   renderQuickMenu();
   document.getElementById('quickMenu')!.classList.add('open');
   syncAmbienceVeil();
@@ -949,6 +959,23 @@ export async function openQuickMenu(title: string | null = null) {
     menu.resumeTitle = foundTitle;
     loadNextAchievementsFor(foundTitle, menu);
   });
+}
+
+/** Le PC se réveille : un jeu laissé ouvert se reprend d'un appui. Derrière lui ou l'écran verrouillé, on attend d'être vu */
+export async function offerResumeAfterSleep() {
+  if (!hasTauri || state.quickMenu.open) return;
+  if (!document.hasFocus()) {
+    window.removeEventListener('focus', offerResumeAfterSleep);
+    window.addEventListener('focus', offerResumeAfterSleep, { once: true });
+    return;
+  }
+  const title = await invokeBackend('resumable_game').catch(() => null);
+  if (!title || state.quickMenu.open || !document.hasFocus()) return;
+  openQuickMenu(title);
+  const at = getActivityCards().findIndex((card) => card.id === 'resume');
+  if (at < 0) return;
+  Object.assign(state.quickMenu, { zone: 'cards', cardIndex: at, index: at });
+  renderQuickMenu();
 }
 
 export function closeQuickMenu() {
@@ -1077,7 +1104,7 @@ export function renderQuickMenu() {
   }
 
   const statusEl = document.getElementById('quickMenuStatus');
-  if (statusEl) statusEl.innerHTML = statusPillHtml();
+  if (statusEl) patchHtml(statusEl, statusPillHtml());
 
   const surface = document.getElementById('quickMenuSurface');
   const topEl = document.getElementById('quickMenuTop');
@@ -1091,14 +1118,21 @@ export function renderQuickMenu() {
     surface.style.setProperty('--music-art', art);
   }
 
+  // Une autre page est un autre contenu, et arrive avec son animation
+  const view = qm.edit ? 'edit' : qm.page;
+  if (itemsEl!.dataset.view !== view) {
+    itemsEl!.dataset.view = view;
+    itemsEl!.innerHTML = '';
+  }
+
   if (qm.edit) {
     topEl!.innerHTML = '';
     itemsEl!.className = 'dock-edit';
-    itemsEl!.innerHTML = dockEditHtml(qm.edit.id);
+    patchHtml(itemsEl!, dockEditHtml(qm.edit.id));
   } else if (isMain) {
     topEl!.innerHTML = '';
     itemsEl!.className = 'quick-cards';
-    itemsEl!.innerHTML = cards
+    const cardsHtml = cards
       .map((card, idx) => {
         const focused = qm.zone === 'cards' && qm.index === idx;
         const bg = card.art ? ` style="--card-art:${escapeHtml(safeCssUrl(card.art))}"` : '';
@@ -1124,10 +1158,11 @@ export function renderQuickMenu() {
         </button>`;
       })
       .join('');
+    patchHtml(itemsEl!, cardsHtml);
   } else {
     const meta = POPOVER_META[qm.page] || { titleKey: 'quick.menu', icon: '' };
     const sub = popoverSubtitle(qm.page);
-    topEl!.innerHTML = `
+    const topHtml = `
       <div class="quick-pop-head">
         <span class="quick-pop-icon">${meta.icon}</span>
         <div>
@@ -1137,6 +1172,7 @@ export function renderQuickMenu() {
       </div>
       ${isMusic ? nowPlayingHtml() : ''}
     `;
+    patchHtml(topEl!, topHtml);
 
     itemsEl!.className = 'quick-pop-list';
     if (isMusic && state.music.now) {
@@ -1156,11 +1192,9 @@ export function renderQuickMenu() {
       const restHtml = activeList
         .map((item, idx) => (item.transport ? '' : renderPopoverRowHtml(item, idx, idx === qm.index)))
         .join('');
-      itemsEl!.innerHTML = `<div class="quick-transport-row">${transportHtml}</div>${restHtml}`;
+      patchHtml(itemsEl!, `<div class="quick-transport-row">${transportHtml}</div>${restHtml}`);
     } else {
-      itemsEl!.innerHTML = activeList
-        .map((item, idx) => renderPopoverRowHtml(item, idx, idx === qm.index))
-        .join('');
+      patchHtml(itemsEl!, activeList.map((item, idx) => renderPopoverRowHtml(item, idx, idx === qm.index)).join(''));
     }
     showFocusedRow();
   }
@@ -1169,7 +1203,7 @@ export function renderQuickMenu() {
   const openDockTarget = dockPage(qm.page);
   if (dockEl) {
     dockEl.classList.toggle('is-editing', Boolean(qm.edit));
-    dockEl.innerHTML = dock
+    const dockHtml = dock
       .map((item, idx) => {
         const focused = isMain && qm.zone === 'dock' && qm.index === idx;
         const active = !isMain && (item.pageId === openDockTarget || item.id === openDockTarget);
@@ -1193,6 +1227,7 @@ export function renderQuickMenu() {
         return `<button type="button" class="${cls}" data-quick-dock="${idx}" data-dock-id="${item.id}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${inner}${bat}${dot}${news}${badge}</button>`;
       })
       .join('');
+    patchHtml(dockEl, dockHtml);
   }
 
   const current = activeList[qm.index];

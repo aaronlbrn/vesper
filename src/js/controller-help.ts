@@ -6,15 +6,32 @@ import { t } from './i18n.js';
 import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 import type { KeyboardOptions, PadHint } from './types.js';
-import type { PadBattery } from './backend-types.js';
+import type { PadBattery, PadLevel } from './backend-types.js';
+
+/** Les autres manettes préviennent aussi. Celle qui sert a déjà son message, plus précis */
+function tellOtherPads(pads: PadLevel[], inUse: PadBattery | null) {
+  const before = state.pads;
+  state.pads = pads;
+  if (pads.length < 2 || state.quickMenu.open) return;
+  const used = JSON.stringify(inUse);
+  for (const pad of pads) {
+    const known = before.find((other) => other.id === pad.id);
+    if (!known || !isLowBattery(pad.battery) || isLowBattery(known.battery) || JSON.stringify(pad.battery) === used) continue;
+    const title = t('padhelp.battery_low_title');
+    const body = `${pad.name} · ${batteryText(pad.battery!)}`;
+    showToast(`${title}. ${body}`, true, { kind: 'battery', title, body });
+  }
+}
 
 /** Batterie de la manette, quand elle la donne */
 export async function refreshBattery() {
   if (!hasTauri) return;
   let battery: PadBattery | null = null;
+  let pads: PadLevel[] = [];
   try {
-    battery = await invokeBackend('pad_battery');
+    [battery, pads] = await Promise.all([invokeBackend('pad_battery'), invokeBackend('pad_levels').then((list) => list || [])]);
   } catch (_) {}
+  tellOtherPads(pads, battery);
   // Le Centre de contrôle a déjà une carte pour ça
   if (isLowBattery(battery) && !isLowBattery(state.padBattery) && !state.quickMenu.open) {
     const { percent, rough } = battery!;

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { errors, settle, state } from './helpers.js';
+import { css } from './css.js';
 
 const { renderStage, showScreen } = await import('../src/js/home.js');
 const { renderArrange } = await import('../src/js/arrange.js');
 const $ = (sel: string) => window.document.querySelector<HTMLElement>(sel);
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 
 after(() => setTimeout(() => process.exit(), 50));
 

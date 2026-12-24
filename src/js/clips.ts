@@ -1,5 +1,6 @@
 /* Clips et captures */
 import { invokeBackend } from './backend.js';
+import { captureWords } from './clip-gesture.js';
 import { openConfirmModal } from './confirm.js';
 import { padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
@@ -24,8 +25,8 @@ export function clipLength() {
 export function getClipItems(): QuickItem[] {
   const { clips_enabled: enabled } = state.globalProfile;
   // Le geste est rappelé là où on cherche les clips : la fois suivante, plus besoin du menu
-  const { create } = padLabels();
-  const shortcut = state.usingPad ? t('clips.shortcut_pad', { create }) : t('clips.shortcut_kb');
+  const { clip, image } = captureWords(state.globalProfile.clip_gesture, padLabels());
+  const shortcut = state.usingPad ? clip : t('clips.shortcut_kb');
   return [
     enabled
       ? { label: t('clips.save'), sub: `${t('clips.save_sub', { length: clipLength() })} · ${shortcut}`, keepOpen: true, run: saveClip }
@@ -36,7 +37,7 @@ export function getClipItems(): QuickItem[] {
         },
     {
       label: t('clips.take_screenshot'),
-      sub: state.usingPad ? t('clips.shortcut_image_pad', { create }) : t('clips.take_screenshot_sub'),
+      sub: state.usingPad ? t('clips.shortcut_image_pad', { image }) : t('clips.take_screenshot_sub'),
       toGame: true,
       run: takeScreenshot
     },
@@ -111,7 +112,7 @@ export function getClipSettings(): SettingsCategory[] {
       label: t('quick.clips'),
       note: state.globalProfile.clips_enabled
         ? state.usingPad
-          ? t('clips.empty_pad', { create: padLabels().create, guide: padLabels().guide })
+          ? t('clips.empty_pad', { ...captureWords(state.globalProfile.clip_gesture, padLabels()), guide: padLabels().guide })
           : t('clips.empty_kb')
         : t('clips.empty_disabled'),
       rows: [{ label: t('clips.settings'), run: () => openSettings('global', 'clips') }]
@@ -134,7 +135,7 @@ export function closeViewer() {
   if (!state.viewer) return;
   state.viewer = null;
   const el = document.getElementById('clipViewer');
-  el!.classList.remove('open');
+  el!.classList.remove('open', 'trimming');
   el!.innerHTML = ''; // arrête la vidéo
 }
 
@@ -220,6 +221,10 @@ function renderViewer() {
     closeViewer();
     return;
   }
+  if (state.viewer!.trim) {
+    renderTrim(clip);
+    return;
+  }
   const at = list.indexOf(clip);
   const isVideo = clip.kind === 'video';
   const el = document.getElementById('clipViewer');
@@ -237,6 +242,7 @@ function renderViewer() {
           ...(isVideo ? [['confirm', t('clips.play_pause')]] : []),
           ['lb', t('music.previous'), at <= 0],
           ['rb', t('music.next'), at >= list.length - 1],
+          ...(isVideo ? [['menu', t('clips.trim'), (clip.duration_ms || 0) < 2000]] : []),
           ['north', t('common.open_folder')],
           ['west', t('common.delete')],
           ['cancel', t('settings.back')]
@@ -260,13 +266,18 @@ function renderViewer() {
       el!.querySelector<HTMLElement>('.set-bar span')!.style.width = `${total() ? (video.currentTime * 100) / total() : 0}%`;
       el!.querySelector<HTMLElement>('.clip-time')!.textContent = `${formatClipLength(video.currentTime)} / ${formatClipLength(total())}`;
     };
-    video.ontimeupdate = show;
+    video.ontimeupdate = () => {
+      show();
+      // La partie gardée se regarde seule
+      const trim = state.viewer?.trim;
+      if (trim && !video.paused && video.currentTime >= trim.end) video.pause();
+    };
     video.onloadedmetadata = show;
     video.onerror = () => showToast(t('clips.video_error'), true);
     const bar = () => el!.classList.toggle('playing', !video.paused);
     video.onplay = bar;
     video.onpause = bar;
-    video.onclick = () => viewerAction('confirm');
+    video.onclick = () => !state.viewer?.trim && viewerAction('confirm');
     el!.querySelector<HTMLElement>('.clip-progress .set-bar')!.onclick = (e) => {
       const { left, width } = (e.currentTarget as HTMLElement).getBoundingClientRect();
       if (width && total()) video.currentTime = Math.max(0, Math.min(1, (e.clientX - left) / width)) * total();
@@ -274,6 +285,115 @@ function renderViewer() {
     show();
   }
   refreshGlyphs();
+}
+
+/* Raccourcir un clip : la vidéo reste la même, seules les actions et la barre changent */
+
+const viewerVideo = () => document.querySelector<HTMLVideoElement>('#clipViewer video');
+
+function startTrim(clip: Clip) {
+  const video = viewerVideo();
+  const total = video && Number.isFinite(video.duration) ? video.duration : (clip.duration_ms || 0) / 1000;
+  if (total < 2) return;
+  if (video) video.pause();
+  state.viewer!.trim = { start: 0, end: total };
+  renderTrim(clip);
+}
+
+function renderTrim(clip: Clip) {
+  const el = document.getElementById('clipViewer')!;
+  const { start, end, busy } = state.viewer!.trim!;
+  const video = viewerVideo();
+  const total = video && Number.isFinite(video.duration) ? video.duration : (clip.duration_ms || 0) / 1000;
+  const place = (seconds: number) => `${total ? (seconds * 100) / total : 0}%`;
+  el.classList.add('trimming');
+  el.querySelector('.clip-title span')!.textContent = busy
+    ? t('clips.trim_saving')
+    : t('clips.trim_kept', { start: formatClipLength(start), end: formatClipLength(end) });
+  const bar = el.querySelector<HTMLElement>('.clip-progress .set-bar')!;
+  let kept = bar.querySelector<HTMLElement>('i');
+  if (!kept) {
+    kept = document.createElement('i');
+    bar.append(kept);
+  }
+  kept.style.left = place(start);
+  kept.style.width = place(end - start);
+  el.querySelector('.clip-actions')!.innerHTML = [
+    ['lb', t('clips.trim_start')],
+    ['rb', t('clips.trim_end')],
+    ['north', t('clips.trim_play')],
+    ['confirm', t('clips.trim_save')],
+    ['cancel', t('settings.back')]
+  ]
+    .map(
+      ([action, label]) =>
+        `<button type="button" class="btn-secondary btn-compact" data-clip-action="${action}" ${busy ? 'disabled' : ''}><span class="pad-glyph" data-pad-btn="${action}"></span>${escapeHtml(label)}</button>`
+    )
+    .join('');
+  el.querySelectorAll<HTMLElement>('[data-clip-action]').forEach((btn) => {
+    btn.onclick = () => viewerAction(btn.getAttribute('data-clip-action'));
+  });
+  refreshGlyphs();
+}
+
+function leaveTrim() {
+  if (!state.viewer) return;
+  delete state.viewer.trim;
+  document.getElementById('clipViewer')!.classList.remove('trimming');
+  renderViewer();
+}
+
+function trimAction(action: string | null, clip: Clip) {
+  const trim = state.viewer!.trim!;
+  const video = viewerVideo();
+  if (trim.busy) return;
+  if (action === 'cancel') leaveTrim();
+  else if (action === 'confirm') saveTrim(clip);
+  else if (!video) return;
+  else if (['left', 'right', 'lt', 'rt'].includes(action!)) {
+    const step = { left: -1, right: 1, lt: -5, rt: 5 }[action as 'left'];
+    video.pause();
+    video.currentTime = Math.max(0, Math.min(Number.isFinite(video.duration) ? video.duration : trim.end, video.currentTime + step));
+  } else if (action === 'lb' || action === 'rb') {
+    const next = action === 'lb' ? { ...trim, start: video.currentTime } : { ...trim, end: video.currentTime };
+    if (next.end - next.start < 1) {
+      showToast(t('clips.trim_short'), true);
+      return;
+    }
+    state.viewer!.trim = next;
+    renderTrim(clip);
+  } else if (action === 'north') {
+    video.currentTime = trim.start;
+    video.play().catch(() => {});
+  }
+}
+
+async function saveTrim(clip: Clip) {
+  const viewer = state.viewer!;
+  const { start, end } = viewer.trim!;
+  viewer.trim!.busy = true;
+  renderTrim(clip);
+  try {
+    const part = await invokeBackend('clip_trim', { id: clip.id, startMs: Math.round(start * 1000), endMs: Math.round(end * 1000) });
+    if (!part) {
+      leaveTrim();
+      return;
+    }
+    state.clips = [part, ...(state.clips || []).filter((c) => c.id !== part.id)];
+    if (state.settings.mode === 'clips') renderSettings();
+    showToast(t('clips.trim_done', { duration: formatClipLength(part.duration_ms! / 1000) }), false, { kind: 'clip' });
+    // Parti ailleurs pendant ce temps : on n'y ramène pas
+    if (state.viewer === viewer) {
+      document.getElementById('clipViewer')!.classList.remove('trimming');
+      openViewer(part.id);
+    }
+  } catch (err) {
+    showToast(String(err), true);
+    if (state.viewer === viewer) {
+      viewer.trim!.busy = false;
+      renderTrim(clip);
+    }
+  }
 }
 
 // La souris bouge : la barre revient sur la vidéo, puis s'efface
@@ -307,7 +427,9 @@ export function viewerAction(action: string | null) {
   }
   const { clip, list } = viewerClips();
   const video = document.querySelector<HTMLVideoElement>('#clipViewer video');
-  if (action === 'cancel') closeViewer();
+  if (state.viewer?.trim && clip) trimAction(action, clip);
+  else if (action === 'menu' && clip?.kind === 'video') startTrim(clip);
+  else if (action === 'cancel') closeViewer();
   else if (action === 'confirm' && video) {
     if (video.paused) video.play().catch(() => {});
     else video.pause();

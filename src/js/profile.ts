@@ -21,7 +21,7 @@ import {
   showcaseHtml,
   wallCategory
 } from './profile-home.js';
-import { closeSettings, leaveSettings, refreshSettings, renderSettings } from './settings.js';
+import { closeSettings, leaveSettings, openSettingsPage, refreshSettings, renderSettings } from './settings.js';
 import { hasTauri, saveProfile, state } from './state.js';
 import type { ProgressLike, SettingsCategory, SettingsRow, SettingsView } from './types.js';
 import type { Achievement, GameProgress, Overview } from './backend-types.js';
@@ -183,71 +183,21 @@ export function getProfileSettings(): SettingsCategory[] {
   ];
 }
 
+/** Ce qui se lit sans rien demander, puis les services à relier, chacun derrière sa ligne */
 function getAccountRows(): SettingsRow[] {
   const data = state.achievements || ({} as Partial<Overview>);
-  const { user, api_key: key } = state.retroAccount;
   const rows: SettingsRow[] = [
     {
-      label: 'RetroAchievements',
-      hint: data.retro_error || t('profile.retro_hint'),
-      text: user || t('profile.retro_add_user'),
-      input: {
-        current: user,
-        note: t('profile.retro_user_note'),
-        save: (value) => saveRetroAccount(value, key)
-      }
+      label: 'Steam',
+      hint: t('profile.steam_hint'),
+      text: data.steam_found ? t('profile.connected') : t('profile.not_found')
     },
     {
-      label: t('profile.retro_key'),
-      hint: t('profile.retro_key_hint'),
-      text: key ? t('profile.key_saved') : t('profile.key_none'),
-      input: {
-        secret: true,
-        hasSaved: Boolean(key),
-        current: '',
-        note: t('profile.retro_key_note'),
-        save: (value) => saveRetroAccount(user, value)
-      }
+      label: 'GOG Galaxy',
+      hint: t('profile.galaxy_hint'),
+      text: data.galaxy_found ? t('profile.connected') : t('profile.not_found')
     }
   ];
-  if (user || key) {
-    rows.push({ label: t('profile.retro_disconnect'), danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) });
-  }
-  rows.push({
-    label: 'Steam',
-    hint: t('profile.steam_hint'),
-    text: data.steam_found ? t('profile.connected') : t('profile.not_found')
-  });
-  rows.push({
-    label: 'GOG Galaxy',
-    hint: t('profile.galaxy_hint'),
-    text: data.galaxy_found ? t('profile.connected') : t('profile.not_found')
-  });
-  const xboxKey = (state.xboxAccount && state.xboxAccount.api_key) || '';
-  rows.push({
-    label: 'Xbox (OpenXBL)',
-    hint: data.xbox_error || t('profile.xbox_hint'),
-    text: data.xbox_gamertag || (xboxKey ? t('profile.key_saved') : t('profile.not_connected')),
-    input: {
-      secret: true,
-      hasSaved: Boolean(xboxKey),
-      current: '',
-      note: t('profile.xbox_key_note'),
-      save: (value) => saveXboxAccount(value)
-    }
-  });
-  const epicId = (state.epicAccount && state.epicAccount.account_id) || '';
-  rows.push({
-    label: 'Epic Games',
-    hint: data.epic_error || t('profile.epic_hint'),
-    text: epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected'),
-    input: {
-      current: epicId,
-      maxLength: 32,
-      note: t('profile.epic_note'),
-      save: (value) => saveEpicAccount(value)
-    }
-  });
   if (state.playniteInstalled || data.playnite_found) {
     rows.push({
       label: 'Playnite Achievements',
@@ -255,7 +205,74 @@ function getAccountRows(): SettingsRow[] {
       text: data.playnite_found ? t('profile.connected') : t('profile.playnite_not_found')
     });
   }
-  return rows;
+  return [...rows, ...getAchievementServiceRows().map((row, i) => (i ? row : { ...row, group: t('settings.cat.services') }))];
+}
+
+/** Une ligne par service qui demande un compte : elle dit à quoi il sert, et sa page demande la clé */
+export function getAchievementServiceRows(): SettingsRow[] {
+  const data = state.achievements || ({} as Partial<Overview>);
+  const { user, api_key: key } = state.retroAccount;
+  const epicId = state.epicAccount?.account_id || '';
+  const row = (id: string, label: string, hint: string, text: string): SettingsRow => ({ id, label, hint, text, run: () => openSettingsPage(id) });
+  return [
+    row('service-xbox', 'Xbox', data.xbox_error || t('services.xbox'), data.xbox_gamertag || (state.xboxAccount?.api_key ? t('profile.key_saved') : t('profile.not_connected'))),
+    row('service-epic', 'Epic Games', data.epic_error || t('profile.epic_hint'), epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected')),
+    row('service-retro', 'RetroAchievements', data.retro_error || t('profile.retro_hint'), user && key ? user : t('profile.not_connected'))
+  ];
+}
+
+export function getAchievementServicePages(): SettingsCategory[] {
+  const data = state.achievements || ({} as Partial<Overview>);
+  const { user, api_key: key } = state.retroAccount;
+  const xboxKey = state.xboxAccount?.api_key || '';
+  const epicId = state.epicAccount?.account_id || '';
+  return [
+    {
+      id: 'service-xbox',
+      label: 'Xbox',
+      rows: [
+        {
+          label: 'Xbox (OpenXBL)',
+          hint: data.xbox_error || t('profile.xbox_hint'),
+          text: data.xbox_gamertag || (xboxKey ? t('profile.key_saved') : t('profile.not_connected')),
+          input: { secret: true, hasSaved: Boolean(xboxKey), current: '', note: t('profile.xbox_key_note'), save: (value) => saveXboxAccount(value) }
+        }
+      ]
+    },
+    {
+      id: 'service-epic',
+      label: 'Epic Games',
+      rows: [
+        {
+          label: 'Epic Games',
+          hint: data.epic_error || t('profile.epic_hint'),
+          text: epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected'),
+          input: { current: epicId, maxLength: 32, note: t('profile.epic_note'), save: (value) => saveEpicAccount(value) }
+        }
+      ]
+    },
+    {
+      id: 'service-retro',
+      label: 'RetroAchievements',
+      rows: [
+        {
+          label: 'RetroAchievements',
+          hint: data.retro_error || t('profile.retro_hint'),
+          text: user || t('profile.retro_add_user'),
+          input: { current: user, note: t('profile.retro_user_note'), save: (value) => saveRetroAccount(value, key) }
+        },
+        {
+          label: t('profile.retro_key'),
+          hint: t('profile.retro_key_hint'),
+          text: key ? t('profile.key_saved') : t('profile.key_none'),
+          input: { secret: true, hasSaved: Boolean(key), current: '', note: t('profile.retro_key_note'), save: (value) => saveRetroAccount(user, value) }
+        },
+        ...(user || key
+          ? [{ label: t('profile.retro_disconnect'), danger: true, run: () => saveRetroAccount('', '').then(refreshSettings) }]
+          : [])
+      ]
+    }
+  ];
 }
 
 async function saveRetroAccount(user: string, apiKey: string) {
