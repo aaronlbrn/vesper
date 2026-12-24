@@ -4,6 +4,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [0.15.0] — A Cinema home screen, and a Control Center of your own
+
 ### New
 - **Cinema home screen**: the game's picture fills the screen, with small covers at the bottom. Choose it in Settings → Appearance → Home screen look.
 - **Your own Control Center**: press △ / Y on its icons to move or hide them. Each player keeps their own. Also in Settings → Appearance.
