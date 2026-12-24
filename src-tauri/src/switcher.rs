@@ -324,6 +324,7 @@ pub fn enter_tv_mode(
         }
     }
     TV_SESSION.store(true, Ordering::SeqCst);
+    crate::quiet_windows::follow(global.wants_quiet_windows());
     *LAST_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = game_ov.cloned();
     Ok(notes)
 }
@@ -416,7 +417,9 @@ fn apply_tv_settings(eff: &EffectiveTvSettings, notes: &mut Notes) -> Result<(),
 /// on error it is kept, so that the user can try again.
 pub fn restore_desktop_snapshot() -> Result<Notes, String> {
     let _guard = lock_switch();
-    restore_locked()
+    let notes = restore_locked()?;
+    crate::quiet_windows::follow(false);
+    Ok(notes)
 }
 
 fn restore_locked() -> Result<Notes, String> {

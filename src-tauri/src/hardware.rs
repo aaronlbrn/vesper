@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DisplayInfo {
@@ -225,13 +226,68 @@ unsafe fn get_source_gdi_name(
     if name.is_empty() { None } else { Some(name) }
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+struct ModeList {
+    res_pairs: BTreeSet<(u32, u32)>,
+    hz_set: BTreeSet<u32>,
+}
+
+static KNOWN_MODES: LazyLock<Mutex<HashMap<String, ModeList>>> = LazyLock::new(Default::default);
+
+/// Asking Windows for the modes of a screen that is off freezes the picture of all the others for about half a
+/// second: on the TV, the desk screens are off. Such a screen is asked only once, then remembered.
+fn modes_of(
+    known: &mut HashMap<String, ModeList>,
+    device_path: &str,
+    is_active: bool,
+    read: impl FnOnce() -> ModeList,
+) -> ModeList {
+    if !is_active {
+        if let Some(modes) = known.get(device_path) {
+            return modes.clone();
+        }
+    }
+    let modes = read();
+    // Nothing read: Windows may answer next time
+    if !modes.res_pairs.is_empty() {
+        known.insert(device_path.to_string(), modes.clone());
+    }
+    modes
+}
+
+#[cfg(windows)]
+fn read_modes(dev_name_w: &[u16]) -> ModeList {
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_DISPLAY_SETTINGS_MODE};
+
+    let mut modes = ModeList::default();
+    for mode_idx in 0u32.. {
+        let mut dm = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        let found = unsafe {
+            EnumDisplaySettingsW(PCWSTR(dev_name_w.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(mode_idx), &mut dm)
+        };
+        if !found.as_bool() {
+            break;
+        }
+        if dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720 {
+            modes.res_pairs.insert((dm.dmPelsWidth, dm.dmPelsHeight));
+        }
+        if dm.dmDisplayFrequency >= 24 {
+            modes.hz_set.insert(dm.dmDisplayFrequency);
+        }
+    }
+    modes
+}
+
 #[cfg(windows)]
 fn list_displays() -> Vec<DisplayInfo> {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
-        DISPLAY_DEVICE_PRIMARY_DEVICE, ENUM_CURRENT_SETTINGS, ENUM_DISPLAY_SETTINGS_MODE,
-        ENUM_REGISTRY_SETTINGS,
+        DISPLAY_DEVICE_PRIMARY_DEVICE, ENUM_CURRENT_SETTINGS, ENUM_REGISTRY_SETTINGS,
     };
 
     let ccd_monitors = query_ccd_unique_monitors();
@@ -262,34 +318,12 @@ fn list_displays() -> Vec<DisplayInfo> {
         let is_primary = mon.is_active && dev_name.eq_ignore_ascii_case(&primary_gdi);
         let dev_name_w: Vec<u16> = dev_name.encode_utf16().chain(std::iter::once(0)).collect();
 
-        let mut res_pairs: BTreeSet<(u32, u32)> = BTreeSet::new();
-        let mut hz_set: BTreeSet<u32> = BTreeSet::new();
+        let ModeList { mut res_pairs, mut hz_set } = {
+            let mut known = KNOWN_MODES.lock().unwrap_or_else(|e| e.into_inner());
+            modes_of(&mut known, &mon.device_path, mon.is_active, || read_modes(&dev_name_w))
+        };
 
         unsafe {
-            let mut mode_idx: u32 = 0;
-            loop {
-                let mut dm = DEVMODEW {
-                    dmSize: std::mem::size_of::<DEVMODEW>() as u16,
-                    ..Default::default()
-                };
-                if !EnumDisplaySettingsW(
-                    PCWSTR(dev_name_w.as_ptr()),
-                    ENUM_DISPLAY_SETTINGS_MODE(mode_idx),
-                    &mut dm,
-                )
-                .as_bool()
-                {
-                    break;
-                }
-                mode_idx += 1;
-                if dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720 {
-                    res_pairs.insert((dm.dmPelsWidth, dm.dmPelsHeight));
-                }
-                if dm.dmDisplayFrequency >= 24 {
-                    hz_set.insert(dm.dmDisplayFrequency);
-                }
-            }
-
             let mut cur_dm = DEVMODEW {
                 dmSize: std::mem::size_of::<DEVMODEW>() as u16,
                 ..Default::default()
@@ -567,6 +601,19 @@ fn utf16_z_to_string(buf: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_that_is_off_is_asked_for_its_modes_only_once() {
+        let list = |hz: u32| ModeList { res_pairs: BTreeSet::from([(3840, 2160)]), hz_set: BTreeSet::from([hz]) };
+        let mut known = HashMap::new();
+        assert_eq!(modes_of(&mut known, "desk", false, ModeList::default), ModeList::default());
+        assert_eq!(modes_of(&mut known, "desk", true, || list(170)), list(170));
+        assert_eq!(modes_of(&mut known, "desk", false, || panic!("asked again")), list(170));
+        assert_eq!(modes_of(&mut known, "desk", true, || list(60)), list(60));
+        assert_eq!(modes_of(&mut known, "tv", false, || list(120)), list(120));
+        assert_eq!(modes_of(&mut known, "tv", false, || panic!("asked again")), list(120));
+    }
+
 
     #[test]
     fn lists_real_windows_displays_without_ghost_ports() {

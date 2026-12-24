@@ -108,6 +108,8 @@ export function renderSessionEnd() {
   if (ended && !ended.shown && Date.now() - ended.at > WAIT_MS) ended = null;
   const open = Boolean(ended && (ended.shown || homeIsClear()));
   el!.classList.toggle('open', open);
+  document.body.classList.toggle('session-open', open); // la colonne de droite lui laisse la place
+  if (open) document.getElementById('heroDetails')?.classList.remove('details-enter');
   el!.setAttribute('aria-hidden', String(!open));
   if (!open || (ended!.noting && (document.getElementById('sessionNote') as HTMLInputElement | null))) return; // une saisie en cours ne s'efface pas
   if (!ended!.shown) {

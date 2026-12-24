@@ -183,6 +183,7 @@ export interface DriveSpace {
 /** storage.rs */
 export interface DriveSummary {
   drive: string;
+  label: string;
   total_bytes: number;
   free_bytes: number;
   games_bytes: number;
@@ -348,6 +349,9 @@ export interface GlobalTvProfile {
   handheld_mode: boolean;
   tour_completed: boolean;
   guide_wake_enabled: boolean;
+  guide_hold_switcher: boolean;
+  tv_on_pad: boolean;
+  quiet_windows: boolean;
   global_hotkeys_enabled: boolean;
   start_with_windows: boolean;
   start_in_foreground: boolean;
@@ -378,6 +382,7 @@ export interface GuideEvent {
   title: string | null;
   over_game: boolean;
   desktop_overlay: boolean;
+  page: string | null;
 }
 
 /** hardware.rs */
@@ -431,6 +436,9 @@ export interface Layout {
   orders: Record<string, string[]>;
   hidden_media: string[];
   hidden_dock: string[];
+  hidden_rows: string[];
+  banner: string;
+  showcase: string[];
 }
 
 /** stores.rs */
@@ -676,7 +684,7 @@ export interface PickedSettings {
 /** play.rs */
 export interface PlayTime {
   sessions: Session[];
-  shops: Record<string, number>;
+  shops: Record<string, StoreTimes>;
   playnite: Session[];
 }
 
@@ -806,6 +814,9 @@ export interface StoreSummary {
   name: string;
   count: number;
 }
+
+/** playtime_sources.rs */
+export type StoreTimes = Record<string, number>;
 
 /** settings.rs */
 export interface StreamProfile {
@@ -1020,7 +1031,7 @@ export interface Commands {
   save_epic_account: { args: { accountId: string }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };

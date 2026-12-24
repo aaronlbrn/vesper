@@ -4,15 +4,19 @@
 //! without modifying their files or requiring any extra login:
 //! - Steam (`localconfig.vdf`, via `stores::steam::play_time`)
 //! - GOG Galaxy 2.0 (`galaxy-2.0.db` — covers GOG, Epic, EA/Origin, Xbox, Ubisoft, Steam, Rockstar)
+//! - Epic Games (`playtime-cache.json` of the new launcher)
 //! - Xbox App (`Microsoft.GamingApp_8wekyb3d8bbwe\LocalState\AsyncCache.db`)
 //! - Playnite (`%APPDATA%\Playnite\library\games.db` — LiteDB BSON scan)
 //! - Ryujinx (`%APPDATA%\Ryujinx\games\*\gui\metadata.json`)
 //! - RetroArch (`%APPDATA%\RetroArch\playlists\logs\*.lrtl`)
+//! - Prism Launcher and MultiMC (`instance.cfg`)
+//!
+//! The times stay apart, one per store: `play-time.js` adds them to what Vesper counted itself.
 
-use crate::stores::DetectedGame;
+use crate::stores::{epic_launcher, DetectedGame};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +26,8 @@ use std::time::UNIX_EPOCH;
 
 const GALAXY_STORAGE: &str = r"GOG.com\Galaxy\storage";
 const XBOX_CACHE_REL: &str = r"Packages\Microsoft.GamingApp_8wekyb3d8bbwe\LocalState";
+/// Where a time goes when nothing tells which store counted it. Never added to the others.
+const UNKNOWN_STORE: &str = "other";
 const PLAYNITE_DB_REL: &str = r"Playnite\library\games.db";
 
 /// One playtime record extracted from an external launcher or emulator.
@@ -38,10 +44,14 @@ pub struct ExternalPlaytime {
     pub seconds: u64,
 }
 
+/// Store id -> seconds, for one game.
+pub type StoreTimes = BTreeMap<String, u64>;
+
 type Fingerprint = (u64, u64);
 type CachedEntries = Option<(Fingerprint, Vec<ExternalPlaytime>)>;
 
 static GALAXY_CACHE: LazyLock<Mutex<CachedEntries>> = LazyLock::new(|| Mutex::new(None));
+static EPIC_CACHE: LazyLock<Mutex<CachedEntries>> = LazyLock::new(|| Mutex::new(None));
 static XBOX_CACHE: LazyLock<Mutex<CachedEntries>> = LazyLock::new(|| Mutex::new(None));
 static PLAYNITE_CACHE: LazyLock<Mutex<CachedEntries>> = LazyLock::new(|| Mutex::new(None));
 
@@ -136,30 +146,120 @@ fn cached_read(
     fresh
 }
 
-/// Collects playtime totals across Steam and all detected local launchers/emulators,
-/// mapped onto Vesper game IDs (`game.id -> seconds`).
-pub fn collect_launcher_playtimes(games: &[DetectedGame]) -> HashMap<String, u64> {
-    // 1. Steam (`localconfig.vdf`): already keyed by `steam:<appid>`.
-    let mut totals = crate::stores::steam::play_time();
+/// Collects playtimes across Steam and all detected local launchers/emulators,
+/// mapped onto Vesper game IDs (`game.id -> store -> seconds`).
+pub fn collect_launcher_playtimes(games: &[DetectedGame]) -> HashMap<String, StoreTimes> {
+    let steam = crate::stores::steam::play_time();
 
-    // 2. External local launcher / emulator sources.
-    let mut entries = Vec::new();
+    let mut entries = steam_entries(&steam, &crate::stores::steam_owned::known_names());
     entries.extend(read_galaxy_cached());
+    entries.extend(read_epic_cached());
     entries.extend(read_xbox_cache_cached());
     entries.extend(read_playnite_cached());
     entries.extend(read_ryujinx_playtimes());
     entries.extend(read_retroarch_playtimes());
+    entries.extend(read_prism_playtimes());
 
-    // 3. Match external entries onto known Vesper games (never double-counting; always taking max).
-    let matched = match_playtimes(games, &entries);
-    for (game_id, seconds) in matched {
-        totals
-            .entry(game_id)
-            .and_modify(|cur| *cur = (*cur).max(seconds))
-            .or_insert(seconds);
+    let mut times = match_playtimes(games, &entries);
+    // A Steam game no longer installed keeps its time
+    for (game_id, seconds) in steam.into_iter().filter(|(_, seconds)| *seconds > 0) {
+        keep_longest(times.entry(game_id).or_default(), "steam", seconds);
+    }
+    times
+}
+
+/// Several programs may know the time of one store: they count the same hours.
+fn keep_longest(times: &mut StoreTimes, store: &str, seconds: u64) {
+    let known = times.entry(store.to_string()).or_default();
+    *known = (*known).max(seconds);
+}
+
+/// Steam only gives numbers. The names let its hours reach the copy of another store.
+fn steam_entries(times: &HashMap<String, u64>, names: &HashMap<String, String>) -> Vec<ExternalPlaytime> {
+    times
+        .iter()
+        .filter_map(|(game_id, seconds)| {
+            let appid = game_id.strip_prefix("steam:")?;
+            Some(ExternalPlaytime {
+                store: Some("steam".to_string()),
+                raw_id: Some(appid.to_string()),
+                title: names.get(appid).cloned(),
+                seconds: *seconds,
+            })
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Epic Games (`playtime-cache.json`, one per account)
+// ---------------------------------------------------------------------------
+
+fn epic_playtime_files(data_dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(data_dir.join("cache").join("prod").join("account"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|account| account.path().join("playtime-cache.json"))
+        .filter(|file| file.is_file())
+        .collect()
+}
+
+fn read_epic_cached() -> Vec<ExternalPlaytime> {
+    let Some(dir) = epic_launcher::locate_data_dir() else {
+        return Vec::new();
+    };
+    let files = epic_playtime_files(&dir);
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let fp = files
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([epic_launcher::catalog_path(&dir).as_path()])
+        .map(file_meta_stamp)
+        .fold((0u64, 0u64), |sum, stamp| {
+            (sum.0.wrapping_add(stamp.0), sum.1.wrapping_add(stamp.1))
+        });
+    cached_read(&EPIC_CACHE, Some(fp), || read_epic_from_dir(&dir))
+}
+
+pub(crate) fn read_epic_from_dir(data_dir: &Path) -> Vec<ExternalPlaytime> {
+    let read_json = |path: &Path| -> Option<Value> { serde_json::from_slice(&fs::read(path).ok()?).ok() };
+    let catalogue = read_json(&epic_launcher::catalog_path(data_dir)).unwrap_or_default();
+    let mut names: HashMap<&str, &str> = HashMap::new();
+    for cached in catalogue["items"].as_object().into_iter().flat_map(|items| items.values()) {
+        let item = &cached["item"];
+        let Some(title) = item["title"].as_str().filter(|t| !t.trim().is_empty()) else {
+            continue;
+        };
+        for release in item["releaseInfo"].as_array().into_iter().flatten() {
+            if let Some(app) = release["appId"].as_str() {
+                names.insert(app, title);
+            }
+        }
     }
 
-    totals
+    let mut out = Vec::new();
+    for file in epic_playtime_files(data_dir) {
+        let Some(times) = read_json(&file) else {
+            continue;
+        };
+        for item in times["items"].as_array().into_iter().flatten() {
+            let (Some(app), Some(seconds)) = (item["artifactId"].as_str(), item["totalTime"].as_u64()) else {
+                continue;
+            };
+            if app.is_empty() || seconds == 0 {
+                continue;
+            }
+            out.push(ExternalPlaytime {
+                store: Some("epic".to_string()),
+                raw_id: Some(app.to_string()),
+                title: names.get(app).map(|t| t.trim().to_string()),
+                seconds,
+            });
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -734,6 +834,43 @@ pub(crate) fn read_retroarch_from_dir(logs_dir: &Path) -> Vec<ExternalPlaytime> 
     out
 }
 
+// ---------------------------------------------------------------------------
+// Prism Launcher and MultiMC (`instance.cfg`)
+// ---------------------------------------------------------------------------
+
+fn read_prism_playtimes() -> Vec<ExternalPlaytime> {
+    let Some(appdata) = env::var_os("APPDATA") else {
+        return Vec::new();
+    };
+    ["PrismLauncher", "MultiMC"]
+        .iter()
+        .flat_map(|launcher| read_prism_from_dir(&PathBuf::from(&appdata).join(launcher).join("instances")))
+        .collect()
+}
+
+/// Without a title: two instances may bear the same name, only the folder tells them apart.
+pub(crate) fn read_prism_from_dir(instances: &Path) -> Vec<ExternalPlaytime> {
+    let Ok(folders) = fs::read_dir(instances) else {
+        return Vec::new();
+    };
+    folders
+        .flatten()
+        .filter_map(|folder| {
+            let raw = fs::read(folder.path().join("instance.cfg")).ok()?;
+            let seconds = String::from_utf8_lossy(&raw)
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("totalTimePlayed=")?.trim().parse::<u64>().ok())
+                .filter(|seconds| *seconds > 0)?;
+            Some(ExternalPlaytime {
+                store: Some("prism".to_string()),
+                raw_id: Some(folder.file_name().to_str()?.to_string()),
+                title: None,
+                seconds,
+            })
+        })
+        .collect()
+}
+
 fn strip_rom_tags(stem: &str) -> String {
     let mut out = String::with_capacity(stem.len());
     let mut depth_paren = 0usize;
@@ -853,16 +990,13 @@ fn id_matches(game_store: &str, game_raw_id: &str, entry: &ExternalPlaytime) -> 
 
 /// Matches collected external playtime records onto Vesper's installed library.
 ///
-/// Priority per game:
-/// 1. Same-store matches (exact store ID OR same-store normalized title) — takes the maximum
-///    across all matching local databases (e.g. GOG Galaxy + Playnite + Xbox App) so nothing
-///    is double-counted and Xbox console hours don't overwrite PC Epic hours when Epic hours exist.
-/// 2. Cross-store / emulator normalized title fallback — used only when the game has no
-///    same-store playtime yet (e.g. emulated, manual, Battle.net, or launcher without direct stats).
+/// A record belongs to a game by its store ID, or by its normalized title whatever the store.
+/// Each store keeps its own time: Fortnite on Epic also gets the hours of Fortnite on Xbox, apart.
+/// Within one store, the longest time wins: GOG Galaxy and Playnite both report the hours of Epic.
 pub(crate) fn match_playtimes(
     games: &[DetectedGame],
     entries: &[ExternalPlaytime],
-) -> HashMap<String, u64> {
+) -> HashMap<String, StoreTimes> {
     let mut out = HashMap::new();
     if games.is_empty() || entries.is_empty() {
         return out;
@@ -886,35 +1020,16 @@ pub(crate) fn match_playtimes(
             .unwrap_or(game.id.as_str());
         let game_tkey = title_key(&game.title);
 
-        let mut same_store_max: u64 = 0;
-        let mut cross_store_max: u64 = 0;
-
+        let mut times = StoreTimes::new();
         for (entry, entry_tkey) in &prepared {
-            let exact_id = id_matches(&game.store_id, game_raw_id, entry);
-            let title_match = !game_tkey.is_empty()
-                && game_tkey.len() >= 2
-                && !entry_tkey.is_empty()
-                && *entry_tkey == game_tkey;
-
-            if exact_id {
-                same_store_max = same_store_max.max(entry.seconds);
-            } else if title_match {
-                let same_store = entry.store.as_deref() == Some(game.store_id.as_str());
-                if same_store {
-                    same_store_max = same_store_max.max(entry.seconds);
-                } else {
-                    cross_store_max = cross_store_max.max(entry.seconds);
-                }
+            if id_matches(&game.store_id, game_raw_id, entry) {
+                keep_longest(&mut times, &game.store_id, entry.seconds);
+            } else if game_tkey.len() >= 2 && *entry_tkey == game_tkey {
+                keep_longest(&mut times, entry.store.as_deref().unwrap_or(UNKNOWN_STORE), entry.seconds);
             }
         }
-
-        let best = if same_store_max > 0 {
-            same_store_max
-        } else {
-            cross_store_max
-        };
-        if best > 0 {
-            out.insert(game.id.clone(), best);
+        if !times.is_empty() {
+            out.insert(game.id.clone(), times);
         }
     }
 
@@ -1130,7 +1245,7 @@ mod tests {
     }
 
     #[test]
-    fn matching_prefers_same_store_takes_max_and_never_confuses_sequels() {
+    fn matching_keeps_stores_apart_takes_max_and_never_confuses_sequels() {
         let games = vec![
             fake_game("epic:Fortnite", "epic", "Fortnite"),
             fake_game("xbox:Microsoft.MinecraftUWP", "xbox", "Minecraft"),
@@ -1181,13 +1296,88 @@ mod tests {
         ];
 
         let matched = match_playtimes(&games, &entries);
-        // Same-store max (2500) wins for Epic Fortnite; Xbox console's 9999 doesn't overwrite it.
-        assert_eq!(matched.get("epic:Fortnite"), Some(&2500));
+        let times = |list: &[(&str, u64)]| -> StoreTimes {
+            list.iter().map(|(store, seconds)| (store.to_string(), *seconds)).collect()
+        };
+        // Epic known twice: the longest. Xbox stays apart, to be added.
+        assert_eq!(matched.get("epic:Fortnite"), Some(&times(&[("epic", 2500), ("xbox", 9999)])));
         // Xbox PFN prefix match works.
-        assert_eq!(matched.get("xbox:Microsoft.MinecraftUWP"), Some(&13_140));
+        assert_eq!(matched.get("xbox:Microsoft.MinecraftUWP"), Some(&times(&[("xbox", 13_140)])));
         // Sequel is NOT polluted by the previous game.
         assert_eq!(matched.get("steam:2322010"), None);
-        // Cross-store / emulator fallback populates Mario Kart 8 Deluxe.
-        assert_eq!(matched.get("manual:mario"), Some(&19_800));
+        // An emulator does not say which store: kept as unknown.
+        assert_eq!(matched.get("manual:mario"), Some(&times(&[("other", 19_800)])));
+    }
+
+    #[test]
+    fn steam_hours_reach_the_copy_of_another_store() {
+        let steam = HashMap::from([("steam:252950".to_string(), 7200), ("steam:10".to_string(), 60)]);
+        let names = HashMap::from([("252950".to_string(), "Rocket League®".to_string())]);
+        let games = vec![fake_game("epic:Sugar", "epic", "Rocket League")];
+        let matched = match_playtimes(&games, &steam_entries(&steam, &names));
+        assert_eq!(matched["epic:Sugar"], StoreTimes::from([("steam".to_string(), 7200)]));
+        assert_eq!(matched.len(), 1);
+    }
+
+    #[test]
+    fn reads_epic_times_of_every_account_with_their_names() {
+        let dir = temp_test_dir("epic");
+        let prod = dir.join("cache").join("prod");
+        for (account, time) in [("a", 7200), ("b", 60)] {
+            let folder = prod.join("account").join(account);
+            fs::create_dir_all(&folder).unwrap();
+            let raw = format!(r#"{{"items":[{{"artifactId":"Sugar","totalTime":{time}}},{{"artifactId":"Never","totalTime":0}}]}}"#);
+            fs::write(folder.join("playtime-cache.json"), raw).unwrap();
+        }
+        fs::create_dir_all(prod.join("account").join("empty")).unwrap();
+        // Without the catalogue, the ids are enough for the games of Epic
+        assert!(read_epic_from_dir(&dir).iter().all(|e| e.title.is_none()));
+        fs::write(
+            prod.join("catalog-cache.json"),
+            r#"{"items":{"x":{"item":{"title":"Rocket League","releaseInfo":[{"appId":"Sugar"}]}}}}"#,
+        )
+        .unwrap();
+        let entries = read_epic_from_dir(&dir);
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().all(|e| e.title.as_deref() == Some("Rocket League")));
+        let games = vec![fake_game("epic:Sugar", "epic", "Rocket League")];
+        assert_eq!(match_playtimes(&games, &entries)["epic:Sugar"]["epic"], 7200);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_prism_times_by_folder() {
+        let dir = temp_test_dir("prism");
+        for (folder, cfg) in [
+            ("26.3", "[General]\r\nname=26.3\r\nlastTimePlayed=168\r\ntotalTimePlayed=234\r\n"),
+            ("new", "name=26.3\ntotalTimePlayed=0\n"),
+        ] {
+            fs::create_dir_all(dir.join(folder)).unwrap();
+            fs::write(dir.join(folder).join("instance.cfg"), cfg).unwrap();
+        }
+        let games = vec![
+            fake_game("prism:26.3", "prism", "Minecraft 26.3"),
+            fake_game("prism:new", "prism", "Minecraft 26.3"),
+        ];
+        let matched = match_playtimes(&games, &read_prism_from_dir(&dir));
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched["prism:26.3"]["prism"], 234);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "shows the times found on this PC; read-only"]
+    fn times_on_this_pc() {
+        let games = vec![
+            fake_game("epic:Fortnite", "epic", "Fortnite"),
+            fake_game("epic:Sugar", "epic", "Rocket League"),
+            fake_game("epic:9d2d0eb64d5c44529cece33fe2a46482", "epic", "Grand Theft Auto V"),
+            fake_game("ubisoft:5d20614c", "ubisoft", "Trackmania"),
+            fake_game("prism:26.3", "prism", "Minecraft 26.3"),
+        ];
+        let found = collect_launcher_playtimes(&games);
+        for game in &games {
+            println!("{}: {:?}", game.title, found.get(&game.id));
+        }
     }
 }

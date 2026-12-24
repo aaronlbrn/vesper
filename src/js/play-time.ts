@@ -1,9 +1,10 @@
 /* Temps de jeu */
 import { invokeBackend } from './backend.js';
-import { formatMoment, formatPlayed, normalizeText } from './format.js';
+import { formatMoment, formatPlayed } from './format.js';
 import { renderGameHub } from './game-hub.js';
 import { refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
+import { sameName } from './owned.js';
 import { refreshSettings } from './settings.js';
 import { OWNER, state } from './state.js';
 import type { PlayTime, Session } from './backend-types.js';
@@ -22,37 +23,42 @@ export async function loadPlayTime() {
   } catch (_) {}
 }
 
-const nameKey = (title: string) => normalizeText(title).replace(/[^a-z0-9]/g, '');
 // Playnite et les boutiques ne connaissent que le premier joueur
 const isOwner = () => state.profile.id === OWNER;
+
+interface StorePart {
+  store: string;
+  seconds: number;
+}
+
+interface StorePlay {
+  total: number;
+  parts: StorePart[];
+}
+
 interface MergedPlay {
   play: PlayTime | null;
   player: string | null;
   games: Game[] | null;
   list: Session[];
-  /** Par jeu */
-  seconds: Map<string, number>;
   last: Map<string, Session>;
+  times: Map<string, StorePlay>;
 }
 
-let merged: MergedPlay = { play: null, player: null, games: null, list: [], seconds: new Map(), last: new Map() };
+let merged: MergedPlay = { play: null, player: null, games: null, list: [], last: new Map(), times: new Map() };
 
 // Les parties de Vesper et celles notées par Playnite, rattachées au même jeu, sans compter deux fois la même
 function mergedPlay() {
   if (merged.play === state.play && merged.games === state.games && merged.player === state.profile.id) return merged;
-  const ids = new Map<string, string>(state.games.map((g) => [nameKey(g.title), g.id]));
+  const ids = new Map<string, string>(state.games.map((g) => [sameName(g.title), g.id]));
   const own = state.play.sessions.filter((s) => (s.player || OWNER) === state.profile.id);
   const others = ((isOwner() && state.play.playnite) || [])
-    .map((s) => ({ ...s, game_id: ids.get(nameKey(s.title)) || s.game_id }))
+    .map((s) => ({ ...s, game_id: ids.get(sameName(s.title)) || s.game_id }))
     .filter((s) => !own.some((o) => o.game_id === s.game_id && o.start < s.start + s.seconds && s.start < o.start + o.seconds));
   const list = [...own, ...others].sort((a, b) => a.start - b.start);
-  const seconds = new Map<string, number>();
   const last = new Map<string, Session>();
-  list.forEach((s) => {
-    seconds.set(s.game_id, (seconds.get(s.game_id) || 0) + s.seconds);
-    last.set(s.game_id, s);
-  });
-  merged = { play: state.play, player: state.profile.id, games: state.games, list, seconds, last };
+  list.forEach((s) => last.set(s.game_id, s));
+  merged = { play: state.play, player: state.profile.id, games: state.games, list, last, times: timesByGame(list) };
   return merged;
 }
 
@@ -63,9 +69,85 @@ export const lastSession = (gameId: string) => mergedPlay().last.get(gameId) || 
 export const lastPlayed = (game: Game) =>
   isOwner() ? game.last_played_unix || 0 : (lastSession(game.id) || { start: 0 }).start;
 
-// Steam compte aussi ce qui est joué sans Vesper : le plus grand des deux est le bon
-export function playedSeconds(gameId: string) {
-  return Math.max(mergedPlay().seconds.get(gameId) || 0, (isOwner() && state.play.shops[gameId]) || 0);
+// Les noms courts des boutiques dont le temps s'additionne
+const STORE_NAMES: Record<string, string> = {
+  steam: 'Steam', epic: 'Epic', gog: 'GOG', xbox: 'Xbox', ubisoft: 'Ubisoft', ea: 'EA', rockstar: 'Rockstar', battlenet: 'Battle.net',
+  riot: 'Riot', amazon: 'Amazon', itch: 'itch.io', hoyoplay: 'HoYoPlay', heroic: 'Heroic', prism: 'Prism', lunar: 'Lunar'
+};
+// Vendus aussi par Steam et Epic, leurs jeux passent toujours par eux : ce sont les mêmes heures
+const RESOLD = ['steam', 'epic'];
+const RESELLERS = ['ubisoft', 'ea', 'rockstar', 'heroic'];
+const NOTHING: StorePlay = { total: 0, parts: [] };
+
+const storeOf = (gameId: string) => gameId.split(':')[0];
+// Un jeu émulé n'est pas forcément celui qui porte le même nom sur PC
+const gameKey = (id: string, title: string) => (storeOf(id) === 'emu' ? id : sameName(title));
+
+function addStores(times: Map<string, number>): StorePlay {
+  const sum = (parts: StorePart[]) => parts.reduce((all, p) => all + p.seconds, 0);
+  const all: StorePart[] = [...times].map(([store, seconds]) => ({ store, seconds }));
+  const known = all.filter((p) => STORE_NAMES[p.store]);
+  const pick = (stores: string[]) => known.filter((p) => stores.includes(p.store));
+  // Le plus grand des deux côtés, jamais leur somme
+  const same = [pick(RESOLD), ...RESELLERS.map((store) => pick([store]))].reduce((a, b) => (sum(b) > sum(a) ? b : a));
+  const parts = [...same, ...known.filter((p) => !RESOLD.includes(p.store) && !RESELLERS.includes(p.store))];
+  const total = sum(parts);
+  // D'origine inconnue (ajout manuel, émulateur) : peut-être les mêmes heures
+  const unknown = Math.max(0, ...all.filter((p) => !STORE_NAMES[p.store]).map((p) => p.seconds));
+  return unknown > total ? { total: unknown, parts: [] } : { total, parts: parts.sort((a, b) => b.seconds - a.seconds) };
+}
+
+// Le même jeu dans deux boutiques n'a qu'un temps, le même pour ses deux exemplaires
+function timesByGame(list: Session[]): Map<string, StorePlay> {
+  const keys = new Map<string, string>(list.map((s) => [s.game_id, gameKey(s.game_id, s.title)]));
+  state.games.forEach((g) => keys.set(g.id, gameKey(g.id, g.title)));
+  const shops = isOwner() ? state.play.shops : {};
+  Object.keys(shops).forEach((id) => keys.has(id) || keys.set(id, id));
+
+  const byKey = new Map<string, Map<string, number>>([...keys.values()].map((key) => [key, new Map()]));
+  list.forEach((s) => {
+    const times = byKey.get(keys.get(s.game_id)!)!;
+    times.set(storeOf(s.game_id), (times.get(storeOf(s.game_id)) || 0) + s.seconds);
+  });
+  // La boutique compte aussi ce qui est joué sans Vesper : le plus grand des deux est le bon
+  Object.entries(shops).forEach(([id, stores]) => {
+    const times = byKey.get(keys.get(id)!)!;
+    Object.entries(stores).forEach(([store, seconds]) => times.set(store, Math.max(times.get(store) || 0, seconds)));
+  });
+  const totals = new Map<string, StorePlay>([...byKey].map(([key, times]) => [key, addStores(times)]));
+  return new Map<string, StorePlay>([...keys].map(([id, key]) => [id, totals.get(key)!]));
+}
+
+/** Le temps de toutes les boutiques réunies, et la part de chacune, la plus grande d'abord */
+export const playedByStore = (gameId: string) => mergedPlay().times.get(gameId) || NOTHING;
+export const playedSeconds = (gameId: string) => playedByStore(gameId).total;
+
+/** « Xbox 3 665 h · Epic 2 257 h », vide quand une seule boutique a compté */
+export function storeTimesText(gameId: string) {
+  const parts = playedByStore(gameId).parts.filter((p) => p.seconds >= 60);
+  return parts.length > 1 ? parts.map((p) => `${STORE_NAMES[p.store]} ${formatPlayed(p.seconds)}`).join(' · ') : '';
+}
+
+/** Les parties de ce jeu, toutes boutiques réunies, de la plus ancienne à la plus récente */
+export function gameSessions(game: Pick<Game, 'id' | 'title'>) {
+  const key = gameKey(game.id, game.title);
+  return allSessions().filter((s) => s.game_id === game.id || gameKey(s.game_id, s.title) === key);
+}
+
+/** Le temps de ce jeu, jour par jour, sur les sept derniers : [{ at, seconds }], aujourd'hui à la fin */
+export function lastDays(game: Pick<Game, 'id' | 'title'>, now = Date.now()) {
+  const midnight = (ms: number, back = 0) => {
+    const day = new Date(ms);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() - back);
+    return day.getTime();
+  };
+  const days = [6, 5, 4, 3, 2, 1, 0].map((back) => ({ at: midnight(now, back), seconds: 0 }));
+  gameSessions(game).forEach((s) => {
+    const day = days.find((d) => d.at === midnight(s.start * 1000));
+    if (day) day.seconds += s.seconds;
+  });
+  return days;
 }
 
 export function playedThisWeek() {
@@ -77,17 +159,22 @@ export function getPlayTimeRows() {
   const { last } = mergedPlay();
   // Un jeu désinstallé garde son temps de jeu
   const gone = [...last.values()].filter((s) => !state.games.some((g) => g.id === s.game_id));
-  return [...state.games, ...gone.map((s) => ({ id: s.game_id, title: s.title }) as Game)]
-    .map((game) => ({ game, seconds: playedSeconds(game.id) }))
+  const rows = new Map<string, { game: Pick<Game, 'id' | 'title' | 'cover_data_url'>; session: Session | undefined }>();
+  for (const game of [...state.games, ...gone.map((s) => ({ id: s.game_id, title: s.title }))]) {
+    const key = gameKey(game.id, game.title);
+    const session = last.get(game.id);
+    const row = rows.get(key);
+    if (!row) rows.set(key, { game, session });
+    else if (session && (!row.session || session.start > row.session.start)) row.session = session;
+  }
+  return [...rows.values()]
+    .map((row) => ({ ...row, seconds: playedSeconds(row.game.id) }))
     .filter(({ seconds }) => seconds >= 60)
     .sort((a, b) => b.seconds - a.seconds)
-    .map(({ game, seconds }) => {
-      const session = last.get(game.id);
-      return {
-        label: game.title,
-        hint: session ? t('playtime.last_session', { duration: formatPlayed(session.seconds), moment: formatMoment(session.start) }) : '',
-        poster: game.cover_data_url || '',
-        text: formatPlayed(seconds)
-      };
-    });
+    .map(({ game, session, seconds }) => ({
+      label: game.title,
+      hint: session ? t('playtime.last_session', { duration: formatPlayed(session.seconds), moment: formatMoment(session.start) }) : '',
+      poster: game.cover_data_url || '',
+      text: formatPlayed(seconds)
+    }));
 }

@@ -6,10 +6,9 @@ import { errors } from './helpers.js';
 after(() => setTimeout(() => process.exit(), 50));
 
 const { loadPrefs } = await import('../src/js/prefs.js');
-const { getThemeRows } = await import('../src/js/theme.js');
-const { t } = await import('../src/js/i18n.js');
+const { brandRow } = await import('../src/js/theme.js');
 const brand = () => document.documentElement.dataset.brand;
-const set = (key: string, on: boolean) => getThemeRows().find((row) => row.label === t(`settings.${key}`))!.set!(on);
+const set = (value: string) => brandRow().set!(value);
 
 test('le logo et le nom sont affichés par défaut, même avec d’anciens réglages', () => {
   assert.equal(brand(), 'both');
@@ -17,16 +16,17 @@ test('le logo et le nom sont affichés par défaut, même avec d’anciens régl
   assert.ok(old.brand_logo && old.brand_name);
 });
 
-test('le logo et le nom se masquent séparément', () => {
-  set('brand_name', false);
+test('le logo et le nom se choisissent ensemble ou séparément', () => {
+  set('logo');
   assert.equal(brand(), 'logo');
-  set('brand_logo', false);
+  set('none');
   assert.equal(brand(), 'none');
-  set('brand_name', true);
+  set('name');
   assert.equal(brand(), 'name');
-  set('brand_logo', true);
+  set('both');
   assert.equal(brand(), 'both');
   assert.ok(JSON.parse(localStorage.getItem('vesper.prefs')!).brand_logo);
+  assert.ok(JSON.parse(localStorage.getItem('vesper.prefs')!).brand_name);
 });
 
 test('aucune erreur imprévue pendant ces essais', () => assert.deepEqual(errors, []));

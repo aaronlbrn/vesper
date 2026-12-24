@@ -3,20 +3,21 @@ import { invokeBackend } from './backend.js';
 import { padLabels } from './controller-help.js';
 import { feedback, showToast, withFeedback } from './feedback.js';
 import { escapeHtml } from './format.js';
-import { getHomeRows, getVisibleItems, homeRowIds, homeRowIndex } from './games.js';
-import { confirmFocus, renderStage, showScreen } from './home.js';
+import { getHomeRows, getVisibleItems, hiddenHomeRows, homeRowIds, homeRowIndex, isRowHidden } from './games.js';
+import { changeHomeRow, chooseHomeRow, confirmFocus, renderStage, showScreen } from './home.js';
 import { t } from './i18n.js';
 import { getMediaApps } from './media-apps.js';
 import { prefersReducedMotion, prefs, setPref } from './prefs.js';
 import { openQuickMenu, startDockEdit } from './quick-menu.js';
-import { closeSettings } from './settings.js';
+import { closeSettings, renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { openLayer } from './tab-focus.js';
+import type { Layout } from './backend-types.js';
 import type { HomeRow, SettingsRow } from './types.js';
 
 export const HOLD_MS = 800; // un appui franc dure moins ; la barre se montre après 0,3 s
 
-export const emptyLayout = () => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [] });
+export const emptyLayout = (): Layout => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] });
 
 /** Ceux dont la place est choisie d'abord, dans cet ordre ; les autres ensuite, comme ils étaient */
 export function inOrder<T extends { id?: string }>(list: T[], ids: string[] | null | undefined, idOf: (item: T) => string | undefined = (item) => item.id) {
@@ -153,6 +154,11 @@ export function finishArrange(keep = true) {
   state.arrange = null;
   if (keep) {
     if (JSON.stringify(arrange.layout) !== JSON.stringify(state.layout)) saveLayout();
+    // La rangée affichée vient d'être masquée : retour à la première
+    if (arrange.screen === 'home' && state.homeRowId && state.layout.hidden_rows.includes(state.homeRowId)) {
+      state.homeRowId = null;
+      state.selectedIndex = 0;
+    }
   } else {
     state.layout = arrange.layout;
     if (arrange.screen === 'media') state.mediaApps.index = arrange.index;
@@ -242,6 +248,21 @@ function moveRow(delta: number) {
   slideRows(renderStage);
 }
 
+/** Masque la rangée affichée, ou la remet. Il en reste toujours une sur l'accueil */
+function toggleRow() {
+  const row = state.screen === 'home' && homeRow();
+  if (!row) return;
+  const { layout } = state;
+  const hidden = isRowHidden(row);
+  if (!hidden && getHomeRows().filter((other) => !isRowHidden(other)).length < 2) {
+    showToast(t('arrange.last_row'));
+    return;
+  }
+  layout.hidden_rows = hidden ? layout.hidden_rows.filter((id) => id !== row.id) : [...layout.hidden_rows, row.id];
+  state.arrange!.moves++;
+  renderStage();
+}
+
 function resetArrange() {
   const row = movableRow();
   const { layout } = state;
@@ -252,7 +273,7 @@ function resetArrange() {
     index: place()
   };
   const ids = row && shownIds()[place()];
-  if (state.screen === 'home') layout.rows = [];
+  if (state.screen === 'home') Object.assign(layout, { rows: [], hidden_rows: [] });
   if (row) delete layout.orders[row];
   if (row === 'favorites') layout.favorites_sort = '';
   const changed = JSON.stringify(snapshot.layout) !== JSON.stringify(state.layout);
@@ -288,6 +309,8 @@ export function arrangeAction(action: string | null) {
   else if (action === 'lb' || action === 'scroll_up') pickCard(-1);
   else if (action === 'rb' || action === 'scroll_down') pickCard(1);
   else if (action === 'lt' || action === 'rt') moveRow(action === 'rt' ? 1 : -1);
+  else if ((action === 'up' || action === 'down') && state.screen === 'home') changeHomeRow(action === 'down' ? 1 : -1);
+  else if (action === 'west') toggleRow();
   else if (action === 'north') resetArrange();
   else if (action === 'create' && state.pendingUndo && Date.now() < state.pendingUndo.expires) state.pendingUndo.run();
   else if (action === 'confirm') finishArrange();
@@ -313,7 +336,8 @@ export function renderArrange() {
       : '';
     if (ring.dataset.arrows !== html) {
       ring.dataset.arrows = html;
-      ring.innerHTML = html;
+      for (const old of ring.querySelectorAll(':scope > :not(.cursor-glow)')) old.remove();
+      ring.insertAdjacentHTML('beforeend', html);
     }
   }
   const actions = document.getElementById('arrangeActions');
@@ -328,9 +352,11 @@ export function renderArrange() {
 export function arrangeButtonsHtml() {
   const button = (action: string, look: string, label: string) =>
     `<button type="button" class="${look}" data-arrange="${action}"><span class="pad-glyph" data-pad-btn="${action}" ${action === 'confirm' ? 'data-pad-theme="on-light"' : ''}></span><span>${escapeHtml(label)}</span></button>`;
+  const row = state.screen === 'home' && homeRow();
   return (
     button('confirm', 'btn-play', t('home.drawer.hint_validate')) +
     button('cancel', 'btn-secondary', t('common.cancel')) +
+    (row ? button('west', 'btn-secondary', t(isRowHidden(row) ? 'arrange.show_row' : 'arrange.hide_row')) : '') +
     button('north', 'btn-secondary', t('arrange.reset'))
   );
 }
@@ -343,11 +369,11 @@ export function arrangeHints() {
   return [
     ...(canMove(-1) || canMove(1) ? [['dpad', t(state.screen === 'media' ? 'arrange.move_app' : 'arrange.move_game')]] : []),
     ...(movableRow() && shownIds().length > 2 ? [['lb rb', t(state.screen === 'media' ? 'arrange.pick_app' : 'arrange.pick')]] : []),
-    ...(state.screen === 'home' && getHomeRows().length > 1 ? [['lt rt', t('arrange.move_row')]] : [])
+    ...(state.screen === 'home' && getHomeRows().length > 1 ? [['dpad_down', t('arrange.pick_row')], ['lt rt', t('arrange.move_row')]] : [])
   ];
 }
 
-/** À la souris : les flèches, une autre jaquette, ou un bouton ailleurs qui valide d'abord. Vrai si le clic s'arrête là */
+/** À la souris : les flèches, une autre jaquette, une autre rangée, ou un bouton ailleurs qui valide d'abord. Vrai si le clic s'arrête là */
 export function arrangeClick(target: HTMLElement) {
   if (!state.arrange) return false;
   const button = target.closest<HTMLElement>('[data-arrange]');
@@ -363,6 +389,11 @@ export function arrangeClick(target: HTMLElement) {
     if (state.screen === 'media') state.mediaApps.index = index;
     else state.selectedIndex = index;
     renderStage();
+    return true;
+  }
+  const tab = target.closest<HTMLElement>('#rowTabs [data-home-row]');
+  if (tab) {
+    withFeedback('rt', () => chooseHomeRow(tab.dataset.homeRow ?? null));
     return true;
   }
   if (target.closest<HTMLButtonElement>('button')) finishArrange();
@@ -383,6 +414,31 @@ const arrangeFrom = (screen: string) => () => {
   }
   if (screen === 'media' || (chosenItem() && chosenItem().game)) startArrange();
 };
+
+/** Combien de rangées sont masquées, et de quoi les remettre toutes */
+function hiddenRowsRow(): SettingsRow[] {
+  const rows = hiddenHomeRows();
+  if (!rows.length) return [];
+  const before = state.layout.hidden_rows;
+  const put = (ids: string[]) => {
+    state.layout.hidden_rows = ids;
+    saveLayout();
+    renderStage();
+    if (state.settings.mode) renderSettings();
+  };
+  return [
+    {
+      id: 'hidden_rows',
+      label: t('arrange.hidden_rows'),
+      hint: t('arrange.hidden_rows_hint', { rows: rows.map((row) => row.label).join(', ') }),
+      text: String(rows.length),
+      run: () => {
+        put([]);
+        showToast(t('arrange.rows_back'), false, { actionLabel: t('common.cancel'), onAction: () => put(before) });
+      }
+    }
+  ];
+}
 
 export function getLayoutRows(): SettingsRow[] {
   const { layout } = state;
@@ -435,6 +491,7 @@ export function getLayoutRows(): SettingsRow[] {
         saveLayout();
       }
     },
+    ...hiddenRowsRow(),
     { id: 'arrange_home', label: t('arrange.open_home'), hint: t('arrange.open_hint', { confirm: padLabels().confirm }), run: arrangeFrom('home') },
     { id: 'arrange_media', label: t('arrange.open_media'), hint: t('arrange.open_hint', { confirm: padLabels().confirm }), run: arrangeFrom('media') },
     {

@@ -1,4 +1,4 @@
-use crate::artwork_protocol::artwork_url_for_file;
+use crate::artwork_protocol::game_art_url;
 use crate::official::{fetch_official, GameDetails, OfficialArt, RemoteImage};
 use crate::stores::DetectedGame;
 use base64::Engine;
@@ -1046,7 +1046,7 @@ pub fn apply_chosen_artwork(
     };
 
     let data_url = save_downloaded_image(&store, &kind.stem(game_id), image.ext, &image.bytes)
-        .and_then(|(saved, _)| artwork_url_for_file(&saved))
+        .and_then(|(saved, _)| game_art_url(&saved, kind))
         .ok_or_else(|| tr!("Échec du téléchargement de l’image SteamGridDB."))?;
 
     // User-pinned choices must be persisted immediately.
@@ -1097,7 +1097,7 @@ pub fn apply_local_artwork(
         .map_err(|e| crate::lang::technical(format!("Impossible de créer le cache : {e}")))?;
 
     let data_url = save_downloaded_image(&store, &kind.stem(game_id), normalized_ext, &bytes)
-        .and_then(|(saved, _)| artwork_url_for_file(&saved))
+        .and_then(|(saved, _)| game_art_url(&saved, kind))
         .ok_or_else(|| tr!("Impossible d’enregistrer l’image."))?;
 
     store.update_record(game_id, true, false, |record| {
@@ -1681,7 +1681,7 @@ fn refresh_game_with(
                     downloaded.ext,
                     &downloaded.bytes,
                 ) {
-                    if let Some(data_url) = artwork_url_for_file(&file) {
+                    if let Some(data_url) = game_art_url(&file, kind) {
                         if file_changed
                             || current_game_art_url(game, kind) != Some(data_url.as_str())
                         {
@@ -1707,7 +1707,7 @@ fn refresh_game_with(
                         downloaded.ext,
                         &downloaded.bytes,
                     ) {
-                        if let Some(data_url) = artwork_url_for_file(&file) {
+                        if let Some(data_url) = game_art_url(&file, ArtKind::Poster) {
                             event.cover_data_url = Some(data_url);
                             break;
                         }
@@ -2735,7 +2735,7 @@ mod tests {
                 let part = before_dir.0.join(format!("{stem}.part"));
                 fs::write(&part, &payload).unwrap();
                 fs::rename(&part, &dest).unwrap();
-                let _ = artwork_url_for_file(&dest);
+                let _ = game_art_url(&dest, ArtKind::Poster);
 
                 // Legacy update_record reads full index.json and writes atomically per game
                 before_reads += 1;

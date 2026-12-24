@@ -24,7 +24,7 @@ const LONG_PATIENCE: Duration = Duration::from_secs(40);
 /// A TV still starting may come and go for this long after the PC woke up.
 const WAKING: Duration = Duration::from_secs(60);
 /// The two clocks of `time_asleep` are not read at the very same instant.
-const ASLEEP: Duration = Duration::from_secs(1);
+pub(crate) const ASLEEP: Duration = Duration::from_secs(1);
 
 /// Loading a game in fullscreen may cut the link for longer; leaving the TV would send the game to the desk.
 const PLAYING_PATIENCE: Duration = Duration::from_secs(20);
@@ -178,7 +178,7 @@ impl Comeback {
 
 /// Time spent asleep since the PC started: one clock counts it, the other does not.
 #[cfg(windows)]
-fn time_asleep() -> Duration {
+pub(crate) fn time_asleep() -> Duration {
     use windows::Win32::System::SystemInformation::GetTickCount64;
     use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
     let mut awake = 0u64;
@@ -191,7 +191,7 @@ fn time_asleep() -> Duration {
 }
 
 #[cfg(not(windows))]
-fn time_asleep() -> Duration {
+pub(crate) fn time_asleep() -> Duration {
     Duration::ZERO
 }
 

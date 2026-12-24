@@ -5,7 +5,7 @@ import { viewerAction } from './clips.js';
 import { closeConfirmModal, renderConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
-import { gameHubAction, openGameHub, toggleSelectedFavorite } from './game-hub.js';
+import { gameHubAction, toggleSelectedFavorite } from './game-hub.js';
 import { goodNightAction } from './good-night.js';
 import {
   changeScreen,
@@ -15,6 +15,7 @@ import {
   filterDrawerAction,
   goBack,
   moveSelection,
+  openChosenHub,
   openFilterDrawer,
   openSearch,
   runBatchAction,
@@ -29,7 +30,7 @@ import {
   moveLaunchChoice
 } from './launch.js';
 import { libraryModalAction } from './library.js';
-import { quickMenuAction, toggleQuickMenu } from './quick-menu.js';
+import { openSwitcher, quickMenuAction, releaseRowHold, toggleQuickMenu } from './quick-menu.js';
 import { mediaNorth, mediaWest } from './media-apps.js';
 import { sessionEndAction } from './session-end.js';
 import { openSettings, settingsAction } from './settings.js';
@@ -48,9 +49,12 @@ import type { PadBrand } from './types.js';
 export function dispatchControllerAction(pressed: string, brand?: PadBrand | null, held = false) {
   state.held = held;
   const action = (prefs.swap_confirm && { confirm: 'cancel', cancel: 'confirm', confirm_up: 'cancel_up', cancel_up: 'confirm_up' }[pressed]) || pressed;
-  // Bouton relâché : seul celui qui valide compte, et seulement s'il était maintenu sur une jaquette
+  // Bouton relâché : seul celui qui valide compte, et seulement s'il était maintenu
   if (action === 'confirm_up' || action === 'cancel_up') {
-    if (action === 'confirm_up') releaseHold();
+    if (action === 'confirm_up') {
+      releaseHold();
+      releaseRowHold();
+    }
     return;
   }
   // Maintien de □ (Effacer en continu) : actif uniquement sur le clavier à l'écran
@@ -72,7 +76,7 @@ export function dispatchControllerAction(pressed: string, brand?: PadBrand | nul
     return;
   }
   if (wasAwaited) return;
-  if (wakeUp() && action !== 'guide') return;
+  if (wakeUp() && action !== 'guide' && action !== 'guide_hold') return;
   if (state.busyMessage) return;
 
   leaveTab();
@@ -91,10 +95,11 @@ function runPadAction(action: string) {
     return;
   }
   if (sessionEndAction(action)) return;
-  if (action === 'guide') {
+  if (action === 'guide' || action === 'guide_hold') {
     leaveLaunch();
     finishArrange();
-    toggleQuickMenu();
+    if (action === 'guide') toggleQuickMenu();
+    else openSwitcher();
     return;
   }
   if (state.launching) {
@@ -210,7 +215,7 @@ function runPadAction(action: string) {
     else if (state.zone === 'moment') editMomentNote();
     else if (state.screen === 'library' && state.batchMode) runBatchAction('favorite');
     else toggleSelectedFavorite();
-  } else if (action === 'create') openGameHub();
+  } else if (action === 'create') openChosenHub();
   else if (action === 'l3') openSearch();
   else if (action === 'r3') openFilterDrawer();
   else if (action === 'scroll_up' || action === 'scroll_down') scrollGames(action === 'scroll_down' ? 1 : -1);

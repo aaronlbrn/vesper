@@ -183,7 +183,7 @@ test('fermer le jeu depuis le Sélecteur du menu rapide + cartes d’activité +
 
   // Plus de doublon "Fermer le jeu" sur le dock ni en carte directe : remplacé par Session en cours
   const cardsText = document.getElementById('quickMenuItems')!.textContent;
-  assert.match(cardsText, /EN COURS.*Hades.*En jeu depuis 1 h 10/s, 'une seule carte pour la partie en cours');
+  assert.match(cardsText, /En cours.*Hades.*En jeu depuis 1 h 10/s, 'une seule carte pour la partie en cours');
   assert.equal(document.querySelector<HTMLElement>('#quickMenuDock [aria-label="Fermer le jeu"]'), null, 'pas de doublon sur le dock');
 
   // Ouvrir le tiroir Sélecteur, naviguer vers Son avec R1, revenir avec L1, puis fermer le jeu
@@ -237,7 +237,7 @@ test('Sélecteur : les 5 derniers autres jeux, sans ceux jamais lancés ni masqu
   const saved = state.games;
   state.games = saved.map((g, i) => ({ ...g, last_played_unix: i === 8 ? 0 : 1000 + i, hidden: i === 6 }));
   await openSwitcher('Jeu 8');
-  assert.deepEqual(rowNames(), ['Reprendre la partie', 'Fermer le jeu', 'Jeu 6', 'Jeu 5', 'Jeu 4', 'Jeu 3', 'Jeu 2']);
+  assert.deepEqual(rowNames(), ['Reprendre la partie', 'Jeu 6', 'Jeu 5', 'Jeu 4', 'Jeu 3', 'Jeu 2', 'Fermer le jeu']);
   assert.match(document.getElementById('quickMenuItems')!.textContent, /Récents/);
   state.games = saved;
   await press('cancel', 'cancel');
@@ -248,8 +248,8 @@ test('Sélecteur : choisir un jeu demande, puis ferme l’autre et lance celui-c
   const launches = () => calls.filter((c) => c.cmd === 'launch_installed_game').map((c) => c.args);
   calls.length = 0;
   await openSwitcher('Hades');
-  assert.deepEqual(rowNames().slice(2), ['Jeu 1']);
-  await press('down', 'down', 'confirm');
+  assert.deepEqual(rowNames().slice(1, -1), ['Jeu 1']);
+  await press('down', 'confirm');
   await settle();
   assert.equal(state.confirmModal.open, true);
   const question = document.getElementById('confirmModalBody')!.textContent;
@@ -265,7 +265,7 @@ test('Sélecteur : choisir un jeu demande, puis ferme l’autre et lance celui-c
   assert.equal(launches().length, 0);
 
   document.querySelector<HTMLElement>('#quickMenuDock [aria-label="Sélecteur"]')!.click();
-  await press('down', 'down', 'confirm');
+  await press('down', 'confirm');
   (document.getElementById('btnConfirmOk') as HTMLButtonElement).click();
   await settle();
   // Le jeu ouvert est sur le bureau : l'autre s'y ouvre aussi, sans question de plus
@@ -283,7 +283,7 @@ test('Sélecteur sur la télé : le jeu suivant y reste', async () => {
   state.tvStatus = { ...before, tv_mode_active: true };
   calls.length = 0;
   await openSwitcher('Hades');
-  await press('down', 'down', 'confirm');
+  await press('down', 'confirm');
   (document.getElementById('btnConfirmOk') as HTMLButtonElement).click();
   await settle();
   assert.deepEqual(

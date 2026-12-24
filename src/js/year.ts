@@ -1,6 +1,7 @@
 /* Bilan de l'année : quelques pages plein écran, fabriquées avec ce qui est déjà sur le PC */
 import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
+import { inkOn } from './constants.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, safeColor } from './format.js';
 import { avatarHtml } from './header.js';
@@ -83,6 +84,8 @@ const picture = (entry: Pick<YearGame, 'id'> | null | undefined) => {
   return game && (game.hero_data_url || game.cover_data_url);
 };
 
+const cover = (entry: Pick<YearGame, 'id'> | null | undefined) => gameOf(entry)?.cover_data_url;
+
 const coverHtml = (entry: YearGame) => {
   const game = gameOf(entry);
   return game && game.cover_data_url
@@ -108,6 +111,7 @@ function pagesOf(r: YearReview): YearPage[] {
   const pages: YearPage[] = [
     {
       image: picture(best),
+      cover: cover(best),
       html: `<h2>${escapeHtml(t('year.intro_title', { name: state.profile.name, year: r.year }))}</h2>
         <p class="year-huge">${formatPlayed(r.total)}</p>
         <p>${escapeHtml(t('year.intro_summary', { games: games(r.top.length), days: daysCount(r.daysPlayed) }))}</p>
@@ -148,6 +152,7 @@ function pagesOf(r: YearReview): YearPage[] {
     },
     {
       image: picture({ id: r.longest!.game_id }),
+      cover: cover({ id: r.longest!.game_id }),
       html: `<h2>${escapeHtml(t('year.habits_title'))}</h2>
         <p class="year-title">${escapeHtml(t('year.habits_when', { day: dayLabel(r.day), moment: moment(r.hour) }))}</p>
         <p>${t('year.habits_longest', { duration: `<b>${formatPlayed(r.longest!.seconds)}</b>`, game: escapeHtml(r.longest!.title), date: escapeHtml(dayOf(r.longest!.start)) })}</p>`
@@ -167,11 +172,12 @@ function pagesOf(r: YearReview): YearPage[] {
         }`
     });
   }
+  const profileBg = safeColor(state.profile.color);
   pages.push({
     isCard: true,
     image: picture(best),
     html: `<div class="year-card">
-      <header><span class="settings-avatar" style="background:${safeColor(state.profile.color)}">${avatarHtml()}</span><div><b>${escapeHtml(state.profile.name)}</b><span>${escapeHtml(t('profile.year_review', { year: r.year }))}</span></div></header>
+      <header><span class="settings-avatar" style="background:${profileBg};color:${inkOn(profileBg)}">${avatarHtml()}</span><div><b>${escapeHtml(state.profile.name)}</b><span>${escapeHtml(t('profile.year_review', { year: r.year }))}</span></div></header>
       <dl>
         <div><dt>${escapeHtml(t('hub.playtime'))}</dt><dd>${formatPlayed(r.total)}</dd></div>
         <div><dt>${escapeHtml(t('nav.games'))}</dt><dd>${r.top.length}</dd></div>
@@ -289,8 +295,8 @@ export async function exportYearReviewPng(review: YearReview | null) {
     const W = 1600;
     const H = 1000;
     const padX = 72;
-    const fontSans = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    const profileColor = safeColor(state.profile.color, '#7db4ff');
+    const fontSans = 'Sora, "Segoe UI", system-ui, sans-serif';
+    const profileColor = safeColor(state.profile.color);
     const accent =
       (typeof getComputedStyle === 'function' &&
         getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()) ||
@@ -327,7 +333,7 @@ export async function exportYearReviewPng(review: YearReview | null) {
     ctx.stroke();
     ctx.restore();
 
-    // 2. En-tête : badge profil, nom du joueur, "Bilan {year}", et wordmark VESPER
+    // 2. En-tête : badge profil, nom du joueur, "Bilan {year}", et « vesper »
     const badgeR = 44;
     const badgeCx = padX + badgeR;
     const badgeCy = 122;
@@ -342,8 +348,8 @@ export async function exportYearReviewPng(review: YearReview | null) {
 
     const playerName = (state.profile.name || t('profile.default_name')).trim() || t('profile.default_name');
     const initial = playerName.charAt(0).toUpperCase();
-    ctx.fillStyle = '#0b0d11';
-    ctx.font = `800 40px ${fontSans}`;
+    ctx.fillStyle = inkOn(profileColor);
+    ctx.font = `700 40px ${fontSans}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(initial, badgeCx, badgeCy + 2);
@@ -360,13 +366,11 @@ export async function exportYearReviewPng(review: YearReview | null) {
     ctx.font = `500 24px ${fontSans}`;
     ctx.fillText(t('profile.year_review', { year: review.year }), badgeCx + badgeR + 28, badgeCy + 34);
 
-    // Wordmark VESPER à droite
+    // Le nom, écrit comme dans l'en-tête
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.font = `800 30px ${fontSans}`;
-    ctx.fillText('V E S P E R', W - padX, badgeCy + 4);
-    ctx.fillStyle = profileColor;
-    ctx.fillRect(W - padX - 182, badgeCy + 18, 182, 3);
+    ctx.font = `700 40px ${fontSans}`;
+    ctx.fillText('vesper', W - padX, badgeCy + 12);
     ctx.restore();
 
     // Filet séparateur
@@ -410,10 +414,10 @@ export async function exportYearReviewPng(review: YearReview | null) {
       ctx.fillText(kpi.label, x + 26, kpiY + 62);
 
       let fontSize = 52;
-      ctx.font = `800 ${fontSize}px ${fontSans}`;
+      ctx.font = `700 ${fontSize}px ${fontSans}`;
       while (fontSize > 28 && ctx.measureText(kpi.value).width > kpiW - 52) {
         fontSize -= 4;
-        ctx.font = `800 ${fontSize}px ${fontSans}`;
+        ctx.font = `700 ${fontSize}px ${fontSans}`;
       }
       ctx.fillStyle = '#ffffff';
       ctx.fillText(kpi.value, x + 26, kpiY + 132);
@@ -497,7 +501,7 @@ export async function exportYearReviewPng(review: YearReview | null) {
       ctx.fillStyle = 'rgba(11, 13, 17, 0.78)';
       ctx.fill();
       ctx.fillStyle = idx === 0 ? profileColor : '#ffffff';
-      ctx.font = `800 16px ${fontSans}`;
+      ctx.font = `700 16px ${fontSans}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`#${idx + 1}`, x + 36, coverY + 30);
@@ -563,6 +567,26 @@ export async function exportYearReviewPng(review: YearReview | null) {
   }
 }
 
+export const SHARP_WIDTH = 1280; // px : en dessous, une image se voit pixel par pixel sur toute la largeur d'une télé
+
+/** Trop petite pour l'écran (Nintendo DS…), l'image ne sert que de couleur, et la jaquette vient nette devant */
+function showBack(el: HTMLElement, page: YearPage, before: HTMLImageElement | null) {
+  const back = el.querySelector<HTMLImageElement>('.year-back');
+  if (!back) {
+    el.classList.remove('is-soft');
+    return;
+  }
+  const show = () => {
+    el.classList.toggle('is-soft', back.naturalWidth < SHARP_WIDTH);
+    back.classList.add('ready');
+  };
+  // La même image d'une page à l'autre ne clignote pas
+  if (before && before.getAttribute('src') === page.image) back.classList.add('ready');
+  else el.classList.remove('is-soft');
+  if (back.complete && back.naturalWidth) show();
+  else back.onload = show;
+}
+
 export function openYear(year = new Date().getFullYear()) {
   const review = yearReview(year);
   state.year = { index: 0, review, pages: pagesOf(review) };
@@ -579,16 +603,18 @@ export function closeYear() {
 function renderYear() {
   const { index, pages, review } = state.year!;
   const page = pages[index];
-  const el = document.getElementById('yearReview');
-  el!.classList.add('open');
+  const el = document.getElementById('yearReview')!;
+  const before = el.querySelector<HTMLImageElement>('.year-back');
+  el.classList.add('open');
   const hints = [['confirm', index === pages.length - 1 ? t('year.finish') : t('year.continue')]];
   if (page.isCard) hints.push(['west', t('year.export_png_short')]);
   hints.push(['cancel', t('common.close')]);
-  el!.innerHTML = `
+  el.innerHTML = `
     ${page.image ? `<img class="year-back" src="${escapeHtml(page.image)}" alt="" />` : ''}
     <div class="year-bars">${pages.map((_, i) => `<i class="${i <= index ? 'done' : ''}"></i>`).join('')}</div>
     <button type="button" class="year-close-btn" id="btnYearClose" aria-label="${escapeHtml(t('year.close_aria'))}">×</button>
     <div class="year-page">${page.html}</div>
+    ${page.cover ? `<img class="year-front" src="${escapeHtml(page.cover)}" alt="" />` : ''}
     <footer>${padHintsHtml(hints)}</footer>`;
   const closeBtn = (document.getElementById('btnYearClose') as HTMLButtonElement | null);
   if (closeBtn) {
@@ -604,6 +630,7 @@ function renderYear() {
       exportYearReviewPng(review);
     };
   }
+  showBack(el, page, before);
   refreshGlyphs();
 }
 

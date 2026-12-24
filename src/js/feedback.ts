@@ -1,16 +1,22 @@
 /* Messages, sons, vibrations, horloge et icônes de la manette */
 import { isHolding } from './arrange.js';
-import { invokeBackend } from './backend.js';
+import { invokeBackend, logError } from './backend.js';
 import { padLabels } from './controller-help.js';
 import { cursorTarget, nudgeCursor, pulsePress } from './cursor.js';
 import { renderHeader } from './header.js';
 import { formatTime } from './format.js';
 import { t } from './i18n.js';
+import { isAllowed, keepNotification } from './notif-log.js';
 import { pushNotification, translated } from './notifications.js';
-import { prefs } from './prefs.js';
+import { plainError } from './plain-error.js';
+import { prefs, prefersReducedMotion } from './prefs.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
-import type { NotificationLike, SoundHow, ToastExtra } from './types.js';
+import { boxOf } from './tv-margin.js';
+import type { NotificationLike, QuickMenuState, SoundHow, ToastExtra } from './types.js';
+
+type ToastOptions = ToastExtra & { news?: boolean };
+type QuickMenuWithShowAll = QuickMenuState & { showAll?: boolean };
 
 // Accessibilité : des messages qui restent plus longtemps
 const linger = (ms: number) => (ms * (state.globalProfile.message_scale || 100)) / 100;
@@ -19,10 +25,84 @@ function computeToastDuration(msg: string | null | undefined, isError: boolean |
   return Math.min(10000, Math.max(isError ? 6200 : 3800, 2200 + String(msg || '').length * 55));
 }
 
+/** Ce que lit le joueur. Un détail technique part au journal */
+function readable(raw: unknown) {
+  const { text, detail } = plainError(raw);
+  if (detail !== null) logError(`Affiché « ${text} » : ${detail}`);
+  return text;
+}
+
+/* Place des notifications */
+
+const NOTIF_GAP = 0.7; // rem
+let place: { x: number; y: number } | null = null; // { x, y } des notifications affichées
+
+/** Sous l'en-tête, à droite. Si elle couvrirait ce qui est choisi : à sa gauche, sinon dessous */
+function placeNotifications() {
+  const stack = document.getElementById('notifStack');
+  if (!stack || !stack.children.length) return;
+  const gap = NOTIF_GAP * parseFloat(getComputedStyle(document.documentElement).fontSize) || 0;
+  const head = boxOf(
+    document.querySelector<HTMLElement>('.quick-menu.open .quick-status, body.settings-open #settingsStatus') ||
+      document.getElementById('tvHeader')!
+  );
+  const width = Math.max(...[...stack.children].map((card) => (card as HTMLElement).offsetWidth));
+  const home = { x: 0, y: head.bottom + gap };
+  const right = stack.offsetLeft + stack.offsetWidth;
+  const { el } = cursorTarget();
+  const chosen = el && boxOf(el);
+  const covers = ({ x, y }: { x: number; y: number }) =>
+    Boolean(
+      chosen &&
+      right + x > chosen.left - gap &&
+      right + x - width < chosen.right + gap &&
+      y < chosen.bottom + gap &&
+      y + stack.offsetHeight > chosen.top - gap
+    );
+  const isOnScreen = ({ x, y }: { x: number; y: number }) => right + x - width > gap && y + stack.offsetHeight < window.innerHeight - gap;
+  // Une ligne large (Réglages) laisse la place dessous ; une jaquette, sur sa gauche
+  const beside = chosen && { x: chosen.left - 2 * gap - right, y: home.y };
+  const below = chosen && { x: 0, y: chosen.bottom + 2 * gap };
+  const wide = chosen && chosen.width > window.innerWidth * 0.45;
+  const places = [place, home, ...(wide ? [below, beside] : [beside, below])];
+  // Elle glisse seulement si elle était déjà là
+  stack.classList.toggle('moving', Boolean(place) && !prefersReducedMotion());
+  place = places.find((spot): spot is { x: number; y: number } => Boolean(spot && isOnScreen(spot) && !covers(spot))) || home;
+  stack.style.translate = `${Math.round(place.x)}px ${Math.round(place.y)}px`;
+}
+
+const SETTLE_MS = 260; // le temps que la rangée défile
+let settling: ReturnType<typeof setTimeout> | null = null;
+
+function settleNotifications() {
+  const stack = document.getElementById('notifStack');
+  if (!stack || !stack.children.length) return;
+  if (settling) clearTimeout(settling);
+  settling = setTimeout(placeNotifications, SETTLE_MS);
+  if (typeof settling.unref === 'function') settling.unref();
+}
+
+function display(notif: NotificationLike) {
+  const stack = document.getElementById('notifStack');
+  if (!stack) return null;
+  if (!stack.children.length) place = null;
+  const card = pushNotification(stack, notif);
+  placeNotifications();
+  return card;
+}
+
 export function showNotification(message: NotificationLike | null) {
-  const notif = translated(message);
-  if (!notif || !notif.title) return;
+  if (!message) return;
+  const notif = { ...translated(message) };
+  if (!notif.title) return;
   const isError = notif.kind === 'error';
+  if (isError) {
+    notif.title = readable(notif.title);
+    if (notif.body) notif.body = readable(notif.body);
+  }
+  const allowed = isAllowed(message);
+  keepNotification(notif, allowed);
+  if (!allowed) return;
   const live = document.getElementById('toast');
   if (live) {
     live.textContent = notif.body ? `${notif.title} — ${notif.body}` : notif.title;
@@ -32,8 +112,7 @@ export function showNotification(message: NotificationLike | null) {
   else if (notif.kind === 'trophy') feedback('trophy');
   else if (notif.sound && window.VesperSounds && window.VesperSounds.names.includes(notif.sound)) playSound(notif.sound);
   else playSound('notify');
-  const stack = document.getElementById('notifStack');
-  pushNotification(stack, {
+  display({
     ...notif,
     duration_ms: linger(notif.duration_ms || computeToastDuration(notif.body || notif.title, isError))
   });
@@ -46,9 +125,28 @@ export function sayDone(text: string) {
   live!.classList.remove('error');
 }
 
-/** `extra.kind` choisit l'icône : sans lui, une erreur ou une simple information */
-export function showToast(msg: string | null | undefined, isError?: boolean, extra?: ToastExtra) {
-  const text = String(msg == null ? '' : msg);
+// Arrivé tout seul : une installation finie, une batterie faible. Le reste répond au joueur, et s'affiche toujours
+const isNews = (kind: string, extra: ToastOptions | undefined) =>
+  Boolean(extra && (extra.news || kind === 'battery' || (kind === 'update' && 'thumb' in extra)));
+
+/** `extra.kind` choisit l'icône : sans lui, une erreur ou une simple information. `extra.news` : le joueur n'a rien demandé */
+export function showToast(msg: string | null | undefined, isError?: boolean, extra?: ToastOptions) {
+  const text = isError ? readable(msg) : String(msg == null ? '' : msg);
+  const kind = (extra && extra.kind) || (isError ? 'error' : 'info');
+  let title = (extra && extra.title) || text;
+  let body = (extra && extra.body) || '';
+  if (!extra || !extra.title) {
+    const sep = text.indexOf(' : ');
+    if (sep > 0 && sep < 42 && text.length > 48) {
+      title = text.slice(0, sep);
+      body = text.slice(sep + 3);
+    }
+  }
+  const news = isNews(kind, extra);
+  const allowed = !news || isAllowed({ kind });
+  // « Enregistrement… » ne vaut pas d'être gardé ; « Clip enregistré », si
+  if (isError || news || (extra && extra.title)) keepNotification({ kind, title, body }, allowed);
+  if (!allowed) return;
   const el = document.getElementById('toast');
   if (el) {
     el.textContent = text;
@@ -74,32 +172,19 @@ export function showToast(msg: string | null | undefined, isError?: boolean, ext
       card: null
     };
   }
-  const stack = document.getElementById('notifStack');
-  if (stack) {
-    const kind = (extra && extra.kind) || (isError ? 'error' : 'info');
-    let title = (extra && extra.title) || text;
-    let body = (extra && extra.body) || '';
-    if (!extra || !extra.title) {
-      const sep = text.indexOf(' : ');
-      if (sep > 0 && sep < 42 && text.length > 48) {
-        title = text.slice(0, sep);
-        body = text.slice(sep + 3);
-      }
-    }
-    const card = pushNotification(stack, {
-      kind,
-      title,
-      body: body || null,
-      thumb: (extra && extra.thumb) || null,
-      actionLabel: extra && extra.actionLabel,
-      actionGlyph: extra && extra.onAction ? 'view' : null,
-      onAction: extra && extra.onAction,
-      duration_ms: extra && extra.onAction ? Math.max(shown, 6500) : shown
-    });
-    if (extra && typeof extra.onAction === 'function' && state.pendingUndo) {
-      state.pendingUndo.card = card;
-      refreshGlyphs();
-    }
+  const card = display({
+    kind,
+    title,
+    body: body || null,
+    thumb: (extra && extra.thumb) || null,
+    actionLabel: extra && extra.actionLabel,
+    actionGlyph: extra && extra.onAction ? 'view' : null,
+    onAction: extra && extra.onAction,
+    duration_ms: extra && extra.onAction ? Math.max(shown, 6500) : shown
+  });
+  if (extra && typeof extra.onAction === 'function' && state.pendingUndo) {
+    state.pendingUndo.card = card;
+    refreshGlyphs();
   }
 }
 
@@ -145,12 +230,13 @@ export function feedback(kind: string, how?: SoundHow) {
 
 // Ce qui est choisi à l'écran : si rien ne change, rien ne sonne
 function focusSignature() {
-  const { settings: st, quickMenu: qm, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
+  const { settings: st, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
+  const qm = state.quickMenu as QuickMenuWithShowAll;
   return JSON.stringify([
     [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
     state.arrange && state.arrange.moves,
     [state.layout.hidden_media.length, state.mediaApps.showHidden, state.mediaApps.editing],
-    [qm.open, qm.page, qm.zone, qm.index, Boolean(qm.edit), state.layout.orders.dock, state.layout.hidden_dock],
+    [qm.open, qm.page, qm.zone, qm.index, qm.showAll, Boolean(qm.edit), state.layout.orders.dock, state.layout.hidden_dock, prefs.notify],
     [st.mode, st.page, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
     [library.open, library.tab, library.focusIndex],
@@ -169,6 +255,7 @@ const FEEDBACK_OF: Record<string, string> = {
   confirm: 'confirm',
   menu: 'confirm',
   guide: 'confirm',
+  guide_hold: 'confirm',
   north: 'confirm',
   west: 'confirm',
   cancel: 'back',
@@ -241,6 +328,7 @@ export function withFeedback(action: string | null | undefined, run: () => unkno
   feedbackClaimed = false;
   if (typing) window.VesperKeyboard.lastSound = null;
   run();
+  settleNotifications();
   if (isHolding() || feedbackClaimed) return; // rien n'a encore été fait, ou l'action joue déjà son propre son
   if (state.launching && !launching) {
     pulsePress();
@@ -274,16 +362,19 @@ export function setBusy(message: string | null) {
     }
   }
   renderHeader();
-  const recBtn = (document.getElementById('btnRecoverDesktop') as HTMLButtonElement | null);
+  const recBtn = document.getElementById('btnRecoverDesktop') as HTMLButtonElement | null;
   if (recBtn) recBtn.disabled = Boolean(state.busyMessage);
-  const playBtn = (document.getElementById('btnPlay') as HTMLButtonElement | null);
+  const playBtn = document.getElementById('btnPlay') as HTMLButtonElement | null;
   if (playBtn) playBtn.disabled = Boolean(state.busyMessage);
 }
 
 export function updateClock() {
   const time = formatTime(new Date());
-  document.getElementById('clock')!.textContent = time;
   document.getElementById('restClock')!.textContent = time;
+  // Celle de l'accueil, et la même dans la Fiche
+  document.querySelectorAll('.clock').forEach((clock) => {
+    clock.textContent = time;
+  });
 }
 
 // À la manette, le pointeur de la souris n'a rien à faire sur la télé : il revient dès qu'elle bouge
@@ -293,7 +384,7 @@ export function hidePointer(hidden: boolean) {
 
 // Une console ne raconte pas ce qui se passe comme prévu : le moteur le garde pour ses journaux, et n'envoie que le reste
 export function tellUnexpected(actions: string[] | null | undefined) {
-  if (actions?.length) showToast(actions.join(' · '), false, { kind: 'tv' });
+  if (actions?.length) showToast(actions.map(readable).join(' · '), false, { kind: 'tv' });
 }
 
 export function refreshGlyphs() {
@@ -307,7 +398,7 @@ export function refreshGlyphs() {
     pgup: t('padhelp.key.pgup'),
     pgdn: t('padhelp.key.pgdn')
   });
-  const quickBtn = (document.getElementById('btnQuickMenu') as HTMLButtonElement | null);
+  const quickBtn = document.getElementById('btnQuickMenu') as HTMLButtonElement | null;
   if (quickBtn) {
     quickBtn.title = state.usingPad
       ? `${t('header.quick_menu_title')} (${padLabels().guide})`

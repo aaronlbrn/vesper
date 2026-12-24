@@ -74,6 +74,7 @@ export function renderHeader() {
     const ready = Boolean(state.appUpdate && state.appUpdate.state === 'ready');
     appUpdateBtn.hidden = !ready;
     appUpdateBtn.textContent = t('header.update_app');
+    appUpdateBtn.setAttribute('aria-label', t('header.update_app'));
     appUpdateBtn.title =
       ready && state.appUpdate.version
         ? t('appupdate.restart_to_install', { version: state.appUpdate.version }).trim()
@@ -86,8 +87,10 @@ export function renderHeader() {
   const noTvMode = isNoTvMode();
   const switchBtn = (document.getElementById('btnToggleTvMode') as HTMLButtonElement | null);
   switchBtn!.hidden = noTvMode && !isTv;
-  switchBtn!.textContent =
+  const switchLabel =
     state.busyMessage || (isStream ? t('header.quit_stream') : isTv ? t('header.return_desk') : t('header.switch_tv'));
+  switchBtn!.textContent = switchLabel;
+  switchBtn!.setAttribute('aria-label', switchLabel);
   switchBtn!.classList.toggle('active-tv', isTv);
   switchBtn!.disabled = Boolean(state.busyMessage);
   renderSystemBatteryHeader();
@@ -97,6 +100,7 @@ export function renderHeader() {
     .classList.toggle('visible', Boolean(state.tvStatus && state.tvStatus.pending_crash_recovery));
   fitHeader();
   positionTabIndicator();
+  renderHeaderTip();
 }
 
 const MAX_TIGHT = 3;
@@ -123,6 +127,96 @@ export function fitHeader(force = false) {
     if (right!.scrollWidth <= right!.clientWidth + 1) break;
   }
   positionTabIndicator();
+  renderHeaderTip();
+}
+
+let hoveredHeaderBtn: HTMLElement | null = null;
+let headerTipBound = false;
+
+/** Vrai quand le bouton ne montre qu'une icône, sans son nom écrit dessus */
+function isHeaderIcon(btn: HTMLElement | null | undefined, header: HTMLElement) {
+  if (!btn || btn.hidden) return false;
+  if (btn.classList.contains('header-icon-btn') || btn.classList.contains('avatar-btn') || btn.id === 'headerEqualizer') {
+    return true;
+  }
+  const tight = Number(header.dataset.tight) >= 2;
+  const disabled = (btn as HTMLButtonElement).disabled;
+  if (btn.id === 'btnToggleTvMode') return !disabled && (btn.classList.contains('active-tv') || tight);
+  if (btn.id === 'btnAppUpdate') return !disabled && tight;
+  return false;
+}
+
+function headerIconLabel(btn: HTMLElement) {
+  return (btn.getAttribute('aria-label') || btn.textContent || '').trim();
+}
+
+function ensureHeaderTip(header: HTMLElement) {
+  let tip = document.getElementById('headerTip');
+  if (!tip) {
+    tip = document.createElement('span');
+    tip.id = 'headerTip';
+    tip.className = 'header-tip';
+    tip.setAttribute('aria-hidden', 'true');
+    header.appendChild(tip);
+  }
+  if (!headerTipBound) {
+    headerTipBound = true;
+    const iconFrom = (target: EventTarget | null) =>
+      target && (target as Element).closest ? (target as Element).closest<HTMLElement>('#tvHeader button') : null;
+    header.addEventListener('mouseover', (e) => {
+      const btn = iconFrom(e.target);
+      const next = btn && isHeaderIcon(btn, header) ? btn : null;
+      if (next === hoveredHeaderBtn) return;
+      hoveredHeaderBtn = next;
+      renderHeaderTip();
+    });
+    header.addEventListener('mouseout', (e) => {
+      if (!hoveredHeaderBtn) return;
+      const related = iconFrom(e.relatedTarget);
+      if (related === hoveredHeaderBtn) return;
+      hoveredHeaderBtn = related && isHeaderIcon(related, header) ? related : null;
+      renderHeaderTip();
+    });
+    header.addEventListener('mouseleave', () => {
+      if (!hoveredHeaderBtn) return;
+      hoveredHeaderBtn = null;
+      renderHeaderTip();
+    });
+    const right = header.querySelector<HTMLElement>('.tv-header-right');
+    if (right) right.addEventListener('scroll', () => renderHeaderTip(), { passive: true });
+  }
+  return tip;
+}
+
+/** Nom de l'icône choisie (manette) ou survolée (souris), posé dessous sans rien décaler */
+export function renderHeaderTip() {
+  const header = document.getElementById('tvHeader');
+  if (!header) return;
+  const tip = ensureHeaderTip(header);
+  if (hoveredHeaderBtn && (!hoveredHeaderBtn.isConnected || !isHeaderIcon(hoveredHeaderBtn, header))) {
+    hoveredHeaderBtn = null;
+  }
+  let target = hoveredHeaderBtn;
+  if (!target && state.zone === 'header') {
+    const focused = getHeaderButtons()[state.headerIndex];
+    if (isHeaderIcon(focused, header)) target = focused;
+  }
+  const label = target ? headerIconLabel(target) : '';
+  if (!label) {
+    tip.classList.remove('visible');
+    tip.textContent = '';
+    return;
+  }
+  if (tip.textContent !== label) tip.textContent = label;
+  tip.classList.add('visible');
+  const hb = header.getBoundingClientRect();
+  const bb = target!.getBoundingClientRect();
+  if (hb.width > 0 && bb.width > 0) {
+    const w = tip.offsetWidth;
+    const center = bb.left - hb.left + bb.width / 2;
+    const x = Math.max(0, Math.min(hb.width - w, center - w / 2));
+    tip.style.transform = `translate3d(${Math.round(x)}px, 0, 0)`;
+  }
 }
 
 /** Barre lumineuse glissante sous l'onglet actif (Jeux / Bibliothèque / Multimédia) */

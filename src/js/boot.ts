@@ -3,15 +3,22 @@ import { prefersReducedMotion, prefs } from './prefs.js';
 import { state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
 
-const SHOW_MS = 3000;
-const LEAVE_MS = 700;
+const SHOWS = {
+  full: { ms: 3000, leave: 700, sound: 'boot' },
+  short: { ms: 1000, leave: 400, sound: 'bootShort' }
+};
+const UNFOCUSED_MS = 1500; // visible sans avoir la main : au-delà, l'écran vide passerait pour une panne
 
 let booting = true;
 let ready = false;
-let step = 'waiting'; // 'waiting' | 'playing' | 'played'
+let step: 'waiting' | 'playing' | 'played' = 'waiting';
+let replay = false; // rejouée depuis les Réglages
+let show = SHOWS.full;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let node: HTMLElement | null = null; // gardé : retiré de la page après le démarrage, il y revient pour être rejoué
 const atEnd: (() => unknown)[] = [];
 
-const el = () => document.getElementById('boot');
+const el = () => (node = node || document.getElementById('boot'));
 export const isBooting = () => booting;
 
 export function afterBoot(run: () => unknown) {
@@ -19,41 +26,52 @@ export function afterBoot(run: () => unknown) {
   else run();
 }
 
+/** L'accueil arrive pendant que le démarrage s'efface */
+function arrive() {
+  const stage = document.querySelector<HTMLElement>('.tv-stage');
+  const backdrop = document.querySelector<HTMLElement>('.backdrop');
+  if (stage) stage.classList.add('stage-arriving');
+  if (backdrop) backdrop.classList.add('backdrop-arriving');
+  const clear = setTimeout(() => {
+    if (stage) stage.classList.remove('stage-arriving');
+    if (backdrop) backdrop.classList.remove('backdrop-arriving');
+  }, SHOWS.full.leave);
+  if (clear && typeof clear.unref === 'function') clear.unref();
+}
+
 export function endBoot(now = false) {
   if (!booting) return;
   booting = false;
-  if (now) el()!.remove();
-  else {
-    el()!.classList.add('leaving');
-    if (!prefersReducedMotion()) {
-      const stage = document.querySelector<HTMLElement>('.tv-stage');
-      const backdrop = document.querySelector<HTMLElement>('.backdrop');
-      if (stage) stage.classList.add('stage-arriving');
-      if (backdrop) backdrop.classList.add('backdrop-arriving');
-      const clear = setTimeout(() => {
-        if (stage) stage.classList.remove('stage-arriving');
-        if (backdrop) backdrop.classList.remove('backdrop-arriving');
-      }, LEAVE_MS);
-      if (clear && typeof clear.unref === 'function') clear.unref();
+  clearTimeout(timer!);
+  if (replay && step === 'playing') window.VesperSounds.hush();
+  const target = el();
+  if (target) {
+    if (now) target.remove();
+    else {
+      target.classList.add('leaving');
+      if (!replay && !prefersReducedMotion()) arrive();
+      timer = setTimeout(() => target.remove(), show.leave);
     }
-    setTimeout(() => el()!.remove(), LEAVE_MS);
   }
-  atEnd.forEach((run) => run());
+  atEnd.splice(0).forEach((run) => run());
 }
 
-function play() {
+function areSoundsOff() {
+  try {
+    if (localStorage.getItem('vesper.muted')) return true;
+  } catch (_) {}
+  return areVesperSoundsMuted() || Boolean(state.night);
+}
+
+function play(withSound = true) {
   if (step !== 'waiting' || !booting) return;
   step = 'playing';
   el()!.classList.add('playing');
-  let mutedPref = false;
-  try {
-    mutedPref = Boolean(localStorage.getItem('vesper.muted'));
-  } catch (_) {}
-  if (!areVesperSoundsMuted() && !mutedPref && !state.night) window.VesperSounds.play('boot');
-  setTimeout(() => {
+  if (withSound && prefs.boot_sound && !areSoundsOff()) window.VesperSounds.play(show.sound);
+  timer = setTimeout(() => {
     step = 'played';
     if (ready) endBoot();
-  }, SHOW_MS);
+  }, show.ms);
 }
 
 /** L'accueil est prêt derrière */
@@ -71,23 +89,74 @@ export function bootSkyTone(now = new Date()) {
   return 'night';
 }
 
-export function startBoot() {
-  const node = el();
-  if (node) {
-    const now = new Date();
-    node.dataset.sky = bootSkyTone(now);
-    const month = now.getMonth();
-    if (month === 11 || month === 0 || month === 1) node.dataset.season = 'winter';
+function dress() {
+  const now = new Date();
+  const length = prefs.boot_style === 'short' ? 'short' : 'full';
+  show = SHOWS[length];
+  const target = el();
+  if (!target) return;
+  target.dataset.length = length;
+  target.dataset.sky = bootSkyTone(now);
+  if ([11, 0, 1].includes(now.getMonth())) target.dataset.season = 'winter';
+}
+
+/** Lancée cachée avec Windows, la page se croit visible : seule la fenêtre le sait */
+async function isWindowShown() {
+  const api = window.__TAURI__ && window.__TAURI__.window;
+  if (!api) return true;
+  try {
+    const win = api.getCurrentWindow();
+    return (await win.isVisible()) && !(await win.isMinimized());
+  } catch (_) {
+    return false;
   }
+}
+
+/** Les sons sont fabriqués avant le premier appui. Cachée, la fenêtre n'ouvre pas de sortie audio */
+function warmSounds() {
+  if (document.hidden || !document.hasFocus()) window.addEventListener('focus', warmSounds, { once: true });
+  else if (!areSoundsOff()) window.VesperSounds.warm();
+}
+
+export function startBoot() {
+  dress();
   if (!prefs.boot || prefersReducedMotion()) {
     endBoot(true);
+    warmSounds();
     return;
   }
   // Lancé avec Windows, Vesper attend près de l'horloge : l'animation attend avec lui
+  let unfocused: ReturnType<typeof setTimeout> | null = null;
   const look = () => {
-    if (!document.hidden && document.hasFocus()) play();
+    if (step !== 'waiting' || document.hidden) return;
+    if (document.hasFocus()) play();
+    else if (!unfocused) {
+      unfocused = setTimeout(async () => {
+        const shown = !document.hidden && (await isWindowShown());
+        unfocused = null;
+        if (shown) play(document.hasFocus());
+      }, UNFOCUSED_MS);
+    }
   };
   look();
   window.addEventListener('focus', look);
+  window.addEventListener('resize', look); // ouverte en plein écran sans avoir la main
   document.addEventListener('visibilitychange', look);
+  warmSounds();
+}
+
+/** Rejoue le démarrage choisi par-dessus l'écran ouvert ; n'importe quel bouton, touche ou clic le coupe.
+    Renvoie faux s'il n'y a rien à montrer : les animations réduites n'ont pas de démarrage */
+export function previewBoot() {
+  if (booting || prefersReducedMotion() || !el()) return false;
+  clearTimeout(timer!);
+  dress();
+  node!.classList.remove('playing', 'leaving');
+  document.body.prepend(node!);
+  void node!.offsetWidth;
+  booting = true;
+  replay = true;
+  step = 'waiting';
+  play();
+  return true;
 }

@@ -31,7 +31,7 @@ import { closeSettings, openSettingsPage } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
-import { densityRow, getSoundRows, getThemeRows, prefRow } from './theme.js';
+import { brandRow, densityRow, getBootRows, getHomeLookRows, getSoundRows, getThemeRows, languageRow, prefRow } from './theme.js';
 import { askReport } from './report.js';
 import { startTour } from './tour.js';
 import { askExport, askImport } from './transfer.js';
@@ -70,8 +70,11 @@ const setting = (key: keyof GlobalProfile, rest: SettingsRow): SettingsRow => ({
   ...rest
 });
 
+/** Un petit groupe titré : sa première ligne porte le titre */
+const group = (key: string, rows: SettingsRow[]): SettingsRow[] => rows.map((row, i) => (i ? row : { ...row, group: t(`settings.group.${key}`) }));
+
 /** Une ligne qui ouvre sa propre page. Retour ramène ici */
-const pageRow = (id: string, hint: string) => ({ id: `page-${id}`, label: t(`settings.cat.${id}`), hint, run: () => openSettingsPage(id) });
+const pageRow = (id: string, hint: string): SettingsRow => ({ id: `page-${id}`, label: t(`settings.cat.${id}`), hint, run: () => openSettingsPage(id) });
 
 /** Un réglage qui fait quitter les Réglages */
 const leaving = (run: () => unknown) => () => {
@@ -79,7 +82,7 @@ const leaving = (run: () => unknown) => () => {
   run();
 };
 
-function usageRow() {
+function usageRow(): SettingsRow {
   const gp = state.globalProfile;
   return {
     id: 'usage_mode',
@@ -122,6 +125,16 @@ function screenRows(): SettingsRow[] {
       }
     },
     setting('multi_monitor_mode', { label: t('settings.desk_screens'), options: deskScreensOptions() }),
+    ...group('image', imageRows()),
+    ...group('auto', [
+      setting('tv_on_pad', { id: 'tv_on_pad', label: t('settings.tv_on_pad'), hint: t('settings.tv_on_pad_hint'), toggle: true }),
+      setting('quiet_windows', { id: 'quiet_windows', label: t('settings.quiet_windows'), hint: t('settings.quiet_windows_hint'), toggle: true })
+    ])
+  ];
+}
+
+function imageRows(): SettingsRow[] {
+  return [
     setting('resolution', { id: 'resolution', label: t('settings.resolution'), options: resolutionOptions() }),
     setting('refresh_hz', {
       label: t('settings.refresh_hz'),
@@ -142,9 +155,6 @@ function screenRows(): SettingsRow[] {
   ];
 }
 
-const vibrationsRow = () =>
-  setting('menu_vibrations', { label: t('settings.menu_vibrations'), hint: t('settings.menu_vibrations_hint'), toggle: true });
-
 function padRows(): SettingsRow[] {
   const conflicts = state.padConflicts || [];
   const pad = padLabels(true);
@@ -159,7 +169,17 @@ function padRows(): SettingsRow[] {
       hint: t('settings.guide_wake_hint', { guide: pad.guide.replace(/^./, (c) => c.toUpperCase()), tvCombo: pad.tvCombo }),
       toggle: true
     }),
-    vibrationsRow(),
+    ...(state.detectedPadBrand === 'playstation'
+      ? [
+          setting('guide_hold_switcher', {
+            id: 'guide_hold_switcher',
+            label: t('settings.guide_hold'),
+            hint: t('settings.guide_hold_hint'),
+            toggle: true
+          })
+        ]
+      : []),
+    setting('menu_vibrations', { label: t('settings.menu_vibrations'), hint: t('settings.menu_vibrations_hint'), toggle: true }),
     setting('dualsense_effects', { label: t('settings.dualsense'), hint: t('settings.dualsense_hint'), toggle: true }),
     {
       label: t('settings.pad_conflicts'),
@@ -184,7 +204,7 @@ function padRows(): SettingsRow[] {
 }
 
 /* Chaque choix se voit tout de suite : sur la page entière, et sur l'exemple au-dessus des lignes */
-function accessibilityRows() {
+function accessibilityRows(): SettingsRow[] {
   const pad = padLabels(true, false);
   const messages = setting('message_scale', {
     label: t('a11y.messages'),
@@ -197,7 +217,6 @@ function accessibilityRows() {
       label: t('a11y.motion'),
       options: ['auto', 'reduced', 'full'].map((value) => ({ value, label: t(`a11y.motion_${value}`) }))
     }),
-    vibrationsRow(),
     {
       ...messages,
       set: (value: SettingValue) => {
@@ -248,7 +267,7 @@ function gamePassRow(): SettingsRow {
 }
 
 /** Ce que les amis voient. Pendant un jeu PC, Vesper se retire : Discord, ou le jeu, le montre mieux */
-function discordRow() {
+function discordRow(): SettingsRow {
   const gp = state.globalProfile;
   return {
     id: 'discord_status',
@@ -296,6 +315,18 @@ function gamesRows(): SettingsRow[] {
   ];
 }
 
+/** Apparence : l'essentiel par petits groupes. L'ordre des rangées et des icônes a sa page */
+function appearanceRows(): SettingsRow[] {
+  const look = getLayoutRows().find((row) => row.id === 'home_look')!;
+  return [
+    languageRow(),
+    ...group('theme', getThemeRows()),
+    ...group('home', [...getHomeLookRows(look), pageRow('layout', t('settings.layout_hint'))]),
+    ...group('boot', getBootRows()),
+    ...group('brand', [brandRow()])
+  ];
+}
+
 function advancedRows(): SettingsRow[] {
   const gp = state.globalProfile;
   return [
@@ -311,29 +342,26 @@ function advancedRows(): SettingsRow[] {
     pageRow('stream', t('settings.stream_hint')),
     pageRow('emulation', t('settings.emulation_note')),
     pageRow('services', t('settings.services_hint')),
-    setting('overlay_notifications', { label: t('settings.overlay_notifs'), hint: t('settings.overlay_notifs_hint'), toggle: true }),
-    {
-      label: t('settings.test_notif'),
-      hint: t('settings.test_notif_hint'),
-      run: () => {
-        invokeBackend('test_overlay_notification').catch(() => {});
-      }
-    },
+    pageRow('notifications', t('settings.notifications_hint')),
     setting('global_hotkeys_enabled', {
       label: t('settings.hotkeys'),
       hint: gp.global_hotkeys_enabled && state.hotkeyWarning ? state.hotkeyWarning : t('settings.hotkeys_hint'),
       toggle: true
     }),
-    { id: 'export', label: t('transfer.export'), hint: t('transfer.export_hint'), run: askExport },
-    { id: 'import', label: t('transfer.import'), hint: t('transfer.import_hint'), run: askImport },
-    { label: t('settings.tour'), hint: t('settings.tour_hint'), run: leaving(startTour) },
-    { label: t('settings.setup_wizard'), hint: t('settings.setup_wizard_hint'), run: leaving(openSetupWizard) },
-    {
-      label: t('settings.open_logs'),
-      hint: t('settings.open_logs_hint'),
-      run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
-    },
-    { id: 'report', label: t('settings.report'), hint: t('settings.report_hint'), run: askReport }
+    ...group('backup', [
+      { id: 'export', label: t('transfer.export'), hint: t('transfer.export_hint'), run: askExport },
+      { id: 'import', label: t('transfer.import'), hint: t('transfer.import_hint'), run: askImport }
+    ]),
+    ...group('help', [
+      { label: t('settings.tour'), hint: t('settings.tour_hint'), run: leaving(startTour) },
+      { label: t('settings.setup_wizard'), hint: t('settings.setup_wizard_hint'), run: leaving(openSetupWizard) },
+      {
+        label: t('settings.open_logs'),
+        hint: t('settings.open_logs_hint'),
+        run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
+      },
+      { id: 'report', label: t('settings.report'), hint: t('settings.report_hint'), run: askReport }
+    ])
   ];
 }
 
@@ -343,22 +371,24 @@ export function getGlobalSettings(): SettingsCategory[] {
   const onTv = mode === 'tv';
   return [
     {
+      icon: 'tv',
       label: t(onTv ? 'settings.cat.tv_image' : 'settings.cat.screen'),
       note: t(OFF_TV_NOTES[mode] || 'settings.note.tv'),
       rows: [usageRow(), ...(onTv ? screenRows() : [])]
     },
     {
+      icon: 'sound',
       label: t('settings.cat.sound'),
       rows: [
         ...(onTv ? [setting('audio_device_id', { id: 'audio', label: t('settings.audio_output'), options: audioOptions() })] : []),
         ...getSoundRows()
       ]
     },
-    { label: t('settings.cat.gamepad'), rows: padRows() },
-    { label: t('settings.cat.appearance'), rows: getThemeRows().toSpliced(2, 0, ...getLayoutRows()) }, // après la langue et le thème
-    { label: t('settings.cat.accessibility'), example: true, rows: accessibilityRows() },
-    { label: t('settings.cat.games'), rows: gamesRows() },
-    { label: t('settings.cat.advanced'), rows: advancedRows() }
+    { icon: 'pad', label: t('settings.cat.gamepad'), rows: padRows() },
+    { icon: 'appearance', label: t('settings.cat.appearance'), rows: appearanceRows() },
+    { icon: 'accessibility', label: t('settings.cat.accessibility'), example: true, rows: accessibilityRows() },
+    { icon: 'games', label: t('settings.cat.games'), rows: gamesRows() },
+    { icon: 'advanced', label: t('settings.cat.advanced'), rows: advancedRows() }
   ];
 }
 
@@ -397,7 +427,7 @@ function streamRows(): SettingsRow[] {
     };
   }
   const sp = gp.stream_profile;
-  const streamSetting = (key: keyof StreamProfile, rest: SettingsRow) => ({
+  const streamSetting = (key: keyof StreamProfile, rest: SettingsRow): SettingsRow => ({
     value: sp[key],
     set: (value: SettingValue) => {
       sp[key] = value as never;
@@ -443,6 +473,25 @@ function streamRows(): SettingsRow[] {
   ];
 }
 
+function notificationRows(): SettingsRow[] {
+  return [
+    prefRow('notify', {
+      id: 'notify',
+      label: t('settings.notify'),
+      hint: t('settings.notify_hint'),
+      options: ['all', 'important', 'none'].map((value) => ({ value, label: t(`settings.notify.${value}`), sub: t(`settings.notify.${value}_sub`) }))
+    }),
+    setting('overlay_notifications', { label: t('settings.overlay_notifs'), hint: t('settings.overlay_notifs_hint'), toggle: true }),
+    {
+      label: t('settings.test_notif'),
+      hint: t('settings.test_notif_hint'),
+      run: () => {
+        invokeBackend('test_overlay_notification').catch(() => {});
+      }
+    }
+  ];
+}
+
 function clipRows(): SettingsRow[] {
   return [
     setting('clips_enabled', {
@@ -473,7 +522,7 @@ function clipRows(): SettingsRow[] {
   ];
 }
 
-function serviceRows() {
+function serviceRows(): SettingsRow[] {
   const gp = state.globalProfile;
   return [
     {
@@ -515,6 +564,8 @@ export function getSettingsPages(): SettingsCategory[] {
       note: state.clipStatus && !state.clipStatus.available ? state.clipStatus.message : '',
       rows: clipRows()
     },
+    { id: 'layout', label: t('settings.cat.layout'), rows: getLayoutRows().filter((row) => row.id !== 'home_look') },
+    { id: 'notifications', label: t('settings.cat.notifications'), rows: notificationRows() },
     { id: 'launch', label: t('settings.cat.launch'), rows: launchRows() },
     { id: 'stream', label: t('settings.cat.stream'), note: t('settings.stream.note'), rows: streamRows() },
     { id: 'emulation', label: t('settings.cat.emulation'), note: t('settings.emulation_note'), rows: getEmulationRows() },

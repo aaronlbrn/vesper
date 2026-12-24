@@ -9,7 +9,7 @@ import { openConfirmModal } from './confirm.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
 import { closeSettings, leaveSettings, refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
-import type { SettingsCategory, StorageGame, StorageData } from './types.js';
+import type { SettingsCategory, StorageData, StorageDrive, StorageGame } from './types.js';
 
 const PALETTE = [
   '#7db4ff',
@@ -25,7 +25,9 @@ const OTHER_GAMES_COLOR = '#687387';
 const SYSTEM_COLOR = 'rgba(255,255,255,0.28)';
 const FREE_COLOR = 'rgba(255,255,255,0.14)';
 
-const DONUT_RADIUS = 86;
+const DONUT_RADIUS = 92;
+const RING = 22; // épaisseur de l'anneau
+const RING_ACTIVE = 27;
 const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
 const TOP_SLICES = 8;
 
@@ -64,7 +66,7 @@ function hashString(str: string) {
   return Math.abs(h);
 }
 
-function buildDemoStorageOverview() {
+function buildDemoStorageOverview(): StorageData {
   const sourceGames = Array.isArray(state.games) ? state.games : [];
   const games = sourceGames.map((g, idx) => {
     const h = hashString(String(g.id || g.title || idx));
@@ -106,15 +108,44 @@ function buildDemoStorageOverview() {
   };
 }
 
+interface RawGame {
+  game_id?: string;
+  id?: string;
+  title?: string;
+  store_id?: string;
+  store_name?: string;
+  size_bytes?: number;
+  bytes?: number;
+  drive?: string;
+  install_dir?: string;
+  cover_data_url?: string | null;
+}
+
+interface RawDrive {
+  drive?: string;
+  mount?: string;
+  root?: string;
+  letter?: string;
+  path?: string;
+  label?: string;
+  name?: string;
+  total_bytes?: number;
+  free_bytes?: number;
+  available_bytes?: number;
+  used_bytes?: number;
+  games_bytes?: number;
+  game_count?: number;
+}
+
 /** La réponse du moteur, ou les anciens noms des mêmes champs */
-type RawOverview = { games?: Record<string, any>[]; drives?: Record<string, any>[]; total_games_bytes?: number };
+type RawOverview = { games?: RawGame[]; drives?: RawDrive[]; total_games_bytes?: number };
 type StorageView = ReturnType<typeof getStorageViewModel>;
 
 function normalizeOverview(raw: RawOverview | null): StorageData {
   if (!raw || typeof raw !== 'object') return { drives: [], games: [], total_games_bytes: 0 };
   const gameLookup = new Map((state.games || []).map((g) => [g.id, g]));
 
-  const games = (Array.isArray(raw.games) ? raw.games : [])
+  const games: StorageGame[] = (Array.isArray(raw.games) ? raw.games : [])
     .map((entry) => {
       const gameId = entry.game_id || entry.id || '';
       const lib = gameLookup.get(gameId);
@@ -133,7 +164,7 @@ function normalizeOverview(raw: RawOverview | null): StorageData {
     })
     .sort((a, b) => b.size_bytes - a.size_bytes);
 
-  const drives = (Array.isArray(raw.drives) ? raw.drives : []).map((d) => {
+  const drives: StorageDrive[] = (Array.isArray(raw.drives) ? raw.drives : []).map((d) => {
     const mount = normalizeDriveKey(d.drive || d.mount || d.root || d.letter || d.path || '');
     const total = Math.max(0, Number(d.total_bytes || 0));
     const free = Math.max(0, Number(d.free_bytes ?? d.available_bytes ?? 0));
@@ -232,26 +263,6 @@ function getStorageViewModel() {
   const gamesTotal = games.reduce((sum, g) => sum + g.size_bytes, 0);
   const largestGameBytes = games.length ? Math.max(1, games[0].size_bytes) : 1;
 
-  // Regrouper la capacité disque pour la barre d'espace libre
-  const capacity = selectedDrive
-    ? {
-        label: selectedDrive.label ? `${selectedDrive.mount} (${selectedDrive.label})` : selectedDrive.mount,
-        total: selectedDrive.total_bytes,
-        used: selectedDrive.used_bytes,
-        free: selectedDrive.free_bytes,
-        games: gamesTotal
-      }
-    : drives.reduce(
-        (acc, d) => ({
-          label: drives.length > 1 ? t('storage.drives_count', { count: drives.length }) : (d.label ? `${d.mount} (${d.label})` : d.mount || t('storage.drives')),
-          total: acc.total + d.total_bytes,
-          used: acc.used + d.used_bytes,
-          free: acc.free + d.free_bytes,
-          games: gamesTotal
-        }),
-        { label: t('storage.drives'), total: 0, used: 0, free: 0, games: gamesTotal }
-      );
-
   // Construction des parts du graphique en anneau
   const slices: { key: string; gameId: string | null; label: string; bytes: number; color: string; kind: string }[] = [];
   const topGames = games.slice(0, TOP_SLICES);
@@ -324,7 +335,6 @@ function getStorageViewModel() {
     games,
     gamesTotal,
     largestGameBytes,
-    capacity,
     slices,
     chartTotal,
     focusedIdx,
@@ -345,22 +355,19 @@ function centerCopy(vm: StorageView) {
   if (vm.focusedGame) {
     return {
       val: formatBytes(vm.focusedGame.size_bytes),
-      sub: `${formatShare(vm.focusedGame.size_bytes, vm.chartTotal)} ${vm.effectiveMode === 'disk' ? t('storage.of_disk') : t('storage.of_games')}`,
-      name: vm.focusedGame.title
+      sub: `${formatShare(vm.focusedGame.size_bytes, vm.chartTotal)} ${vm.effectiveMode === 'disk' ? t('storage.of_disk') : t('storage.of_games')}`
     };
   }
   const countLabel = tCount(vm.games.length, 'updates.game_one', 'storage.games_count');
   if (vm.effectiveMode === 'disk' && vm.selectedDrive) {
     return {
       val: formatBytes(vm.selectedDrive.used_bytes),
-      sub: t('storage.of_total', { total: formatBytes(vm.selectedDrive.total_bytes) }),
-      name: `${formatBytes(vm.gamesTotal)} · ${countLabel}`
+      sub: t('storage.of_total', { total: formatBytes(vm.selectedDrive.total_bytes) })
     };
   }
   return {
     val: formatBytes(vm.gamesTotal),
-    sub: countLabel,
-    name: vm.selectedDrive ? vm.selectedDrive.mount : t('storage.all_drives')
+    sub: countLabel
   };
 }
 
@@ -391,7 +398,7 @@ function donutSvgHtml(vm: StorageView) {
             r="${DONUT_RADIUS}"
             fill="none"
             stroke="${slice.color}"
-            stroke-width="${isActive ? 32 : 28}"
+            stroke-width="${isActive ? RING_ACTIVE : RING}"
             stroke-dasharray="${dashLen.toFixed(2)} ${(DONUT_CIRCUMFERENCE - dashLen).toFixed(2)}"
             stroke-dashoffset="${dashOffset.toFixed(2)}"
             data-storage-slice="${escapeHtml(slice.key)}"
@@ -403,59 +410,46 @@ function donutSvgHtml(vm: StorageView) {
 
   return `
     <div class="storage-donut-wrap">
-      <svg class="storage-donut" viewBox="0 0 240 240" role="img" aria-label="${escapeHtml(t('storage.chart_aria'))}">
-        <circle class="storage-ring-bg" cx="120" cy="120" r="${DONUT_RADIUS}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="28" />
+      <svg class="storage-donut ${activeKey == null ? '' : 'has-active'}" viewBox="0 0 240 240" role="img" aria-label="${escapeHtml(t('storage.chart_aria'))}">
+        <circle class="storage-ring-bg" cx="120" cy="120" r="${DONUT_RADIUS}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="${RING}" />
         <g transform="rotate(-90 120 120)">${arcs}</g>
       </svg>
       <div class="storage-donut-center">
         <strong class="storage-center-val mono" data-storage-center-val>${escapeHtml(center.val)}</strong>
         <span class="storage-center-sub" data-storage-center-sub>${escapeHtml(center.sub)}</span>
-        <span class="storage-center-name" data-storage-center-name>${escapeHtml(center.name)}</span>
       </div>
     </div>`;
 }
 
-function legendHtml(vm: StorageView) {
-  if (!vm.slices.length) return '';
-  const activeKey = activeSliceKeyFor(vm);
-  const items = vm.slices
-    .slice(0, 11)
-    .map((slice) => {
-      const interactive = slice.kind === 'game' || slice.kind === 'other';
-      const isActive = activeKey === slice.key;
-      return `<button type="button" class="storage-legend-item ${isActive ? 'active' : ''}" ${
-        interactive ? `data-storage-slice="${escapeHtml(slice.key)}"` : 'disabled'
-      }>
-        <span class="storage-dot" style="background:${slice.color}"></span>
-        <span class="storage-legend-label">${escapeHtml(slice.label)}</span>
-        <span class="storage-legend-val mono">${escapeHtml(formatBytes(slice.bytes))}</span>
+const letterOf = (mount: string) => mount.replace(/\\$/, '');
+/** « C: », ou « Jeux (D:) » quand le disque a un nom */
+const driveName = ({ mount, label }: Pick<StorageDrive, 'mount' | 'label'>) => (label ? `${label} (${letterOf(mount)})` : letterOf(mount));
+
+/** Chaque disque : son nom, la place qui reste, et ce qui prend le reste */
+function driveCardsHtml(vm: StorageView) {
+  const cards = vm.drives
+    .filter((d) => d.total_bytes > 0)
+    .map((d) => {
+      const share = (bytes: number) => ((Math.min(bytes, d.total_bytes) * 100) / d.total_bytes).toFixed(1);
+      const system = Math.max(0, d.used_bytes - d.games_bytes);
+      const active = vm.st.drive === d.mount;
+      return `<button type="button" class="storage-drive ${active ? 'active' : ''}" data-storage-drive="${escapeHtml(d.mount)}" aria-pressed="${active}" tabindex="-1">
+        <span class="storage-drive-head">
+          <strong>${escapeHtml(driveName(d))}</strong>
+          <span>${escapeHtml(t('storage.free_of_total', { free: formatBytes(d.free_bytes), total: formatBytes(d.total_bytes) }))}</span>
+        </span>
+        <span class="storage-drive-track" aria-hidden="true">
+          <i class="seg-games" style="width:${share(d.games_bytes)}%"></i>
+          <i class="seg-sys" style="width:${share(system)}%"></i>
+        </span>
+        <span class="storage-drive-meta">
+          <span><i class="seg-games"></i>${escapeHtml(t('storage.games_label'))} ${escapeHtml(formatBytes(d.games_bytes))}</span>
+          <span><i class="seg-sys"></i>${escapeHtml(t('storage.system_label'))} ${escapeHtml(formatBytes(system))}</span>
+        </span>
       </button>`;
     })
     .join('');
-  return `<div class="storage-legend">${items}</div>`;
-}
-
-function driveSpaceBarHtml(vm: StorageView) {
-  const { capacity } = vm;
-  if (!capacity.total) return '';
-  const gamesPct = Math.min(100, (capacity.games * 100) / capacity.total);
-  const sysBytes = Math.max(0, capacity.used - capacity.games);
-  const sysPct = Math.min(100 - gamesPct, (sysBytes * 100) / capacity.total);
-  return `
-    <div class="storage-drive-bar">
-      <div class="storage-drive-bar-head">
-        <strong>${escapeHtml(capacity.label)}</strong>
-        <span class="mono">${escapeHtml(t('storage.free_of_total', { free: formatBytes(capacity.free), total: formatBytes(capacity.total) }))}</span>
-      </div>
-      <div class="storage-drive-track" aria-hidden="true">
-        <i class="seg-games" style="width:${gamesPct.toFixed(1)}%"></i>
-        <i class="seg-sys" style="width:${sysPct.toFixed(1)}%"></i>
-      </div>
-      <div class="storage-drive-bar-meta">
-        <span>${escapeHtml(t('storage.games_label'))} <strong class="mono">${escapeHtml(formatBytes(capacity.games))}</strong></span>
-        <span>${escapeHtml(t('storage.system_label'))} <strong class="mono">${escapeHtml(formatBytes(sysBytes))}</strong></span>
-      </div>
-    </div>`;
+  return cards ? `<div class="storage-drive-cards ${vm.selectedDrive ? 'has-active' : ''}">${cards}</div>` : '';
 }
 
 export function storagePanelHtml() {
@@ -483,8 +477,7 @@ export function storagePanelHtml() {
     `<button type="button" class="storage-pill ${st.drive === 'all' ? 'active' : ''}" data-storage-drive="all" aria-pressed="${st.drive === 'all'}">${escapeHtml(t('storage.all_drives'))}</button>`,
     ...vm.drives.map((d) => {
       const active = st.drive === d.mount;
-      const caption = d.label ? `${d.mount} ${d.label}` : d.mount;
-      return `<button type="button" class="storage-pill ${active ? 'active' : ''}" data-storage-drive="${escapeHtml(d.mount)}" aria-pressed="${active}">${escapeHtml(caption)}</button>`;
+      return `<button type="button" class="storage-pill ${active ? 'active' : ''}" data-storage-drive="${escapeHtml(d.mount)}" aria-pressed="${active}">${escapeHtml(letterOf(d.mount))}</button>`;
     })
   ].join('');
 
@@ -516,7 +509,7 @@ export function storagePanelHtml() {
                 <span class="storage-title">${escapeHtml(game.title)}</span>
                 <span class="storage-badges">
                   <span class="storage-badge">${escapeHtml(game.store_name || game.store_id || t('storage.game_fallback'))}</span>
-                  ${game.drive ? `<span class="storage-badge drive mono">${escapeHtml(game.drive)}</span>` : ''}
+                  ${game.drive ? `<span class="storage-badge drive">${escapeHtml(letterOf(game.drive))}</span>` : ''}
                 </span>
                 <span class="storage-bar-track"><i style="width:${pct.toFixed(1)}%;background:${color}"></i></span>
               </span>
@@ -554,8 +547,7 @@ export function storagePanelHtml() {
       <div class="storage-body">
         <div class="storage-chart-col">
           ${donutSvgHtml(vm)}
-          ${legendHtml(vm)}
-          ${driveSpaceBarHtml(vm)}
+          ${driveCardsHtml(vm)}
         </div>
         <div class="storage-list-col">
           <div class="storage-list">${listHtml}</div>
@@ -572,6 +564,8 @@ export function refreshStorageView() {
   container.innerHTML = storagePanelHtml();
   const nextList = container.querySelector<HTMLElement>('.storage-list');
   if (nextList && prevScroll) nextList.scrollTop = prevScroll;
+  const drive = container.querySelector<HTMLElement>('.storage-drive.active');
+  if (drive) drive.scrollIntoView({ block: 'nearest' });
   focusStorageTopbar();
   refreshGlyphs();
 }
@@ -645,6 +639,7 @@ function updateStorageFocusInPlace() {
   const center = centerCopy(vm);
 
   focusStorageTopbar();
+  container.querySelector('.storage-donut')!.classList.toggle('has-active', activeKey != null);
   container.querySelectorAll<HTMLElement>('.storage-row[data-storage-idx]').forEach((el) => {
     const idx = Number(el.getAttribute('data-storage-idx'));
     const focused = vm.listFocused && idx === vm.focusedIdx;
@@ -658,20 +653,13 @@ function updateStorageFocusInPlace() {
     const key = el.getAttribute('data-storage-slice');
     const isActive = activeKey === key;
     el.classList.toggle('active', isActive);
-    el.setAttribute('stroke-width', isActive ? '32' : '28');
-  });
-
-  container.querySelectorAll<HTMLElement>('.storage-legend-item[data-storage-slice]').forEach((el) => {
-    const key = el.getAttribute('data-storage-slice');
-    el.classList.toggle('active', activeKey === key);
+    el.setAttribute('stroke-width', String(isActive ? RING_ACTIVE : RING));
   });
 
   const valEl = container.querySelector<HTMLElement>('[data-storage-center-val]');
   const subEl = container.querySelector<HTMLElement>('[data-storage-center-sub]');
-  const nameEl = container.querySelector<HTMLElement>('[data-storage-center-name]');
   if (valEl) valEl.textContent = center.val;
   if (subEl) subEl.textContent = center.sub;
-  if (nameEl) nameEl.textContent = center.name;
 }
 
 function cycleDriveFilter(delta = 1) {

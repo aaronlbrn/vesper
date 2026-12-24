@@ -1,13 +1,18 @@
-/* Thèmes : couleurs, fond de l'accueil et timbre des sons */
+/* Thèmes : couleurs, cadre, fond de l'accueil et timbre des sons */
+import { ACCENTS, accentOfHue, HUE_STEP, hueOf, isAccent, readableAccent, rgbOf } from './accent.js';
 import { checkAmbience } from './ambience.js';
-import { ambienceVolumeHtml, ambienceVolumeText, nudgeAmbienceVolume } from './ambience-volume.js';
+import { ambienceVolumeHtml, ambienceVolumeText, dragLevel, nudgeAmbienceVolume } from './ambience-volume.js';
 import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
+import { previewBoot } from './boot.js';
+import { escapeHtml, safeCssUrl } from './format.js';
+import { getVisibleItems } from './games.js';
+import { renderStage } from './home.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
 import { prefersReducedMotion, prefs, setPref } from './prefs.js';
 import type { Prefs } from './prefs.js';
 import { saveProfile, state } from './state.js';
 import { applyTvMargin } from './tv-margin.js';
-import type { SettingsOption, SettingsRow, SettingValue } from './types.js';
+import type { SettingsOption, SettingsRow, SettingValue, ThemeScene } from './types.js';
 
 export const THEMES = [
   { id: 'nuit', get name() { return t('theme.name.nuit'); }, bg: '#0b0d11', surface: '#141820', accent: '#7db4ff', sounds: 'verre' },
@@ -19,12 +24,7 @@ export const THEMES = [
 ];
 
 export type Theme = (typeof THEMES)[number];
-
-const getBackdrops = (): SettingsOption[] => [
-  { value: 'game', label: t('theme.backdrop.game') },
-  { value: 'soft', label: t('theme.backdrop.soft') },
-  { value: 'color', label: t('theme.backdrop.color') }
-];
+export type { ThemeScene };
 
 const getSoundPacks = (): SettingsOption[] => [
   { value: 'auto', label: t('theme.sounds.auto') },
@@ -35,8 +35,19 @@ const getSoundPacks = (): SettingsOption[] => [
   { value: 'none', label: t('theme.sounds.none'), sub: t('theme.sounds.none_sub') }
 ];
 
-const currentTheme = () => THEMES.find((t) => t.id === state.profile.theme) || THEMES[0];
-const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ');
+const EVENING_HOUR = 20;
+const MORNING_HOUR = 7;
+
+/** De 20 h à 7 h. Pas `ambienceMood` : la musique du soir peut être choisie pour toute la journée */
+function isEvening(now = new Date(Date.now())) {
+  return now.getHours() >= EVENING_HOUR || now.getHours() < MORNING_HOUR;
+}
+
+const themeOf = (id: string | null | undefined) => THEMES.find((th) => th.id === id);
+const dayTheme = () => themeOf(state.profile.theme) || THEMES[0];
+const eveningTheme = () => (isEvening() && themeOf(prefs.theme_evening)) || null;
+const currentTheme = () => eveningTheme() || dayTheme();
+const accentOf = (theme: Theme) => (isAccent(prefs.accent) ? readableAccent(prefs.accent, theme) : theme.accent);
 
 export function areVesperSoundsMuted() {
   return state.globalProfile.menu_sounds === false || prefs.sounds === 'none';
@@ -62,35 +73,43 @@ export function applyDensity() {
   applyTvMargin();
 }
 
-function applyThemeSurface(theme: Theme, backdrop = prefs.backdrop, soundPref = prefs.sounds) {
+function applyThemeSurface(theme: Theme) {
   const root = document.documentElement;
-  for (const part of ['bg', 'surface', 'accent'] as const) {
-    root.style.setProperty(`--${part}`, theme[part]);
-    root.style.setProperty(`--${part}-rgb`, channels(theme[part]));
+  const colors = { bg: theme.bg, surface: theme.surface, accent: accentOf(theme) };
+  const channels: Record<string, string> = {};
+  for (const [part, color] of Object.entries(colors)) {
+    channels[part] = rgbOf(color).join(' ');
+    root.style.setProperty(`--${part}`, color);
+    root.style.setProperty(`--${part}-rgb`, channels[part]);
   }
   try {
     localStorage.setItem(
       'vesper.theme_vars',
-      JSON.stringify({
-        accent: theme.accent,
-        accentRgb: channels(theme.accent),
-        surfaceRgb: channels(theme.surface),
-        bgRgb: channels(theme.bg)
-      })
+      JSON.stringify({ accent: colors.accent, accentRgb: channels.accent, surfaceRgb: channels.surface, bgRgb: channels.bg })
     );
   } catch (_) {}
-  root.dataset.backdrop = backdrop;
+  root.dataset.backdrop = prefs.backdrop;
+  root.dataset.frame = prefs.frame;
   if (prefs.ambilight === false) clearGameAmbilight();
-  else syncThemeLightbar();
-  if (soundPref !== 'none') {
-    window.VesperSounds.pack = soundPref === 'auto' ? theme.sounds : soundPref;
+  else if (!root.classList.contains('has-game-accent')) syncThemeLightbar(); // la couleur du jeu passe devant
+  if (prefs.sounds !== 'none') {
+    window.VesperSounds.pack = prefs.sounds === 'auto' ? theme.sounds : prefs.sounds;
   }
 }
+
+let shown: string | null = null; // le thème affiché
+let clock: ReturnType<typeof setInterval> | null = null;
 
 export function applyTheme() {
   const theme = currentTheme();
   const root = document.documentElement;
-  applyThemeSurface(theme, prefs.backdrop, prefs.sounds);
+  shown = theme.id;
+  if (!clock) {
+    clock = setInterval(checkEvening, 30000);
+    if (clock && typeof clock.unref === 'function') clock.unref();
+    document.addEventListener('visibilitychange', checkEvening);
+  }
+  applyThemeSurface(theme);
   root.dataset.brand = prefs.brand_logo ? (prefs.brand_name ? 'both' : 'logo') : prefs.brand_name ? 'name' : 'none';
   root.classList.toggle('high-contrast', prefs.contrast);
   root.classList.toggle('reduced-motion', prefersReducedMotion());
@@ -98,10 +117,26 @@ export function applyTheme() {
   syncSoundsMuted();
 }
 
-export function previewTheme(themeId: string) {
-  const theme = THEMES.find((th) => th.id === themeId);
-  if (theme) applyThemeSurface(theme, prefs.backdrop, prefs.sounds);
+/** L'heure du thème du soir, ou du retour au jour : un fondu de tout l'écran, jamais pendant qu'on choisit autre chose */
+export function checkEvening() {
+  if (currentTheme().id === shown || state.settings.picker) return;
+  const fades = typeof document.startViewTransition === 'function' && !document.hidden && !state.overGame && !prefersReducedMotion();
+  if (fades) document.startViewTransition(applyTheme);
+  else applyTheme();
 }
+
+/** Aperçu en direct : l'accueil montre le choix, rien n'est enregistré avant de valider */
+function tried<K extends keyof Prefs>(key: K, live: boolean | 'left' | 'right' = 'right') {
+  const saved = prefs[key];
+  const show = (value: Prefs[K]) => {
+    prefs[key] = value;
+    applyTheme();
+    renderStage();
+  };
+  return { live, preview: show, cancelPreview: () => show(saved) };
+}
+
+const previewTheme = (id: string) => applyThemeSurface(themeOf(id) || dayTheme());
 
 export function previewSoundPack(pack: string) {
   if (pack === 'none') return;
@@ -112,12 +147,8 @@ export function previewSoundPack(pack: string) {
   }
 }
 
-export function previewBackdrop(mode: string) {
-  if (typeof document !== 'undefined') document.documentElement.dataset.backdrop = mode;
-}
-
 /** Une ligne de Réglages pour un goût de ce PC */
-export const prefRow = (key: keyof Prefs, rest: SettingsRow) => ({
+export const prefRow = (key: keyof Prefs, rest: SettingsRow): SettingsRow => ({
   value: prefs[key],
   set: (value: SettingValue) => {
     setPref(key, value);
@@ -183,27 +214,128 @@ export function getSoundRows(): SettingsRow[] {
   ];
 }
 
+/* Un petit accueil dessiné : en-tête, jaquettes, boutons et détails, avec les couleurs et le style du choix */
+
+export function sceneHtml({ theme = currentTheme(), image, ...look }: ThemeScene = {}) {
+  const data = Object.entries(look).map(([key, value]) => ` data-${key}="${value}"`);
+  const url = image ? safeCssUrl(image) : 'none';
+  const style = `--bg:${theme.bg};--surface:${theme.surface};--accent:${accentOf(theme)};--shot:${url}`;
+  return `<span class="scene" aria-hidden="true"${data.join('')} style="${escapeHtml(style)}"><i class="scene-back"></i><i class="scene-tabs"></i><i class="scene-cards"><b></b><b></b><b></b><b></b></i><i class="scene-play"></i><i class="scene-info"></i></span>`;
+}
+
+const sceneOption = (key: string, value: string, scene: ThemeScene, sub = true) => ({
+  value,
+  label: t(`${key}.${value}`),
+  sub: sub ? t(`${key}.${value}_sub`) : '',
+  scene
+});
+
+const themeOption = (theme: Theme) => ({ value: theme.id, label: theme.name, color: theme.accent, scene: { theme } });
+
+/** L'image du jeu choisi, et la dernière capture : le fond se choisit sur ce qu'on verra vraiment */
+function backdropOptions() {
+  const chosen = getVisibleItems()[state.selectedIndex];
+  const game = (chosen && chosen.game && chosen.game.hero_data_url ? chosen.game : state.games.find((g) => g.hero_data_url)) || null;
+  const capture = (state.clips || []).find((c) => c.kind === 'image');
+  const hero = game ? game.hero_data_url : null;
+  const images: Record<string, string | null | undefined> = { game: hero, soft: hero, captures: (capture && capture.path) || hero };
+  return ['game', 'soft', 'captures', 'color'].map((value) =>
+    sceneOption('theme.backdrop', value, { backdrop: value, image: images[value] }, value === 'captures')
+  );
+}
+
+export const languageRow = (): SettingsRow => ({
+  id: 'language',
+  label: t('settings.language'),
+  hint: t('settings.language_hint'),
+  value: getLocalePref(),
+  options: getLocaleOptions(),
+  set: (value: SettingValue) => {
+    setLocale(value);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('vesper:locale-changed'));
+    }
+  }
+});
+
+/* Couleur d'accent */
+
+const isCustom = () => isAccent(prefs.accent) && !ACCENTS.some((a) => a.color === prefs.accent);
+/** Au premier essai, la teinte part de la couleur déjà là */
+const customAccent = () => (isCustom() ? prefs.accent : accentOfHue(hueOf(accentOf(currentTheme()))));
+const hue = () => hueOf(customAccent());
+
+const accentHueHtml = () => `<div class="level-slider hue-slider" data-accent-hue role="slider" aria-label="${escapeHtml(t('settings.accent_hue'))}" aria-valuemin="0" aria-valuemax="${360 - HUE_STEP}" aria-valuenow="${hue()}">
+      <div class="level-track"><i style="width:${hue() / 3.6}%"></i></div>
+      <span class="swatch"></span>
+    </div>
+    <p class="set-note">${escapeHtml(t('settings.accent_hue_note'))}</p>`;
+
+/** Le temps de choisir, la couleur du jeu laisse la place à celle qu'on essaie */
+function showAccent(value: string) {
+  prefs.accent = value;
+  applyTheme();
+  clearGameAmbilight();
+}
+
+function setHue(degrees: number) {
+  setPref('accent', accentOfHue(degrees));
+  showAccent(prefs.accent);
+  document.querySelectorAll<HTMLElement>('[data-accent-hue]').forEach((el) => {
+    el.setAttribute('aria-valuenow', String(degrees));
+    el.querySelector<HTMLElement>('i')!.style.width = `${degrees / 3.6}%`;
+  });
+}
+
+const dragHue = (e: PointerEvent) =>
+  dragLevel(e, '[data-accent-hue]', (percent) =>
+    setHue(Math.max(0, Math.min(360 - HUE_STEP, Math.round((percent * 3.6) / HUE_STEP) * HUE_STEP)))
+  );
+
+/** Les teintes tournent en rond : après la dernière, la première */
+function nudgeHue(action: string) {
+  const steps: Record<string, number> = { left: -HUE_STEP, right: HUE_STEP };
+  const step = steps[action];
+  if (step) setHue((hue() + step + 360) % 360);
+}
+
+function accentRow(): SettingsRow {
+  const saved = prefs.accent;
+  const custom = customAccent();
+  const picked = (value: string) => (value === 'custom' ? custom : value);
+  return {
+    id: 'accent',
+    label: t('settings.accent'),
+    hint: t(prefs.ambilight === false ? 'settings.accent_hint' : 'settings.accent_hint_game'),
+    note: prefs.ambilight === false ? '' : t('settings.accent_note_game'),
+    grid: 4,
+    live: 'right',
+    value: isCustom() ? 'custom' : ACCENTS.some((a) => a.color === saved) ? saved : 'theme',
+    options: [
+      { value: 'theme', label: t('theme.accent.theme'), color: currentTheme().accent },
+      ...ACCENTS.map(({ id, color }) => ({ value: color, label: t(`theme.accent.${id}`), color })),
+      { value: 'custom', label: t('theme.accent.custom'), color: custom, wheel: true, level: { html: accentHueHtml, nudge: nudgeHue, drag: dragHue } }
+    ],
+    preview: (value: SettingValue) => showAccent(picked(value)),
+    cancelPreview: () => showAccent(saved),
+    set: (value: SettingValue) => {
+      setPref('accent', picked(value));
+      applyTheme();
+    }
+  };
+}
+
 export function getThemeRows(): SettingsRow[] {
+  const evening = eveningTheme();
+  const look = { frame: prefs.frame };
   return [
-    {
-      id: 'language',
-      label: t('settings.language'),
-      hint: t('settings.language_hint'),
-      value: getLocalePref(),
-      options: getLocaleOptions(),
-      set: (value: SettingValue) => {
-        setLocale(value);
-        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('vesper:locale-changed'));
-        }
-      }
-    },
     {
       id: 'theme',
       label: t('settings.theme'),
-      hint: t('settings.theme_hint'),
-      value: currentTheme().id,
-      options: THEMES.map((th) => ({ value: th.id, label: th.name, color: th.accent })),
+      hint: evening && evening !== dayTheme() ? t('settings.theme_hint_evening', { theme: evening.name }) : t('settings.theme_hint'),
+      value: dayTheme().id,
+      options: THEMES.map(themeOption),
+      live: 'right',
       preview: previewTheme,
       cancelPreview: applyTheme,
       set: (value: SettingValue) => {
@@ -212,19 +344,50 @@ export function getThemeRows(): SettingsRow[] {
         applyTheme();
       }
     },
-    prefRow('backdrop', {
-      label: t('settings.backdrop'),
-      options: getBackdrops(),
-      preview: previewBackdrop,
+    prefRow('theme_evening', {
+      id: 'theme_evening',
+      label: t('settings.theme_evening'),
+      hint: t('settings.theme_evening_hint'),
+      options: [{ value: 'none', label: t('theme.evening.none'), sub: t('theme.evening.none_sub'), scene: { theme: dayTheme() } }, ...THEMES.map(themeOption)],
+      live: 'right',
+      preview: previewTheme,
       cancelPreview: applyTheme
     }),
-    prefRow('brand_logo', { label: t('settings.brand_logo'), hint: t('settings.brand_hint'), toggle: true }),
-    prefRow('brand_name', { label: t('settings.brand_name'), hint: t('settings.brand_hint'), toggle: true }),
+    accentRow(),
     prefRow('ambilight', {
+      id: 'ambilight',
       label: t('settings.ambilight'),
       hint: t('settings.ambilight_hint'),
       toggle: true
     }),
+    prefRow('frame', {
+      ...tried('frame'),
+      id: 'frame',
+      label: t('settings.frame'),
+      hint: t('settings.frame_hint'),
+      options: ['glow', 'thin', 'flat'].map((frame) => sceneOption('theme.frame', frame, { ...look, frame }))
+    })
+  ];
+}
+
+const brandOf = () => document.documentElement.dataset.brand;
+
+/** Ce que l'accueil montre. `look` : la présentation, qui vient d'arrange.js */
+export function getHomeLookRows(look: SettingsRow): SettingsRow[] {
+  return [
+    {
+      ...look,
+      ...tried('home_look'),
+      options: (look.options || []).map((o) => ({ ...o, scene: { look: o.value } }))
+    },
+    prefRow('home_info', {
+      ...tried('home_info', 'left'),
+      id: 'home_info',
+      label: t('settings.home_info'),
+      hint: t('settings.home_info_hint'),
+      options: ['full', 'short', 'none'].map((info) => sceneOption('theme.home_info', info, { info }))
+    }),
+    prefRow('backdrop', { ...tried('backdrop'), id: 'backdrop', label: t('settings.backdrop'), options: backdropOptions() }),
     prefRow('poster_badges', {
       label: t('settings.poster_badges'),
       hint: t('settings.poster_badges_hint'),
@@ -234,8 +397,28 @@ export function getThemeRows(): SettingsRow[] {
       label: t('settings.video_preview'),
       hint: t('settings.video_preview_hint'),
       toggle: true
-    }),
-    prefRow('boot', { label: t('settings.boot'), toggle: true }),
+    })
+  ];
+}
+
+export function getBootRows(): SettingsRow[] {
+  return [
+    {
+      id: 'boot',
+      label: t('settings.boot'),
+      value: prefs.boot ? prefs.boot_style : 'none',
+      options: ['full', 'short', 'none'].map((value) => ({ value, label: t(`theme.boot.${value}`), sub: t(`theme.boot.${value}_sub`) })),
+      set: (value: SettingValue) => {
+        setPref('boot', value !== 'none');
+        if (value !== 'none') setPref('boot_style', value);
+      }
+    },
+    ...(prefs.boot
+      ? [
+          prefRow('boot_sound', { id: 'boot_sound', label: t('settings.boot_sound'), hint: t('settings.boot_sound_hint'), toggle: true }),
+          ...(prefersReducedMotion() ? [] : [{ id: 'boot_replay', label: t('settings.boot_replay'), hint: t('settings.boot_replay_hint'), run: previewBoot }])
+        ]
+      : []),
     prefRow('saver', {
       label: t('settings.saver'),
       hint: t('settings.saver_hint'),
@@ -245,4 +428,26 @@ export function getThemeRows(): SettingsRow[] {
       ]
     })
   ];
+}
+
+/** Le logo et le nom, en haut à gauche */
+export const brandRow = (): SettingsRow => ({
+  id: 'brand',
+  label: t('settings.brand'),
+  hint: t('settings.brand_hint'),
+  value: brandOf(),
+  options: ['both', 'logo', 'name', 'none'].map((value) => ({ value, label: t(`theme.brand.${value}`) })),
+  ...triedBrand(),
+  set: (value: SettingValue) => {
+    setPref('brand_logo', value === 'both' || value === 'logo');
+    setPref('brand_name', value === 'both' || value === 'name');
+    applyTheme();
+  }
+});
+
+function triedBrand() {
+  const show = (value: string) => {
+    document.documentElement.dataset.brand = value;
+  };
+  return { live: 'right' as const, preview: show, cancelPreview: applyTheme };
 }

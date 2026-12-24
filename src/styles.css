@@ -1,3 +1,5 @@
+/* La couleur du jeu choisi. Jamais de fondu sur :root : toute la page serait recalculée à chaque image.
+   Ce qui se voit (cadre, halo du fond, bouton Jouer, trait de l'onglet) a son propre fondu */
 @property --live-accent {
   syntax: '<color>';
   inherits: true;
@@ -34,7 +36,9 @@
   --focus-fill: rgba(255, 255, 255, 0.15);
   --focus-width: 0.2rem;
   --focus-gap: 0.2rem;
-  transition: --live-accent 0.5s var(--ease);
+  /* La marge de tous les écrans, et la place de l'aide des boutons : elle ne bouge jamais d'un écran à l'autre */
+  --screen-x: 3.25rem;
+  --legend-bottom: 0.75rem;
 }
 
 html.has-game-accent {
@@ -60,7 +64,15 @@ html[data-density='compact'] {
 }
 
 html[data-density='tv'] {
+  --screen-x: 2.6rem;
   font-size: max(11px, min(1.12vw, 1.98vh));
+}
+
+@media (max-width: 1120px) {
+  :root,
+  html[data-density='tv'] {
+    --screen-x: 1.8rem;
+  }
 }
 
 html.size-large {
@@ -84,12 +96,17 @@ html.high-contrast {
   background: rgb(var(--bg-rgb) / 0.84);
 }
 
-.high-contrast .hub-scrim {
+.high-contrast :is(.hub-scrim, .launch-scrim) {
   background: linear-gradient(0deg, rgb(var(--bg-rgb) / 0.98) 40%, rgb(var(--bg-rgb) / 0.75));
 }
 
-.high-contrast .settings-view {
+.high-contrast .settings-view::after {
   background: var(--bg);
+}
+
+.high-contrast .setup-modal {
+  background: rgb(var(--bg-rgb) / 0.94);
+  backdrop-filter: none;
 }
 
 .high-contrast :is(.btn-secondary, .hub-tile, .hub-pill, .hero-status-pill, .hero-meta-pill, .quick-card, .poster-badge, .session-card, .setup-panel, .settings-picker-panel, .hub-picker-panel, .filter-drawer-panel, .vesper-keyboard) {
@@ -115,9 +132,14 @@ body {
   user-select: none;
 }
 
+/* Heure, durées, tailles : la police de l'interface, avec des chiffres de même largeur pour que rien ne tremble */
 .mono {
-  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+/* Un chemin de fichier se lit lettre à lettre */
+:is(.modal-item-title, .modal-item-sub).mono {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 button {
@@ -131,6 +153,11 @@ button {
 button:focus-visible {
   outline: var(--focus-width) solid var(--focus-line);
   outline-offset: var(--focus-gap);
+}
+
+/* Une grande taille écarte les lettres : les titres se resserrent, comme celui du jeu */
+:is(.setup-body h1, .settings-head h2, .who-screen h1, .year-title, .year-page h2, .empty-copy strong) {
+  letter-spacing: -0.02em;
 }
 
 /* Fond plein écran cinématique 16:9 */
@@ -150,20 +177,25 @@ button:focus-visible {
   object-fit: cover;
   object-position: center;
   opacity: 0;
-  transform: scale(1.02);
-  transition: opacity 0.45s var(--ease), transform 0.7s var(--ease);
+  /* Elle arrive du côté où l'on va : --from vaut 1, -1 ou 0 (home.js) */
+  transform: translate3d(calc(var(--from, 0) * 1.4%), 0, 0) scale(1.04);
+  transition: opacity 0.45s var(--ease), transform 0.9s var(--ease);
 }
 
 .backdrop-img.active {
   opacity: 1;
-  transform: scale(1);
+  transform: none;
 }
 
 .backdrop-scrim {
   position: absolute;
   inset: 0;
+  /* L'ombre va là où il y a du texte (en-tête, coin du jeu choisi, aide du bas). Ailleurs, l'image reste visible */
   background:
-    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.88) 0%, rgb(var(--bg-rgb) / 0.56) 13%, rgb(var(--bg-rgb) / 0.24) 34%, rgb(var(--bg-rgb) / 0.64) 64%, rgb(var(--bg-rgb) / 0.93) 84%, rgb(var(--bg-rgb) / 0.98) 100%);
+    radial-gradient(ellipse 72% 70% at 0% 100%, rgb(var(--bg-rgb) / 0.86) 0%, rgb(var(--bg-rgb) / 0.62) 42%, transparent 100%),
+    radial-gradient(ellipse 54% 50% at 100% 86%, rgb(var(--bg-rgb) / 0.7) 0%, rgb(var(--bg-rgb) / 0.52) 50%, transparent 100%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.88) 0%, rgb(var(--bg-rgb) / 0.72) 14%, rgb(var(--bg-rgb) / 0.3) 28%, transparent 50%),
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.96) 0%, rgb(var(--bg-rgb) / 0.74) 13%, rgb(var(--bg-rgb) / 0.36) 34%, rgb(var(--bg-rgb) / 0.16) 56%);
   transition: background-color 0.3s ease;
 }
 
@@ -183,32 +215,76 @@ button:focus-visible {
   background-color: rgb(var(--bg-rgb) / 0.78);
 }
 
+/* Capture d'écran du joueur en fond : un voile plus ferme garde les textes lisibles sur une scène claire */
+.backdrop.is-capture .backdrop-scrim {
+  background:
+    radial-gradient(ellipse 76% 74% at 0% 100%, rgb(var(--bg-rgb) / 0.92) 0%, rgb(var(--bg-rgb) / 0.72) 46%, transparent 100%),
+    radial-gradient(ellipse 60% 58% at 100% 86%, rgb(var(--bg-rgb) / 0.84) 0%, rgb(var(--bg-rgb) / 0.64) 54%, transparent 100%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.92) 0%, rgb(var(--bg-rgb) / 0.78) 18%, rgb(var(--bg-rgb) / 0.42) 38%, rgb(var(--bg-rgb) / 0.28) 60%),
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.97) 0%, rgb(var(--bg-rgb) / 0.82) 18%, rgb(var(--bg-rgb) / 0.48) 42%, rgb(var(--bg-rgb) / 0.24) 68%);
+}
+
 /* Écran principal. Toutes les tailles sont en rem : voir la taille de base sur html */
 .tv-stage {
-  --stage-x: 3.25rem;
+  --stage-x: var(--screen-x);
   position: relative;
   z-index: 10;
   height: 100dvh;
   display: flex;
   flex-direction: column;
   padding: 1.9rem var(--stage-x) 2.4rem;
-  transition: transform 0.28s var(--ease), opacity 0.22s var(--ease);
+  transition: opacity 0.22s var(--ease);
 }
 
-/* Continuité spatiale Accueil → Fiche : la scène glisse doucement vers le haut */
+/* La scène s'efface sans bouger : la jaquette part de sa place et y revient (from-poster.js) */
 body.hub-open .tv-stage {
-  transform: translateY(-2.2rem) scale(0.985);
   opacity: 0;
   pointer-events: none;
 }
 
 .tv-header {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.8rem;
   min-width: 0;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* Nom de l'icône choisie ou survolée dans l'en-tête, posé dessous sans rien décaler */
+.header-tip {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  padding: 0.34rem 0.78rem;
+  border-radius: 0.55rem;
+  background: rgb(var(--surface-rgb) / 0.94);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 0.45rem 1.3rem rgba(0, 0, 0, 0.55);
+  color: var(--ink);
+  font-size: 0.96rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: none;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+}
+
+.header-tip.visible {
+  opacity: 1;
+}
+
+.high-contrast .header-tip {
+  background: var(--bg);
+  border-color: var(--ink);
+}
+
+.reduced-motion .header-tip {
+  transition: none;
 }
 
 .header-brand {
@@ -230,8 +306,12 @@ body.hub-open .tv-stage {
   transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
 }
 
+.brand-bear-eyes-awake {
+  opacity: var(--bear-awake, 1);
+}
+
 .brand-bear-eyes-asleep {
-  opacity: 0;
+  opacity: var(--bear-asleep, 0);
 }
 
 /* Mode nuit : l'ours de l'en-tête ferme doucement les yeux */
@@ -338,7 +418,6 @@ html[data-brand='logo'] .brand-name {
 
 @media (max-width: 1120px) {
   .tv-stage {
-    --stage-x: 1.8rem;
     padding: 1.3rem var(--stage-x) 1.8rem;
   }
   .header-brand {
@@ -376,7 +455,7 @@ html[data-brand='logo'] .brand-name {
   box-shadow: 0 0 0.75rem color-mix(in srgb, var(--live-accent) 70%, transparent);
   pointer-events: none;
   opacity: 0;
-  transition: transform 0.26s var(--ease), width 0.26s var(--ease), opacity 0.2s ease;
+  transition: transform 0.26s var(--ease), width 0.26s var(--ease), opacity 0.2s ease, background-color 0.4s var(--ease), box-shadow 0.4s var(--ease);
 }
 
 .screen-tab-indicator.ready {
@@ -530,21 +609,30 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
   inset: calc(-1 * (var(--focus-width) + var(--focus-gap)));
   border: var(--focus-width) solid var(--focus-line);
   border-radius: calc(var(--r, 0px) + var(--focus-width) + var(--focus-gap));
-  box-shadow: 0 0 1.45rem color-mix(in srgb, var(--live-accent) 40%, transparent);
+  box-shadow: 0 0 1.25rem color-mix(in srgb, var(--live-accent) 34%, transparent);
   transition: transform 0.1s var(--ease), border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-/* Respiration lumineuse discrète une fois le curseur posé */
-.cursor.on:not(.holding):not(.pressing)::before {
-  animation: cursor-breathe 2.6s ease-in-out infinite alternate;
+/* Respiration lumineuse discrète une fois le curseur posé. Seule l'opacité bouge, et elle s'arrête après quelques
+   souffles : une ombre animée sans fin faisait redessiner toute la télé 120 fois par seconde */
+.cursor-glow {
+  position: absolute;
+  inset: calc(-1 * (var(--focus-width) + var(--focus-gap)));
+  border-radius: calc(var(--r, 0px) + var(--focus-width) + var(--focus-gap));
+  box-shadow: 0 0 2.05rem color-mix(in srgb, var(--live-accent) 40%, transparent);
+  opacity: 0;
+}
+
+.cursor.on.settled:not(.holding):not(.pressing) .cursor-glow {
+  animation: cursor-breathe 2.6s ease-in-out 6 alternate;
 }
 
 @keyframes cursor-breathe {
   from {
-    box-shadow: 0 0 1.25rem color-mix(in srgb, var(--live-accent) 34%, transparent);
+    opacity: 0;
   }
   to {
-    box-shadow: 0 0 2.05rem color-mix(in srgb, var(--live-accent) 56%, transparent);
+    opacity: 1;
   }
 }
 
@@ -575,6 +663,11 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
   to {
     transform: scaleX(1);
   }
+}
+
+/* Sur une ligne du Centre de contrôle, la jauge passe sous le texte */
+.cursor.holding.on-row::after {
+  bottom: 0.25rem;
 }
 
 /* Pastille « Ranger… » qui paraît dès 0,3 s au-dessus de la jauge de maintien */
@@ -656,8 +749,21 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
 .arranging .poster.selected {
   transform: translate3d(0, -0.55rem, 0) scale(1.18);
   box-shadow:
-    0 2.1rem 4.2rem rgba(0, 0, 0, 0.82),
-    0 0 2.8rem color-mix(in srgb, var(--live-accent) 54%, transparent);
+    0 1.6rem 3.3rem rgba(0, 0, 0, 0.82),
+    0 0 2.4rem color-mix(in srgb, var(--live-accent) 54%, transparent);
+}
+
+/* Soulevée, elle demande plus de place, sans quoi sa lueur et son ombre sont coupées ; les rangées restent cliquables */
+.arranging:not(.library-mode, .cinema) .row-name + .stage-rail-wrap .game-rail {
+  margin-top: -2.7rem;
+  margin-bottom: -6.8rem;
+  padding-top: 4.4rem;
+  padding-bottom: 9rem;
+}
+
+.arranging .row-name {
+  position: relative;
+  z-index: 2;
 }
 
 .arranging .poster.selected::after {
@@ -668,6 +774,19 @@ html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
 .arranging main.hero .hero-actions:not(.arrange-actions),
 .arrange-actions[hidden] {
   display: none;
+}
+
+.arrange-actions {
+  flex-wrap: wrap;
+}
+
+.arrange-actions > button {
+  white-space: nowrap;
+  padding: 0 1.25rem;
+}
+
+.arrange-actions .btn-play {
+  min-width: auto;
 }
 
 /* Sa place reste prise : rien ne bouge en dessous quand on commence à ranger */
@@ -689,7 +808,7 @@ body:has(#tvCheck.open) .cursor {
   border-radius: 50%;
   font-size: 1.05rem;
   font-weight: 700;
-  color: #0b0d11;
+  color: var(--profile-ink, #0b0d11);
 }
 
 .header-btn[hidden] {
@@ -856,7 +975,8 @@ body:has(#tvCheck.open) .cursor {
   position: fixed;
   inset: 0;
   z-index: 65;
-  background: rgb(var(--bg-rgb) / 0.94);
+  background: rgb(var(--bg-rgb) / 0.66);
+  backdrop-filter: blur(14px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -887,6 +1007,12 @@ body:has(#tvCheck.open) .cursor {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  transform: translateY(0.5rem) scale(0.975);
+  transition: transform 0.26s var(--ease);
+}
+
+.setup-modal.open .setup-panel {
+  transform: none;
 }
 
 .setup-progress {
@@ -1248,8 +1374,8 @@ body:has(.settings-picker.open [data-tv-margin]) .margin-corners {
 
 .setup-footer {
   position: absolute;
-  right: 3.25rem;
-  bottom: 2.2rem;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
   display: flex;
   align-items: center;
   gap: 1.6rem;
@@ -1271,6 +1397,11 @@ body:has(.settings-picker.open [data-tv-margin]) .margin-corners {
   align-items: flex-end;
   justify-content: space-between;
   gap: 4rem;
+  text-shadow: 0 0.05rem 0.7rem rgb(var(--bg-rgb) / 0.75);
+}
+
+.hero :is(.btn-play, .btn-secondary) {
+  text-shadow: none;
 }
 
 .hero-main {
@@ -1298,6 +1429,12 @@ body:has(.settings-picker.open [data-tv-margin]) .margin-corners {
   object-fit: contain;
   object-position: left bottom;
   filter: drop-shadow(0 0.1rem 0.9rem rgba(0, 0, 0, 0.65));
+}
+
+/* Un logo n'a pas de lignes à couper : son ombre finit sans bord net */
+.hero-title:has(> .hero-logo:not([hidden])) {
+  display: block;
+  overflow: visible;
 }
 
 .hero-logo[hidden],
@@ -1472,7 +1609,9 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
 }
 
 .hero-details {
-  flex: 0 1 29rem;
+  /* Aussi large que son texte : une seule ligne vient se ranger contre la marge, pas au milieu de l'écran */
+  flex: 0 1 auto;
+  max-width: 29rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -1485,7 +1624,47 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
   --above: 28.6rem;
   max-height: calc(100dvh - var(--above) - 5rem);
   margin-bottom: 1.2rem;
+  /* Un bloc qui ne tient pas part dans une colonne d'à côté, hors de vue : il disparaît en entier, jamais à moitié */
+  flex-wrap: wrap;
+  justify-content: flex-end;
   overflow: hidden;
+}
+
+.tv-stage:not(.library-mode) .hero-details > * {
+  width: 100%;
+}
+
+/* L'essentiel : les trois lignes gardent leur place, même vides */
+.tv-stage:not(.library-mode) .hero-details[data-info='short']:not(:empty) {
+  flex: none;
+  width: 29rem;
+}
+
+[data-info='short'] .hero-badges-row {
+  height: 2rem;
+  margin-bottom: 0.55rem;
+  overflow: hidden;
+}
+
+[data-info='short'] .hero-meta-pill {
+  height: 2rem;
+  white-space: nowrap;
+}
+
+[data-info='short'] .details-top {
+  height: 3.4rem;
+  gap: 0.9rem;
+}
+
+[data-info='short'] .details-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-info='short'] .details-text {
+  -webkit-line-clamp: 2;
+  height: 2lh;
 }
 
 .details-top {
@@ -1519,6 +1698,10 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
 
 html[data-density='tv'] .pegi {
   height: 4rem;
+}
+
+html .hero-details[data-info='short'] .pegi {
+  height: 100%;
 }
 
 .hub-pegi {
@@ -1662,6 +1845,100 @@ html:not(.with-pad) .pad-only {
   outline-offset: 0.1rem;
 }
 
+.library-search-box {
+  position: relative;
+  z-index: 5; /* la liste des dernières recherches passe sur les jaquettes */
+  flex: none;
+  width: 18.5rem;
+}
+
+.library-search-box > .library-search {
+  width: 100%;
+}
+
+/* Le nombre de jeux trouvés se lit dans le champ, à droite de ce qu'on tape */
+.library-search-box:has(.search-count:not([hidden])) > .library-search {
+  padding-right: 8.6rem;
+}
+
+.search-count {
+  position: absolute;
+  inset: 0 1rem 0 auto;
+  display: flex;
+  align-items: center;
+  font-size: 1rem;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.search-recents {
+  position: absolute;
+  inset: calc(100% + 0.6rem) 0 auto;
+  padding: 0.5rem;
+  border-radius: 1rem;
+  background: rgb(var(--surface-rgb) / 0.97);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1.2rem 2.6rem rgba(0, 0, 0, 0.5);
+}
+
+:is(.search-count, .search-recents)[hidden] {
+  display: none;
+}
+
+.search-recents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.7rem 0.5rem;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+.search-recents-head button {
+  flex-shrink: 0;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.5rem;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.search-recent {
+  display: block;
+  width: 100%;
+  padding: 0.65rem 0.7rem;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.05rem;
+  text-align: left;
+}
+
+.search-recent:hover,
+.search-recents-head button:hover {
+  background: var(--focus-fill);
+  color: var(--ink);
+}
+
+/* Pendant qu'on tape à l'écran, les jaquettes prennent toute la place au-dessus du clavier */
+html body .tv-stage.library-mode:has(.library-search.typing) {
+  padding-bottom: var(--search-keys);
+}
+
+.library-mode:has(.library-search.typing) :is(.hero, .stage-hints) {
+  display: none;
+}
+
+.library-mode:has(.library-search.typing) .store-tabs > .bumper-hint {
+  visibility: hidden;
+}
+
+/* « Très grande » : une jaquette de plus par rangée, pour que la suivante se devine */
+html.size-large .library-mode:has(.library-search.typing) .game-rail {
+  --lib-col-min: 9rem;
+}
+
 .count-badge {
   min-width: 1.3rem;
   padding: 0.08rem 0.38rem;
@@ -1700,8 +1977,9 @@ html:not(.with-pad) .pad-only {
   display: flex;
   align-items: flex-start;
   gap: var(--card-gap);
-  margin: 0.9rem calc(-1 * var(--stage-x)) -1.6rem;
-  padding: 1.3rem 60vw 3.8rem var(--stage-x);
+  /* De la place en haut et en bas pour que la lueur et l'ombre ne soient jamais coupées net */
+  margin: -0.2rem calc(-1 * var(--stage-x)) -4.8rem;
+  padding: 2.4rem 60vw 7rem var(--stage-x);
   overflow-x: auto;
   overflow-y: visible;
   scrollbar-width: none;
@@ -1728,21 +2006,20 @@ html:not(.with-pad) .pad-only {
   will-change: transform;
 }
 
-/* Reflet biseauté subtil sur le bord supérieur de la jaquette choisie */
+/* Liseré : une jaquette sombre garde son bord sur un fond sombre. La lumière accroche le haut de celle qu'on choisit */
 .poster::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  opacity: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
   pointer-events: none;
   z-index: 2;
-  transition: opacity 0.24s var(--ease);
+  transition: box-shadow 0.24s var(--ease);
 }
 
 .poster.selected::before {
-  opacity: 1;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .poster::after {
@@ -1863,17 +2140,49 @@ html:not(.with-pad) .pad-only {
   pointer-events: none;
 }
 
-/* Le bas est déjà pris par la version ou la mise à jour */
-.poster:has(.poster-version, .poster-update) .poster-marks {
+/* Le bas est déjà pris par la version, la mise à jour ou le nom écrit */
+.poster:has(.poster-version, .poster-update, .poster-name) .poster-marks {
   inset: 0 0 auto;
 }
 
+/* Toujours le coin en bas à droite, sur un petit fond sombre : lisible sur une jaquette claire */
 .poster-fav {
-  margin-left: auto;
-  width: 1.3rem;
-  height: 1.3rem;
+  position: absolute;
+  right: 0.45rem;
+  bottom: 0.45rem;
+  z-index: 1;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.34rem;
+  border-radius: 50%;
+  background: rgba(11, 13, 17, 0.62);
   color: var(--ink);
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
+  pointer-events: none;
+}
+
+/* Ce qui est écrit en bas laisse sa place à l'étoile : à côté d'elle, ou au-dessus si c'est trop long */
+.poster:has(.poster-fav) .poster-marks {
+  flex-wrap: wrap;
+}
+
+.poster:has(.poster-fav) :is(.poster-marks, .poster-version)::after {
+  content: '';
+  width: 1.7rem;
+  height: 1.65rem;
+  margin-left: auto;
+}
+
+.poster:has(.poster-version, .poster-update, .poster-name) .poster-marks::after {
+  content: none;
+}
+
+.poster:has(.poster-fav) .poster-update {
+  padding-bottom: 2.45rem;
+}
+
+.poster:has(.poster-fav) .poster-name {
+  padding-right: 2.5rem;
+  overflow-wrap: anywhere;
 }
 
 /* À installer : jaquette en retrait tant qu'elle n'est pas choisie */
@@ -1901,11 +2210,13 @@ html:not(.with-pad) .pad-only {
 .poster-update {
   position: absolute;
   inset: auto 0 0;
-  padding: 2.2rem 0.7rem 0.6rem;
+  padding: 2.2rem 0.55rem 0.6rem;
   background: linear-gradient(transparent, rgba(8, 10, 14, 0.92) 55%);
-  font-size: 1rem;
+  font-size: 0.94rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .poster-version {
@@ -1923,7 +2234,7 @@ html:not(.with-pad) .pad-only {
 }
 
 .poster-version b {
-  font-size: 1.5em;
+  font-size: 1.25em;
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -1977,11 +2288,9 @@ html:not(.with-pad) .pad-only {
 }
 
 .poster-fallback-store {
-  font-size: 0.78rem;
+  font-size: 0.85em;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgba(245, 246, 248, 0.62);
+  color: rgba(245, 246, 248, 0.72);
 }
 
 /* Conteneur jaquettes + index A–Z latéral en Bibliothèque */
@@ -2013,6 +2322,8 @@ html:not(.with-pad) .pad-only {
   padding: 1.55rem 1.25rem 2.4rem;
   overflow-x: hidden;
   overflow-y: auto;
+  /* Les rangées s'effacent aux bords au lieu d'être tranchées */
+  mask-image: linear-gradient(180deg, transparent, #000 1.1rem, #000 calc(100% - 1.7rem), transparent);
 }
 
 html[data-density='compact'] .library-mode .game-rail {
@@ -2054,6 +2365,8 @@ html[data-density='tv'] .library-mode .game-rail {
   gap: 0.7rem;
   min-width: 0;
   margin-top: 1.5rem;
+  position: relative;
+  z-index: 1; /* la rangée déborde dessous : les onglets restent cliquables */
 }
 
 .row-name[hidden],
@@ -2112,8 +2425,24 @@ html[data-density='tv'] .library-mode .game-rail {
   font-weight: 700;
 }
 
+/* Pendant le rangement, une rangée masquée reste là, éteinte, pour être remise */
+.row-tab.is-hidden {
+  opacity: 0.55;
+}
+
+.row-tab.is-hidden svg {
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 0.4em;
+  vertical-align: -0.25em;
+}
+
+.row-masked .game-rail .poster {
+  filter: grayscale(1) brightness(0.5);
+}
+
 .row-name + .stage-rail-wrap .game-rail {
-  margin-top: 0.4rem;
+  margin-top: -0.7rem;
 }
 
 .library-mode .row-name + .stage-rail-wrap .game-rail {
@@ -2126,7 +2455,7 @@ html[data-density='tv'] .library-mode .game-rail {
   align-items: center;
   align-self: flex-start;
   gap: 0.6rem;
-  margin: 1rem 0 -0.9rem;
+  margin: 1rem 0 -1.05rem;
   font-size: 1.05rem;
   color: var(--ink-soft);
 }
@@ -2195,13 +2524,70 @@ html[data-density='tv'] .library-mode .game-rail {
   overflow: hidden;
 }
 
+/* Rien à jouer : l'ours dort au milieu de l'écran, et la suite est juste en dessous */
+.empty-box:not(.is-loading) {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.9rem;
+  width: 100%;
+  padding: 0 1.5rem 3rem;
+  background: none;
+  text-align: center;
+}
+
+.empty-bear {
+  --bear-awake: 0;
+  --bear-asleep: 0.9;
+  width: 8.5rem;
+  height: 8.5rem;
+  animation: empty-breathe 4.8s ease-in-out infinite alternate;
+}
+
+@keyframes empty-breathe {
+  from {
+    transform: scale(0.985);
+  }
+  to {
+    transform: scale(1.015) translateY(-0.12rem);
+  }
+}
+
+.empty-box:not(.is-loading) .empty-copy strong {
+  font-size: 2.1rem;
+}
+
+.empty-box:not(.is-loading) .empty-copy p {
+  margin-inline: auto;
+  text-wrap: balance;
+}
+
+.empty-box:not(.is-loading) .empty-actions {
+  justify-content: center;
+}
+
+.tv-stage:not(.library-mode) .stage-rail-wrap:has(.empty-box:not(.is-loading)) .game-rail {
+  flex: 1;
+  align-items: center;
+  margin-bottom: 0;
+  padding-block: 0;
+}
+
+.library-mode .game-rail:has(.empty-box:not(.is-loading)) {
+  align-content: center;
+}
+
+/* Le clavier prend le bas de l'écran : l'ours lui laisse la place */
+.keyboard-open .library-mode .game-rail:has(.empty-box) {
+  align-content: start;
+}
+
+.keyboard-open .empty-bear {
+  display: none;
+}
+
 .empty-box.is-loading {
   flex: 0 0 100%;
   gap: 0.9rem;
-}
-
-.empty-box.is-error {
-  border: 1px solid rgba(224, 82, 82, 0.55);
 }
 
 .empty-copy strong {
@@ -2259,7 +2645,7 @@ html[data-density='tv'] .library-mode .game-rail {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 2.2rem 3.25rem 1.85rem;
+  padding: 2.2rem var(--screen-x) var(--legend-bottom);
   background:
     radial-gradient(ellipse 75% 55% at 50% 100%, color-mix(in srgb, var(--live-accent) 22%, transparent), transparent 72%),
     linear-gradient(180deg, rgb(var(--bg-rgb) / 0.36) 0%, rgb(var(--bg-rgb) / 0.62) 55%, rgb(var(--bg-rgb) / 0.9) 100%);
@@ -2276,8 +2662,8 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .quick-status {
   position: absolute;
-  top: 1.8rem;
-  right: 2.5rem;
+  top: 1.65rem;
+  right: calc(var(--screen-x) - 1.1rem); /* l'heure reste exactement où elle était */
   display: inline-flex;
   align-items: center;
   gap: 1.1rem;
@@ -2312,8 +2698,7 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 .quick-status-mode.is-tv i {
-  background: var(--accent);
-  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.9);
+  background: var(--live-accent);
 }
 
 .quick-status-bat {
@@ -2379,7 +2764,7 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .quick-surface.is-popover {
   position: relative;
-  width: min(33rem, 92vw);
+  width: min(36rem, 92vw);
   padding: 1.35rem 1.35rem 1.25rem;
   border-radius: 1.45rem;
   background: linear-gradient(160deg, color-mix(in srgb, var(--surface), white 4%) 0%, rgb(var(--surface-rgb) / 0.92) 100%);
@@ -2448,7 +2833,7 @@ html[data-density='tv'] .library-mode .game-rail {
   background-image: var(--card-art);
   background-size: cover;
   background-position: center;
-  opacity: 0.45;
+  opacity: 0.82;
   transform: scale(1.04);
   transition: transform 0.35s var(--ease), opacity 0.25s;
 }
@@ -2458,7 +2843,7 @@ html[data-density='tv'] .library-mode .game-rail {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: linear-gradient(180deg, rgb(var(--bg-rgb) / 0.25) 0%, rgb(var(--bg-rgb) / 0.88) 88%);
+  background: linear-gradient(180deg, transparent 12%, rgb(var(--bg-rgb) / 0.72) 58%, rgb(var(--bg-rgb) / 0.92) 100%);
 }
 
 .quick-card > * {
@@ -2492,16 +2877,13 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .quick-card.focused-row.has-art::before {
   transform: scale(1.1);
-  opacity: 0.58;
+  opacity: 1;
 }
 
 .quick-card-eyebrow {
-  font-size: 0.98rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 0.35rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+  margin-bottom: 0.2rem;
 }
 
 .quick-card.tone-warn .quick-card-eyebrow {
@@ -2544,7 +2926,7 @@ html[data-density='tv'] .library-mode .game-rail {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, white));
+  background: var(--live-accent);
 }
 
 /* En-tête et lignes des tiroirs flottants PS5 */
@@ -2564,8 +2946,8 @@ html[data-density='tv'] .library-mode .game-rail {
   width: 2.3rem;
   height: 2.3rem;
   border-radius: 50%;
-  background: rgb(var(--accent-rgb) / 0.16);
-  color: var(--accent);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
 }
 
 .quick-pop-icon svg {
@@ -2646,6 +3028,25 @@ html[data-density='tv'] .library-mode .game-rail {
   object-fit: cover;
 }
 
+/* Un jeu sans jaquette : son initiale, à la même place */
+.quick-row-initial {
+  display: grid;
+  place-items: center;
+  background: #1a202b;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+/* Fermer un jeu, loin de le reprendre */
+.quick-row.is-apart {
+  flex: none;
+  margin-top: 1.1rem;
+}
+
+.quick-row-icon[class*='ps-notif-'] {
+  color: var(--notif-accent);
+}
+
 .quick-row-section {
   margin: 0.5rem 0 0 0.2rem;
   font-size: 0.88rem;
@@ -2682,6 +3083,22 @@ html[data-density='tv'] .library-mode .game-rail {
   color: #ffffff;
 }
 
+/* Une notification passée : son titre, le reste dessous */
+.quick-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.quick-row-note {
+  display: block;
+  margin-top: 0.12rem;
+  overflow: hidden;
+  font-size: 0.88rem;
+  color: rgba(206, 214, 232, 0.78);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Curseur horizontal style PS5 (Son / Mixeur / Spotify) */
 .quick-slider {
   padding: 0.55rem 0 0.15rem;
@@ -2699,7 +3116,7 @@ html[data-density='tv'] .library-mode .game-rail {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, white));
+  background: var(--ink);
   transition: width 0.12s linear;
 }
 
@@ -2712,7 +3129,7 @@ html[data-density='tv'] .library-mode .game-rail {
   height: 0.9rem;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 0 12px rgb(var(--accent-rgb) / 0.85);
+  box-shadow: 0 0.1rem 0.5rem rgba(0, 0, 0, 0.5);
   transform: translateY(-50%);
 }
 
@@ -2774,8 +3191,8 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 .quick-dock-btn.is-active {
-  background: rgb(var(--accent-rgb) / 0.22);
-  border-color: rgb(var(--accent-rgb) / 0.65);
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.42);
   color: #ffffff;
 }
 
@@ -2806,7 +3223,7 @@ html[data-density='tv'] .library-mode .game-rail {
   overflow: hidden;
   font-size: 0.95rem;
   font-weight: 700;
-  color: #0b0d11;
+  color: var(--profile-ink, #0b0d11);
 }
 
 .quick-dock-avatar img {
@@ -2821,8 +3238,19 @@ html[data-density='tv'] .library-mode .game-rail {
   width: 0.34rem;
   height: 0.34rem;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.95);
+  background: var(--live-accent);
+}
+
+/* Du nouveau dans les notifications */
+.quick-dock-news {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.4rem;
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 50%;
+  background: var(--live-accent);
+  box-shadow: 0 0 0 0.16rem var(--bg);
 }
 
 .quick-dock-badge {
@@ -2868,7 +3296,7 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 /* Ranger la barre : l'icône tenue se soulève, les masquées s'estompent */
-.quick-dock-btn.is-hidden > :not(.quick-dock-dot, .quick-dock-badge) {
+.quick-dock-btn.is-hidden > :not(.quick-dock-dot, .quick-dock-news, .quick-dock-badge) {
   opacity: 0.32;
 }
 
@@ -2924,10 +3352,10 @@ html[data-density='tv'] .library-mode .game-rail {
 
 /* Légende sous le dock + aides manette */
 .quick-footer {
-  width: calc(100vw - 6.5rem);
+  width: calc(100vw - 2 * var(--screen-x));
   display: grid;
   grid-template-columns: 1fr auto 1fr;
-  align-items: center;
+  align-items: end;
   gap: 1rem;
 }
 
@@ -2980,6 +3408,10 @@ html[data-density='tv'] .library-mode .game-rail {
   color: var(--ink-soft);
 }
 
+.quick-hints .pad-hints > span {
+  cursor: pointer;
+}
+
 .pad-hints {
   font-size: 0.95rem;
   color: var(--ink-soft);
@@ -2995,14 +3427,23 @@ html[data-density='tv'] .library-mode .game-rail {
   inset: 0;
   z-index: 50;
   display: grid;
-  grid-template: minmax(0, 1fr) auto / minmax(18rem, 23rem) minmax(0, 56rem);
-  justify-content: center;
+  grid-template: minmax(0, 1fr) auto / minmax(18rem, 23rem) minmax(0, 1fr);
   column-gap: clamp(2rem, 4vw, 4rem);
-  padding: 4rem 3.25rem 2.2rem;
-  background: rgb(var(--bg-rgb) / 0.92);
+  /* Sur un écran très large, les valeurs restent près de leur nom */
+  padding: 4rem max(var(--screen-x), calc((100vw - 178vh) / 2 + var(--screen-x))) var(--legend-bottom);
   visibility: hidden;
   opacity: 0;
   transition: opacity 0.2s var(--ease), visibility 0.2s;
+}
+
+/* Le voile, à part : il s'efface pendant un aperçu en direct */
+.settings-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(var(--bg-rgb) / 0.92);
+  transition: opacity 0.22s var(--ease);
 }
 
 .settings-open .settings-view {
@@ -3010,7 +3451,60 @@ html[data-density='tv'] .library-mode .game-rail {
   opacity: 1;
 }
 
-.settings-open .tv-stage {
+.settings-open:not(.settings-live) .tv-stage {
+  visibility: hidden;
+}
+
+/* Aperçu en direct (picker.live) : à côté du panneau, le vrai accueil porte déjà le choix */
+.settings-side,
+.settings-rows {
+  transition: opacity 0.18s var(--ease);
+}
+
+.settings-live :is(.settings-side, .settings-rows),
+.settings-live .settings-view::after {
+  opacity: 0;
+}
+
+.settings-view > .settings-picker {
+  z-index: 1;
+}
+
+.settings-live .settings-view > .settings-picker {
+  background: none;
+}
+
+.settings-live :is(.stage-hints, .details-peek) {
+  visibility: hidden;
+}
+
+/* L'heure et les batteries, exactement où l'accueil les montre */
+.settings-view > .settings-status {
+  position: absolute;
+  z-index: 2;
+  top: 1.9rem;
+  right: var(--screen-x);
+  height: 2.9rem;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+html[data-density='tv'] .settings-view > .settings-status {
+  top: 1.5rem;
+}
+
+html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-status {
+  top: 1.35rem;
+  right: 2.1rem;
+}
+
+@media (max-width: 1120px) {
+  :is(html, html[data-density='tv']) .settings-view > .settings-status {
+    top: 1.3rem;
+  }
+}
+
+/* Panneau à gauche : l'accueil montre déjà son heure à droite */
+.settings-live:has(.settings-picker.from-left) .settings-status {
   visibility: hidden;
 }
 
@@ -3061,9 +3555,19 @@ html[data-density='tv'] .library-mode .game-rail {
   height: 8rem;
   margin-bottom: 1.5rem;
   border-radius: 50%;
-  color: var(--bg);
+  color: var(--profile-ink, #0b0d11);
   font-size: 3.6rem;
   font-weight: 700;
+}
+
+/* Initiale blanche sur les couleurs de profil sombres, partout où elle apparaît */
+:is(.avatar-btn, .quick-dock-avatar, .pick-initial, .settings-avatar):is(
+  [style*='#4a63e0' i],
+  [style*='74, 99, 224'],
+  [style*='#d63645' i],
+  [style*='214, 54, 69']
+) {
+  color: #ffffff;
 }
 
 .settings-categories {
@@ -3095,11 +3599,20 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .set-category {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
   padding: 1rem 1.2rem;
   border-radius: 0.9rem;
   font-size: 1.3rem;
   text-align: left;
   color: var(--ink-soft);
+}
+
+.set-category svg {
+  flex-shrink: 0;
+  width: 1.8rem;
+  height: 1.8rem;
 }
 
 /* Une longue liste se serre un peu : la dernière ligne n'est pas coupée */
@@ -3113,12 +3626,17 @@ html[data-density='tv'] .library-mode .game-rail {
 }
 
 .settings-rows {
-  padding-top: 0.4rem;
+  margin-top: 0.9rem;
+  padding-top: 0.2rem;
 }
 
 /* Il reste des lignes plus bas */
 .settings-rows.has-more {
   mask-image: linear-gradient(0deg, transparent, #000 5rem);
+}
+
+.settings-categories.has-more {
+  mask-image: linear-gradient(0deg, transparent, #000 3.4rem);
 }
 
 .set-example {
@@ -3170,6 +3688,24 @@ html[data-density='tv'] .library-mode .game-rail {
   text-align: left;
 }
 
+/* Le titre d'un petit groupe, au-dessus de sa première ligne */
+.set-row[data-group] {
+  position: relative;
+  margin-top: 4.2rem;
+  scroll-margin-top: 4.2rem;
+}
+
+.set-row[data-group]::before {
+  content: attr(data-group);
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 1.4rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
 .set-label {
   flex: 1;
   min-width: 0;
@@ -3192,6 +3728,14 @@ html[data-density='tv'] .library-mode .game-rail {
   white-space: nowrap;
   font-size: 1.15rem;
   color: var(--ink-soft);
+}
+
+.set-value > .swatch {
+  display: inline-block;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-right: 0.7rem;
+  vertical-align: -0.2rem;
 }
 
 /* Succès : image du succès ou jaquette du jeu, et avancement */
@@ -3340,6 +3884,424 @@ html[data-density='tv'] .library-mode .game-rail {
   color: var(--ink-muted);
 }
 
+/* Profil : la bannière derrière tout l'écran, le nom et les jeux préférés devant */
+.profile-banner {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 76%;
+  overflow: hidden;
+  opacity: 0.3;
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+
+/* Le voile des Réglages passe sous la bannière */
+.settings-view:has(.profile-banner)::after {
+  z-index: -2;
+}
+
+.settings-view:has(.profile-overview, .profile-pick) .profile-banner {
+  opacity: 1;
+}
+
+/* À gauche, l'ombre où le texte se lit ; en haut à droite, celle de l'heure */
+.profile-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(var(--bg-rgb) / 0.9), rgb(var(--bg-rgb) / 0.62) 30%, rgb(var(--bg-rgb) / 0.2) 62%),
+    linear-gradient(200deg, rgb(var(--bg-rgb) / 0.7), transparent 26%);
+}
+
+.profile-banner img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  object-position: 50% 30%;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+}
+
+.profile-banner img.on {
+  opacity: 1;
+}
+
+.profile-banner img.is-soft {
+  filter: blur(2.2rem) saturate(1.2);
+  scale: 1.15;
+}
+
+.high-contrast .profile-banner {
+  opacity: 0.2 !important;
+}
+
+.profile-id {
+  display: flex;
+  align-items: center;
+  gap: 1.3rem;
+}
+
+.profile-id > .settings-avatar {
+  flex: none;
+  width: 6rem;
+  height: 6rem;
+  margin: 0;
+  font-size: 2.7rem;
+  box-shadow: 0 0.6rem 1.8rem rgba(0, 0, 0, 0.45);
+}
+
+.settings-head .profile-id img {
+  max-height: none;
+}
+
+.profile-id h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  font-size: 2.4rem;
+}
+
+.profile-showcase {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.3rem;
+}
+
+.profile-showcase > span,
+.game-tile-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.4rem rgba(0, 0, 0, 0.4), var(--rim-light);
+}
+
+.profile-showcase > span {
+  width: 5.6rem;
+}
+
+:is(.profile-showcase > span, .game-tile-art) > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+
+:is(.profile-showcase > span, .game-tile-art) > b {
+  padding: 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Un bouton du profil, et la phrase qui dit pourquoi il n'y a rien d'autre */
+.set-row.action-tile {
+  min-height: 5.4rem;
+  padding: 1rem 1.5rem;
+  background: var(--glass-card);
+  box-shadow: var(--rim-light);
+}
+
+.set-row:is(.action-tile, .overview-tile, .latest-tile).focused-row {
+  background: linear-gradient(var(--focus-fill), var(--focus-fill)), var(--surface);
+}
+
+.profile-empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  padding: 0.4rem 0.4rem 0;
+}
+
+.profile-empty .set-note {
+  max-width: 44rem;
+  font-size: 1.3rem;
+}
+
+.profile-empty .action-tile {
+  width: auto;
+  min-width: 26rem;
+}
+
+/* Résumé : la semaine, ce qui est débloqué, les derniers succès, d'un seul regard */
+.profile-overview {
+  display: grid;
+  gap: 1.1rem;
+  padding: 3.6rem 0.4rem 1rem;
+}
+
+.profile-overview h3 {
+  margin: 0.7rem 0 -0.3rem 0.2rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.overview-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 1.1rem;
+}
+
+.overview-line.is-even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0.5rem;
+}
+
+.set-row.overview-tile {
+  align-items: stretch;
+  min-height: 13.4rem;
+  padding: 1.4rem 1.6rem;
+  border-radius: 1.1rem;
+  background: var(--glass-card);
+  box-shadow: var(--rim-light);
+}
+
+.overview-week {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.overview-title,
+.overview-sub {
+  font-size: 1.13rem;
+  color: var(--ink-soft);
+}
+
+.overview-week > strong {
+  margin-block: auto;
+  font-size: 3.7rem;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+
+.overview-week > strong:last-child {
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.overview-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1.5rem);
+  gap: 0.7rem;
+}
+
+.overview-days > span {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.overview-days > span:last-child {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* À l'échelle du jour le plus long, sans déformer les coins ronds */
+.overview-days i {
+  align-self: end;
+  width: 100%;
+  height: calc(0.5rem + (100% - 0.5rem) * var(--h));
+  border-radius: 0.45rem;
+  background: var(--player);
+}
+
+.overview-days .is-empty i {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.set-row.overview-tile.is-counts {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.7rem;
+  font-size: 1.13rem;
+  color: var(--ink-soft);
+}
+
+.is-counts strong {
+  margin-right: 0.15em;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+/* Un seul nombre : aussi grand que la semaine */
+.is-counts > .is-first:only-child strong {
+  display: block;
+  font-size: 3.7rem;
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+}
+
+.overview-latest {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.set-row.latest-tile {
+  gap: 1.1rem;
+  min-height: 6.6rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--glass-card);
+  box-shadow: var(--rim-light);
+}
+
+/* En cherchant les succès, leur place est déjà prise */
+.overview-latest > i {
+  height: 6.6rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.latest-tile .set-label {
+  overflow: hidden;
+  font-size: 1.2rem;
+  line-height: 1.3;
+}
+
+.latest-tile .set-label > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.latest-tile small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Des jaquettes : le mur des jeux finis, et chaque choix d'un jeu. --grid : GRID dans profile-home.js */
+.profile-pick,
+.profile-wall {
+  padding: 0 0.4rem 1rem;
+}
+
+.profile-pick h3 {
+  max-width: 44rem;
+  padding: 0 0.6rem 1.4rem;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* La bannière choisie se voit au-dessus des jaquettes */
+.settings-view:has(.profile-pick.is-banner) .settings-rows {
+  margin-top: 16rem;
+}
+
+.game-grid {
+  --grid: 6;
+  display: grid;
+  grid-template-columns: repeat(var(--grid), minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.set-row.game-tile {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  padding: 0.6rem;
+  scroll-margin-block: 2.5rem;
+}
+
+.game-tile-art {
+  width: 100%;
+}
+
+.game-tile-name {
+  overflow: hidden;
+  margin-top: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.05rem;
+  font-weight: 500;
+}
+
+.game-tile small {
+  margin-top: 0.1rem;
+  min-height: 1.3em;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.game-tile-badge {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  min-width: 2rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(8, 10, 14, 0.78);
+  color: #ffffff;
+  font-size: 1rem;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.game-tile-badge:empty {
+  display: none;
+}
+
+.game-tile.is-chosen .game-tile-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 0.22rem solid var(--ink);
+  border-radius: inherit;
+}
+
+.game-tile.is-chosen .game-tile-badge {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.profile-wall-head {
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  padding: 0 0.6rem 1.2rem;
+}
+
+.profile-wall-head .set-note {
+  padding: 0;
+}
+
+.profile-wall-head .action-tile {
+  width: auto;
+  min-height: 3.6rem;
+  padding-block: 0.6rem;
+}
+
 /* Choix d'une valeur, d'une image ou saisie */
 .settings-picker {
   position: absolute;
@@ -3402,6 +4364,272 @@ html[data-density='tv'] .library-mode .game-rail {
   width: 2.2rem;
   height: 2.2rem;
   border-radius: 50%;
+}
+
+/* Sur mesure : toutes les teintes autour de celle qu'on a choisie */
+.swatch.wheel {
+  background-image: conic-gradient(in hsl longer hue, hsl(0 90% 70%), hsl(360 90% 70%));
+}
+
+.swatch.wheel::after {
+  content: '';
+  display: block;
+  width: 52%;
+  height: 52%;
+  margin: 24%;
+  border-radius: 50%;
+  background-color: inherit;
+  box-shadow: 0 0 0 0.16em var(--surface);
+}
+
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.pick-grid > .pick-option {
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 0;
+  padding: 1rem 0.2rem 0.8rem;
+  text-align: center;
+}
+
+.pick-grid .swatch {
+  width: 3.6rem;
+  height: 3.6rem;
+}
+
+.pick-grid .set-label {
+  flex: none;
+  width: 100%;
+  font-size: 1.05rem;
+}
+
+.pick-grid .pick-check {
+  position: absolute;
+  top: 2rem;
+  color: #0b0d11;
+}
+
+.settings-picker-body > .hue-slider {
+  margin-top: 1rem;
+}
+
+.hue-slider .level-track {
+  height: 1.1rem;
+  background: linear-gradient(90deg in hsl longer hue, hsl(0 90% 70%), hsl(355 90% 70%));
+}
+
+.hue-slider .level-track i {
+  background: none;
+}
+
+.hue-slider .level-track i::after {
+  width: 2rem;
+  height: 2rem;
+  right: -1rem;
+  border: 0.3rem solid var(--ink);
+  background: var(--accent);
+  box-shadow: 0 0.1rem 0.5rem rgba(0, 0, 0, 0.6);
+}
+
+.hue-slider .swatch {
+  width: 3rem;
+  height: 3rem;
+  margin-left: 0.8rem;
+  background: var(--accent);
+}
+
+/* Le panneau garde l'aide des boutons devant lui, à sa place de toujours */
+.settings-view:has(> .settings-picker.open) > footer.settings-foot {
+  position: relative;
+  z-index: 2;
+}
+
+.settings-view:has(> .settings-picker.open) :is(#settingsBumpers, .settings-version) {
+  visibility: hidden;
+}
+
+.settings-view .settings-picker-panel {
+  padding-bottom: 4.4rem;
+}
+
+/* Quand l'aperçu est à droite de l'écran, le panneau vient de la gauche */
+.from-left .settings-picker-panel {
+  inset: 0 auto 0 0;
+  border-width: 0 1px 0 0;
+  border-right: 1px solid var(--line-strong);
+  box-shadow: 18px 0 48px rgba(0, 0, 0, 0.5), var(--rim-light);
+  transform: translateX(-2rem);
+}
+
+.scene + .set-label small {
+  text-wrap: balance;
+}
+
+/* Un petit accueil dessiné (sceneHtml dans theme.js), aux couleurs et au style de chaque choix */
+.scene {
+  position: relative;
+  flex-shrink: 0;
+  width: 9.6em;
+  height: 5.4em;
+  border-radius: 0.6em;
+  overflow: hidden;
+  background: var(--bg);
+  font-size: 1rem;
+}
+
+.scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.scene i {
+  position: absolute;
+}
+
+.scene-back {
+  inset: 0;
+  background:
+    radial-gradient(95% 110% at 84% 8%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 72%),
+    radial-gradient(70% 90% at 8% 100%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 75%),
+    linear-gradient(160deg, var(--surface), var(--bg));
+}
+
+.scene-tabs {
+  top: 0.5em;
+  left: 0.6em;
+  width: 2.8em;
+  height: 0.26em;
+  border-radius: 1em;
+  background: linear-gradient(90deg, var(--accent) 0 32%, transparent 0 40%, rgba(255, 255, 255, 0.5) 0 66%, transparent 0 74%, rgba(255, 255, 255, 0.5) 0);
+}
+
+.scene-cards {
+  top: 1.15em;
+  left: 0.6em;
+  display: flex;
+  align-items: center;
+  gap: 0.34em;
+}
+
+.scene-cards b {
+  width: 1.3em;
+  height: 1.9em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--surface), white 24%);
+}
+
+.scene-cards b:first-child {
+  margin-right: 0.1em;
+  background: linear-gradient(150deg, var(--accent), color-mix(in srgb, var(--accent) 40%, var(--surface)));
+  box-shadow: 0 0 0 0.1em var(--bg), 0 0 0 0.22em color-mix(in srgb, var(--ink) 74%, var(--accent)), 0 0 0.9em 0.2em color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.scene-play {
+  bottom: 0.6em;
+  left: 0.6em;
+  width: 1.8em;
+  height: 0.7em;
+  border-radius: 1em;
+  background: var(--ink);
+}
+
+.scene-play::after {
+  content: '';
+  position: absolute;
+  left: 2.05em;
+  width: 1.1em;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--surface), white 14%);
+}
+
+.scene-info {
+  right: 0.6em;
+  bottom: 0.6em;
+  width: 2.9em;
+  height: 1em;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.8) 0 0) 0 0 / 70% 0.26em no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.45) 0 0) 0 100% / 100% 0.2em no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.45) 0 0) 0 58% / 100% 0.2em no-repeat;
+}
+
+.scene[data-info='full'] .scene-info {
+  height: 2.1em;
+  background:
+    linear-gradient(var(--accent) 0 0) 0 0 / 30% 0.42em no-repeat,
+    linear-gradient(var(--accent) 0 0) 48% 0 / 28% 0.42em no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.8) 0 0) 0 42% / 70% 0.26em no-repeat,
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.45) 0 0.2em, transparent 0 0.42em) 0 100% / 100% 0.84em no-repeat;
+}
+
+.scene[data-info='none'] .scene-info {
+  display: none;
+}
+
+.scene[data-frame='thin'] b:first-child {
+  box-shadow: 0 0 0 0.1em var(--bg), 0 0 0 0.16em color-mix(in srgb, var(--ink) 74%, var(--accent));
+}
+
+.scene[data-frame='flat'] b:first-child {
+  box-shadow: 0 0 0 0.1em var(--bg), 0 0 0 0.26em color-mix(in srgb, var(--ink) 74%, var(--accent));
+}
+
+.scene[data-frame] .scene-cards {
+  font-size: 1.45em;
+}
+
+.scene[data-frame] :is(.scene-play, .scene-info) {
+  display: none;
+}
+
+.scene[data-look='cinema'] .scene-cards {
+  top: auto;
+  bottom: 0.45em;
+  font-size: 0.62em;
+}
+
+.scene[data-look='cinema'] .scene-play {
+  bottom: 2.3em;
+  left: auto;
+  right: 1.85em;
+}
+
+.scene[data-look='cinema'] .scene-info {
+  display: none;
+}
+
+.scene[data-backdrop] .scene-back {
+  background:
+    linear-gradient(0deg, color-mix(in srgb, var(--bg) 80%, transparent), transparent 60%),
+    var(--shot) center / cover,
+    linear-gradient(160deg, var(--surface), var(--bg));
+}
+
+.scene[data-backdrop='soft'] .scene-back {
+  inset: -0.6em;
+  filter: blur(0.35em) brightness(0.75);
+}
+
+.scene[data-backdrop='color'] .scene-back {
+  background:
+    radial-gradient(90% 80% at 78% 8%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 65%),
+    radial-gradient(70% 70% at 8% 90%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    var(--bg);
+}
+
+.scene[data-backdrop] .scene-info {
+  display: none;
 }
 
 .set-input {
@@ -3497,9 +4725,7 @@ html[data-density='tv'] .library-mode .game-rail {
 
 .pick-current-eyebrow {
   font-size: 0.76rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--accent);
+  color: var(--ink-soft);
 }
 
 .pick-current-meta strong {
@@ -3631,11 +4857,6 @@ html[data-density='tv'] .library-mode .game-rail {
   padding: 0 0.5rem;
 }
 
-/* Les notifications PS5 restent sous la pilule d'état quand le Centre de contrôle est ouvert */
-body:has(.quick-menu.open) .notif-stack {
-  top: 5.5rem;
-}
-
 /* Visionneuse de clips et captures : fondu + léger zoom */
 .clip-viewer {
   position: fixed;
@@ -3740,17 +4961,6 @@ body:has(.quick-menu.open) .notif-stack {
   opacity: 1;
 }
 
-/* La jaquette grandit jusqu'à remplir l'écran (voir growPoster) */
-.launch-screen.from-poster {
-  transition: none;
-}
-
-.launch-cover {
-  position: absolute;
-  object-fit: cover;
-  will-change: transform, opacity;
-}
-
 .launch-image {
   position: absolute;
   inset: 0;
@@ -3765,6 +4975,12 @@ body:has(.quick-menu.open) .notif-stack {
   opacity: 0.85;
 }
 
+.launch-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(62% 58% at 50% 50%, rgb(var(--bg-rgb) / 0.56) 0%, transparent 100%);
+}
+
 .launch-content {
   position: absolute;
   inset: 0;
@@ -3773,6 +4989,7 @@ body:has(.quick-menu.open) .notif-stack {
   align-items: center;
   justify-content: center;
   gap: 1.8rem;
+  padding: 0 var(--screen-x);
   text-align: center;
 }
 
@@ -3783,18 +5000,23 @@ body:has(.quick-menu.open) .notif-stack {
 }
 
 .launch-logo {
+  display: block;
   max-width: 34rem;
   max-height: 14rem;
   object-fit: contain;
   filter: drop-shadow(0 0.1rem 1.2rem rgba(0, 0, 0, 0.7));
 }
 
-.launch-state {
+.launch-body {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1.1rem;
+}
+
+.launch-state {
   font-size: 1.4rem;
+  line-height: 1.2;
 }
 
 .launch-state.is-failed {
@@ -3858,6 +5080,17 @@ body:has(.quick-menu.open) .notif-stack {
 
 html.over-game .session-card {
   display: none;
+}
+
+/* Ce qu'elle recouvre s'efface : aucun mot coupé ne dépasse derrière elle. Il revient quand elle part */
+.hero-details {
+  transition: opacity 0.25s var(--ease);
+}
+
+.session-open .hero-details {
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
 }
 
 .session-image {
@@ -3980,8 +5213,8 @@ html.over-game .session-card {
 
 .launch-hints {
   position: absolute;
-  right: 3.25rem;
-  bottom: 2.2rem;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
 }
 
 /* État occupé lors des transitions Bureau <-> Télé */
@@ -4024,6 +5257,11 @@ html.over-game .session-card {
   border-top-color: var(--ink);
   animation: vesper-spin 0.75s linear infinite;
   flex-shrink: 0;
+}
+
+/* Invisible, elle tournait quand même et tenait la carte graphique éveillée */
+.busy-overlay:not(.visible) .busy-spinner {
+  animation: none;
 }
 
 @keyframes vesper-spin {
@@ -4225,12 +5463,12 @@ button:disabled {
   align-items: center;
   gap: 0.5rem;
   height: 2.6rem;
-  padding: 0 1.1rem;
-  border-radius: 0.55rem;
+  padding: 0 1.3rem;
+  border-radius: 1.3rem;
   background: var(--alert-bg);
   border: 1px solid rgba(224, 82, 82, 0.55);
   color: #ffd5d5;
-  font-size: 0.86rem;
+  font-size: 0.96rem;
   font-weight: 500;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
@@ -4342,7 +5580,7 @@ button:disabled {
 }
 
 .quick-surface.quick-music > *,
-.settings-view.music-view > * {
+.settings-view.music-view > :not(.settings-picker, .settings-status) {
   position: relative;
   z-index: 1;
 }
@@ -4904,21 +6142,53 @@ html.over-game .quick-menu {
   background: rgb(var(--bg-rgb) / 0.42);
   opacity: 0;
   pointer-events: none;
-  transform: translateY(1.2rem);
-  transition: opacity 0.22s var(--ease), transform 0.24s var(--ease);
+  transition: opacity 0.22s var(--ease);
   overflow: hidden;
 }
 
 .hub-open .game-hub {
   opacity: 1;
   pointer-events: auto;
-  transform: none;
+}
+
+/* La jaquette qui grandit jusqu'à l'écran, ou qui en revient (from-poster.js) */
+.poster-flight {
+  position: fixed;
+  object-fit: cover;
+  border-radius: 0.78rem;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.from-poster {
+  transition: none !important;
 }
 
 .hub-backdrop {
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+
+/* Sans image à elle : rien de l'accueil ne se voit derrière */
+.hub-backdrop.is-soft {
+  background: var(--bg);
+}
+
+/* Ni image ni jaquette : la couleur de sa jaquette de remplacement */
+.is-plain:is(.hub-backdrop, .launch-image) {
+  background:
+    radial-gradient(70% 90% at 78% 18%, hsl(var(--poster-hue, 220) 42% 34% / 0.75), transparent 70%),
+    linear-gradient(200deg, hsl(var(--poster-hue, 220) 32% 22%), hsl(var(--poster-hue, 220) 28% 9%));
+}
+
+/* L'heure de l'accueil, sans bouger d'un pixel (placeHubClock) */
+.hub-clock {
+  position: absolute;
+  top: var(--clock-top, 1.9rem);
+  right: var(--clock-right, var(--screen-x));
+  z-index: 7;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
 }
 
 .hub-backdrop img {
@@ -4931,7 +6201,7 @@ html.over-game .quick-menu {
 }
 
 /* Rien qu'une jaquette : agrandie, elle ne sert que de couleur */
-.hub-backdrop.is-soft img {
+:is(.hub-backdrop.is-soft img, .launch-image.is-soft) {
   opacity: 0.4;
   filter: blur(18px) saturate(1.15) brightness(calc(1 - var(--hub-scroll, 0) * 0.24));
   transform: translateY(calc(var(--hub-scroll, 0) * -2rem)) scale(1.08);
@@ -4946,7 +6216,8 @@ html.over-game .quick-menu {
   align-items: center;
   justify-content: space-between;
   gap: 1.2rem;
-  padding: 0.9rem 3.4rem;
+  height: max(4.2rem, var(--clock-line, 0px));
+  padding: 0 calc(var(--clock-room, var(--screen-x)) + 1.4rem) 0 var(--screen-x);
   background: var(--glass-panel);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -5001,7 +6272,7 @@ html.over-game .quick-menu {
   flex-direction: column;
   gap: 2.2rem;
   height: 100%;
-  padding: 3rem 3.4rem 7rem;
+  padding: 3rem var(--screen-x) 7rem;
   overflow-y: auto;
 }
 
@@ -5043,18 +6314,13 @@ html.over-game .quick-menu {
   filter: drop-shadow(0 0.1rem 0.9rem rgba(0, 0, 0, 0.65));
 }
 
-.hub-meta-line,
-.hub-tags {
+.hub-meta-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.7rem;
   color: var(--ink-soft);
   font-size: 1.05rem;
-}
-
-.hub-pill.is-stars {
-  color: #f6ca5b;
 }
 
 .hub-actions {
@@ -5076,14 +6342,15 @@ html.over-game .quick-menu {
   font-weight: 600;
 }
 
+/* Les cartes se partagent toute la largeur : pas de vide à droite, qu'il y en ait deux ou quatre */
 .hub-tiles {
-  display: grid;
-  grid-template-columns: repeat(var(--tiles), minmax(0, 27rem));
+  display: flex;
   gap: 1rem;
 }
 
 .hub-tile {
   position: relative;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -5115,13 +6382,14 @@ button.hub-tile.focused-row {
 }
 
 /* Les Options s'ouvrent par-dessus : il ne reste que l'image */
-.settings-open :is(.hub-shell, .hub-foot) {
+.settings-open:not(.settings-live) :is(.hub-shell, .hub-foot, .hub-clock) {
   visibility: hidden;
 }
 
 .hub-tile-label,
 .hub-tile-sub {
   font-size: 1rem;
+  line-height: 1.4;
   color: var(--ink-soft);
 }
 
@@ -5129,6 +6397,128 @@ button.hub-tile.focused-row {
   font-size: 1.8rem;
   font-weight: 700;
   line-height: 1.2;
+}
+
+/* La dernière ligne d'une carte se pose en bas : elles finissent toutes à la même hauteur */
+.hub-tile:not(.hub-tile-clip) > .hub-tile-sub:last-child:not(:nth-child(2)) {
+  margin-top: auto;
+}
+
+.hub-stars {
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+}
+
+.hub-stars.is-stars {
+  color: #f6ca5b;
+}
+
+/* Les sept derniers jours, un trait par jour */
+.hub-week {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.hub-week .hub-tile-value {
+  flex: none;
+  white-space: nowrap;
+}
+
+.hub-days {
+  flex: 0 1 11.5rem;
+  display: flex;
+  gap: 0.35rem;
+  height: 4.6rem;
+}
+
+.hub-days > span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.hub-days i {
+  width: 100%;
+  max-width: 1.1rem;
+  min-height: 0.22rem;
+  border-radius: 0.25rem;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.hub-days .played i {
+  background: var(--live-accent);
+}
+
+.hub-days small {
+  flex: none;
+  font-size: 0.85rem;
+  line-height: 1.1;
+  color: var(--ink-soft);
+}
+
+.hub-days > span:last-child small {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hub-durations {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.hub-durations > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.hub-durations b {
+  flex: none;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Jamais lancé : la carte est elle-même le bouton */
+.hub-first-play {
+  flex-grow: 2;
+  flex-direction: row;
+  align-items: center;
+  gap: 1.6rem;
+  min-height: 9rem;
+}
+
+.hub-first-play-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.hub-first-play-icon svg {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.hub-first-play-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .hub-next {
@@ -5190,7 +6580,7 @@ button.hub-tile.focused-row {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(0deg, rgb(var(--bg-rgb) / 0.92), rgb(var(--bg-rgb) / 0.1) 70%);
+  background: linear-gradient(0deg, rgb(var(--bg-rgb) / 0.94) 0%, rgb(var(--bg-rgb) / 0.55) 42%, rgb(var(--bg-rgb) / 0.08) 78%);
 }
 
 .hub-tile-clip span {
@@ -5221,15 +6611,42 @@ button.hub-tile.focused-row {
   color: var(--ink-soft);
 }
 
+/* Ce que l'accueil ne dit pas : une case par information, sur toute la largeur */
+.hub-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.3rem 1.6rem;
+}
+
+.hub-facts > div {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line-strong);
+}
+
+.hub-facts dt {
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.hub-facts dd {
+  margin-top: 0.2rem;
+  font-size: 1.13rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .hub-shots {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--shots), minmax(0, 1fr));
   gap: 0.9rem;
   margin-top: 0.4rem;
 }
 
 .hub-shot-card {
   position: relative;
+  width: 100%;
+  max-height: 17rem;
   aspect-ratio: 16 / 9;
   border-radius: 0.7rem;
   overflow: hidden;
@@ -5243,7 +6660,7 @@ button.hub-tile.focused-row {
   object-fit: cover;
 }
 
-.hub-trailer span {
+.hub-shot-named span {
   position: absolute;
   inset: auto 0 0;
   padding: 1.6rem 0.9rem 0.6rem;
@@ -5258,7 +6675,7 @@ button.hub-tile.focused-row {
   inset: auto 0 0;
   display: flex;
   justify-content: flex-end;
-  padding: 2.4rem 3.4rem 1.6rem;
+  padding: 3.2rem var(--screen-x) var(--legend-bottom);
   background: linear-gradient(0deg, var(--bg) 35%, transparent);
   pointer-events: none;
 }
@@ -5293,15 +6710,98 @@ button.hub-tile.focused-row {
   padding: 0 1.2rem 1rem;
 }
 
-/* Animations réduites : choisies dans Accessibilité, ou par Windows (theme.ts) */
-.reduced-motion :is(*, *::before, *::after) {
-  transition-duration: 0.01ms !important;
-  animation-duration: 0.01ms !important;
+/* Le cadre passe d'une couleur à l'autre en douceur : lui seul est recalculé, pas la page */
+.cursor {
+  transition: opacity 0.12s linear, --live-accent 0.4s var(--ease);
 }
 
-/* Celle-ci dit combien de temps encore maintenir le bouton */
+/* Style du cadre (prefs.frame, posé par theme.js). 'glow' est celui d'origine ; 'thin' un trait fin, presque sans halo ;
+   'flat' un trait net, sans halo ni animation. Un filet sombre de chaque côté le détache d'une image claire.
+   Avec le contraste élevé, l'épaisseur et le blanc du cadre restent ceux du contraste élevé */
+html[data-frame='thin']:not(.high-contrast) {
+  --focus-width: 0.15rem;
+  --focus-line: color-mix(in srgb, var(--ink) 88%, var(--live-accent) 12%);
+}
+
+html[data-frame='flat']:not(.high-contrast) {
+  --focus-width: 0.24rem;
+}
+
+html:is([data-frame='thin'], [data-frame='flat']) #cursor::before {
+  --edge: 0 0 0 0.07rem rgba(0, 0, 0, 0.55), inset 0 0 0 0.07rem rgba(0, 0, 0, 0.55);
+  animation: none;
+  box-shadow: var(--edge);
+}
+
+/* Si la respiration du halo passe par un calque enfant (.cursor-glow), seul le style 'glow' l'affiche */
+html:is([data-frame='thin'], [data-frame='flat']) #cursor .cursor-glow {
+  display: none;
+  animation: none;
+}
+
+html[data-frame='thin'] #cursor::before {
+  box-shadow: var(--edge), 0 0 0.7rem color-mix(in srgb, var(--live-accent) 24%, transparent);
+}
+
+html[data-frame='thin'] #cursor.pressing::before {
+  box-shadow: var(--edge), 0 0 1rem color-mix(in srgb, var(--live-accent) 50%, transparent);
+}
+
+html[data-frame='flat'] #cursor {
+  transition: none;
+}
+
+html[data-frame='flat'] #cursor::before {
+  transform: none;
+  transition: none;
+}
+
+/* La jaquette choisie a sa propre lueur : elle suit le style du cadre */
+html[data-frame='thin'] .poster.selected {
+  box-shadow: 0 1.3rem 2.8rem rgba(0, 0, 0, 0.7), 0 0 1.4rem color-mix(in srgb, var(--live-accent) 14%, transparent);
+}
+
+html[data-frame='flat'] .poster.selected {
+  box-shadow: 0 1.3rem 2.8rem rgba(0, 0, 0, 0.7);
+}
+
+/* Animations réduites : choisies dans Accessibilité, ou par Windows (theme.ts).
+   Trois sélecteurs à part : :is() ignore les pseudo-éléments. Un seul tour, sinon une animation sans fin clignoterait */
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* Ces deux-là disent combien de temps encore maintenir le bouton */
 .reduced-motion .cursor.holding::after {
   animation-duration: 0.5s !important;
+  animation-delay: 0.3s !important;
+}
+
+.reduced-motion .cursor-hold-pill {
+  animation-delay: 0.3s !important;
+}
+
+/* Le noir de « Bonne nuit » est un fondu, pas un mouvement : il garde sa durée */
+.reduced-motion .good-night.asleep::after {
+  transition-duration: 0.9s !important;
+}
+
+/* Arrêtées, ces trois barres de même hauteur ne diraient plus « musique » */
+.reduced-motion .header-eq i {
+  transform: scaleY(0.6);
+}
+
+.reduced-motion .header-eq i:nth-child(2) {
+  transform: none;
+}
+
+.reduced-motion .header-eq i:nth-child(3) {
+  transform: scaleY(0.4);
 }
 
 .reduced-motion .launch-pulse::after {
@@ -5508,7 +7008,7 @@ html.no-pointer * {
   z-index: 70;
   display: flex;
   flex-direction: column;
-  padding: 2rem 3.25rem 2.2rem;
+  padding: 2rem var(--screen-x) var(--legend-bottom);
   background: var(--bg);
   overflow: hidden;
   visibility: hidden;
@@ -5531,7 +7031,44 @@ html.no-pointer * {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+}
+
+.year-back.ready {
   opacity: 0.28;
+}
+
+/* Trop petite pour l'écran : elle ne donne plus que sa couleur, et la jaquette vient nette devant */
+.year-review.is-soft .year-back {
+  filter: blur(3rem) saturate(1.3);
+  transform: scale(1.15);
+}
+
+.year-review.is-soft .year-back.ready {
+  opacity: 0.45;
+}
+
+.year-front {
+  display: none;
+  position: absolute;
+  top: 50%;
+  right: 12rem;
+  width: 22rem;
+  aspect-ratio: 2 / 3;
+  translate: 0 -50%;
+  object-fit: cover;
+  border-radius: 1rem;
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.55);
+  animation: year-in 0.45s var(--ease);
+}
+
+.year-review.is-soft .year-front {
+  display: block;
+}
+
+.year-review.is-soft:has(.year-front) .year-page {
+  padding-right: 36rem;
 }
 
 .year-bars {
@@ -5582,8 +7119,9 @@ html.no-pointer * {
   font-size: 7rem;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.055em;
+  word-spacing: -0.08em;
+  font-variant-numeric: proportional-nums;
 }
 
 .year-title {
@@ -6054,6 +7592,41 @@ html.over-game .boot {
   animation: boot-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) 1.35s forwards;
 }
 
+/* Version courte : l'ours arrive déjà éveillé, son nom avec lui, puis l'accueil (SHOWS dans boot.js) */
+.boot[data-length='short'] .boot-screen {
+  fill: #ffffff;
+}
+
+.boot[data-length='short'] .boot-asleep {
+  opacity: 0;
+}
+
+.boot[data-length='short'] .boot-awake {
+  opacity: 1;
+  transform: none;
+}
+
+.boot[data-length='short'].playing :is(.boot-screen, .boot-asleep, .boot-awake) {
+  animation: none;
+}
+
+.boot[data-length='short'].playing .boot-stars g {
+  animation: boot-in 0.6s ease-out forwards;
+}
+
+.boot[data-length='short'].playing .boot-bear {
+  animation-duration: 0.45s;
+}
+
+.boot[data-length='short'].playing .boot-name {
+  animation-duration: 0.45s;
+  animation-delay: 0.12s;
+}
+
+.boot[data-length='short'].leaving {
+  transition-duration: 0.4s;
+}
+
 @keyframes boot-in {
   to {
     opacity: 1;
@@ -6166,8 +7739,8 @@ html.over-game .boot {
 
 .who-screen footer {
   position: absolute;
-  right: 3.25rem;
-  bottom: 2.2rem;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
 }
 
 /* Écran de veille : images très lentes, assombries pour la dalle */
@@ -6267,10 +7840,15 @@ html.over-game .boot {
   background: var(--ok);
 }
 
+/* À la souris : la manette ferme avec Retour */
+html.input-pad .year-close-btn {
+  display: none;
+}
+
 .year-close-btn {
   position: absolute;
-  top: 2.2rem;
-  right: 3.25rem;
+  top: 3.6rem;
+  right: var(--screen-x);
   z-index: 5;
   width: 2.8rem;
   height: 2.8rem;
@@ -6291,7 +7869,7 @@ html.over-game .boot {
   transform: scale(1.06);
 }
 
-/* Visite guidée interactive (4 étapes sur le vrai accueil) */
+/* Visite guidée interactive, sur le vrai accueil */
 .tour-overlay {
   position: fixed;
   inset: 0;
@@ -6307,13 +7885,33 @@ html.over-game .boot {
   pointer-events: auto;
 }
 
+/* L'ombre est celle du cadre : ce qu'il entoure garde toute sa lumière */
+.tour-overlay.has-spot {
+  background: none;
+}
+
 .tour-spotlight {
   position: fixed;
   border-radius: 0.9rem;
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 0 9999px rgba(5, 7, 11, 0.56), 0 0 2rem rgba(var(--accent-rgb) / 0.45);
+  box-shadow: 0 0 0 200vmax rgba(5, 7, 11, 0.8);
   pointer-events: none;
-  transition: left 0.28s var(--ease), top 0.28s var(--ease), width 0.28s var(--ease), height 0.28s var(--ease);
+}
+
+.tour-spotlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  box-shadow: 0 0 2rem rgb(var(--accent-rgb) / 0.45);
+  animation: tour-spot-in 0.28s var(--ease);
+}
+
+@keyframes tour-spot-in {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
 }
 
 .tour-card {
@@ -6343,8 +7941,6 @@ html.over-game .boot {
 .tour-step {
   font-size: 0.85rem;
   color: var(--accent);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .tour-dots {
@@ -6395,11 +7991,9 @@ html.over-game .boot {
   gap: 0.65rem;
 }
 
-.tour-hints {
-  display: flex;
-  justify-content: flex-end;
-  color: var(--ink-muted);
-  font-size: 0.82rem;
+.tour-card[data-place='top'] {
+  top: 2.6rem;
+  bottom: auto;
 }
 
 /* Mode Console portable (Handheld 7"–8", 16:9 & 16:10, zones tactiles agrandies) */
@@ -6481,9 +8075,6 @@ body.handheld-mode .setup-panel {
 /* Peu d'applications : la rangée s'arrête à la dernière au lieu de laisser un grand vide */
 .media-stage .game-rail {
   padding-right: var(--stage-x);
-  /* L'ombre se voit sur ces fonds colorés : de la place pour qu'elle ne soit pas coupée */
-  padding-bottom: 7rem;
-  margin-bottom: -4.8rem;
 }
 
 .media-poster .poster-name {
@@ -6751,99 +8342,72 @@ body.handheld-mode .setup-panel {
   transform: translate(-50%, -50%) scale(1);
 }
 
-/* Tiroir Filtres, Tri & Sélection (100 % manette) */
+/* Tiroir Filtres, Tri & Sélection : le panneau des listes des Réglages, la Bibliothèque reste visible à gauche */
 .library-filter-drawer {
   position: fixed;
-  inset: 0;
   z-index: 66;
-  display: grid;
-  place-items: center;
-  background: rgba(6, 8, 12, 0.62);
-  backdrop-filter: blur(14px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.18s ease;
-}
-
-.library-filter-drawer.open {
-  opacity: 1;
-  pointer-events: auto;
+  background: rgba(8, 10, 14, 0.3);
 }
 
 .filter-drawer-panel {
-  width: min(40rem, 92vw);
-  max-height: 82vh;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  padding: 1.5rem 1.7rem;
-  border-radius: 1.25rem;
-  background: var(--glass-panel);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6), var(--rim-light);
-  backdrop-filter: blur(26px) saturate(1.3);
+  padding-block: 2.6rem 1.4rem;
 }
 
-.filter-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.filter-drawer-head h3 {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
+.library-filter-drawer h3 {
+  padding-bottom: 0.2rem;
 }
 
 .filter-drawer-sub {
-  margin: 0.2rem 0 0;
-  font-size: 0.96rem;
+  padding: 0 1.4rem 1.2rem;
+  font-size: 1rem;
   color: var(--ink-soft);
 }
 
 .filter-drawer-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  min-height: 0;
   scroll-padding: 0.45rem;
-  overflow-y: auto;
 }
 
 .filter-drawer-row {
+  min-height: 3.5rem;
+  padding-block: 0.4rem;
+  transition: transform 0.12s var(--ease);
+}
+
+html.size-large .filter-drawer-row {
+  min-height: 3.3rem;
+}
+
+.filter-drawer-foot,
+.filter-drawer-foot > button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  width: 100%;
-  padding: 0.78rem 1rem;
-  border-radius: 0.75rem;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid transparent;
-  color: var(--ink);
-  font-size: 1rem;
-  text-align: left;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
-}
-
-.filter-drawer-row:hover,
-.filter-drawer-row.focused-row {
-  background: var(--focus-fill);
-}
-
-.filter-drawer-val {
-  color: var(--accent);
-  font-weight: 600;
-  white-space: nowrap;
+  gap: 1.4rem;
 }
 
 .filter-drawer-foot {
-  padding-top: 0.45rem;
-  border-top: 1px solid var(--line);
-  display: flex;
-  justify-content: center;
+  padding: 1.1rem 1.4rem 0;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.filter-drawer-foot > button {
+  gap: 0.45rem;
+  font: inherit;
+  white-space: nowrap;
+}
+
+/* L'aide des boutons de la Bibliothèque ne vaut plus : celle du panneau la remplace */
+body:has(.library-filter-drawer.open) .stage-hints {
+  visibility: hidden;
+}
+
+/* Aucun jeu trouvé : l'ours et son message se placent dans ce qui reste visible */
+body:has(.library-filter-drawer.open) .library-mode .empty-box {
+  width: calc(100% - 36rem + var(--stage-x));
+}
+
+.filter-drawer-foot > button:hover {
+  color: var(--ink);
 }
 
 .header-btn.is-active {
@@ -6889,9 +8453,9 @@ html[data-density='tv'] :is(
   .lib-chip,
   .lib-batch-count,
   .az-btn,
+  .header-tip,
   .poster-check,
   .poster-name,
-  .poster-update,
   .poster-version,
   .see-all-label,
   .row-tab,
@@ -6907,11 +8471,15 @@ html[data-density='tv'] :is(
   .key-cap,
   .pad-hints,
   .filter-drawer-sub,
-  .filter-drawer-row,
+  .search-count,
+  .search-recents-head,
+  .search-recent,
   .hub-pill,
   .hub-meta-line,
   .hub-tile-label,
   .hub-tile-sub,
+  .hub-durations > span,
+  .hub-facts dt,
   .hub-next small,
   .hub-note-input,
   .hero-note,
@@ -6947,14 +8515,10 @@ html[data-density='tv'] :is(
   .btn-danger,
   .modal-note,
   .tour-step,
-  .tour-hints,
   .launch-note-label,
   .launch-meta,
   .storage-center-sub,
-  .storage-center-name,
-  .storage-legend-item,
-  .storage-legend-val,
-  .storage-drive-bar-meta,
+  .storage-drive,
   .storage-badge,
   .storage-folder-btn
 ) {
@@ -6964,26 +8528,25 @@ html[data-density='tv'] :is(
 /* Le détail se lit dans la Fiche : ici, l'essentiel en grand */
 html[data-density='tv'] .tv-stage:not(.library-mode) .hero-details {
   --above: 26.4rem;
-  flex-basis: 34rem;
+  max-width: 34rem;
   gap: 0.6rem;
   line-height: 1.4;
+}
+
+html[data-density='tv'] .tv-stage:not(.library-mode) .hero-details[data-info='short']:not(:empty) {
+  width: 34rem;
 }
 
 html[data-density='tv'] .details-text {
   -webkit-line-clamp: 2;
 }
 
-html[data-density='tv'] .filter-drawer-panel {
-  width: min(44rem, 92vw);
-}
-
 html[data-density='tv'] .tv-stage {
-  --stage-x: 2.6rem;
   padding: 1.5rem var(--stage-x) 1.8rem;
 }
 
 html[data-density='tv'] .tv-stage.library-mode {
-  padding-bottom: 2.9rem; /* la place de l'aide des boutons */
+  padding-bottom: 3.1rem; /* la place de l'aide des boutons */
 }
 
 html[data-density='tv'] .tv-stage:not(.library-mode) .game-rail {
@@ -7010,17 +8573,25 @@ html[data-density='tv'] .library-mode .hero-title {
 
 @media (max-width: 1120px) {
   html[data-density='tv'] .tv-stage {
-    --stage-x: 1.8rem;
     padding: 1.3rem var(--stage-x) 1.8rem;
   }
   .hub-shell {
     padding: 1.5rem 1.8rem 3rem;
   }
   .hub-tiles {
+    flex-wrap: wrap;
+  }
+  .hub-tile {
+    flex-basis: calc(50% - 0.5rem);
+  }
+  .hub-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .library-search {
     width: 13.5rem;
+  }
+  .library-search-box {
+    width: 16.5rem;
   }
 }
 
@@ -7028,26 +8599,41 @@ html[data-density='tv'] .library-mode .hero-title {
    Vague 1 + Immersion Console : Ambilight, Hero, Badges, Launch, Hub, Stockage
    ========================================================================== */
 
-.backdrop-scrim::after {
+/* Halo de la couleur du jeu, en bas à gauche. Deux calques se relaient en opacité (ambilight.js) : rien n'est redessiné
+   pendant le fondu. Ils ne couvrent que la partie visible du dégradé, l'écran entier pèserait lourd en 4K */
+.backdrop::before,
+.backdrop::after {
   content: '';
   position: absolute;
-  inset: 0;
+  z-index: 1;
+  inset: 40% 31% 0 0;
   background: radial-gradient(
-    ellipse 62% 52% at 24% 78%,
-    color-mix(in srgb, var(--live-accent) 16%, transparent),
+    ellipse 90% 87% at 35% 63%,
+    color-mix(in srgb, var(--glow, transparent) 16%, transparent),
     transparent 72%
   );
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.5s var(--ease);
+  will-change: opacity;
 }
 
-html.has-game-accent .backdrop-scrim::after {
+.backdrop::before {
+  --glow: var(--glow-0);
+}
+
+.backdrop::after {
+  --glow: var(--glow-1);
+}
+
+.backdrop[data-glow='0']::before,
+.backdrop[data-glow='1']::after {
   opacity: 1;
 }
 
 html.has-game-accent .btn-play {
   box-shadow: 0 0.55rem 2rem color-mix(in srgb, var(--live-accent) 28%, transparent);
+  transition: background 0.18s ease, transform 0.12s var(--ease), box-shadow 0.4s var(--ease);
 }
 
 /* Chorégraphie d'entrée du Hero à chaque changement de jeu */
@@ -7248,8 +8834,8 @@ html.has-game-accent .btn-play {
 /* Rappel discret des raccourcis en bas de l'accueil / Bibliothèque */
 .stage-hints {
   position: absolute;
-  right: var(--stage-x);
-  bottom: 0.75rem;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
   display: flex;
   align-items: center;
   gap: 1.1rem;
@@ -7258,12 +8844,8 @@ html.has-game-accent .btn-play {
   pointer-events: none;
 }
 
-.library-mode .stage-hints {
-  bottom: 0.45rem;
-}
-
-/* Écran de lancement : Ken Burns lent + rappel note personnelle */
-.launch-screen.open .launch-image {
+/* Écran de lancement : l'image avance à peine, et garde sa place quand il se referme */
+.launch-image:not(.is-soft, .is-plain) {
   animation: launch-ken-burns 18s ease-out forwards;
 }
 
@@ -7277,7 +8859,7 @@ html.has-game-accent .btn-play {
 }
 
 .launch-recap {
-  margin-top: 1.35rem;
+  margin-top: 0.4rem;
   max-width: 48rem;
   padding: 0.9rem 1.35rem;
   border-radius: 0.85rem;
@@ -7287,6 +8869,7 @@ html.has-game-accent .btn-play {
   text-align: center;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 0.4rem;
 }
 
@@ -7325,10 +8908,8 @@ html.has-game-accent .btn-play {
   margin-right: 0.55rem;
   padding: 0.12rem 0.48rem;
   border-radius: 0.35rem;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   background: color-mix(in srgb, var(--live-accent) 22%, transparent);
   color: var(--live-accent);
 }
@@ -7349,7 +8930,7 @@ html.has-game-accent .btn-play {
 
 .settings-view.storage-view-open #settingsRows {
   max-width: none;
-  padding-right: 1rem;
+  padding-right: 0;
 }
 
 .storage-panel {
@@ -7421,12 +9002,14 @@ html.has-game-accent .btn-play {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1.1rem;
+  gap: 0.8rem;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+  max-height: calc(100dvh - 13.6rem);
+  overflow: hidden auto;
+  scrollbar-width: none;
   box-sizing: border-box;
-  padding: 1.25rem;
+  padding: 1rem 1.25rem;
   border-radius: 0.95rem;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--line);
@@ -7434,8 +9017,9 @@ html.has-game-accent .btn-play {
 
 .storage-donut-wrap {
   position: relative;
-  width: 15.5rem;
-  height: 15.5rem;
+  flex: none;
+  width: 17rem;
+  height: 17rem;
   display: grid;
   place-items: center;
 }
@@ -7447,15 +9031,16 @@ html.has-game-accent .btn-play {
 }
 
 .storage-slice {
-  transition: stroke-width 0.2s var(--ease), opacity 0.2s ease, filter 0.2s ease;
+  transition: opacity 0.2s var(--ease);
 }
 
 .storage-slice.is-interactive {
   cursor: pointer;
 }
 
-.storage-slice.active {
-  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
+/* Sans légende : la part du jeu choisi ressort, les autres s'effacent */
+.storage-donut.has-active .storage-slice:not(.active) {
+  opacity: 0.34;
 }
 
 .storage-donut-center {
@@ -7466,62 +9051,25 @@ html.has-game-accent .btn-play {
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 2.3rem;
   pointer-events: none;
 }
 
+/* Le trou de l'anneau fait 11 rem : le texte s'arrête avant */
 .storage-center-val {
-  font-size: 1.45rem;
+  font-size: 1.6rem;
+  line-height: 1.1;
   font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
 
 .storage-center-sub {
   font-size: 0.85rem;
+  line-height: 1.2;
   color: var(--ink-soft);
-  margin-top: 0.15rem;
-}
-
-.storage-center-name {
-  font-size: 0.82rem;
-  color: var(--ink-muted);
-  margin-top: 0.25rem;
-  max-width: 8.2rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.storage-legend {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.storage-legend-item {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  box-sizing: border-box;
-  padding: 0.3rem 0.5rem;
-  border-radius: 0.45rem;
-  font-size: 0.86rem;
-  color: var(--ink-soft);
-  text-align: left;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.storage-legend-item:not(:disabled):hover,
-.storage-legend-item.active {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--ink);
+  margin-top: 0.3rem;
+  max-width: 8rem;
+  text-wrap: balance;
 }
 
 .storage-dot {
@@ -7531,43 +9079,59 @@ html.has-game-accent .btn-play {
   border-radius: 50%;
 }
 
-.storage-legend-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.storage-legend-val {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  font-size: 0.82rem;
-  color: var(--ink-muted);
-}
-
-.storage-drive-bar {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
+.storage-drive-cards {
+  align-self: stretch;
   display: flex;
   flex-direction: column;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
+  gap: 0.35rem;
 }
 
-.storage-drive-bar-head,
-.storage-drive-bar-meta {
+.storage-drive {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.7rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  text-align: left;
+  transition: opacity 0.2s var(--ease);
+}
+
+.storage-drive:hover,
+.storage-drive.active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.storage-drive-cards.has-active .storage-drive:not(.active) {
+  opacity: 0.55;
+}
+
+/* Dès trois disques, seul le disque choisi donne son détail */
+.storage-drive-cards:has(> :nth-child(3)) .storage-drive:not(.active) .storage-drive-meta {
+  display: none;
+}
+
+.storage-drive-head,
+.storage-drive-meta {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
-  min-width: 0;
-  gap: 0.5rem;
-  font-size: 0.82rem;
-  color: var(--ink-soft);
+  gap: 0.1rem 0.8rem;
+}
+
+.storage-drive-head strong {
+  font-size: 1.2em;
+  color: var(--ink);
+}
+
+.storage-drive-meta i {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
 }
 
 .storage-drive-track {
@@ -7579,11 +9143,11 @@ html.has-game-accent .btn-play {
   overflow: hidden;
 }
 
-.storage-drive-track .seg-games {
+.storage-drive .seg-games {
   background: var(--accent);
 }
 
-.storage-drive-track .seg-sys {
+.storage-drive .seg-sys {
   background: rgba(255, 255, 255, 0.34);
 }
 
@@ -7595,9 +9159,10 @@ html.has-game-accent .btn-play {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  max-height: 52dvh;
+  max-height: calc(100dvh - 13.6rem);
+  mask-image: linear-gradient(0deg, transparent, #000 2.4rem);
   overflow-y: auto;
-  padding: 0.2rem;
+  padding: 0.2rem 0 2.4rem;
 }
 
 .storage-row {
@@ -7752,7 +9317,8 @@ html.input-pad .storage-row-actions {
   .hero-main.hero-enter,
   .hero-details.details-enter,
   .session-card,
-  .launch-screen.open .launch-image
+  .empty-bear,
+  .launch-image
 ),
 .reduced-motion :is(.poster.selected, .launch-pulse)::after {
   animation: none !important;
@@ -7767,6 +9333,12 @@ html:not(.high-contrast, [data-backdrop='color']) .backdrop.cinema .backdrop-scr
   background:
     linear-gradient(0deg, rgb(var(--bg-rgb) / 0.95) 0%, rgb(var(--bg-rgb) / 0.78) 20%, rgb(var(--bg-rgb) / 0.26) 44%, transparent 62%),
     linear-gradient(180deg, rgb(var(--bg-rgb) / 0.6) 0%, transparent 15%);
+}
+
+html:not(.high-contrast, [data-backdrop='color']) .backdrop.cinema.is-capture .backdrop-scrim {
+  background:
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.96) 0%, rgb(var(--bg-rgb) / 0.82) 22%, rgb(var(--bg-rgb) / 0.36) 46%, transparent 66%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.74) 0%, rgb(var(--bg-rgb) / 0.34) 20%, transparent 38%);
 }
 
 html:not([data-backdrop='soft']) .backdrop.cinema:not(.from-cover) .backdrop-img.active {

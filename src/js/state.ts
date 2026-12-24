@@ -37,6 +37,9 @@ export const state: AppState = {
     handheld_mode: false,
     tour_completed: false,
     guide_wake_enabled: true,
+    guide_hold_switcher: true, // garder PS appuyé : le sélecteur de jeux
+    tv_on_pad: false, // passer sur la télé quand une manette s'allume
+    quiet_windows: false, // ni notifications de Windows ni touches rémanentes en mode Télé
     global_hotkeys_enabled: true,
     start_with_windows: false,
     start_in_foreground: false,
@@ -86,7 +89,7 @@ export const state: AppState = {
   manualGames: [],
   hiddenGameIds: [],
   favoriteGameIds: [],
-  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [] }, // rangées et ordres choisis, voir arrange.ts
+  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] }, // rangées et ordres choisis, voir arrange.ts
   adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.ts
   arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }
   watchedFolders: [],

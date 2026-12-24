@@ -5,7 +5,7 @@ import { isLowBattery } from './format.js';
 import { t } from './i18n.js';
 import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
-import type { PadHint } from './types.js';
+import type { KeyboardOptions, PadHint } from './types.js';
 import type { PadBattery } from './backend-types.js';
 
 /** Batterie de la manette, quand elle la donne */
@@ -142,8 +142,11 @@ export function padHintsHtml(hints: PadHint[]) {
     .join('')}</span>`;
 }
 
-// Clavier à l'écran pour remplir un champ avec la manette
-export function openKeyboardFor(input: HTMLInputElement, { onConfirm, onClose }: { onConfirm?: () => unknown; onClose?: () => unknown } = {}) {
+/** Clavier à l'écran pour remplir un champ avec la manette. `options` : ce que la recherche ajoute, voir openSearch */
+export function openKeyboardFor(
+  input: HTMLInputElement,
+  { onConfirm, onClose, ...options }: Omit<KeyboardOptions, 'onConfirm' | 'onClose'> & { onConfirm?: () => unknown; onClose?: () => unknown } = {}
+) {
   document.body.classList.add('keyboard-open');
   input.classList.add('typing');
   const done = (next: (() => unknown) | undefined) => () => {
@@ -159,6 +162,7 @@ export function openKeyboardFor(input: HTMLInputElement, { onConfirm, onClose }:
     } catch (_) {}
   };
   window.VesperKeyboard.open({
+    ...options,
     value: input.value,
     maxLength: input.maxLength > 0 ? input.maxLength : null,
     secret: input.type === 'password',

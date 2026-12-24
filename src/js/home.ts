@@ -25,26 +25,36 @@ import {
   resetLibraryFilters,
   homeRowIndex,
   isFavorite,
+  isRowHidden,
   isSortedByName,
   minecraftVersion
 } from './games.js';
 import { focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
 import { t, tCount } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
-import { applyLibrarySettingsUpdate, openAddGame, rescanAllStores, setGameFavorite, switchStoreFilter } from './library.js';
+import {
+  applyLibrarySettingsUpdate,
+  forgetSearches,
+  openAddGame,
+  recentSearches,
+  rememberSearch,
+  rescanAllStores,
+  setGameFavorite,
+  switchStoreFilter
+} from './library.js';
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
 import { momentHtml, momentOf, openMoment } from './moments.js';
 import { loopStep, nextCardIndex } from './navigation.js';
 import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
-import { lastPlayed, playedSeconds } from './play-time.js';
+import { lastPlayed, playedByStore, playedSeconds } from './play-time.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { expectChange } from './new-games.js';
 import { hasTauri, state } from './state.js';
 import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
-import type { Game, GameItem, LibraryFilters, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
+import type { Game, HomeRow, LibraryFilters, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
 import type { Commands } from './backend-types.js';
 
 const VIRTUAL_THRESHOLD = 60;
@@ -183,6 +193,7 @@ export function invalidateGameThemeCache(gameId: string) {
 
 function canPlayBackdropVideo() {
   if (!prefs.video_preview || prefs.backdrop === 'color' || prefersReducedMotion()) return false;
+  if (prefs.backdrop === 'captures' && imageCaptures().length > 0) return false;
   if (state.screen !== 'home') return false;
   if (typeof document !== 'undefined' && document.hidden) return false;
   if (
@@ -283,19 +294,129 @@ function scheduleBackdropVideo(item: VisibleItem | null | undefined) {
   if (videoPreviewTimer && typeof videoPreviewTimer.unref === 'function') videoPreviewTimer.unref();
 }
 
+/* Vos captures en fond d'accueil : une nouvelle à chaque ouverture et toutes les 10 minutes */
+export const CAPTURE_ROTATE_MS = 10 * 60 * 1000;
+const LAST_CAPTURE_KEY = 'vesper.last_capture_bg';
+let captureBg: { path: string | null; timer: ReturnType<typeof setInterval> | null; loading: boolean } = { path: null, timer: null, loading: false };
+
+const imageCaptures = () => (state.clips || []).filter((c) => c && c.kind === 'image' && c.path);
+
+function readLastCapture() {
+  try {
+    return localStorage.getItem(LAST_CAPTURE_KEY) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveLastCapture(path: string) {
+  try {
+    localStorage.setItem(LAST_CAPTURE_KEY, path);
+  } catch (_) {}
+}
+
+function pickCapture(avoid: string | null) {
+  const list = imageCaptures();
+  if (!list.length) return null;
+  if (list.length === 1) {
+    saveLastCapture(list[0].path);
+    return list[0].path;
+  }
+  const pool = avoid ? list.filter((c) => c.path !== avoid) : list;
+  const chosen = (pool.length ? pool : list)[Math.floor(Math.random() * (pool.length ? pool : list).length)].path;
+  saveLastCapture(chosen);
+  return chosen;
+}
+
+function stopCaptureRotation() {
+  if (!captureBg.timer) return;
+  clearInterval(captureBg.timer);
+  captureBg.timer = null;
+}
+
+function ensureCaptureRotation() {
+  if (captureBg.timer) return;
+  captureBg.timer = setInterval(() => {
+    if (prefs.backdrop !== 'captures') {
+      stopCaptureRotation();
+      return;
+    }
+    if (state.screen !== 'home' || (typeof document !== 'undefined' && document.hidden)) return;
+    const next = pickCapture(captureBg.path);
+    if (next && next !== captureBg.path) {
+      captureBg.path = next;
+      swapBackdrop(next, false);
+    }
+  }, CAPTURE_ROTATE_MS);
+  if (captureBg.timer && typeof captureBg.timer.unref === 'function') captureBg.timer.unref();
+}
+
+/** Renvoie la capture à montrer en fond d'accueil, ou null s'il n'y en a aucune (l'image du jeu prend le relais) */
+function captureBackdropSrc() {
+  if (prefs.backdrop !== 'captures') {
+    stopCaptureRotation();
+    captureBg.path = null;
+    return null;
+  }
+  if (state.clips === null && hasTauri && !captureBg.loading) {
+    captureBg.loading = true;
+    invokeBackend('clips_list')
+      .then((list) => {
+        captureBg.loading = false;
+        if (state.clips === null) state.clips = Array.isArray(list) ? list : [];
+        if (prefs.backdrop === 'captures' && state.screen === 'home') renderStage();
+      })
+      .catch(() => {
+        captureBg.loading = false;
+        if (state.clips === null) state.clips = [];
+      });
+  }
+  const list = imageCaptures();
+  if (!list.length) {
+    stopCaptureRotation();
+    captureBg.path = null;
+    return null;
+  }
+  if (!captureBg.path || !list.some((c) => c.path === captureBg.path)) {
+    captureBg.path = pickCapture(readLastCapture());
+  }
+  ensureCaptureRotation();
+  return captureBg.path;
+}
+
+/** Réinitialise le choix de capture (nouvelle ouverture ou essais) */
+export function resetCaptureBackdrop() {
+  stopCaptureRotation();
+  captureBg.path = null;
+  captureBg.loading = false;
+}
+
 // Le fond attend la fin d'un défilement rapide : les grandes images passées au vol ne sont pas chargées
-export function showBackdrop(src: string | null | undefined) {
+export function showBackdrop(src: string | null | undefined, { capture = false, slide = true } = {}) {
+  const backdrop = document.querySelector<HTMLElement>('.backdrop');
+  if (backdrop) backdrop.classList.toggle('is-capture', Boolean(capture && src));
   clearTimeout(backdropTimer!);
   if (!isMovingFast()) {
-    swapBackdrop(src);
+    swapBackdrop(src, slide);
     return;
   }
-  backdropTimer = setTimeout(() => swapBackdrop(src), 220);
+  backdropTimer = setTimeout(() => swapBackdrop(src, slide), 220);
 }
 
 let backdropToken = 0;
+let backdropIndex = 0;
 
-function swapBackdrop(src: string | null | undefined) {
+/** La nouvelle image arrive du côté où l'on va : vers la droite, elle vient de la droite */
+function enterFrom(img: HTMLElement, slide = true) {
+  const from = !slide || state.screen === 'library' ? 0 : Math.sign(state.selectedIndex - backdropIndex);
+  backdropIndex = state.selectedIndex;
+  img.style.transition = 'none';
+  img.style.setProperty('--from', String(from));
+  void img.offsetWidth; // la place de départ est prise avant que le fondu commence
+  img.style.transition = '';
+}
+
+function swapBackdrop(src: string | null | undefined, slide = true) {
   const a = (document.getElementById('bgA') as HTMLImageElement | null);
   const b = (document.getElementById('bgB') as HTMLImageElement | null);
   const token = ++backdropToken;
@@ -310,6 +431,7 @@ function swapBackdrop(src: string | null | undefined) {
 
   const commit = () => {
     if (token !== backdropToken) return;
+    enterFrom(next!, slide);
     next!.classList.add('active');
     prev!.classList.remove('active');
     state.bgSlotA = !state.bgSlotA;
@@ -375,10 +497,22 @@ export function renderStoreTabs() {
     renderedTabs = html;
     list!.innerHTML = html;
   }
-  if (state.screen !== 'library') return;
-  const active = list!.querySelector<HTMLElement>('.active');
-  if (active) list!.scrollLeft = active.offsetLeft - list!.offsetLeft - (list!.clientWidth - active.offsetWidth) / 2;
-  list!.onscroll = showMoreTabs;
+  if (state.screen === 'library') fitStoreTabs();
+}
+
+let tabsWatch: ResizeObserver | null = null;
+
+/** L'onglet ouvert au milieu, et un fondu là où la liste continue */
+function fitStoreTabs() {
+  const list = document.getElementById('storeTabList')!;
+  // La Bibliothèque ne s'affiche qu'après ses onglets, et leur place change avec la police ou les boutons L2 et R2
+  if (!tabsWatch && typeof ResizeObserver === 'function') {
+    tabsWatch = new ResizeObserver(fitStoreTabs);
+    tabsWatch.observe(list);
+  }
+  const active = list.querySelector<HTMLElement>('.active');
+  if (active) list.scrollLeft = active.offsetLeft - list.offsetLeft - (list.clientWidth - active.offsetWidth) / 2;
+  list.onscroll = showMoreTabs;
   showMoreTabs({ currentTarget: list });
 }
 
@@ -455,12 +589,24 @@ export function openSearch() {
   const search = (document.getElementById('librarySearch') as HTMLInputElement | null);
   if (state.usingPad) {
     state.zone = 'cards';
-    renderHeader();
-    openKeyboardFor(search!);
+    openKeyboardFor(search!, {
+      search: true,
+      recent: { label: t('library.recent_searches'), clear: t('library.recent_clear'), items: recentSearches(), onClear: forgetSearches },
+      // La grille n'a pas la même hauteur avec et sans le clavier
+      onConfirm: renderStage,
+      onClose: renderStage
+    });
+    renderStage();
     return;
   }
   search!.focus();
   search!.select();
+}
+
+/** La Fiche du jeu choisi, peut-être trouvé par une recherche */
+export function openChosenHub() {
+  rememberSearch();
+  openGameHub();
 }
 
 // Dernier choix affiché : le même jeu reste choisi quand la liste bouge autour de lui
@@ -526,16 +672,22 @@ export function slideIn(delta: number, selectors: string[]) {
   sliding = selectors.map((sel) => document.querySelector<HTMLElement>(sel)!.animate(frames, { duration: SLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
 }
 
+const HIDDEN_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c5.5 0 9 6.5 9 6.5a16 16 0 0 1-2.6 3.3M6.4 7.2A15.4 15.4 0 0 0 3 12s3.5 6.5 9 6.5a9 9 0 0 0 4.4-1.2M10 10a2.8 2.8 0 0 0 4 4M4 4l16 16"/></svg>';
+
 function renderRowNames(items: VisibleItem[] = []) {
   const rows = state.screen === 'home' ? getHomeRows() : [];
   const index = homeRowIndex(rows);
   document.getElementById('rowName')!.hidden = !rows.length;
+  // Une rangée masquée n'est là que pendant le rangement
+  const masked = (row: HomeRow) => Boolean(state.arrange && isRowHidden(row));
+  document.querySelector<HTMLElement>('.tv-stage')!.classList.toggle('row-masked', rows.length > 0 && masked(rows[index]));
   const tabs = document.getElementById('rowTabs');
   const html = rows
     .map(
       (row, i) =>
         rowArrowHtml('lt', state.arrange && i === index && i > 0) +
-        `<button type="button" class="row-tab ${i === index ? 'active' : ''}" role="tab" aria-selected="${i === index}" data-home-row="${escapeHtml(row.id)}">${escapeHtml(row.label)}</button>` +
+        `<button type="button" class="row-tab ${i === index ? 'active' : ''} ${masked(row) ? 'is-hidden' : ''}" role="tab" aria-selected="${i === index}" ${masked(row) ? `aria-label="${escapeHtml(t('arrange.row_hidden', { row: row.label }))}"` : ''} data-home-row="${escapeHtml(row.id)}">${masked(row) ? HIDDEN_ICON : ''}${escapeHtml(row.label)}</button>` +
         rowArrowHtml('rt', state.arrange && i === index && i < rows.length - 1)
     )
     .join('');
@@ -592,12 +744,12 @@ export function changeHomeRow(delta: number) {
 }
 
 /** Accueil Cinéma : l'image du jeu en grand. Sans jeu, l'accueil habituel guide mieux */
-function showCinema(on: boolean, current: VisibleItem | null = null) {
+function showCinema(on: boolean, current: VisibleItem | null = null, isCapture = false) {
   document.querySelector<HTMLElement>('.tv-stage')!.classList.toggle('cinema', on);
   const { classList } = document.querySelector<HTMLElement>('.backdrop')!;
   classList.toggle('cinema', on);
   // Une jaquette étirée sur tout l'écran n'est qu'une couleur d'ambiance
-  classList.toggle('from-cover', Boolean(on && current!.game && !current!.game.hero_data_url));
+  classList.toggle('from-cover', Boolean(on && !isCapture && current && current.game && !current.game.hero_data_url));
 }
 
 export function renderStage() {
@@ -610,7 +762,7 @@ export function renderStage() {
   tvStage!.classList.toggle('media-mode', media);
   if (media) {
     tvStage!.classList.remove('library-mode');
-    document.querySelector<HTMLElement>('.backdrop')!.classList.remove('dimmed');
+    document.querySelector<HTMLElement>('.backdrop')!.classList.remove('dimmed', 'is-capture');
     stopBackdropVideo();
     renderHeader();
     renderStageHints();
@@ -622,20 +774,23 @@ export function renderStage() {
   const items = getVisibleItems();
   keepChoice(items);
   renderHeader();
-  renderRowNames(items);
 
   const library = state.screen === 'library';
+  const current = items[state.selectedIndex];
+  const captureSrc = !library ? captureBackdropSrc() : null;
   tvStage!.classList.toggle('library-mode', library);
+  showCinema(Boolean(current) && prefs.home_look === 'cinema' && !library, current, Boolean(captureSrc));
+  renderRowNames(items); // la place des noms dépend de ce qui précède
   document.querySelector<HTMLElement>('.backdrop')!.classList.toggle('dimmed', library);
-  renderLibraryTools();
+  renderLibraryTools(items);
   renderLibraryAzBar(items);
   const rail = document.getElementById('gameRail');
   document.querySelector<HTMLElement>('.hero')!.style.display = items.length ? '' : 'none';
 
   if (items.length === 0) {
-    showCinema(false);
     clearTimeout(backdropTimer!);
     stopBackdropVideo();
+    document.querySelector<HTMLElement>('.backdrop')!.classList.remove('is-capture');
     swapBackdrop(null);
     clearGameAmbilight();
     renderedCards = null;
@@ -645,9 +800,8 @@ export function renderStage() {
     return;
   }
 
-  const current = items[state.selectedIndex];
-  showCinema(prefs.home_look === 'cinema' && !library, current);
-  showBackdrop(current.game ? current.hero || current.cover : null);
+  const gameSrc = current.game ? current.hero || current.cover : null;
+  showBackdrop(captureSrc || gameSrc, { capture: Boolean(captureSrc), slide: !captureSrc });
   applyGameAmbilight(current.game);
   scheduleBackdropVideo(current);
   renderHero(current);
@@ -820,13 +974,15 @@ function showAllGames() {
   renderStage();
 }
 
+const SLEEPING_BEAR = '<svg class="empty-bear" viewBox="0 0 512 512" aria-hidden="true"><use href="#vesperBear"/></svg>';
+
 function renderEmptyLibrary(rail: HTMLElement) {
   const { title, text, loading, error, actions } = emptyState();
   state.emptyFocus = Math.max(0, Math.min(actions.length - 1, state.emptyFocus));
   const ghosts = loading ? '<span class="poster poster-ghost" aria-hidden="true"></span>'.repeat(state.screen === 'library' ? 14 : 8) : '';
   rail.innerHTML = `
     <div class="empty-box ${loading ? 'is-loading' : ''} ${error ? 'is-error' : ''}" role="${error ? 'alert' : 'status'}">
-      ${loading ? '<span class="busy-spinner" aria-hidden="true"></span>' : ''}
+      ${loading ? '<span class="busy-spinner" aria-hidden="true"></span>' : SLEEPING_BEAR}
       <div class="empty-copy"><strong>${escapeHtml(title)}</strong>${text ? `<p>${escapeHtml(text)}</p>` : ''}</div>
       ${
         actions.length
@@ -845,18 +1001,38 @@ function renderEmptyLibrary(rail: HTMLElement) {
   refreshGlyphs();
 }
 
-// Accueil : « Hier · 12 h de jeu ». Quand la durée du jeu est connue, la jauge à droite donne déjà le temps passé
+// Accueil : « Hier · 12 h de jeu ». Quand la jauge est à droite, elle donne déjà le temps passé
 function playedLine(game: Game) {
   if (state.screen !== 'home') return [];
   const last = lastPlayed(game);
   const played = playedSeconds(game.id);
+  const gauge = prefs.home_info === 'full' && prefs.home_look !== 'cinema' && durationGoal(game);
   return [
     last > 0 && capitalize(formatWhen(last)),
-    played >= 60 && !durationGoal(game) && t('home.played_time', { time: formatPlayed(played) })
+    played >= 60 && !gauge && t('home.played_time', { time: formatPlayed(played) })
   ];
 }
 
+/** Pied de la Bibliothèque : « 48 h de jeu · Hier · Epic Games ». Les versions de Minecraft comptent ensemble */
+function libraryLine(game: Game) {
+  const times = new Set((game.versions || [game]).map((g) => playedByStore(g.id)));
+  const played = [...times].reduce((sum, { total }) => sum + total, 0);
+  const last = lastPlayed(game);
+  const facts = [
+    played >= 60 && t('home.played_time', { time: formatPlayed(played) }),
+    last > 0 && capitalize(formatWhen(last))
+  ].filter(Boolean);
+  return [
+    passNotice(game),
+    ...(facts.length ? facts : [t('library.never_played')]),
+    game.versions ? t('minecraft.versions', { count: game.versions.length }) : game.store_name
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function storeLine(game: Game) {
+  if (state.screen === 'library') return libraryLine(game);
   const minecraft = minecraftVersion(game);
   if (game.versions) {
     const last = lastPlayed(game) && t('minecraft.last_played', { version: `${minecraft!.launcher} ${minecraft!.version}` });
@@ -1108,8 +1284,11 @@ export function refreshGameFacts() {
 
 function renderHeroDetails() {
   const current = getVisibleItems()[state.selectedIndex];
-  document.getElementById('heroDetails')!.innerHTML =
-    current && (current.kind === 'game' || current.kind === 'pass') ? detailsHtml(current.game) : '';
+  const game = current && (current.kind === 'game' || current.kind === 'pass') ? current.game : null;
+  const info = prefs.home_info;
+  const el = document.getElementById('heroDetails')!;
+  el.dataset.info = info;
+  el.innerHTML = !game || info === 'none' ? '' : info === 'full' ? detailsHtml(game) : shortDetailsHtml(game);
 }
 
 export function durationGoal(game: Game) {
@@ -1135,35 +1314,51 @@ export function durationGaugeHtml(game: Game, played: number) {
   </div>`;
 }
 
-function detailsHtml(game: Game) {
-  const progress = achievementsOfGame(game.id);
-  const played = playedSeconds(game.id);
+/** Les étiquettes d'un jeu, chacune vide si elle n'a rien à dire */
+function gamePills(game: Game) {
   const status = getGameStatus(game.id);
   const rating = getGameRating(game.id);
   const d = game.details || {};
+  const mcClass = (d.metacritic || 0) >= 75 ? 'is-good' : (d.metacritic || 0) >= 50 ? 'is-mid' : 'is-low';
+  return {
+    status: status.id && `<span class="hero-status-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`,
+    stars:
+      rating > 0 &&
+      `<span class="hero-meta-pill is-stars" aria-label="${escapeHtml(t('home.rating_aria', { rating }))}">${renderStarsText(rating)}</span>`,
+    pad:
+      d.controller_support === 'full'
+        ? `<span class="hero-meta-pill is-pad">${escapeHtml(t('home.controller_full'))}</span>`
+        : d.controller_support === 'partial' && `<span class="hero-meta-pill">${escapeHtml(t('home.controller_partial'))}</span>`,
+    coop: d.local_coop && `<span class="hero-meta-pill is-coop">${escapeHtml(t('home.local_coop'))}</span>`,
+    metacritic: d.metacritic && `<span class="hero-meta-pill is-mc ${mcClass} mono">MC ${d.metacritic}</span>`,
+    steam:
+      d.steam_review_score != null &&
+      d.steam_review_desc &&
+      `<span class="hero-meta-pill">${escapeHtml(d.steam_review_desc)} · ${d.steam_review_score} %</span>`
+  };
+}
 
-  const pills = [];
-  if (status.id) {
-    pills.push(`<span class="hero-status-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`);
-  }
-  if (rating > 0) {
-    pills.push(`<span class="hero-meta-pill is-stars" aria-label="${escapeHtml(t('home.rating_aria', { rating }))}">${renderStarsText(rating)}</span>`);
-  }
-  if (d.controller_support === 'full') {
-    pills.push(`<span class="hero-meta-pill is-pad">${escapeHtml(t('home.controller_full'))}</span>`);
-  } else if (d.controller_support === 'partial') {
-    pills.push(`<span class="hero-meta-pill">${escapeHtml(t('home.controller_partial'))}</span>`);
-  }
-  if (d.local_coop) {
-    pills.push(`<span class="hero-meta-pill is-coop">${escapeHtml(t('home.local_coop'))}</span>`);
-  }
-  if (d.metacritic) {
-    const mcClass = d.metacritic >= 75 ? 'is-good' : d.metacritic >= 50 ? 'is-mid' : 'is-low';
-    pills.push(`<span class="hero-meta-pill is-mc ${mcClass} mono">MC ${d.metacritic}</span>`);
-  }
-  if (d.steam_review_score != null && d.steam_review_desc) {
-    pills.push(`<span class="hero-meta-pill">${escapeHtml(d.steam_review_desc)} · ${d.steam_review_score} %</span>`);
-  }
+/** De quoi choisir, pas plus. Les trois lignes sont toujours là, même vides : rien ne bouge d'un jeu à l'autre */
+function shortDetailsHtml(game: Game) {
+  const d = game.details || {};
+  const { coop, pad, stars, metacritic, steam } = gamePills(game);
+  const pills = [coop, pad, stars || metacritic || steam].filter(Boolean).slice(0, 2);
+  const genres = (d.genres || []).slice(0, 2).join(' · ');
+  const pegi = pegiHtml(d.pegi, 'pegi');
+  if (!pills.length && !genres && !pegi && !d.description) return '';
+  return `
+    <div class="hero-badges-row">${pills.join('')}</div>
+    <div class="details-top">${pegi}<strong>${escapeHtml(genres)}</strong></div>
+    <p class="details-text">${escapeHtml(d.description || '')}</p>
+  `;
+}
+
+function detailsHtml(game: Game) {
+  const progress = achievementsOfGame(game.id);
+  const played = playedSeconds(game.id);
+  const d = game.details || {};
+  const { status, stars, pad, coop, metacritic, steam } = gamePills(game);
+  const pills = [status, stars, pad, coop, metacritic, steam].filter(Boolean);
   const pillsHtml = pills.length ? `<div class="hero-badges-row">${pills.join('')}</div>` : '';
   const gaugeHtml = durationGaugeHtml(game, played);
   const achievements = progress
@@ -1366,13 +1561,13 @@ function cardHtml(item: VisibleItem, idx: number) {
   const star = isFavorite(item.game.id)
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
     : '';
-  const marks = posterBadgesHtml(item.game) + star;
+  const marks = posterBadgesHtml(item.game);
   const minecraft = item.cover && minecraftVersion(item.game);
   const label = versions ? `<b>${escapeHtml(count)}</b>` : minecraft && `<b>${escapeHtml(minecraft.version)}</b><span>${minecraft.launcher}</span>`;
   const version = minecraft ? `<span class="poster-version" aria-hidden="true">${label}</span>` : '';
   const checked = state.batchMode && state.batchSelectedIds.has(item.game.id);
   const batch = state.batchMode ? `<span class="poster-check ${checked ? 'checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>` : '';
-  return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''} ${checked ? 'batch-selected' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${version}${marks && `<span class="poster-marks">${marks}</span>`}${batch}</button>`;
+  return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''} ${checked ? 'batch-selected' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(name)}">${picture}${version}${marks && `<span class="poster-marks">${marks}</span>`}${star}${batch}</button>`;
 }
 
 export function openSeeAll(item: SeeAllItem) {
@@ -1413,8 +1608,16 @@ function controllerFilterLabels() {
   };
 }
 
-function renderLibraryTools() {
+/** Dans le champ, à chaque lettre : « 12 jeux » */
+function renderSearchCount(items: VisibleItem[]) {
+  const el = document.getElementById('searchCount')!;
+  el.hidden = state.screen !== 'library' || !state.searchQuery;
+  el.textContent = el.hidden ? '' : items.length ? tCount(items.length, 'collections.game_count_one', 'collections.game_count_many') : t('library.found_none');
+}
+
+function renderLibraryTools(items: VisibleItem[]) {
   renderOwnedNote();
+  renderSearchCount(items);
   const el = document.getElementById('libraryTools');
   if (!el) return;
   if (state.screen !== 'library') {
@@ -1741,56 +1944,47 @@ export function renderFilterDrawer() {
   drawer.focusIndex = Math.max(0, Math.min(rows.length - 1, drawer.focusIndex));
   const picked = pickedFilterRow(rows);
   const total = getVisibleItems().length;
-  const rowText = (r: FilterRow) => {
-    if (r.options) return `‹ ${(r.options.find((o) => o.value === r.value) || r.options[0]).label} ›`;
-    if (r.toggle) return r.value ? t('common.yes') : t('common.no');
-    return r.text;
+  // Les mêmes lignes et le même panneau que dans les Réglages
+  const valueHtml = (r: FilterRow) => {
+    if (r.toggle) return '<span class="switch" aria-hidden="true"></span>';
+    const text = r.options ? `‹ ${(r.options.find((o) => o.value === r.value) || r.options[0]).label} ›` : r.text;
+    return `<span class="set-value">${escapeHtml(text)}</span>`;
   };
   const check =
     '<svg class="pick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const optionHtml = (o: SettingsOption, idx: number) => {
     const current = o.value === picked!.value;
-    return `<button type="button" class="filter-drawer-row ${idx === drawer.picker!.index ? 'focused-row' : ''}" data-filter-option="${idx}" role="option" aria-selected="${current}">
-            <span class="filter-drawer-label">${escapeHtml(o.label)}</span>${current ? check : ''}
+    return `<button type="button" class="pick-option filter-drawer-row ${idx === drawer.picker!.index ? 'focused-row' : ''}" data-filter-option="${idx}" role="option" aria-selected="${current}">
+            <span class="set-label">${escapeHtml(o.label)}</span>${current ? check : ''}
           </button>`;
   };
-  const rowHtml = (r: FilterRow, idx: number) => `<button type="button" class="filter-drawer-row ${idx === drawer.focusIndex ? 'focused-row' : ''}" data-filter-row="${idx}">
-            <span class="filter-drawer-label">${escapeHtml(r.label)}</span>
-            <span class="filter-drawer-val">${escapeHtml(rowText(r))}</span>
+  const rowHtml = (r: FilterRow, idx: number) => `<button type="button" class="set-row filter-drawer-row ${idx === drawer.focusIndex ? 'focused-row' : ''}" data-filter-row="${idx}"${r.toggle ? ` role="switch" aria-checked="${r.value}"` : ''}>
+            <span class="set-label">${escapeHtml(r.label)}</span>
+            ${valueHtml(r)}
           </button>`;
-  const hints = picked
-    ? [
-        ['confirm', t('settings.choose')],
-        ['cancel', t('settings.back')]
-      ]
+  const hints: PadHint[] = picked
+    ? [['confirm', t('settings.choose')]]
     : [
-        ['dpad', t('home.drawer.hint_choose_change')],
-        ['confirm', rows[drawer.focusIndex].options ? t('home.drawer.hint_see_list') : t('home.drawer.hint_validate')],
-        ['cancel', t('common.close')]
+        ['dpad', t('home.drawer.hint_change')],
+        ['confirm', rows[drawer.focusIndex].options ? t('home.drawer.hint_see_list') : t('home.drawer.hint_validate')]
       ];
   // Même liste redessinée : elle garde sa position
   const view = picked ? picked.id : 'rows';
   const before = el.querySelector<HTMLElement>('.filter-drawer-list');
   const scrollTop = before && before.dataset.view === view ? before.scrollTop : 0;
-  el.classList.add('open');
-  el.setAttribute('aria-hidden', 'false');
-  el.innerHTML = `
-    <div class="filter-drawer-panel">
-      <div class="filter-drawer-head">
-        <div>
-          <h3>${escapeHtml(picked ? picked.label : t('home.drawer.title'))}</h3>
-          <p class="filter-drawer-sub">${escapeHtml(tCount(total, 'home.drawer.shown_one', 'home.drawer.shown_plural'))}</p>
-        </div>
-        <button type="button" class="btn-secondary btn-compact" ${picked ? 'data-filter-back' : 'data-filter-close'}>${escapeHtml(picked ? t('settings.back') : t('common.close'))}</button>
-      </div>
-      <div class="filter-drawer-list" data-view="${view}" ${picked ? `role="listbox" aria-label="${escapeHtml(picked.label)}"` : ''}>
-        ${(picked ? picked.options!.map(optionHtml) : rows.map(rowHtml)).join('')}
-      </div>
-      <div class="filter-drawer-foot">
-        ${padHintsHtml(hints)}
-      </div>
+  el.querySelector<HTMLElement>('.filter-drawer-panel')!.innerHTML = `
+    <h3>${escapeHtml(picked ? picked.label : t('home.drawer.title'))}</h3>
+    <p class="filter-drawer-sub mono">${escapeHtml(tCount(total, 'home.drawer.shown_one', 'home.drawer.shown_plural'))}</p>
+    <div class="settings-picker-body filter-drawer-list" data-view="${view}" ${picked ? `role="listbox" aria-label="${escapeHtml(picked.label)}"` : ''}>
+      ${(picked ? picked.options!.map(optionHtml) : rows.map(rowHtml)).join('')}
+    </div>
+    <div class="filter-drawer-foot">
+      ${padHintsHtml(hints)}
+      <button type="button" ${picked ? 'data-filter-back' : 'data-filter-close'}><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(picked ? t('settings.back') : t('common.close'))}</button>
     </div>
   `;
+  el.classList.add('open');
+  el.setAttribute('aria-hidden', 'false');
   el.querySelector<HTMLElement>('.filter-drawer-list')!.scrollTop = scrollTop;
   const focused = el.querySelector<HTMLElement>('.focused-row');
   if (focused) focused.scrollIntoView({ block: 'nearest' });
@@ -1815,6 +2009,8 @@ export function filterDrawerAction(action: string) {
     const delta = action === 'down' ? 1 : -1;
     if (picked) drawer.picker!.index = loopStep(drawer.picker!.index, delta, picked.options!.length);
     else drawer.focusIndex = loopStep(drawer.focusIndex, delta, rows.length);
+  } else if (picked && action === 'left') {
+    drawer.picker = null; // comme dans les Réglages
   } else if (picked) {
     if (action !== 'confirm') return;
     const { value } = picked.options![drawer.picker!.index];
@@ -2024,6 +2220,12 @@ export function confirmFocus() {
     renderStage();
     return;
   }
+  playChosen();
+}
+
+/** Lance ou installe le jeu choisi, peut-être trouvé par une recherche */
+export function playChosen() {
+  rememberSearch();
   activatePrimaryAction();
 }
 

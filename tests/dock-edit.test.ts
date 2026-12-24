@@ -33,6 +33,7 @@ beforeEach(async () => {
 afterEach(() => {
   closeQuickMenu();
   state.updates = [];
+  state.music.installed = false;
   assert.deepEqual(errors, []);
 });
 
@@ -57,27 +58,27 @@ test('triangle ouvre le rangement, l’icône tenue suit la direction, valider e
 });
 
 test('au bord, l’icône s’arrête au lieu de faire le tour', () => {
-  const before = names();
   tap('north');
+  const before = names();
   tap('left');
   assert.deepEqual(names(), before);
 });
 
 test('masquer : l’icône reste visible pendant le rangement, puis disparaît, et se retrouve', () => {
   tap('north');
-  pick('night');
+  pick('sound');
   tap('west');
-  assert.ok(icons().find((el) => el.dataset.dockId === 'night')!.classList.contains('is-hidden'));
+  assert.ok(icons().find((el) => el.dataset.dockId === 'sound')!.classList.contains('is-hidden'));
   tap('confirm');
-  assert.ok(!names().includes('night'));
-  assert.deepEqual(saved().at(-1).hidden_dock, ['night']);
+  assert.ok(!names().includes('sound'));
+  assert.ok(saved().at(-1).hidden_dock.includes('sound'));
   tap('north');
-  assert.ok(names().includes('night'));
-  pick('night');
+  assert.ok(names().includes('sound'));
+  pick('sound');
   tap('west');
   tap('confirm');
-  assert.ok(names().includes('night'));
-  assert.deepEqual(saved().at(-1).hidden_dock, []);
+  assert.ok(names().includes('sound'));
+  assert.ok(!saved().at(-1).hidden_dock.includes('sound'));
 });
 
 test('Alimentation se déplace mais ne se masque pas : c’est par là qu’on éteint', () => {
@@ -89,7 +90,7 @@ test('Alimentation se déplace mais ne se masque pas : c’est par là qu’on �
   tap('confirm');
   assert.ok(names().includes('power'));
   assert.notEqual(names().at(-1), 'power');
-  assert.deepEqual(saved().at(-1).hidden_dock, []);
+  assert.ok(!saved().at(-1).hidden_dock.includes('power'));
 });
 
 test('rond annule tout ce qui a été fait, sans fermer le menu', () => {
@@ -106,11 +107,13 @@ test('rond annule tout ce qui a été fait, sans fermer le menu', () => {
 test('triangle pendant le rangement remet l’ordre et les icônes d’origine', () => {
   const before = names();
   tap('north');
+  const inEdit = names();
   tap('right');
   tap('west');
   tap('north');
+  assert.deepEqual(names(), inEdit);
+  tap('confirm');
   assert.deepEqual(names(), before);
-  assert.equal($('#quickMenuDock .is-hidden'), null);
 });
 
 test('le bouton PS ferme le menu et garde le rangement', () => {
@@ -126,12 +129,13 @@ test('une icône absente pendant le rangement retrouve sa place', async () => {
   pick('profile');
   tap('left');
   tap('confirm');
-  assert.ok(!names().includes('updates'));
-  state.updates = [{ game_id: 'steam:1', title: 'Jeu 1', state: 'queued' } as never];
+  assert.ok(!names().includes('music'));
+  state.music.installed = true;
   closeQuickMenu();
   await openQuickMenu();
-  assert.ok(names().includes('updates'));
-  assert.ok(names().indexOf('updates') < names().indexOf('bluetooth'));
+  assert.ok(names().includes('music'));
+  assert.ok(names().indexOf('music') > names().indexOf('sound'));
+  assert.ok(names().indexOf('music') < names().indexOf('pad'));
 });
 
 test('en jeu, le Sélecteur reste devant tant qu’on ne l’a pas déplacé', async () => {

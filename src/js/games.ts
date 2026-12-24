@@ -29,8 +29,58 @@ export function isFavorite(gameId: string) {
   return state.favoriteGameIds.includes(gameId);
 }
 
-function getSearchWords() {
-  return normalizeText(state.searchQuery).split(/\s+/).filter(Boolean);
+// Sans accents ni ponctuation : « Spider-Man » donne deux mots
+const wordsOf = (text: string) => normalizeText(text).split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
+
+const getSearchWords = () => wordsOf(state.searchQuery);
+
+interface SearchKey {
+  of: string;
+  glued: string;
+  starts: number[];
+  first: number;
+  words: string;
+  store: string;
+}
+
+// Chaque lettre tapée relit toute la bibliothèque : ce qu'il faut d'un titre n'est préparé qu'une fois
+const searchKeys = new WeakMap<Game, SearchKey>();
+
+function searchKey(game: Game): SearchKey {
+  let key = searchKeys.get(game);
+  if (!key || key.of !== game.title) {
+    const words = wordsOf(game.title);
+    const starts: number[] = [];
+    words.reduce((at, word) => (starts.push(at), at + word.length), 0);
+    // « The Last of Us » se cherche et se range à « Last »
+    const first = words[0] === 'the' && words.length > 1 ? 1 : 0;
+    key = {
+      of: game.title,
+      glued: words.join(''),
+      starts,
+      first: starts[first],
+      words: ` ${words.join(' ')}`,
+      store: wordsOf(game.copies && !game.pass ? storeNames(game as MissingGame) : game.store_name).join(' ')
+    };
+    searchKeys.set(game, key);
+  }
+  return key;
+}
+
+/** Les jeux trouvés : le titre commence par la recherche, puis un de ses mots, puis le reste. À égalité, l'ordre de la liste */
+export function searchGames<T extends Game>(list: T[], words = getSearchWords()): T[] {
+  if (!words.length) return list;
+  const asked = words[0] === 'the' && words.length > 1 ? words.slice(1) : words;
+  // Lettres à la suite : « spiderman » trouve « Spider-Man », et « assassins » « Assassin's »
+  const typed = words.join('');
+  const found: [T[], T[], T[]] = [[], [], []];
+  for (const game of list) {
+    const key = searchKey(game);
+    if (key.glued.startsWith(typed) || key.glued.startsWith(typed, key.first)) found[0].push(game);
+    else if (key.starts.some((at) => key.glued.startsWith(typed, at)) || asked.every((w) => key.words.includes(` ${w}`))) found[1].push(game);
+    else if (asked.every((w) => key.words.includes(w) || key.store.includes(w))) found[2].push(game);
+  }
+  return found.flat();
 }
 
 export const isEmulated = (game: Pick<Game, 'store_id'>) => game.store_id.startsWith('emu-');
@@ -73,6 +123,7 @@ export const HOME_ROW_LIMIT = 24;
 // Un affichage demande les rangées plusieurs fois : elles ne sont calculées qu'une fois
 let homeRows: HomeRow[] | null = null;
 let rowIds: string[] = [];
+let hiddenRows: RawRow[] = [];
 
 export function forgetHomeRows() {
   homeRows = null;
@@ -90,6 +141,14 @@ export function getHomeRows() {
 export function homeRowIds() {
   getHomeRows();
   return rowIds;
+}
+
+export const isRowHidden = (row: Pick<HomeRow, 'id'>) => state.layout.hidden_rows.includes(row.id);
+
+/** Les rangées masquées qui ont des jeux */
+export function hiddenHomeRows() {
+  getHomeRows();
+  return hiddenRows;
 }
 
 const byChoice = (rowId: string, list: Game[]) => inOrder(list, state.layout.orders[rowId]);
@@ -141,13 +200,16 @@ function buildHomeRows() {
   rowIds = rows.map((row) => row.id);
   // Pendant qu'on range, tous les jeux d'une rangée sont là
   const limit = state.arrange ? Infinity : HOME_ROW_LIMIT;
-  return rows
-    .filter((row) => row.games.length)
-    .map(({ total, ...row }) => ({
-      ...row,
-      totalCount: total || row.games.length,
-      games: row.games.slice(0, limit)
-    }));
+  const filled = rows.filter((row) => row.games.length);
+  const shown = filled.filter((row) => !isRowHidden(row));
+  // Pendant qu'on range, les rangées masquées restent là pour être remises. L'accueil n'est jamais vide
+  const kept = state.arrange || !shown.length ? filled : shown;
+  hiddenRows = shown.length ? filled.filter((row) => !shown.includes(row)) : [];
+  return kept.map(({ total, ...row }) => ({
+    ...row,
+    totalCount: total || row.games.length,
+    games: row.games.slice(0, limit)
+  }));
 }
 
 export function homeRowIndex(rows: HomeRow[]) {
@@ -211,8 +273,9 @@ function matchesLibraryFilters(game: Game) {
   return true;
 }
 
-// Nouveautés et derniers jours du Game Pass sont par date
-export const isSortedByName = () => (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab());
+// Une recherche a son propre ordre ; nouveautés et derniers jours du Game Pass sont par date
+export const isSortedByName = () =>
+  !getSearchWords().length && (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab());
 
 function sortLibrary(list: Game[]) {
   if (state.librarySort === 'name') return list.slice().sort(byTitle);
@@ -233,16 +296,12 @@ export function getVisibleItems(): VisibleItem[] {
   const visible = getVisibleGames();
   const words = getSearchWords();
   const home = state.screen === 'home';
-  const matchesSearch = (g: Game) => {
-    const haystack = normalizeText(`${g.title} ${g.copies && !g.pass ? storeNames(g as MissingGame) : g.store_name}`);
-    return words.every((w) => haystack.includes(w));
-  };
-  const missing = () => getMissingGames().filter(matchesSearch).map((g) => itemOf('owned', g));
+  const missing = () => searchGames(getMissingGames(), words).map((g) => itemOf('owned', g));
   if (onOwnedTab()) {
     const store = chosenOwnedStore();
     return missing().filter(({ game }) => !store || game.copies!.some((c) => c.store_id === store.id));
   }
-  if (onPassTab()) return filteredPassGames().filter(matchesSearch).map((g) => itemOf('pass', g));
+  if (onPassTab()) return searchGames(filteredPassGames(), words).map((g) => itemOf('pass', g));
   let list = visible;
   let seeAll: SeeAllItem | null = null;
   let kind: GameItem['kind'] = 'game';
@@ -263,10 +322,7 @@ export function getVisibleItems(): VisibleItem[] {
   if (!home && hasActiveLibraryFilters()) {
     list = list.filter(matchesLibraryFilters);
   }
-  if (!home) list = sortLibrary(list);
-  if (!home && words.length) {
-    list = list.filter(matchesSearch);
-  }
+  if (!home) list = searchGames(sortLibrary(list), words);
   // Dans l'onglet de leur lanceur, et pour les sélectionner, les versions restent séparées
   if (!home && !state.batchMode && !minecraftVersion({ store_id: state.activeFilter, title: '' })) list = groupMinecraft(list);
 
@@ -276,7 +332,7 @@ export function getVisibleItems(): VisibleItem[] {
   if (!home && words.length && state.activeFilter === 'all' && !hasActiveLibraryFilters() && !state.batchMode) {
     items.push(...missing());
     // Un jeu déjà acheté ailleurs est au-dessus : pas deux fois
-    items.push(...getPassGames().filter((g) => !g.copies.length && matchesSearch(g)).map((g) => itemOf('pass', g)));
+    items.push(...searchGames(getPassGames().filter((g) => !g.copies.length), words).map((g) => itemOf('pass', g)));
   }
   return items;
 }

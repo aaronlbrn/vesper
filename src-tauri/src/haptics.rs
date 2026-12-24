@@ -808,13 +808,13 @@ pub fn play(kind: Haptic) {
 }
 
 /// Answers a gesture made without seeing Vesper, which may be behind a game or on a screen turned off.
-pub fn signal() {
+pub fn signal(kind: Haptic) {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    thread::spawn(|| {
+    thread::spawn(move || {
         if let Some(mut target) = native::resolve_target() {
-            execute_pattern(Haptic::Error, &mut target, |dur| {
+            execute_pattern(kind, &mut target, |dur| {
                 thread::sleep(dur);
                 false
             });

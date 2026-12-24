@@ -147,6 +147,9 @@ pub(crate) fn apply_choices(app: &AppHandle, profile: &GlobalTvProfile) {
     haptics::set_dualsense_effects_enabled(profile.dualsense_effects);
     hotkeys::set_enabled(profile.global_hotkeys_enabled);
     discord_rpc::configure(profile);
+    let state = app.state::<AppState>();
+    let on_tv = state.tv_mode_active.load(Ordering::SeqCst) && !state.stream_mode_active.load(Ordering::SeqCst);
+    quiet_windows::follow(on_tv && profile.wants_quiet_windows());
     configure_clips(app);
 }
 

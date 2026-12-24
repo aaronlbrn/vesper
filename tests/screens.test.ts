@@ -114,9 +114,9 @@ test('aller sur la télé, puis revenir au Bureau', async () => {
   await settle();
   assert.equal(state.tvStatus.tv_mode_active, false);
   assert.equal(toast(), '');
-  // Le moteur garde pour ses journaux ce qui se passe comme prévu : tout ce qu'il envoie est dit
+  // Le moteur garde pour ses journaux ce qui se passe comme prévu : une phrase en anglais technique est remplacée, une phrase traduite passe telle quelle
   emit('vesper://tv-state', status(true, 'HDR is not supported by this screen', 'Son : refusé'));
-  assert.equal(toast(), 'HDR is not supported by this screen · Son : refusé');
+  assert.equal(toast(), 'Un problème est survenu. Réessayez. · Son : refusé');
 });
 
 test('accueil laissé sur la télé : l’écran se repose, le premier appui ne fait que le réveiller', async () => {
@@ -509,9 +509,10 @@ test('bouton PS en jeu : le menu s’ouvre par-dessus, rond ramène au jeu', asy
   assert.equal(overGame(), false);
 });
 
-test('par-dessus le jeu : fermer demande confirmation, annuler ramène au menu', async () => {
+test('par-dessus le jeu : fermer demande confirmation à la souris, annuler ramène au menu', async () => {
   await guide();
-  await pad('confirm', 'down', 'confirm');
+  await pad('confirm');
+  document.querySelector<HTMLElement>('#quickMenuItems .quick-row.is-danger')!.click();
   assert.equal(state.confirmModal.open, true);
   assert.ok(overGame());
   await pad('cancel');
@@ -519,7 +520,9 @@ test('par-dessus le jeu : fermer demande confirmation, annuler ramène au menu',
   assert.ok(overGame());
 
   replies.close_game = true;
-  await pad('confirm', 'down', 'confirm', 'right', 'confirm');
+  await pad('confirm');
+  document.querySelector<HTMLElement>('#quickMenuItems .quick-row.is-danger')!.click();
+  await pad('right', 'confirm');
   assert.deepEqual(last('close_game'), { force: false });
   assert.equal(overGame(), false, 'le jeu fermé, il n’y a plus que le Bureau derrière');
   assert.equal(state.quickMenu.open, false);
@@ -1113,10 +1116,12 @@ test('Bluetooth dans le Centre de contrôle', async () => {
   replies.bluetooth_connect = 'Connexion demandée.';
 
   await pad('guide');
+  // Bluetooth est mis de côté par défaut et revient avec « Tout afficher » (□ / X)
+  await pad('west');
   const btBtn = [...document.querySelectorAll<HTMLElement>('#quickMenuDock [data-quick-dock]')].find((b) =>
     b.getAttribute('aria-label')?.includes('Bluetooth')
   );
-  assert.ok(btBtn, 'icône Bluetooth présente dans le dock');
+  assert.ok(btBtn, 'icône Bluetooth présente après « Tout afficher »');
   btBtn.click();
   await settle();
   assert.equal(state.quickMenu.page, 'bluetooth');
@@ -1421,10 +1426,13 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
 
   const wallCat = getProfileSettings().find((c) => c.label.includes('Mur des jeux finis'));
   assert.ok(wallCat, 'catégorie Mur des jeux finis présente');
-  assert.ok(wallCat.rows.some((r) => r.label === state.games[0].title && r.text!.includes('★')), 'jeu fini + étoiles dans le Mur');
+  assert.ok(wallCat.rows.some((r) => r.label === state.games[0].title && (r.hint || '').includes('★')), 'jeu fini + étoiles dans le Mur');
 
   // 3. Badges riches (Manette, Coop locale -> rangée Soirée Canapé, Metacritic, Avis Steam) + jauge durée
+  const { prefs, setPref } = await import('../src/js/prefs.js');
+  const prevInfo = prefs.home_info;
   const prevDetails = state.games[0].details;
+  setPref('home_info', 'full');
   state.games[0].details = {
     ...(prevDetails || {}),
     controller_support: 'full',
@@ -1441,6 +1449,7 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
   assert.ok(heroText.includes('MC 94'));
   assert.ok(heroText.includes('Extrêmement positif'));
   state.games[0].details = prevDetails;
+  setPref('home_info', prevInfo);
 
   // 4. Bilan de sortie de partie (> 5 min)
   emit('vesper://session-ended', { game_id: 'steam:1', title: 'Jeu 1', start_unix: 1_700_000_000, seconds: 3720 });

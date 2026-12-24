@@ -3,7 +3,7 @@ import { flashPlayerLightbar, refreshDualSenseLightbar } from './ambilight.js';
 import { emptyLayout } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
-import { PROFILE_COLORS } from './constants.js';
+import { PROFILE_COLORS, inkOn } from './constants.js';
 import { padHintsHtml } from './controller-help.js';
 import { playSound, refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor } from './format.js';
@@ -49,6 +49,9 @@ export function applyPlayers(settings: PersistedState | null) {
     state.selectedIndex = 0;
   }
   applyTheme();
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--profile-ink', inkOn(safeColor(state.profile.color)));
+  }
   refreshDualSenseLightbar();
 }
 
@@ -158,7 +161,8 @@ export function closeWho() {
 
 function whoCardHtml(player: Pick<PlayerLooks, 'id' | 'name'> & Partial<PlayerLooks>, index: number) {
   const isNew = player.id === 'add';
-  const color = isNew ? '' : `style="background:${escapeHtml(player.color || PROFILE_COLORS[0].value)}"`;
+  const bg = safeColor(player.color || PROFILE_COLORS[0].value);
+  const color = isNew ? '' : `style="background:${bg};color:${inkOn(bg)}"`;
   return `<button type="button" class="who-card ${index === state.who!.index ? 'focused-row' : ''}" data-who="${index}" tabindex="-1">
       <span class="settings-avatar" ${color}>${isNew ? '+' : avatarHtml(player as PlayerLooks)}</span>
       <strong>${escapeHtml(player.name)}</strong>

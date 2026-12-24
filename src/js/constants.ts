@@ -97,11 +97,27 @@ export const AVATARS = [
 
 export const PROFILE_COLORS = [
   { get name() { return t('color.blue'); }, value: '#7db4ff' },
-  { get name() { return t('color.green'); }, value: '#6fd3a5' },
-  { get name() { return t('color.yellow'); }, value: '#f2c14e' },
+  { get name() { return t('color.midnight'); }, value: '#4a63e0' },
+  { get name() { return t('color.purple'); }, value: '#a583f5' },
+  { get name() { return t('color.pink'); }, value: '#ff85c0' },
+  { get name() { return t('color.red'); }, value: '#d63645' },
   { get name() { return t('color.coral'); }, value: '#ff9478' },
+  { get name() { return t('color.orange'); }, value: '#e67a0b' },
+  { get name() { return t('color.yellow'); }, value: '#f2c14e' },
+  { get name() { return t('color.lime'); }, value: '#b4d94c' },
+  { get name() { return t('color.green'); }, value: '#6fd3a5' },
+  { get name() { return t('color.turquoise'); }, value: '#2fb5c7' },
   { get name() { return t('color.gray'); }, value: '#c9cfda' }
 ];
+
+const luminance = (hex: string) =>
+  [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+    const v = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return sum + weight * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+
+/** L’initiale posée sur une couleur de profil : noire ou blanche, celle qui s’y lit le mieux */
+export const inkOn = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) && luminance(hex) < 0.18 ? '#ffffff' : '#0b0d11');
 
 export const LIBRARY_SORTS = [
   { id: 'recent', get label() { return t('sort.recent'); } },

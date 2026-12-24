@@ -35,6 +35,7 @@
   };
 
   type KeyboardOptions = import('./types.js').KeyboardOptions;
+  type KeyboardRecent = import('./types.js').KeyboardRecent;
 
   interface KeySpec {
     type: string;
@@ -139,6 +140,7 @@
     ['&', '/', '\\', '(', ')', '+', '=', '*', '#', '%'],
     ['"', '$', '[', ']', '~', '^']
   ];
+  const SEARCH_SYM_ROW = withGeometry([charRow(['-', '\'', '.', ',', ':', '!', '?', '&', '+', '/'])])[0];
 
   const LAYOUTS: Record<string, { letters: PlacedKey[][]; symbols: PlacedKey[][] }> = {
     azerty: {
@@ -215,6 +217,8 @@
     secret: false,
     address: false,
     space: ' ', // un point dans une adresse, qui n'a jamais d'espace
+    search: false, // clavier bas, pour chercher un jeu en voyant les jaquettes
+    recent: null as KeyboardRecent | null, // { label, clear, items, onClear } : les dernières recherches, au-dessus tant que rien n'est tapé
     layout: 'azerty',
     page: 'letters' as 'letters' | 'symbols',
     uppercase: false,
@@ -239,9 +243,25 @@
   let cancelBtnEl: HTMLElement | null = null;
   let keyButtons: HTMLButtonElement[][] = [];
 
+  // Une recherche se passe des chiffres sur la première page : quatre rangées au lieu de cinq
+  function searchRows({ letters, symbols }: { letters: PlacedKey[][]; symbols: PlacedKey[][] }) {
+    return state.page === 'letters' ? letters.slice(1) : [letters[0], symbols[0], SEARCH_SYM_ROW, symbols[symbols.length - 1]];
+  }
+
+  const place = (key: KeySpec, start: number): PlacedKey => Object.assign(key, { start, end: start + key.span, center: start + key.span / 2 });
+
+  // Cinq colonnes pour le titre, puis les recherches ; « Effacer » toujours au bout
+  function recentRow(items: string[]): PlacedKey[] {
+    return [
+      ...items.slice(0, 5).map((value, i) => place({ type: 'recent', value, span: 6 }, 5 + 6 * i)),
+      place({ type: 'forget', span: 5 }, 35)
+    ];
+  }
+
   function currentRows() {
     const pages = LAYOUTS[state.layout] || LAYOUTS.azerty;
-    const base = pages[state.page];
+    const base = state.search ? searchRows(pages) : pages[state.page];
+    if (state.recent) return [recentRow(state.recent.items), ...base];
     return state.address ? [ADDRESS_ROW, ...base] : base;
   }
 
@@ -365,8 +385,10 @@
 
     const rows = currentRows();
     rows.forEach((row, rIdx) => {
+      const recent = Boolean(state.recent && rIdx === 0);
       const rowEl = document.createElement('div');
-      rowEl.className = row.length === 6 ? 'vk-row vk-row-6' : 'vk-row';
+      rowEl.className = row.length === 6 && !recent ? 'vk-row vk-row-6' : 'vk-row';
+      if (recent) rowEl.appendChild(recentTitle());
       const btnRow: HTMLButtonElement[] = [];
 
       row.forEach((key, cIdx) => {
@@ -394,7 +416,7 @@
           if (state.uppercase) classes.push('is-active');
         } else if (key.type === 'page') {
           const onSymbols = state.page === 'symbols';
-          btn.textContent = (onSymbols ? key.altLabel : key.label)!;
+          btn.textContent = (onSymbols ? key.altLabel : symbolsLabel(key.label!))!;
           btn.setAttribute('aria-label', onSymbols ? l.letters : l.symbols);
           btn.setAttribute('aria-pressed', onSymbols ? 'true' : 'false');
           if (onSymbols) classes.push('is-active');
@@ -407,6 +429,12 @@
         } else if (key.type === 'confirm') {
           btn.textContent = l.confirm;
           btn.setAttribute('aria-label', l.confirm);
+        } else if (key.type === 'recent' || key.type === 'forget') {
+          const text = document.createElement('span');
+          text.textContent = key.type === 'recent' ? key.value! : state.recent!.clear;
+          btn.appendChild(text);
+          btn.style.gridColumn = `${key.start + 1} / span ${key.span}`;
+          classes.push(`vk-key-${key.type}`);
         } else {
           btn.textContent = key.label!;
           btn.setAttribute('aria-label', key.ariaLabel!);
@@ -421,19 +449,50 @@
         btnRow.push(btn);
       });
 
-      keysEl!.appendChild(rowEl);
+      // Une rangée plus courte est au milieu, là où la croix la croit déjà
+      if (!recent && !state.onKey && row[0].start) btnRow[0].style.gridColumn = `${row[0].start + 1} / span ${row[0].span}`;
+      if (recent) {
+        const band = document.createElement('div');
+        band.className = 'vk-recent';
+        band.appendChild(rowEl);
+        keysEl!.appendChild(band);
+      } else keysEl!.appendChild(rowEl);
       keyButtons.push(btnRow);
     });
 
     const l = labels();
     if (rootEl) rootEl.setAttribute('aria-label', l.dialog);
     if (lbLabelEl) lbLabelEl.textContent = l.shift;
-    if (rbLabelEl) rbLabelEl.textContent = state.page === 'symbols' ? l.letters : l.symbols;
+    if (rbLabelEl) rbLabelEl.textContent = state.page === 'symbols' ? l.letters : symbolsLabel(l.symbols);
     if (westLabelEl) westLabelEl.textContent = l.back;
     if (northLabelEl) northLabelEl.textContent = spaceLabel(l);
     if (menuLabelEl) menuLabelEl.textContent = l.confirm;
     if (cancelLabelEl) cancelLabelEl.textContent = l.close;
     if (cancelBtnEl) cancelBtnEl.setAttribute('aria-label', l.closeAria);
+  }
+
+  function recentTitle() {
+    const el = document.createElement('span');
+    el.className = 'vk-recent-title';
+    el.textContent = state.recent!.label;
+    return el;
+  }
+
+  // Pour chercher, la seconde page porte aussi les chiffres : « 123 é », « 123 ä »
+  function symbolsLabel(label: string) {
+    return state.search ? `123 ${LAYOUTS[state.layout].symbols[0][0].value}` : label;
+  }
+
+  const firstLetters = () => (state.address || state.recent ? 1 : 0) + (state.search ? 0 : 1);
+
+  /** Rien n'est tapé : les dernières recherches se montrent. Sinon, elles s'effacent et la croix ne s'y arrête plus */
+  function syncTyped() {
+    if (!rootEl) return;
+    rootEl.classList.toggle('typed', Boolean(state.value));
+    if (!state.value || !state.recent || state.row > 0) return;
+    state.row = 1;
+    state.col = closestColInRow(currentRows()[1], state.anchorX);
+    updateFocus();
   }
 
   function updateFocus() {
@@ -479,7 +538,8 @@
 
   function moveVertical(delta: number) {
     const rows = currentRows();
-    const nextRow = Math.max(0, Math.min(rows.length - 1, state.row + delta));
+    const top = state.recent && state.value ? 1 : 0;
+    const nextRow = Math.max(top, Math.min(rows.length - 1, state.row + delta));
     if (nextRow === state.row) return;
     state.row = nextRow;
     state.col = closestColInRow(rows[nextRow], state.anchorX);
@@ -500,6 +560,7 @@
     }
     state.value = state.value.slice(0, pos) + chunk + state.value.slice(pos);
     state.cursor = pos + chunk.length;
+    syncTyped();
     if (state.onInput) state.onInput(state.value, state.cursor);
   }
 
@@ -512,6 +573,7 @@
     if (pos === 0) return;
     state.value = state.value.slice(0, pos - 1) + state.value.slice(pos);
     state.cursor = pos - 1;
+    syncTyped();
     if (state.onInput) state.onInput(state.value, state.cursor);
   }
 
@@ -607,8 +669,25 @@
     } else if (key.type === 'confirm') {
       confirm();
       return setSound('confirm');
+    } else if (key.type === 'recent') {
+      state.value = key.value!;
+      if (state.onInput) state.onInput(state.value, state.value.length);
+      confirm();
+      return setSound('confirm');
+    } else if (key.type === 'forget') {
+      forgetRecent();
+      return setSound('backspace');
     }
     return null;
+  }
+
+  function forgetRecent() {
+    const { onClear } = state.recent!;
+    state.recent = null;
+    state.row = firstLetters();
+    state.col = closestColInRow(currentRows()[state.row], state.anchorX);
+    renderKeys();
+    if (onClear) onClear();
   }
 
   function parseMaxLength(raw: unknown) {
@@ -628,6 +707,8 @@
     state.secret = Boolean(opts.secret);
     state.address = Boolean(opts.address);
     state.space = opts.address ? '.' : ' ';
+    state.search = Boolean(opts.search);
+    state.recent = opts.recent && opts.recent.items.length ? opts.recent : null;
     state.onKey = typeof opts.onKey === 'function' ? opts.onKey : null;
     state.onInput = typeof opts.onInput === 'function' ? opts.onInput : null;
     state.onCursor = typeof opts.onCursor === 'function' ? opts.onCursor : null;
@@ -636,11 +717,13 @@
     state.layout = layoutForLang(currentLang());
     state.page = 'letters';
     state.uppercase = false;
-    state.row = state.address ? 2 : 1;
+    state.row = firstLetters();
     state.col = 0;
     state.anchorX = currentRows()[state.row][0].center;
 
     renderKeys();
+    rootEl!.classList.toggle('vk-search', state.search);
+    syncTyped();
     rootEl!.setAttribute('aria-hidden', 'false');
     rootEl!.classList.add('open');
   }
@@ -652,6 +735,8 @@
     state.maxLength = null;
     state.secret = false;
     state.address = false;
+    state.search = false;
+    state.recent = null;
     state.onKey = null;
     state.onInput = null;
     state.onCursor = null;

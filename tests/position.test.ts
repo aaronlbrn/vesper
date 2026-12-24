@@ -28,6 +28,7 @@ test('la Fiche lance son propre jeu, pas celui choisi derrière', async () => {
   assert.equal(state.launchModeModal.open, true);
   assert.equal(state.launchModeModal.game!.id, 'steam:5');
   await press('cancel');
+  closeGameHub({ covered: true });
 });
 
 test('L1 / R1 : chaque écran garde sa position', async () => {

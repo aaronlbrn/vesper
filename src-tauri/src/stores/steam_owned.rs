@@ -175,6 +175,16 @@ impl Catalogue {
     }
 }
 
+/// App number -> name, for the games already asked about. Never goes online.
+pub(crate) fn known_names() -> HashMap<String, String> {
+    Catalogue::load()
+        .apps
+        .into_iter()
+        .filter(|(_, known)| known.game)
+        .map(|(app, known)| (app.to_string(), known.name))
+        .collect()
+}
+
 /// Only app numbers are sent, never the account.
 fn catalogue_url(apps: &[u32], language: &str, country: &str) -> String {
     let ids: Vec<Value> = apps
@@ -251,7 +261,7 @@ pub fn games() -> Vec<OwnedGame> {
                 store_name: "Steam",
                 title: known.name.clone(),
                 cover_data_url: find_steam_cover(&root, &appid)
-                    .and_then(|path| crate::artwork_protocol::artwork_url_for_file(&path)),
+                    .and_then(|path| crate::artwork_protocol::game_art_url(&path, crate::covers::ArtKind::Poster)),
             })
         })
         .collect()

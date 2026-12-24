@@ -1,14 +1,16 @@
 // Ranger l'accueil et le multimédia : bouton maintenu, déplacement, dispositions
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, test } from 'node:test';
-import { calls, chosen, dispatchControllerAction, errors, press, settle, state, tap } from './helpers.js';
+import { calls, chosen, dispatchControllerAction, errors, press, replies, settle, state, tap } from './helpers.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
-const { showScreen, renderStage } = await js('home');
+const { CAPTURE_ROTATE_MS, resetCaptureBackdrop, showScreen, renderStage } = await js('home');
 const { applyPlayers } = await js('players');
-const { getHomeRows } = await js('games');
+const { getHomeRows, getVisibleItems } = await js('games');
+const { getHeaderButtons, renderHeader } = await js('header');
 const { getMediaApps } = await js('media-apps');
 const { getLayoutRows, HOLD_MS, inOrder, startArrange } = await js('arrange');
+const { prefs } = await js('prefs');
 const { t } = await js('i18n');
 const $ = (sel: string) => window.document.querySelector<HTMLElement>(sel);
 
@@ -351,4 +353,187 @@ test('réinitialiser en mode rangement propose Annuler (Create) et restaure l’
   assert.deepEqual(favorites(), customFavs);
   assert.equal(state.pendingUndo, null);
   tap('cancel');
+});
+
+test('masquer des rangées : X masque/remet en rangement, jamais la dernière, Réglages et Réinitialiser les remettent', () => {
+  const usual = rows();
+  assert.ok(usual.length >= 2);
+  openRow('favorites');
+  startArrange();
+  assert.match($('#arrangeActions')!.textContent, new RegExp(t('arrange.hide_row')));
+
+  // X masque la rangée affichée, qui reste grisée pendant le rangement
+  tap('west');
+  assert.ok(state.layout.hidden_rows.includes('favorites'));
+  assert.ok($('.tv-stage')!.classList.contains('row-masked'));
+  assert.ok($('.row-tab.active')!.classList.contains('is-hidden'));
+  assert.match($('#arrangeActions')!.textContent, new RegExp(t('arrange.show_row')));
+  assert.ok(rows().includes('favorites'), 'toujours là pendant le rangement pour pouvoir la remettre');
+
+  // Impossible de masquer la dernière rangée visible
+  for (const id of usual.filter((r: string) => r !== 'favorites')) {
+    openRow(id);
+    tap('west');
+  }
+  const visibleLeft = usual.filter((id: string) => !state.layout.hidden_rows.includes(id));
+  assert.equal(visibleLeft.length, 1, 'il reste toujours au moins une rangée visible');
+  assert.equal($('#toast')!.textContent, t('arrange.last_row'));
+
+  // Annuler restaure les rangées
+  tap('cancel');
+  assert.deepEqual(state.layout.hidden_rows, []);
+
+  // Valider retire la rangée de l'accueil mais la Bibliothèque garde tous les jeux
+  openRow('favorites');
+  startArrange();
+  tap('west');
+  tap('confirm');
+  assert.deepEqual(state.layout.hidden_rows, ['favorites']);
+  assert.equal(rows().includes('favorites'), false);
+  assert.notEqual(state.homeRowId, 'favorites');
+  showScreen('library', { fresh: true });
+  assert.equal(getVisibleItems().length, state.games.length, 'aucun jeu ne devient introuvable');
+  showScreen('home', { fresh: true });
+
+  // Réglages > Disposition indique le nombre et permet de tout remettre
+  const hiddenSetting = getLayoutRows().find((r: any) => r.id === 'hidden_rows');
+  assert.ok(hiddenSetting);
+  assert.equal(hiddenSetting.text, '1');
+  hiddenSetting.run();
+  assert.deepEqual(state.layout.hidden_rows, []);
+  assert.ok(rows().includes('favorites'));
+
+  // Réinitialiser pendant le rangement remet aussi les rangées masquées
+  openRow('favorites');
+  startArrange();
+  tap('west');
+  tap('north');
+  assert.deepEqual(state.layout.hidden_rows, []);
+  tap('confirm');
+});
+
+test('colonne de droite (prefs.home_info) : short par défaut, full et none', () => {
+  const savedInfo = prefs.home_info;
+  const savedGames = state.games;
+  state.games = savedGames.map((g, i) =>
+    i
+      ? g
+      : {
+          ...g,
+          details: {
+            pegi: '12',
+            genres: ['Action', 'Aventure', 'RPG'],
+            developer: 'Studio Secret',
+            year: 2025,
+            description: 'Une belle aventure.',
+            in_game_purchases: true,
+            online_interactions: true,
+            controller_support: 'full',
+            local_coop: true,
+            metacritic: 88
+          }
+        }
+  );
+  prefs.home_info = 'short';
+  showScreen('home', { fresh: true });
+  const details = $('#heroDetails')!;
+  assert.equal(details.dataset.info, 'short');
+  assert.equal(details.querySelectorAll('.hero-meta-pill').length, 2, '2 étiquettes au plus en mode court');
+  assert.match(details.textContent, /Coop|locale/i);
+  assert.match(details.textContent, /Manette/i);
+  assert.doesNotMatch(details.textContent, /MC 88|Studio Secret|Achats intégrés/);
+  assert.match(details.querySelector<HTMLElement>('.details-top')!.textContent, /Action · Aventure/);
+
+  prefs.home_info = 'full';
+  renderStage();
+  assert.equal(details.dataset.info, 'full');
+  assert.match(details.textContent, /MC 88/);
+  assert.match(details.textContent, /Studio Secret/);
+
+  prefs.home_info = 'none';
+  renderStage();
+  assert.equal(details.dataset.info, 'none');
+  assert.equal(details.textContent.trim(), '');
+
+  prefs.home_info = savedInfo;
+  state.games = savedGames;
+});
+
+test('fond d’accueil sur vos captures (prefs.backdrop = captures) : fondu, 10 min, et repli silencieux sans capture', async (tCtx) => {
+  const savedBackdrop = prefs.backdrop;
+  const savedClips = state.clips;
+  const savedReply = replies.clips_list;
+  const savedGames = state.games;
+  state.games = savedGames.map((g, i) => (i ? g : { ...g, hero_data_url: 'http://art/hero1.jpg' }));
+
+  // Sans capture : repli sur l'image du jeu, sans message
+  $('#toast')!.textContent = '';
+  state.clips = [{ id: 'v1', kind: 'video', path: 'http://clip/v1.mp4', game: 'Jeu 1' } as never];
+  prefs.backdrop = 'captures';
+  resetCaptureBackdrop();
+  showScreen('home', { fresh: true });
+  assert.equal($('.backdrop')!.classList.contains('is-capture'), false);
+  assert.equal($('.backdrop-img.active')!.getAttribute('src'), 'http://art/hero1.jpg');
+  assert.equal($('#toast')!.textContent, '');
+
+  // Avec des captures image : en affiche une, puis change toutes les 10 minutes
+  tCtx.mock.timers.enable({ apis: ['setInterval'] });
+  state.clips = [
+    { id: 'c1', kind: 'image', path: 'http://clip/shot1.png', game: 'Jeu 1' } as never,
+    { id: 'c2', kind: 'image', path: 'http://clip/shot2.png', game: 'Jeu 2' } as never
+  ];
+  resetCaptureBackdrop();
+  showScreen('home', { fresh: true });
+  const first = $('.backdrop-img.active')!.getAttribute('src');
+  assert.ok(first !== null && ['http://clip/shot1.png', 'http://clip/shot2.png'].includes(first));
+  assert.equal($('.backdrop')!.classList.contains('is-capture'), true);
+
+  // Nouvelle ouverture : évite la dernière capture affichée
+  resetCaptureBackdrop();
+  renderStage();
+  const secondOpen = $('.backdrop-img.active')!.getAttribute('src');
+  assert.notEqual(secondOpen, first, 'une nouvelle capture à la réouverture');
+
+  // Toutes les 10 minutes : change de capture
+  tCtx.mock.timers.tick(CAPTURE_ROTATE_MS);
+  const rotated = $('.backdrop-img.active')!.getAttribute('src');
+  assert.notEqual(rotated, secondOpen, 'nouvelle capture après 10 minutes');
+
+  tCtx.mock.timers.reset();
+  prefs.backdrop = savedBackdrop;
+  state.clips = savedClips;
+  replies.clips_list = savedReply;
+  state.games = savedGames;
+  resetCaptureBackdrop();
+  renderStage();
+});
+
+test('noms des icônes de l’en-tête : manette et survol souris, la flèche dit « Rendre au Bureau »', () => {
+  const savedTv = state.tvStatus;
+  state.tvStatus = { ...savedTv, tv_mode_active: true };
+  state.zone = 'header';
+  const btns = getHeaderButtons();
+  state.headerIndex = btns.findIndex((b: HTMLElement) => b.id === 'btnToggleTvMode');
+  renderHeader();
+  const tip = $('#headerTip')!;
+  assert.ok(tip.classList.contains('visible'));
+  assert.equal(tip.textContent, t('header.return_desk'));
+
+  // Sur un onglet texte : pas de bulle
+  state.headerIndex = btns.findIndex((b: HTMLElement) => b.dataset.screen === 'home');
+  renderHeader();
+  assert.equal(tip.classList.contains('visible'), false);
+
+  // Hors en-tête, le survol souris montre le nom de l'icône
+  state.zone = 'cards';
+  renderHeader();
+  assert.equal(tip.classList.contains('visible'), false);
+  $('#btnOpenSettings')!.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+  assert.ok(tip.classList.contains('visible'));
+  assert.equal(tip.textContent, t('header.settings'));
+  $('#tvHeader')!.dispatchEvent(new window.MouseEvent('mouseleave'));
+  assert.equal(tip.classList.contains('visible'), false);
+
+  state.tvStatus = savedTv;
+  renderHeader();
 });

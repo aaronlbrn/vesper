@@ -133,6 +133,81 @@ html.has-cursor .vk-key.focused-row {
   outline: none;
 }
 
+/* Chercher un jeu : un clavier plus bas, et les jaquettes au-dessus. Sa hauteur sert aussi à la grille (styles.css) */
+:root {
+  --search-keys: 16rem;
+  --search-key: 2.6rem;
+}
+
+html.size-large {
+  --search-keys: 15.4rem;
+  --search-key: 2.45rem;
+}
+
+/* Au doigt sur une console portable : des touches plus hautes que l'ordinaire */
+body.handheld-mode {
+  --search-keys: 18.1rem;
+  --search-key: 3.1rem;
+}
+
+.vk-search {
+  height: var(--search-keys);
+  padding-block: 0.9rem 0;
+}
+
+.vk-search .vk-keys,
+.vk-search .vk-row {
+  gap: 0.4rem;
+}
+
+.vk-search .vk-key {
+  height: var(--search-key);
+}
+
+.vk-search .vk-foot {
+  margin-top: 0.65rem;
+}
+
+/* Les dernières recherches, posées sur le bord du clavier : elles s'effacent dès la première lettre */
+.vk-recent {
+  position: absolute;
+  inset: auto 0 100%;
+  padding: 0.7rem 3.25rem;
+  background: rgb(var(--surface-rgb));
+  border-top: 0.08rem solid var(--line-strong);
+  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease), visibility 0.18s;
+}
+
+.vk-recent .vk-row {
+  max-width: 78rem;
+  margin: 0 auto;
+}
+
+.typed .vk-recent {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(0.6rem);
+}
+
+.vk-recent-title {
+  grid-column: span 5;
+  align-self: center;
+  font-size: 1rem;
+  line-height: 1.25;
+  color: var(--ink-soft);
+}
+
+.vk-key-recent > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vk-key-forget {
+  background: none;
+  color: var(--ink-soft);
+}
+
 /* Bandeau d'aide manette en bas du clavier */
 .vk-foot {
   display: flex;

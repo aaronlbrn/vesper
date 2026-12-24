@@ -13,7 +13,12 @@ interface Tauri {
     invoke<K extends keyof Commands>(cmd: K, ...args: CommandArgs<K>): Promise<Commands[K]['result']>;
   };
   window?: {
-    getCurrentWindow(): { isFullscreen(): Promise<boolean>; setFullscreen(on: boolean): Promise<void> };
+    getCurrentWindow(): {
+      isFullscreen(): Promise<boolean>;
+      setFullscreen(on: boolean): Promise<void>;
+      isVisible(): Promise<boolean>;
+      isMinimized(): Promise<boolean>;
+    };
   };
   event: {
     listen<K extends keyof BackendEvents>(name: K, run: (event: TauriEvent<BackendEvents[K]>) => void): Promise<() => void>;
@@ -42,6 +47,8 @@ declare global {
       pack: string;
       makeRoom(ctx: BaseAudioContext, seconds: number): AudioNode;
       play(name: string, how?: SoundHow): void;
+      warm(): void;
+      hush(): void;
       render(name: string, seconds?: number, pack?: string): Promise<AudioBuffer>;
     };
   }

@@ -1,12 +1,21 @@
 /* Visite guidée interactive en 5 étapes sur l’écran d’accueil */
 import { invokeBackend } from './backend.js';
-import { padHintsHtml, padLabels } from './controller-help.js';
+import { padLabels } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { showScreen } from './home.js';
 import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
+
+interface TourSpot {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
 
 function getTourSteps() {
   const gp = state.globalProfile || {};
@@ -36,14 +45,14 @@ function getTourSteps() {
   const b = padLabels();
   return [
     {
-      target: '#gameRail',
+      target: '#rowName, #gameRail .poster, #gameRail .empty-copy, #gameRail .empty-actions',
       title: t('tour.step1.title'),
       body: state.usingPad
         ? t('tour.step1.body_pad', { lt: b.lt, rt: b.rt, lb: b.lb, rb: b.rb })
         : t('tour.step1.body_kb')
     },
     {
-      target: '#heroDetails',
+      target: '#detailsPeek',
       title: t('tour.step2.title'),
       body: t('tour.step2.body')
     },
@@ -112,6 +121,34 @@ export function tourAction(action: string) {
   }
 }
 
+const ROOM = 10; // px autour de ce qui est montré
+
+/** Le cadre autour de ce dont on parle : tout ce qui est entier à l'écran, sans jamais en toucher le bord */
+function spotOf(target: string | null): TourSpot | null {
+  if (!target) return null;
+  const { innerWidth, innerHeight } = window;
+  const boxes = [...document.querySelectorAll<HTMLElement>(target)]
+    .filter((el) => el.offsetParent !== null)
+    .map(boxOf)
+    .filter((b) => b.width > 0 && b.height > 0 && b.left >= 0 && b.top >= 0 && b.left < innerWidth - ROOM && b.bottom <= innerHeight);
+  if (!boxes.length) return null;
+  const left = Math.max(ROOM, Math.min(...boxes.map((b) => b.left)) - ROOM);
+  const top = Math.max(ROOM, Math.min(...boxes.map((b) => b.top)) - ROOM);
+  const right = Math.min(innerWidth - ROOM, Math.max(...boxes.map((b) => b.right)) + ROOM);
+  const bottom = Math.min(innerHeight - ROOM, Math.max(...boxes.map((b) => b.bottom)) + ROOM);
+  return { left, top, width: right - left, height: bottom - top, right, bottom };
+}
+
+/** La fenêtre se met en bas, ou en haut si elle y cache moins ce qu'on montre */
+function placeCard(card: HTMLElement, spot: TourSpot | null) {
+  const hidden = (place: string) => {
+    card.dataset.place = place;
+    const box = boxOf(card);
+    return Math.max(0, Math.min(box.right, spot!.right) - Math.max(box.left, spot!.left)) * Math.max(0, Math.min(box.bottom, spot!.bottom) - Math.max(box.top, spot!.top));
+  };
+  if (!spot || hidden('bottom') <= hidden('top')) card.dataset.place = 'bottom';
+}
+
 export function renderTour() {
   const overlay = document.getElementById('tourOverlay');
   if (!overlay || !state.tour || !state.tour.open) return;
@@ -121,23 +158,15 @@ export function renderTour() {
   const step = steps[idx];
   const isLast = idx === steps.length - 1;
 
-  const anchor = step.target && document.querySelector<HTMLElement>(step.target);
-  const rect =
-    anchor && anchor.offsetParent !== null && typeof anchor.getBoundingClientRect === 'function'
-      ? boxOf(anchor)
-      : null;
-
-  let spotStyle = 'display:none';
-  if (rect && rect.width > 0 && rect.height > 0) {
-    const pad = 10;
-    spotStyle = `left:${Math.max(4, rect.left - pad)}px;top:${Math.max(4, rect.top - pad)}px;width:${rect.width + pad * 2}px;height:${rect.height + pad * 2}px;`;
-  }
-
+  const spot = spotOf(step.target);
+  const button = (id: string, look: string, glyph: string, label: string) =>
+    `<button type="button" class="${look} btn-compact" id="${id}"><span class="pad-glyph" data-pad-btn="${glyph}" ${glyph === 'lb' ? 'data-key-label="←"' : ''} ${look === 'btn-play' ? 'data-pad-theme="on-light"' : ''}></span><span>${escapeHtml(label)}</span></button>`;
   const nextLabel = isLast ? t('tour.start') : t('tour.next');
   overlay.classList.add('open');
+  overlay.classList.toggle('has-spot', Boolean(spot)); // l'ombre vient alors du cadre, qui laisse voir ce qu'il entoure
   overlay.setAttribute('aria-hidden', 'false');
   overlay.innerHTML = `
-    <div class="tour-spotlight" style="${spotStyle}" aria-hidden="true"></div>
+    ${spot ? `<div class="tour-spotlight" style="left:${spot.left}px;top:${spot.top}px;width:${spot.width}px;height:${spot.height}px" aria-hidden="true"></div>` : ''}
     <div class="tour-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('tour.aria'))}">
       <div class="tour-head">
         <span class="tour-step mono">${escapeHtml(t('tour.step_counter', { current: idx + 1, total: steps.length }))}</span>
@@ -148,16 +177,12 @@ export function renderTour() {
       <h3 class="tour-title">${escapeHtml(step.title)}</h3>
       <p class="tour-body">${escapeHtml(step.body)}</p>
       <div class="tour-actions">
-        <button type="button" class="btn-secondary btn-compact" id="btnTourSkip">${escapeHtml(t('tour.skip'))}</button>
+        ${button('btnTourSkip', 'btn-secondary', 'cancel', t('tour.skip'))}
         <div class="tour-nav">
-          ${idx > 0 ? `<button type="button" class="btn-secondary btn-compact" id="btnTourPrev">${escapeHtml(t('tour.prev'))}</button>` : ''}
-          <button type="button" class="btn-play btn-compact" id="btnTourNext">${escapeHtml(nextLabel)}</button>
+          ${idx > 0 ? button('btnTourPrev', 'btn-secondary', 'lb', t('tour.prev')) : ''}
+          ${button('btnTourNext', 'btn-play', 'confirm', nextLabel)}
         </div>
       </div>
-      <div class="tour-hints">${padHintsHtml([
-        ['confirm', nextLabel],
-        ['cancel', t('tour.skip')]
-      ])}</div>
     </div>
   `;
 
@@ -166,6 +191,7 @@ export function renderTour() {
   const prev = (document.getElementById('btnTourPrev') as HTMLButtonElement | null);
   if (prev) prev.onclick = () => tourAction('left');
   refreshGlyphs();
+  placeCard(overlay.querySelector<HTMLElement>('.tour-card')!, spot);
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

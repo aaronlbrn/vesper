@@ -109,6 +109,15 @@ pub struct GlobalTvProfile {
     /// Wake Vesper & switch to TV when pressing Xbox Guide / PS button in the background
     #[serde(default = "default_true")]
     pub guide_wake_enabled: bool,
+    /// PS held for a moment opens the game switcher (PlayStation controllers only: Windows uses it on Xbox)
+    #[serde(default = "default_true")]
+    pub guide_hold_switcher: bool,
+    /// Go to the TV as soon as a controller turns on. Off at first: some controllers wake up on their own
+    #[serde(default)]
+    pub tv_on_pad: bool,
+    /// No Windows notification nor sticky keys window in TV mode, everything back as it was afterwards
+    #[serde(default)]
+    pub quiet_windows: bool,
     /// Ctrl+Alt+T (to the TV) and Ctrl+Alt+B (back to the desk) work from any application
     #[serde(default = "default_true")]
     pub global_hotkeys_enabled: bool,
@@ -222,6 +231,9 @@ impl Default for GlobalTvProfile {
             handheld_mode: false,
             tour_completed: false,
             guide_wake_enabled: true,
+            guide_hold_switcher: true,
+            tv_on_pad: false,
+            quiet_windows: false,
             global_hotkeys_enabled: true,
             start_with_windows: false,
             start_in_foreground: false,
@@ -277,6 +289,12 @@ impl GlobalTvProfile {
     pub fn is_stream(&self) -> bool {
         let stream = self.stream_profile.target_display.trim();
         !stream.is_empty() && self.target_display == self.stream_profile.target_display
+    }
+
+    /// Not for a virtual display: after a power cut there, nothing would start Vesper again to give Windows
+    /// its notifications back.
+    pub fn wants_quiet_windows(&self) -> bool {
+        self.quiet_windows && !self.is_stream()
     }
 
     /// Device path of the virtual display to exclude from desktop snapshots, when enabled.
@@ -489,6 +507,12 @@ pub struct Layout {
     pub hidden_media: Vec<String>,
     /// Icons of the Control Center this player does not want to see
     pub hidden_dock: Vec<String>,
+    /// Home rows this player does not want to see
+    pub hidden_rows: Vec<String>,
+    /// Game whose picture sits behind the name of this player, "" for none
+    pub banner: String,
+    /// Games this player is proud of, shown on their profile: 3 at most
+    pub showcase: Vec<String>,
 }
 
 impl Layout {
@@ -502,6 +526,11 @@ impl Layout {
         unique(&mut self.rows, 200);
         unique(&mut self.hidden_media, 200);
         unique(&mut self.hidden_dock, 50);
+        unique(&mut self.hidden_rows, 200);
+        unique(&mut self.showcase, 3);
+        if self.banner.len() > 512 {
+            self.banner.clear();
+        }
         if !matches!(self.favorites_sort.as_str(), "name" | "custom") {
             self.favorites_sort.clear();
         }
@@ -982,6 +1011,9 @@ mod tests {
             orders: HashMap::from([("favorites".into(), vec!["b".into(), "a".into(), "b".into()]), ("media".into(), vec![])]),
             hidden_media: vec!["netflix".into(), "netflix".into(), "".into()],
             hidden_dock: vec!["night".into(), "night".into()],
+            hidden_rows: vec!["main".into(), "main".into()],
+            banner: "x".repeat(600),
+            showcase: ["a", "b", "b", "c", "d"].map(String::from).to_vec(),
         };
         s.layout = sent.cleaned();
         assert_eq!(s.layout.rows, ["favorites", "recent"]);
@@ -990,6 +1022,9 @@ mod tests {
         assert_eq!(s.layout.orders["favorites"], ["b", "a"]);
         assert_eq!(s.layout.hidden_media, ["netflix"]);
         assert_eq!(s.layout.hidden_dock, ["night"]);
+        assert_eq!(s.layout.hidden_rows, ["main"]);
+        assert_eq!(s.layout.banner, "");
+        assert_eq!(s.layout.showcase, ["a", "b", "c"]);
 
         let mine = s.layout.clone();
         s.switch_player("p2").unwrap();

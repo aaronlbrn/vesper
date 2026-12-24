@@ -31,12 +31,16 @@ import {
   profileHeadHtml,
   progressHtml
 } from './profile.js';
+import { categoryIcon } from './setting-icons.js';
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
 import { getGlobalSettings, getSettingsPages } from './settings-global.js';
 import { saveProfile, state } from './state.js';
 import { focusStorageTopbar, handleStorageNav, isStorageCategory, loadStorageOverview, storagePanelHtml } from './storage.js';
+import { sceneHtml } from './theme.js';
 import { getUpdatesSettings } from './updates.js';
-import type { SettingsCategory, SettingsPicker, SettingsRow, SettingsView } from './types.js';
+import type { SettingsCategory, SettingsOption, SettingsPicker, SettingsRow, SettingsView } from './types.js';
+
+const MUSIC_ICONS = ['music', 'playlists', 'overview'];
 
 function settingsGame() {
   return state.games.find((g) => g.id === state.settings.gameId) || null;
@@ -48,7 +52,7 @@ function getSettingsCategories(): SettingsCategory[] {
   if (st.mode === 'global') return getGlobalSettings();
   if (st.mode === 'profile') return getProfileSettings();
   if (st.mode === 'achievements') return getAchievementCategories();
-  if (st.mode === 'music') return getMusicSettings();
+  if (st.mode === 'music') return getMusicSettings().map((c, i) => ({ ...c, icon: MUSIC_ICONS[i] }));
   if (st.mode === 'updates') return getUpdatesSettings();
   if (st.mode === 'clips') return getClipSettings();
   const game = settingsGame();
@@ -72,6 +76,7 @@ export function openSettings(mode: string, rowId?: string | null, initialCategor
       gameId = cur.game.id;
     }
   }
+  dropPreview();
   const cat = typeof initialCategory === 'number' ? initialCategory : 0;
   const page = typeof initialCategory === 'string' ? initialCategory : null;
   state.settings = {
@@ -112,16 +117,20 @@ export function openSettingsPage(page: string) {
   document.getElementById('settingsRows')!.scrollTop = 0;
 }
 
+/** Le panneau se ferme sans valider : ce qu'il montrait en direct redevient comme avant */
+function dropPreview() {
+  const { picker } = state.settings;
+  if (picker && picker.previewed && picker.cancelPreview) picker.cancelPreview();
+}
+
 export function closeSettings() {
+  const wasLive = Boolean(state.settings.picker && state.settings.picker.live);
   closeViewer();
-  const prevPicker = state.settings.picker;
-  if (prevPicker && prevPicker.previewed && typeof prevPicker.cancelPreview === 'function') {
-    prevPicker.cancelPreview();
-  }
+  dropPreview();
   state.settings.mode = null;
   state.settings.picker = null;
   document.getElementById('settingsPicker')!.classList.remove('open');
-  document.body.classList.remove('settings-open');
+  document.body.classList.remove('settings-open', 'settings-live');
   syncAmbienceVeil();
   const view = document.getElementById('settingsView');
   if (view) {
@@ -129,6 +138,7 @@ export function closeSettings() {
     view.style.setProperty('--music-art', 'none');
   }
   syncMusicProgressTicker();
+  if (wasLive) renderStage();
   if (state.gameHub.open) renderGameHub();
   if (document.activeElement) (document.activeElement as HTMLElement).blur();
 }
@@ -167,6 +177,9 @@ function settingsRowKey(row: SettingsRow, idx: number, seen: Map<string, number>
   return count === 1 ? base : `${base}#${count}`;
 }
 
+const swatchHtml = ({ color, wheel }: Pick<SettingsOption, 'color' | 'wheel'>) =>
+  `<span class="swatch ${wheel ? 'wheel' : ''}" style="background-color:${safeColor(color)}"></span>`;
+
 function settingsRowParts(row: SettingsRow) {
   let end = '';
   if (row.toggle) {
@@ -178,7 +191,7 @@ function settingsRowParts(row: SettingsRow) {
   } else {
     const option = row.options && row.options.find((o) => o.value === row.value);
     const text = row.options ? (option ? option.label : t('settings.unset')) : row.text;
-    if (text) end = `<span class="set-value">${escapeHtml(text)}</span>`;
+    if (text) end = `<span class="set-value">${option && option.color ? swatchHtml(option) : ''}${escapeHtml(text)}</span>`;
   }
   const shape = row.wide != null ? 'wide' : row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
   const image = row.wide || row.poster || row.cover || row.icon;
@@ -193,8 +206,8 @@ function settingsRowHtml(row: SettingsRow, idx: number, key: string) {
   const { inner } = settingsRowParts(row);
   return `
     <button type="button" class="set-row ${row.danger ? 'danger' : ''}" data-row="${idx}" data-row-key="${escapeHtml(key)}" ${
-      row.toggle ? `role="switch" aria-checked="${Boolean(row.value)}"` : ''
-    }>
+      row.group ? `data-group="${escapeHtml(row.group)}"` : ''
+    } ${row.toggle ? `role="switch" aria-checked="${Boolean(row.value)}"` : ''}>
       ${inner}
     </button>`;
 }
@@ -211,8 +224,14 @@ function renderSettingsRows(rowsEl: HTMLElement, st: SettingsView, category: Set
     rowsEl.innerHTML = storagePanelHtml();
     return;
   }
+  // Une catégorie qui se dessine elle-même : ses tuiles restent des `set-row`, dans l'ordre de ses lignes
+  if (category.html != null) {
+    rowsEl.dataset.view = '';
+    rowsEl.innerHTML = category.html;
+    return;
+  }
   const viewKey = [st.mode, st.page || '', st.gameId || '', st.category, Boolean(category.example), category.note || ''].join('|');
-  const seen = new Map();
+  const seen = new Map<string, number>();
   const keys = category.rows.map((row, idx) => settingsRowKey(row, idx, seen));
   if (rowsEl.dataset.view !== viewKey) {
     rowsEl.dataset.view = viewKey;
@@ -224,7 +243,7 @@ function renderSettingsRows(rowsEl: HTMLElement, st: SettingsView, category: Set
   }
   const existing = new Map([...rowsEl.querySelectorAll<HTMLElement>(':scope > .set-row[data-row-key]')].map((el) => [el.dataset.rowKey, el]));
   const prefixCount = rowsEl.querySelectorAll<HTMLElement>(':scope > .set-example, :scope > .set-note').length;
-  const kept = new Set();
+  const kept = new Set<HTMLElement>();
   const nodes = category.rows.map((row, idx) => {
     const key = keys[idx];
     const { inner } = settingsRowParts(row);
@@ -295,11 +314,12 @@ export function renderSettings() {
     view.style.setProperty('--music-art', art);
   }
 
+  renderStatus();
   document.getElementById('settingsHead')!.innerHTML = settingsHeadHtml();
   document.getElementById('settingsCategories')!.innerHTML =
     categories.length > 1
       ? categories
-          .map((c, idx) => `<button type="button" class="set-category" data-category="${idx}">${escapeHtml(c.label)}</button>`)
+          .map((c, idx) => `<button type="button" class="set-category" data-category="${idx}">${categoryIcon(c)}<span>${escapeHtml(c.label)}</span></button>`)
           .join('')
       : '';
   renderSettingsRows(document.getElementById('settingsRows')!, st, category);
@@ -320,10 +340,33 @@ export function renderSettings() {
   }
 }
 
+let watching = false;
+
+/** L'heure, les batteries et la minuterie de l'en-tête : les mêmes, à la même place. Elles suivent tout ce qui y change */
+function renderStatus() {
+  const header = document.querySelector('.tv-header .tv-header-status');
+  const box = document.getElementById('settingsStatus');
+  if (!header || !box) return;
+  if (!watching && typeof MutationObserver === 'function') {
+    watching = true;
+    new MutationObserver(() => state.settings.mode && renderStatus()).observe(header, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true
+    });
+  }
+  box.innerHTML = [...header.querySelectorAll(':scope > span:not([hidden])')]
+    .map((el) => el.outerHTML.replace(/ id="[^"]*"/g, ''))
+    .join('');
+}
+
 // La liste s'estompe en bas tant qu'il reste des lignes plus loin
 export function markMore() {
-  const list = document.getElementById('settingsRows');
-  list!.classList.toggle('has-more', list!.scrollHeight - list!.clientHeight - list!.scrollTop > 4);
+  for (const id of ['settingsRows', 'settingsCategories']) {
+    const list = document.getElementById(id)!;
+    list.classList.toggle('has-more', list.scrollHeight - list.clientHeight - list.scrollTop > 4);
+  }
 }
 
 // Un écran, une sortie audio ou un raccourci a changé : garder le choix en cours et la saisie
@@ -354,6 +397,8 @@ function focusSettings() {
   if (focusedStorage && typeof focusedStorage.scrollIntoView === 'function') {
     focusedStorage.scrollIntoView({ block: 'nearest' });
   }
+  const category = st.zone === 'rows' && getSettingsCategories()[st.category];
+  if (category && category.onFocus) category.onFocus(st.row);
 }
 
 export function showSettingsCategory(index: number, zone: string) {
@@ -406,7 +451,7 @@ export async function activateSettingsRow(index: number) {
 
 /* Panneau de choix : liste, images, saisie ou barre de volume */
 
-/** Demande un texte qui n'est pas celui d'une ligne. `row` : { label, input } */
+/** Demande un texte, ou règle une barre, qui n'est pas celle d'une ligne. `row` : { label, input } ou { label, level } */
 export const askInSettings = (row: SettingsRow) => openSettingsPicker(row, row);
 
 function openSettingsPicker(row: SettingsRow, asked: SettingsRow | null = null) {
@@ -416,10 +461,13 @@ function openSettingsPicker(row: SettingsRow, asked: SettingsRow | null = null) 
     asked,
     artwork: row.artwork,
     index: kind === 'list' ? Math.max(0, row.options!.findIndex((o) => o.value === row.value)) : 0,
-    cols: kind === 'artwork' ? ARTWORK_KINDS[row.artwork!].cols : 1,
+    cols: kind === 'artwork' ? ARTWORK_KINDS[row.artwork!].cols : row.grid || 1,
     images: row.images ? row.images() : null,
-    preview: typeof row.preview === 'function' ? row.preview : null,
-    cancelPreview: typeof row.cancelPreview === 'function' ? row.cancelPreview : null,
+    value: row.value, // un aperçu change ce que dit la ligne, pas ce qui est enregistré
+    level: row.level,
+    live: row.live, // le côté du panneau : l'accueil se voit à côté
+    preview: row.preview,
+    cancelPreview: row.cancelPreview,
     previewed: false
   };
   if (row.images) {
@@ -431,16 +479,14 @@ function openSettingsPicker(row: SettingsRow, asked: SettingsRow | null = null) 
 }
 
 export function closeSettingsPicker(confirmed = false) {
-  const { picker, row } = state.settings;
+  const { picker } = state.settings;
+  if (!confirmed) dropPreview();
   state.settings.picker = null;
-  if (!confirmed && picker && picker.previewed && typeof picker.cancelPreview === 'function') {
-    picker.cancelPreview();
-  }
   renderSettingsPicker();
+  if (picker && picker.live) renderStage(); // la couleur du jeu, mise de côté pendant l'aperçu
   if (!picker || picker.kind !== 'level') return;
   // Réglé en direct : la ligne derrière montre encore l'ancienne valeur
-  const { level } = getSettingsRows()[row];
-  if (level!.save) changeSetting(() => {});
+  if (picker.level!.save) changeSetting(() => {});
   else renderSettings();
 }
 
@@ -478,7 +524,7 @@ async function loadArtworkChoices(picker: SettingsPicker) {
 
 function pickerBodyHtml(row: SettingsRow, picker: SettingsPicker) {
   if (picker.kind === 'level') {
-    return `${row.level!.html()}
+    return `${picker.level!.html()}
       <button type="button" class="btn-play" data-pick="0">${escapeHtml(t('setup.signin.finish'))}</button>`;
   }
   if (picker.kind === 'input') {
@@ -517,12 +563,12 @@ function pickerBodyHtml(row: SettingsRow, picker: SettingsPicker) {
       })
       .join('')}</div>`;
   }
-  return row.options!
+  const list = row.options!
     .map((o, idx) => {
-      const current = o.value === row.value;
+      const current = o.value === picker.value;
       return `
         <button type="button" class="pick-option" data-pick="${idx}" aria-pressed="${current}">
-          ${o.color ? `<span class="swatch" style="background:${safeColor(o.color)}"></span>` : ''}
+          ${o.scene ? sceneHtml(o.scene) : o.color ? swatchHtml(o) : ''}
           <span class="set-label">${escapeHtml(o.label)}${o.sub ? `<small>${escapeHtml(o.sub)}</small>` : ''}</span>
           ${
             current
@@ -532,21 +578,27 @@ function pickerBodyHtml(row: SettingsRow, picker: SettingsPicker) {
         </button>`;
     })
     .join('');
+  return (row.note ? `<p class="set-note">${escapeHtml(row.note)}</p>` : '') + (row.grid ? `<div class="pick-grid">${list}</div>` : list);
 }
 
 function renderSettingsPicker() {
   const { picker, row: index } = state.settings;
-  document.getElementById('settingsPicker')!.classList.toggle('open', Boolean(picker));
+  const panel = document.getElementById('settingsPicker')!;
+  panel.classList.toggle('open', Boolean(picker));
+  document.body.classList.toggle('settings-live', Boolean(picker && picker.live));
+  if (picker) panel.classList.toggle('from-left', picker.live === 'left'); // fermé, il repart du côté où il était
   if (!picker) {
-    const input = (document.getElementById('settingsInput') as HTMLInputElement | null);
+    const input = document.getElementById('settingsInput') as HTMLInputElement | null;
     if (input) input.blur();
     return;
   }
   const row = picker.asked || getSettingsRows()[index];
   document.getElementById('settingsPickerTitle')!.textContent = row.label;
-  document.getElementById('settingsPickerBody')!.innerHTML = pickerBodyHtml(row, picker);
+  const body = document.getElementById('settingsPickerBody')!;
+  body.innerHTML = pickerBodyHtml(row, picker);
+  body.onpointerdown = (picker.level && picker.level.drag) || null;
   focusSettingsPicker();
-  const input = (document.getElementById('settingsInput') as HTMLInputElement | null);
+  const input = document.getElementById('settingsInput') as HTMLInputElement | null;
   if (input) {
     input.focus();
     input.select();
@@ -576,7 +628,13 @@ export async function confirmSettingsPicker(index: number) {
   }
   if (picker!.kind === 'list') {
     const option = row.options![index];
-    const unchanged = !option || option.value === row.value;
+    const unchanged = !option || option.value === picker!.value;
+    // Un choix qui se règle encore : sa barre prend la place de la liste
+    if (option && option.level) {
+      if (!unchanged) row.set!(option.value);
+      askInSettings({ label: option.label, level: option.level, live: row.live });
+      return;
+    }
     closeSettingsPicker(!unchanged);
     if (unchanged) return;
     if (!row.choose) {
@@ -625,7 +683,7 @@ export async function confirmSettingsPicker(index: number) {
 function moveSettingsPicker(action: string) {
   const { picker } = state.settings;
   if (picker!.kind === 'level') {
-    getSettingsRows()[state.settings.row].level!.nudge(action);
+    picker!.level!.nudge(action);
     return;
   }
   const { cols, index } = picker!;
@@ -716,6 +774,16 @@ export function settingsAction(action: string) {
     handleApplePlayerNav(action);
   } else if (isStorageCategory(curCat)) {
     handleStorageNav(action);
+  } else if (curCat.next && isArrow) {
+    // Des tuiles en grille : la catégorie dit où l'on va, ou null au bord
+    const next = curCat.next(st.row, action);
+    if (next != null) {
+      st.row = next;
+      focusSettings();
+    } else if (action === 'left' && hasCategories) {
+      st.zone = 'categories';
+      focusSettings();
+    }
   } else if (action === 'up' || action === 'down') {
     const count = getSettingsRows().length;
     if (!count) return;

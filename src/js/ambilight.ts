@@ -1,18 +1,35 @@
 /* Ambilight dynamique : couleur d'accent tirée de l'image du jeu et barre lumineuse DualSense */
 import { invokeBackend } from './backend.js';
 import { isLowBattery } from './format.js';
+import { getHomeRows, getVisibleItems, homeRowIndex } from './games.js';
 import { prefs } from './prefs.js';
 import { hasTauri, state } from './state.js';
 import type { Game } from './types.js';
 
-const cache = new Map(); // src -> { hex, rgb, r, g, b } | null
+interface AccentColor {
+  hex: string;
+  r: number;
+  g: number;
+  b: number;
+  /** Plus vives sur la barre lumineuse de la manette */
+  ledR?: number;
+  ledG?: number;
+  ledB?: number;
+}
+
+const cache = new Map<string, AccentColor | null>(); // src -> { hex, r, g, b, ledR, ledG, ledB } | null
 const SAMPLE_SIZE = 16;
 const LIGHTBAR_DEBOUNCE_MS = 120;
+const WARM_WAIT_MS = 400;
+const WARM_AROUND = 24;
+const WARM_NEXT_ROW = 8;
 
 let activeGameId: string | null = null;
 let lightbarTimer: ReturnType<typeof setTimeout> | null = null;
 let lastLightbarKey = '';
 let lastLedRgb = [125, 180, 255];
+let warmTimer: ReturnType<typeof setTimeout> | null = null;
+let warmRun = 0; // un nouveau choix arrête la préparation en cours
 
 function isCanvasSupported() {
   if (typeof document === 'undefined' || typeof Image !== 'function') return false;
@@ -67,7 +84,7 @@ function toLedRgb(r: number, g: number, b: number) {
   return hslToRgb(h, ledS, 0.48);
 }
 
-function toAccentResult(r: number, g: number, b: number) {
+function toAccentResult(r: number, g: number, b: number): AccentColor {
   const [h, s, l] = rgbToHsl(r, g, b);
   // Pousse doucement la saturation et la luminosité pour rester lisible et élégant sur fond TV sombre
   const tunedS = Math.max(0.48, Math.min(0.88, s * 1.12));
@@ -75,7 +92,7 @@ function toAccentResult(r: number, g: number, b: number) {
   const [rr, gg, bb] = hslToRgb(h, tunedS, tunedL);
   const [ledR, ledG, ledB] = toLedRgb(r, g, b);
   const hex = `#${[rr, gg, bb].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-  return { hex, rgb: `${rr} ${gg} ${bb}`, r: rr, g: gg, b: bb, ledR, ledG, ledB };
+  return { hex, r: rr, g: gg, b: bb, ledR, ledG, ledB };
 }
 
 function extractColorFromImage(img: HTMLImageElement) {
@@ -201,77 +218,114 @@ export function syncThemeLightbar() {
   syncDualSenseLightbar(ledR, ledG, ledB);
 }
 
-interface AccentColor {
-  r: number;
-  g: number;
-  b: number;
-  hex: string;
-  rgb: string;
-  /** Plus vives sur la barre lumineuse de la manette */
-  ledR?: number;
-  ledG?: number;
-  ledB?: number;
+let glow = 0;
+let glowColor: string | null = null;
+
+/** Halo du fond : la nouvelle couleur prend le calque libre, qui paraît pendant que l'autre s'efface (styles.css) */
+function paintGlow(color: string | null) {
+  const backdrop = document.querySelector<HTMLElement>('.backdrop');
+  if (!backdrop || color === glowColor) return;
+  glowColor = color;
+  if (color) {
+    glow = 1 - glow;
+    backdrop.style.setProperty(`--glow-${glow}`, color);
+    backdrop.dataset.glow = String(glow);
+  } else delete backdrop.dataset.glow;
 }
 
 function applyAccentColor(color: AccentColor | null) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  paintGlow(color ? color.hex : null);
   if (!color) {
     root.style.removeProperty('--game-accent');
-    root.style.removeProperty('--game-accent-rgb');
     root.classList.remove('has-game-accent');
     syncThemeLightbar();
     return;
   }
   root.style.setProperty('--game-accent', color.hex);
-  root.style.setProperty('--game-accent-rgb', color.rgb);
   root.classList.add('has-game-accent');
   syncDualSenseLightbar(color.ledR ?? color.r, color.ledG ?? color.g, color.ledB ?? color.b);
 }
 
 export function clearGameAmbilight() {
   activeGameId = null;
-  if (typeof document !== 'undefined') {
-    const root = document.documentElement;
-    root.style.removeProperty('--game-accent');
-    root.style.removeProperty('--game-accent-rgb');
-    root.classList.remove('has-game-accent');
-  }
-  syncThemeLightbar();
+  warmRun++;
+  applyAccentColor(null);
 }
 
-export function applyGameAmbilight(game: Pick<Game, 'id' | 'hero_data_url' | 'cover_data_url'> | null | undefined) {
-  if (prefs.ambilight === false || !game) {
-    clearGameAmbilight();
-    return;
-  }
-  const src = game.hero_data_url || game.cover_data_url;
-  if (!src) {
-    clearGameAmbilight();
-    return;
-  }
-  const targetId = game.id;
-  activeGameId = targetId;
+type AmbilightGame = Pick<Game, 'id' | 'hero_data_url' | 'cover_data_url'>;
 
-  if (cache.has(src)) {
-    applyAccentColor(cache.get(src));
+const imageOf = (game: Pick<Game, 'hero_data_url' | 'cover_data_url'> | null | undefined) =>
+  (game && (game.hero_data_url || game.cover_data_url)) || null;
+const whenIdle = (run: () => void, timeout: number) =>
+  typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(run, { timeout }) : setTimeout(run, 30);
+
+/** Lit la couleur d'une image, quand la page souffle : la décoder prend 10 à 30 ms. `wanted` : sert-elle encore ? */
+function readColor(src: string, wanted: () => boolean, done: () => void, timeout: number) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () =>
+    whenIdle(() => {
+      if (!wanted()) return;
+      if (!cache.has(src)) cache.set(src, extractColorFromImage(img));
+      done();
+    }, timeout);
+  img.onerror = () => {
+    cache.set(src, null);
+    if (wanted()) done();
+  };
+  img.src = src;
+}
+
+/** Images dont la couleur servira bientôt : autour du choix d'abord, puis le début des rangées voisines (L2 / R2) */
+export function imagesAhead(
+  games: (Pick<Game, 'hero_data_url' | 'cover_data_url'> | null | undefined)[],
+  index: number,
+  neighbours: (Pick<Game, 'hero_data_url' | 'cover_data_url'> | null | undefined)[][] = []
+): string[] {
+  const near = games
+    .map((game, i) => ({ game, away: Math.abs(i - index) }))
+    .sort((a, b) => a.away - b.away)
+    .slice(0, WARM_AROUND)
+    .map(({ game }) => game);
+  const all = [...near, ...neighbours.flatMap((row) => row.slice(0, WARM_NEXT_ROW))].map(imageOf);
+  // Une image encore sur internet n'est pas demandée d'avance
+  return [...new Set(all)].filter((src): src is string => Boolean(src) && !/^https:/i.test(src!));
+}
+
+/** Le choix s'est posé : les couleurs d'à côté se préparent une à une, pour que le prochain appui n'en lise aucune */
+function warmSoon() {
+  const mine = ++warmRun;
+  const wanted = () => mine === warmRun && !document.hidden && !state.overGame && !state.launching;
+  clearTimeout(warmTimer!);
+  const prepare = () => {
+    if (!wanted() || state.screen === 'media') return;
+    const rows = state.screen === 'home' ? getHomeRows() : [];
+    const at = homeRowIndex(rows);
+    const next = [rows[at + 1], rows[at - 1]].filter(Boolean).map((row) => row.games);
+    const todo = imagesAhead(getVisibleItems().map((item) => item.game), state.selectedIndex, next).filter((src) => !cache.has(src));
+    const step = () => {
+      const src = todo.shift();
+      if (src) readColor(src, wanted, step, 2000);
+    };
+    step();
+  };
+  warmTimer = setTimeout(() => whenIdle(prepare, 2000), WARM_WAIT_MS);
+  if (warmTimer && typeof warmTimer.unref === 'function') warmTimer.unref();
+}
+
+export function applyGameAmbilight(game: AmbilightGame | null | undefined) {
+  const src = prefs.ambilight === false ? null : imageOf(game);
+  if (!src || !game) {
+    clearGameAmbilight();
     return;
   }
+  activeGameId = game.id;
+  if (cache.has(src)) applyAccentColor(cache.get(src) ?? null);
   if (!isCanvasSupported()) return;
-
-  try {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const color = extractColorFromImage(img);
-      cache.set(src, color);
-      if (activeGameId !== targetId || prefs.ambilight === false) return;
-      applyAccentColor(color);
-    };
-    img.onerror = () => {
-      cache.set(src, null);
-      if (activeGameId === targetId) applyAccentColor(null);
-    };
-    img.src = src;
-  } catch (_) {}
+  // Passé entre-temps à un autre jeu : l'image n'est pas lue pour rien
+  const wanted = () => activeGameId === game.id && prefs.ambilight !== false;
+  if (!cache.has(src)) readColor(src, wanted, () => applyAccentColor(cache.get(src) ?? null), 150);
+  warmSoon();
 }

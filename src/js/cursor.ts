@@ -27,6 +27,7 @@ export function cursorTarget() {
 
 let ring: HTMLElement | null = null;
 let shown = false;
+let settled = false;
 /** Le cadre dessiné autour de l'élément choisi */
 export interface CursorBox {
   x: number;
@@ -61,6 +62,13 @@ function show(on: boolean) {
   if (shown === on) return;
   shown = on;
   ring!.classList.toggle('on', on);
+}
+
+/** Posé, le halo respire ; il repart de zéro à chaque déplacement */
+function settle(on: boolean) {
+  if (settled === on || (!on && still)) return;
+  settled = on;
+  ring!.classList.toggle('settled', on);
 }
 
 function draw() {
@@ -104,6 +112,7 @@ function step(now: number) {
   // L'élément grandit ou la rangée défile encore : on suit jusqu'à ce que plus rien ne bouge
   const moved = !last || (['x', 'y', 'w', 'h'] as const).some((key) => Math.abs(last[key]! - at![key]) > 0.05);
   still = moved ? 0 : still + 1;
+  settle(!moved && still >= STILL_FRAMES);
   if (still < STILL_FRAMES) follow(true);
 }
 
@@ -153,6 +162,7 @@ export function startCursor() {
   ring.id = 'cursor';
   ring.className = 'cursor';
   ring.setAttribute('aria-hidden', 'true');
+  ring.innerHTML = '<i class="cursor-glow"></i>';
   document.body.append(ring);
   document.documentElement.classList.add('has-cursor'); // les cadres dessinés sur chaque élément s'effacent
   new MutationObserver((changes) => {

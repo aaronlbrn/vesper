@@ -6,9 +6,16 @@ const DEFAULTS = {
   ambience_volume: 50, // 50 : le volume d'origine, 100 : le double
   ambience_mood: 'auto', // 'auto' (selon l'heure) | 'day' | 'evening'
   boot: true,
+  boot_style: 'full', // 'full' | 'short' : la durée de l'animation de démarrage
+  boot_sound: true,
   saver: 'images',
   sounds: 'auto',
-  backdrop: 'game',
+  backdrop: 'game', // 'game' | 'captures' (ses propres captures) | 'soft' | 'color'
+  accent: 'theme', // 'theme' | '#rrggbb'
+  frame: 'glow', // 'glow' | 'thin' | 'flat' : le cadre autour de ce qui est choisi
+  theme_evening: 'none', // 'none' | le thème qui prend la place de l'autre le soir
+  home_info: 'short', // 'full' | 'short' | 'none' : ce qui est dit du jeu à droite de l'accueil
+  notify: 'all', // 'all' | 'important' | 'none'
   home_look: 'covers', // 'covers' | 'cinema' (l'image du jeu en grand)
   brand_logo: true,
   brand_name: true,

@@ -7,22 +7,25 @@ import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.
 import { DURATION_KINDS, durationsOf } from './durations.js';
 import { refreshGlyphs, sayDone } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
-import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
+import { growFrom, onceLanded, posterOf, shrinkTo } from './from-poster.js';
+import { getGameRating, renderStarsText, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
-import { durationGaugeHtml, refreshGameFacts, renderStage, selectGame } from './home.js';
-import { t } from './i18n.js';
+import { durationGaugeHtml, durationGoal, fallbackHue, refreshGameFacts, renderStage, selectGame } from './home.js';
+import { getIntlLocale, t } from './i18n.js';
 import { isRunning, launchGame } from './launch.js';
 import { setGameFavorite } from './library.js';
 import { passNotice } from './game-pass.js';
 import { momentHtml, momentOf, openMoment } from './moments.js';
-import { allSessions, lastPlayed, playedSeconds } from './play-time.js';
+import { loopStep } from './navigation.js';
+import { gameSessions, lastDays, lastPlayed, playedSeconds, storeTimesText } from './play-time.js';
 import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame, loadAchievements, nextAchievements, openAchievements, progressHtml } from './profile.js';
 import { openSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
+import { boxOf } from './tv-margin.js';
 import { updateText } from './updates.js';
 import type { Game } from './types.js';
-import type { Achievement, Clip, GameMedia, GameProgress, Session } from './backend-types.js';
+import type { Achievement, Clip, GameMedia, GameProgress } from './backend-types.js';
 
 export function getGameMeta(gameId: string | null) {
   return (gameId && state.gameMeta[gameId]) || {};
@@ -71,12 +74,6 @@ export function gameClipsFor(game: Game) {
   return state.clips.filter((c) => normalizeText(c.game || '') === target);
 }
 
-function lastSessionOf(gameId: string) {
-  return allSessions()
-    .filter((s) => s.game_id === gameId && s.seconds >= 60)
-    .reduce<Session | null>((last, s) => (!last || (s.start || 0) > (last.start || 0) ? s : last), null);
-}
-
 function gameUpdateFor(game: Game) {
   if (!game || !Array.isArray(state.updates)) return null;
   const low = normalizeText(game.title);
@@ -105,6 +102,7 @@ export function openGameHub(gameId?: string | null) {
   const game = state.games.find((g) => g.id === id);
   if (!game) return;
 
+  const poster = state.gameHub.open || state.launching ? null : posterOf(game);
   reachedTopAt = 0;
   // Sur « Jouer », juste sous la dernière image de la partie
   state.gameHub = { open: true, gameId: game.id, focusIndex: momentOf(game) ? 1 : 0, editingNote: false, picker: null };
@@ -113,16 +111,19 @@ export function openGameHub(gameId?: string | null) {
   renderGameHub();
   const shell = document.querySelector<HTMLElement>('#gameHub .hub-shell');
   if (shell) shell.scrollTop = 0;
+  if (poster) growFrom(document.getElementById('gameHub')!, poster, hubTexts());
 
-  loadGameExtras(() => {
-    if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
-  });
+  const refresh = () =>
+    onceLanded(() => {
+      if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+    });
+  loadGameExtras(refresh);
   if (hasTauri) {
     if (!hubDiskSizeCache.has(game.id) && game.install_dir) {
       invokeBackend('game_disk_size', { gameId: game.id })
         .then((bytes) => {
           hubDiskSizeCache.set(game.id, Number(bytes) || 0);
-          if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+          refresh();
         })
         .catch(() => {});
     }
@@ -130,7 +131,7 @@ export function openGameHub(gameId?: string | null) {
       invokeBackend('game_media', { gameId: game.id })
         .then((media) => {
           hubMediaCache.set(game.id, media || { trailer_url: null, screenshots: [] });
-          if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+          refresh();
         })
         .catch(() => {});
     }
@@ -152,27 +153,38 @@ export function loadGameExtras(refresh: () => unknown) {
   if (hasTauri && !state.achievements) loadAchievements().then(refresh);
 }
 
-export function closeGameHub() {
+const hubTexts = () => [...document.querySelectorAll<HTMLElement>('#gameHub :is(.hub-shell, .hub-clock, .hub-foot)')];
+
+/** `covered` : un autre écran la cache déjà, elle s'en va sans se montrer */
+export function closeGameHub({ covered = false } = {}) {
   if (!state.gameHub.open) return;
   closeKeyboard();
+  const el = document.getElementById('gameHub');
+  const game = state.games.find((g) => g.id === state.gameHub.gameId);
   state.gameHub.open = false;
   state.gameHub.editingNote = false;
   state.gameHub.picker = null;
   document.body.classList.remove('hub-open');
   syncAmbienceVeil();
-  const el = document.getElementById('gameHub');
-  if (el) {
-    el.classList.remove('is-scrolled');
-    el.style.removeProperty('--hub-scroll');
-    el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '';
-  }
   refreshGameFacts();
+  if (!el) return;
+  el.setAttribute('aria-hidden', 'true');
+  el.classList.remove('is-scrolled');
+  el.style.removeProperty('--hub-scroll');
+  // Elle garde ses textes et sa place dans la page le temps de s'effacer
+  const clear = () => {
+    if (state.gameHub.open) return;
+    el.innerHTML = '';
+  };
+  const poster = !covered && game && posterOf(game);
+  if (poster) shrinkTo(el, poster, hubTexts(), clear);
+  else if (covered || prefersReducedMotion()) clear();
+  else el.animate([{ opacity: 1 }, { opacity: 0 }], 200).finished.then(clear, clear);
 }
 
 const hubFocusElements = () => Array.from(document.querySelectorAll<HTMLElement>('#gameHub [data-hub-focus]'));
 
-// Quatre rangées au plus : la dernière image, les boutons, votre partie, les images
+// La dernière image, les boutons, votre partie (deux lignes au plus), vos captures, les images du jeu
 const hubRows = () =>
   Array.from(document.querySelectorAll<HTMLElement>('#gameHub [data-hub-row]'))
     .map((row) => Array.from(row.querySelectorAll<HTMLElement>('[data-hub-focus]')))
@@ -252,17 +264,98 @@ function startNoteEdit(game: Game) {
 
 /* Votre partie */
 
+const tileHtml = (label: string, body: string, { action = '', className = '' } = {}) => {
+  const inside = `<span class="hub-tile-label">${escapeHtml(label)}</span>${body}`;
+  return action
+    ? `<button type="button" class="hub-tile ${className}" data-hub-focus data-hub-action="${action}">${inside}</button>`
+    : `<div class="hub-tile ${className}">${inside}</div>`;
+};
+const subHtml = (text: string | false | null | undefined) => (text ? `<span class="hub-tile-sub">${escapeHtml(text)}</span>` : '');
+const valueHtml = (text: string) => `<strong class="hub-tile-value">${escapeHtml(text)}</strong>`;
+
+// Jamais lancé : une invitation, pas des zéros
+function firstPlayCardHtml(game: Game) {
+  const times = durationsOf(game);
+  const goal = durationGoal(game);
+  const sub = times && times.main
+    ? t('hub.first_play_time', { time: formatPlayed(times.main) })
+    : goal
+      ? t('home.duration.estimated', { goal: formatPlayed(goal) })
+      : t('hub.first_play_ready');
+  return `<button type="button" class="hub-tile hub-first-play" data-hub-focus data-hub-action="first-play">
+      <span class="hub-first-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.9.9 0 0 0 1.4.75l10.2-6.8a.9.9 0 0 0 0-1.5L9.4 4.45A.9.9 0 0 0 8 5.2z"/></svg></span>
+      <span class="hub-first-play-text"><span class="hub-tile-label">${escapeHtml(t('home.chip.unplayed'))}</span>${valueHtml(t('hub.first_play'))}${subHtml(sub)}</span>
+    </button>`;
+}
+
 function timeCardHtml(game: Game, played: number) {
+  if (played < 60) return '';
+  const sessions = gameSessions(game);
+  const known = sessions.reduce((sum, s) => sum + s.seconds, 0);
+  // La moyenne ne se dit que si Vesper a vu l'essentiel des parties
+  const habit = sessions.length > 1 && known >= played * 0.9 && t('hub.sessions', { count: sessions.length, average: formatPlayed(known / sessions.length) });
+  const subs = [storeTimesText(game.id), habit].filter((s): s is string => Boolean(s));
+  return tileHtml(
+    t('hub.playtime'),
+    `${valueHtml(formatPlayed(played))}${(subs.length ? subs : [game.store_name || '']).map(subHtml).join('')}${durationGaugeHtml(game, played)}`
+  );
+}
+
+function recentCardHtml(game: Game) {
+  const session = gameSessions(game).filter((s) => s.seconds >= 60).at(-1);
   const last = lastPlayed(game);
-  if (played < 60 && !last) return '';
-  const session = lastSessionOf(game.id);
-  const when = session ? `${capitalize(formatWhen(session.start))} · ${formatPlayed(session.seconds)}` : last ? capitalize(formatWhen(last)) : '';
-  return `<div class="hub-tile">
-      <span class="hub-tile-label">${escapeHtml(t('hub.playtime'))}</span>
-      <strong class="hub-tile-value">${escapeHtml(played >= 60 ? formatPlayed(played) : t('hub.playtime_unmeasured'))}</strong>
-      ${when ? `<span class="hub-tile-sub">${escapeHtml(when)}</span>` : ''}
-      ${played >= 60 ? durationGaugeHtml(game, played) : ''}
-    </div>`;
+  // Jouée sans Vesper depuis : sa durée n'est pas connue
+  const own = Boolean(session && last <= session.start + session.seconds + 600);
+  const at = own ? session!.start : last || (session && session.start);
+  if (!at) return '';
+  const length = own ? formatPlayed(session!.seconds) : '';
+  const days = lastDays(game);
+  const week = days.reduce((sum, d) => sum + d.seconds, 0);
+  if (week < 60) {
+    const date = new Date(at * 1000).toLocaleDateString(getIntlLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+    return tileHtml(t('hub.last_session'), `${valueHtml(capitalize(formatWhen(at)))}${subHtml(date)}${subHtml(length && t('home.played_time', { time: length }))}`);
+  }
+  const most = Math.max(...days.map((d) => d.seconds));
+  const letter = new Intl.DateTimeFormat(getIntlLocale(), { weekday: 'narrow' });
+  const bars = days
+    .map((d) => `<span class="${d.seconds ? 'played' : ''}"><i style="height:${d.seconds ? Math.max(8, Math.round((d.seconds * 100) / most)) : 0}%"></i><small>${escapeHtml(letter.format(d.at))}</small></span>`)
+    .join('');
+  return tileHtml(
+    t('hub.week'),
+    `<span class="hub-week">${valueHtml(formatPlayed(week))}<span class="hub-days" aria-hidden="true">${bars}</span></span>${subHtml(
+      [t('launch.last_played', { moment: formatWhen(at) }), length].filter(Boolean).join(' · ')
+    )}`
+  );
+}
+
+// Une seule durée : la jauge du temps de jeu, ou l'invitation, la donne déjà
+function durationCardHtml(game: Game, alone: boolean) {
+  const times = durationsOf(game);
+  const kinds = times ? DURATION_KINDS.filter(({ id }) => times[id]) : [];
+  if (!kinds.length || (kinds.length === 1 && !alone)) return '';
+  return tileHtml(
+    t('hub.duration'),
+    `<span class="hub-durations">${kinds.map(({ id, label }) => `<span><span>${escapeHtml(label)}</span><b>${escapeHtml(formatPlayed(times![id]))}</b></span>`).join('')}</span>`
+  );
+}
+
+function ratingCardHtml(rating: number) {
+  return tileHtml(
+    t('hub.rating'),
+    `<strong class="hub-tile-value hub-stars ${rating ? 'is-stars' : ''}" ${rating ? `aria-label="${escapeHtml(t('home.rating_aria', { rating }))}"` : 'aria-hidden="true"'}>${
+      rating ? renderStarsText(rating) : '☆☆☆☆☆'
+    }</strong>${subHtml(t(rating ? 'hub.rating_change' : 'hub.rating_invite'))}`,
+    { action: 'rating' }
+  );
+}
+
+/** Deux lignes au plus, chacune sur toute la largeur : jamais une carte seule dans un coin */
+function tilesHtml(tiles: string[]) {
+  const cut = tiles.length > 4 ? Math.ceil(tiles.length / 2) : tiles.length;
+  return [tiles.slice(0, cut), tiles.slice(cut)]
+    .filter((line) => line.length)
+    .map((line) => `<div class="hub-tiles" data-hub-row>${line.join('')}</div>`)
+    .join('');
 }
 
 function achievementCardHtml(progress: GameProgress | null) {
@@ -282,16 +375,29 @@ function achievementCardHtml(progress: GameProgress | null) {
     </button>`;
 }
 
-function clipCardHtml(clips: Clip[]) {
-  if (!clips.length) return '';
-  const clip = clips.reduce((last, c) => (c.created > last.created ? c : last));
-  const length = clip.kind === 'video' ? formatClipLength((clip.duration_ms || 0) / 1000) : '';
+const CLIPS_IN_ROW = 5;
+const clipLength = (clip: Clip) => (clip.kind === 'video' ? formatClipLength((clip.duration_ms || 0) / 1000) : '');
+const clipText = (clip: Clip) => [capitalize(formatWhen(clip.created)), clipLength(clip)].filter(Boolean).join(' · ');
+
+function clipCardHtml(clip: Clip) {
   return `<button type="button" class="hub-tile hub-tile-clip" data-hub-focus data-hub-action="clip" data-clip-id="${escapeHtml(clip.id)}">
       ${clip.thumb ? `<img src="${escapeHtml(clip.thumb)}" alt="" loading="lazy" />` : ''}
       <span class="hub-tile-label">${escapeHtml(clip.kind === 'video' ? t('hub.last_clip') : t('hub.last_capture'))}</span>
-      <span class="hub-tile-sub">${escapeHtml([capitalize(formatWhen(clip.created)), length].filter(Boolean).join(' · '))}</span>
+      ${subHtml(clipText(clip))}
     </button>`;
 }
+
+const clipRowHtml = (clips: Clip[]) =>
+  shotsHtml(
+    clips.map(
+      (clip) =>
+        `<button type="button" class="hub-shot-card hub-shot-named" data-hub-focus data-hub-action="clip" data-clip-id="${escapeHtml(clip.id)}">${
+          clip.thumb ? `<img src="${escapeHtml(clip.thumb)}" alt="" loading="lazy" />` : ''
+        }<span>${escapeHtml(clipText(clip))}</span></button>`
+    )
+  );
+
+const shotsHtml = (cards: string[]) => `<div class="hub-shots" data-hub-row style="--shots:${cards.length}">${cards.join('')}</div>`;
 
 function noteCardHtml(game: Game, note: string | undefined) {
   if (state.gameHub.editingNote) {
@@ -304,34 +410,38 @@ function noteCardHtml(game: Game, note: string | undefined) {
         </div>
       </div>`;
   }
-  if (!note) return '';
-  return `<button type="button" class="hub-tile" data-hub-focus data-hub-action="edit-note">
-      <span class="hub-tile-label">${escapeHtml(t('hub.note'))}</span>
-      <span class="hub-note-text">${escapeHtml(note)}</span>
-    </button>`;
+  return tileHtml(t('hub.note'), note ? `<span class="hub-note-text">${escapeHtml(note)}</span>` : subHtml(t('hub.note_invite')), { action: 'edit-note' });
 }
 
 /* À propos */
 
-function factsHtml(game: Game, played: number) {
-  const { details = {} } = game;
-  const d = details || {};
-  const times = durationsOf(game);
+/** Tout ce que l'accueil ne dit pas. Une case n'est là que si elle a quelque chose à dire */
+function factsHtml(game: Game) {
+  const d = game.details || {};
   const disk = hubDiskSizeCache.get(game.id) || 0;
-  return [
-    game.store_name,
-    disk > 0 && formatBytes(disk),
-    ...(times && played < 60 ? DURATION_KINDS.filter(({ id }) => times[id]).map(({ id, label }) => `${label} : ${formatPlayed(times[id])}`) : []),
-    d.controller_support === 'full' && t('hub.tag_pad_full'),
-    d.controller_support === 'partial' && t('hub.tag_pad_partial'),
-    d.local_coop && t('hub.tag_local_coop'),
-    d.metacritic && `Metacritic ${d.metacritic}`,
-    d.steam_review_score != null && d.steam_review_desc && `${d.steam_review_desc} · ${d.steam_review_score} %`,
-    d.online_interactions && t('hub.notice_online'),
-    d.in_game_purchases && t('hub.notice_purchases')
-  ]
-    .filter(Boolean)
-    .map((text) => `<span class="hub-pill">${escapeHtml(text)}</span>`)
+  const list = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  const rows: [string, string | false | null | undefined][] = [
+    [t('hub.fact_studio'), d.developer],
+    [t('hub.fact_publisher'), d.publisher !== d.developer && d.publisher],
+    [
+      t('hub.fact_play'),
+      list(
+        d.controller_support === 'full' && t('hub.tag_pad_full'),
+        d.controller_support === 'partial' && t('hub.tag_pad_partial'),
+        d.local_coop && t('hub.tag_local_coop')
+      )
+    ],
+    [t('hub.fact_know'), list(d.online_interactions && t('hub.notice_online'), d.in_game_purchases && t('hub.notice_purchases'))],
+    [
+      t('hub.fact_reviews'),
+      list(Boolean(d.metacritic) && `Metacritic ${d.metacritic}`, d.steam_review_score != null && d.steam_review_desc && `${d.steam_review_desc} · ${d.steam_review_score} %`)
+    ],
+    [t('hub.fact_installed'), list(game.store_name, disk > 0 && formatBytes(disk))],
+    [t('settings.cat.collections'), list(...state.collections.filter((c) => c.game_ids.includes(game.id)).map((c) => c.name))]
+  ];
+  return rows
+    .filter((entry): entry is [string, string] => Boolean(entry[1]))
+    .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
     .join('');
 }
 
@@ -347,34 +457,85 @@ function mediaRowHtml(game: Game) {
   const { trailer, shots } = mediaOf(game);
   if (!trailer && !shots.length) return '';
   const trailerHtml = trailer
-    ? `<button type="button" class="hub-shot-card hub-trailer" data-hub-focus data-hub-action="trailer">${
+    ? `<button type="button" class="hub-shot-card hub-shot-named" data-hub-focus data-hub-action="trailer">${
         game.hero_data_url ? `<img src="${escapeHtml(game.hero_data_url)}" alt="" loading="lazy" />` : ''
       }<span>${escapeHtml(t('hub.media_trailer'))}</span></button>`
     : '';
-  return `<div class="hub-shots" data-hub-row>${trailerHtml}${shots
-    .slice(0, trailer ? MEDIA_TILES - 1 : MEDIA_TILES)
-    .map(
-      (url, idx) =>
-        `<button type="button" class="hub-shot-card" data-hub-focus data-hub-action="screenshot" data-shot-idx="${idx}" aria-label="${escapeHtml(t('hub.media_screenshot_aria', { index: idx + 1 }))}"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></button>`
-    )
-    .join('')}</div>`;
+  return shotsHtml([
+    ...(trailer ? [trailerHtml] : []),
+    ...shots
+      .slice(0, trailer ? MEDIA_TILES - 1 : MEDIA_TILES)
+      .map(
+        (url, idx) =>
+          `<button type="button" class="hub-shot-card" data-hub-focus data-hub-action="screenshot" data-shot-idx="${idx}" aria-label="${escapeHtml(t('hub.media_screenshot_aria', { index: idx + 1 }))}"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></button>`
+      )
+  ]);
 }
 
-function statusPickerHtml(status: (typeof GAME_STATUSES)[number]) {
-  return `<div class="hub-picker" role="listbox" aria-label="${escapeHtml(t('hub.status'))}">
+/* Une petite liste : le statut, ou la note */
+const PICKERS = {
+  status: {
+    title: () => t('hub.status'),
+    options: () => GAME_STATUSES.map((s) => s.label),
+    chosen: (gameId: string) => GAME_STATUSES.findIndex((s) => s.id === getGameStatus(gameId).id),
+    choose: (gameId: string, index: number) => setGameStatus(gameId, GAME_STATUSES[index].id)
+  },
+  rating: {
+    title: () => t('hub.rating'),
+    options: () => [...[5, 4, 3, 2, 1].map(renderStarsText), t('hub.rating_none')],
+    chosen: (gameId: string) => 5 - getGameRating(gameId),
+    choose: (gameId: string, index: number) => {
+      const rating = 5 - index;
+      setGameRating(gameId, rating);
+      sayDone(rating ? t('hub.rating_saved', { rating }) : t('hub.rating_none'));
+      refreshGameFacts();
+    }
+  }
+};
+
+type HubPickerKind = keyof typeof PICKERS;
+
+interface HubPicker {
+  kind: HubPickerKind;
+  index: number;
+}
+
+const currentPicker = () => state.gameHub.picker as HubPicker | null;
+
+function pickerHtml(gameId: string) {
+  const picker = PICKERS[currentPicker()!.kind];
+  const chosen = picker.chosen(gameId);
+  return `<div class="hub-picker" role="listbox" aria-label="${escapeHtml(picker.title())}">
       <div class="hub-picker-panel">
-        <h3>${escapeHtml(t('hub.status'))}</h3>
-        ${GAME_STATUSES.map(
-          (s, idx) =>
-            `<button type="button" class="pick-option" role="option" data-hub-status="${idx}" aria-selected="${s.id === status.id}"><span class="set-label">${escapeHtml(s.label)}</span>${
-              s.id === status.id
-                ? '<svg class="pick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
-                : ''
-            }</button>`
-        ).join('')}
+        <h3>${escapeHtml(picker.title())}</h3>
+        ${picker
+          .options()
+          .map(
+            (label, idx) =>
+              `<button type="button" class="pick-option" role="option" data-hub-status="${idx}" aria-selected="${idx === chosen}"><span class="set-label">${escapeHtml(label)}</span>${
+                idx === chosen
+                  ? '<svg class="pick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+                  : ''
+              }</button>`
+          )
+          .join('')}
       </div>
     </div>`;
 }
+
+/** L'heure, à la place exacte de celle de l'accueil : elle dépend de la taille du texte et de l'en-tête */
+function placeHubClock() {
+  const clock = document.getElementById('clock');
+  if (!state.gameHub.open || !clock) return;
+  const { left, top, right, height } = boxOf(clock);
+  const { style } = document.getElementById('gameHub')!;
+  style.setProperty('--clock-top', `${top}px`);
+  style.setProperty('--clock-right', `${window.innerWidth - right}px`);
+  // La barre du haut laisse sa place à l'heure, et s'aligne sur elle
+  style.setProperty('--clock-room', `${window.innerWidth - left}px`);
+  style.setProperty('--clock-line', `${top * 2 + height}px`);
+}
+window.addEventListener('resize', placeHubClock);
 
 export function renderGameHub() {
   const el = document.getElementById('gameHub');
@@ -399,17 +560,33 @@ export function renderGameHub() {
   loadNextUp(progress);
 
   const pegi = pegiHtml(details.pegi, 'hub-pegi');
-  const metaLine = [...(details.genres || []), details.year, details.developer || details.publisher].filter(Boolean).join(' · ');
+  const metaLine = [...(details.genres || []), details.year].filter(Boolean).join(' · ');
   const tags = [
     status.id && `<span class="hub-pill status-${escapeHtml(status.id)}">${escapeHtml(status.label)}</span>`,
     passNotice(game) && `<span class="hub-pill">${escapeHtml(passNotice(game))}</span>`,
-    rating && `<span class="hub-pill is-stars" aria-label="${escapeHtml(t('home.rating_aria', { rating }))}">${renderStarsText(rating)}</span>`,
     update && `<span class="hub-pill hub-pill-accent">${escapeHtml(updateText(update))}</span>`
   ]
     .filter(Boolean)
     .join('');
 
-  const tiles = [timeCardHtml(game, played), achievementCardHtml(progress), clipCardHtml(gameClipsFor(game)), noteCardHtml(game, getGameMeta(game.id).note)].filter(Boolean);
+  // Une carte n'est là que si elle a quelque chose à dire, ou à proposer
+  const started = played >= 60 || lastPlayed(game) > 0;
+  const { note } = getGameMeta(game.id);
+  const clips = gameClipsFor(game).sort((a, b) => b.created - a.created);
+  const manyClips = clips.length > 3;
+  const tiles = [
+    started ? timeCardHtml(game, played) : firstPlayCardHtml(game),
+    started && recentCardHtml(game),
+    achievementCardHtml(progress),
+    clips.length && !manyClips && clipCardHtml(clips[0]),
+    durationCardHtml(game, started && played < 60),
+    (started || note || state.gameHub.editingNote) && noteCardHtml(game, note),
+    (started || rating) && ratingCardHtml(rating)
+  ].filter((card): card is string => Boolean(card));
+
+  const facts = factsHtml(game);
+  const media = mediaRowHtml(game);
+  const about = Boolean(details.description || facts || media);
 
   // Un redessin venu du fond (succès, durées, clips) ne doit ni effacer une saisie ni remonter la page
   const scrollTop = el.querySelector<HTMLElement>('.hub-shell')?.scrollTop || 0;
@@ -421,14 +598,14 @@ export function renderGameHub() {
   el.dataset.game = game.id;
 
   el.innerHTML = `
-    <div class="hub-backdrop ${image ? '' : 'is-soft'}" aria-hidden="true">
+    <div class="hub-backdrop ${image ? '' : game.cover_data_url ? 'is-soft' : 'is-plain'}" style="--poster-hue:${fallbackHue(game.title)}" aria-hidden="true">
       ${image || game.cover_data_url ? `<img src="${escapeHtml(image || game.cover_data_url)}" alt="" />` : ''}
       <div class="hub-scrim"></div>
     </div>
     <div class="hub-sticky-bar" aria-hidden="true">
       <div class="hub-sticky-title">${
         game.logo_data_url
-          ? `<img class="hub-sticky-logo" src="${escapeHtml(game.logo_data_url)}" alt="" />`
+          ? `<img class="hub-sticky-logo" src="${escapeHtml(game.logo_data_url)}" alt="" decoding="async" />`
           : escapeHtml(game.title)
       }</div>
       <button type="button" class="btn-play" tabindex="-1" data-hub-action="play">
@@ -436,12 +613,13 @@ export function renderGameHub() {
         <span>${escapeHtml(starting ? t('hub.starting') : isRunning(game) ? t('hub.resume') : t('hero.play'))}</span>
       </button>
     </div>
+    <span class="hub-clock clock mono">${escapeHtml(document.getElementById('clock')?.textContent || '')}</span>
     <div class="hub-shell">
       <header class="hub-hero">
         <h2 class="hub-title">
           ${
             game.logo_data_url
-              ? `<img class="hub-logo" src="${escapeHtml(game.logo_data_url)}" alt="${escapeHtml(game.title)}" />`
+              ? `<img class="hub-logo" src="${escapeHtml(game.logo_data_url)}" alt="${escapeHtml(game.title)}" decoding="async" />`
               : escapeHtml(game.title)
           }
         </h2>
@@ -466,17 +644,21 @@ export function renderGameHub() {
           </button>
         </div>
       </header>
+      <section class="hub-play">
+        <h3>${escapeHtml(t('hub.your_game'))}</h3>
+        ${tilesHtml(tiles)}
+        ${manyClips ? `<h3>${escapeHtml(t('hub.clips'))}</h3>${clipRowHtml(clips.slice(0, CLIPS_IN_ROW))}` : ''}
+      </section>
       ${
-        tiles.length
-          ? `<section class="hub-play"><h3>${escapeHtml(t('hub.your_game'))}</h3><div class="hub-tiles" data-hub-row style="--tiles:${tiles.length}">${tiles.join('')}</div></section>`
-          : ''
-      }
-      <section class="hub-about">
+        about
+          ? `<section class="hub-about">
         <h3>${escapeHtml(t('hub.about'))}</h3>
         ${details.description ? `<p class="hub-description">${escapeHtml(details.description)}</p>` : ''}
-        <div class="hub-tags">${factsHtml(game, played)}</div>
-        ${mediaRowHtml(game)}
-      </section>
+        ${facts ? `<dl class="hub-facts">${facts}</dl>` : ''}
+        ${media}
+      </section>`
+          : ''
+      }
     </div>
     <footer class="hub-foot">
       ${padHintsHtml([
@@ -485,7 +667,7 @@ export function renderGameHub() {
         ['cancel', t('settings.back')]
       ])}
     </footer>
-    ${state.gameHub.picker ? statusPickerHtml(status) : ''}
+    ${state.gameHub.picker ? pickerHtml(game.id) : ''}
   `;
 
   const fresh = el.querySelector<HTMLInputElement>('[data-edit]');
@@ -512,10 +694,12 @@ export function renderGameHub() {
     syncHubScroll();
   }
 
+  placeHubClock();
   refreshGlyphs();
   if (chosen) {
-    const { hubAction, shotIdx } = chosen.dataset;
-    const same = hubFocusElements().findIndex((b) => b.dataset.hubAction === hubAction && b.dataset.shotIdx === shotIdx);
+    const { hubAction, shotIdx, clipId } = chosen.dataset;
+    const like = hubFocusElements().map((b) => b.dataset).map((d) => d.hubAction === hubAction && d.shotIdx === shotIdx && (d.clipId === clipId ? 2 : 1));
+    const same = like.includes(2) ? like.indexOf(2) : like.indexOf(1);
     if (same >= 0) state.gameHub.focusIndex = same;
   }
   if (!fresh) applyGameHubFocus({ scroll: false });
@@ -534,19 +718,21 @@ function loadNextUp(progress: GameProgress | null) {
   });
 }
 
-function openStatusPicker(gameId: string) {
-  state.gameHub.picker = { index: GAME_STATUSES.findIndex((s) => s.id === getGameStatus(gameId).id) };
+function openPicker(kind: HubPickerKind, gameId: string) {
+  const next: HubPicker = { kind, index: PICKERS[kind].chosen(gameId) };
+  state.gameHub.picker = next;
   renderGameHub();
 }
 
-function closeStatusPicker() {
+function closePicker() {
   state.gameHub.picker = null;
   renderGameHub();
 }
 
-function chooseStatus(gameId: string, index: number) {
+function choosePicked(gameId: string, index: number) {
+  const { kind } = currentPicker()!;
   state.gameHub.picker = null;
-  setGameStatus(gameId, GAME_STATUSES[index].id);
+  PICKERS[kind].choose(gameId, index);
   renderGameHub();
 }
 
@@ -555,8 +741,8 @@ export function handleGameHubClick(e: MouseEvent) {
   if (!game) return;
   if (state.gameHub.picker) {
     const option = (e.target as HTMLElement).closest<HTMLElement>('[data-hub-status]');
-    if (option) chooseStatus(game.id, Number(option.getAttribute('data-hub-status')));
-    else if (!(e.target as HTMLElement).closest<HTMLElement>('.hub-picker-panel')) closeStatusPicker();
+    if (option) choosePicked(game.id, Number(option.getAttribute('data-hub-status')));
+    else if (!(e.target as HTMLElement).closest<HTMLElement>('.hub-picker-panel')) closePicker();
     return;
   }
   const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-hub-action]');
@@ -564,13 +750,12 @@ export function handleGameHubClick(e: MouseEvent) {
   const at = hubFocusElements().indexOf(btn);
   if (at >= 0) state.gameHub.focusIndex = at;
   const action = btn.getAttribute('data-hub-action');
-  if (action === 'play') {
-    closeGameHub();
-    launchGame(game);
+  if (action === 'play' || action === 'first-play') {
+    launchGame(game); // l'écran de lancement la referme, une fois devant elle
   } else if (action === 'favorite') {
     toggleSelectedFavorite(game);
-  } else if (action === 'status') {
-    openStatusPicker(game.id);
+  } else if (action === 'status' || action === 'rating') {
+    openPicker(action, game.id);
   } else if (action === 'options') {
     openSettings('game');
   } else if (action === 'edit-note') {
@@ -602,12 +787,12 @@ export function handleGameHubClick(e: MouseEvent) {
   }
 }
 
-function statusPickerAction(gameId: string, action: string) {
-  const { picker } = state.gameHub;
-  if (action === 'cancel') closeStatusPicker();
-  else if (action === 'confirm') chooseStatus(gameId, picker!.index);
+function pickerAction(gameId: string, action: string) {
+  const picker = currentPicker()!;
+  if (action === 'cancel') closePicker();
+  else if (action === 'confirm') choosePicked(gameId, picker.index);
   else if (action === 'up' || action === 'down') {
-    picker!.index = (picker!.index + (action === 'down' ? 1 : -1) + GAME_STATUSES.length) % GAME_STATUSES.length;
+    picker.index = loopStep(picker.index, action === 'down' ? 1 : -1, PICKERS[picker.kind].options().length);
     applyGameHubFocus();
   }
 }
@@ -619,7 +804,7 @@ export function gameHubAction(action: string) {
     return;
   }
   if (state.gameHub.picker) {
-    statusPickerAction(game.id, action);
+    pickerAction(game.id, action);
     return;
   }
   if (action === 'cancel') {

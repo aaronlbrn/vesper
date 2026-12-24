@@ -32,6 +32,8 @@ pub struct GameStorageItem {
 #[derive(Debug, Clone, Serialize)]
 pub struct DriveSummary {
     pub drive: String,
+    /// Name given to the drive in Windows, empty without one
+    pub label: String,
     /// 0 when the drive does not answer (unplugged)
     pub total_bytes: u64,
     pub free_bytes: u64,
@@ -147,6 +149,7 @@ pub fn compute_storage_overview(games: &[DetectedGame]) -> StorageOverview {
             let (total_bytes, free_bytes) = disk_space(drive).unwrap_or_default();
             DriveSummary {
                 drive: drive.to_string(),
+                label: drive_label(drive).unwrap_or_default(),
                 total_bytes,
                 free_bytes,
                 games_bytes,
@@ -207,6 +210,24 @@ fn disk_space(root: &str) -> Option<(u64, u64)> {
 
 #[cfg(not(windows))]
 fn disk_space(_root: &str) -> Option<(u64, u64)> {
+    None
+}
+
+/// Name of a drive. `None` when it does not answer.
+#[cfg(windows)]
+fn drive_label(root: &str) -> Option<String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
+
+    // Longest name Windows allows, and its end
+    let mut name = [0u16; 261];
+    unsafe { GetVolumeInformationW(&HSTRING::from(root), Some(&mut name), None, None, None, None) }.ok()?;
+    let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+    Some(String::from_utf16_lossy(&name[..len]).trim().to_string())
+}
+
+#[cfg(not(windows))]
+fn drive_label(_root: &str) -> Option<String> {
     None
 }
 

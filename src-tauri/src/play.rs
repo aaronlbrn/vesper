@@ -227,8 +227,8 @@ fn save(session: &Session) {
 pub struct PlayTime {
     /// Sessions followed by Vesper, oldest first
     pub sessions: Vec<Session>,
-    /// Game id -> seconds counted by the shop itself, which also knows what was played without Vesper
-    pub shops: HashMap<String, u64>,
+    /// Game id -> shop -> seconds it counted itself, also knowing what was played without Vesper
+    pub shops: HashMap<String, crate::playtime_sources::StoreTimes>,
     /// Sessions noted by the Playnite extension "Game Activity", for the review of the year
     pub playnite: Vec<Session>,
 }

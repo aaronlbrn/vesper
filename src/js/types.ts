@@ -26,11 +26,20 @@ export interface KeyLabels {
   pgdn: string;
 }
 
+export interface KeyboardRecent {
+  label: string;
+  clear: string;
+  items: string[];
+  onClear(): void;
+}
+
 export interface KeyboardOptions {
   value?: string | null;
   maxLength?: number | string | null;
   secret?: boolean;
   address?: boolean;
+  search?: boolean;
+  recent?: KeyboardRecent | null;
   onKey?: ((key: KeyboardKey) => void) | null;
   onInput?: ((value: string, cursor: number) => void) | null;
   onCursor?: ((cursor: number) => void) | null;
@@ -117,11 +126,32 @@ export interface HomeRow {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type SettingValue = any;
 
+export interface ThemeSpec {
+  id: string;
+  readonly name: string;
+  bg: string;
+  surface: string;
+  accent: string;
+  sounds: string;
+}
+
+export interface ThemeScene {
+  theme?: ThemeSpec;
+  image?: string | null;
+  backdrop?: string;
+  frame?: string;
+  look?: string;
+  info?: string;
+}
+
 export interface SettingsOption {
   value: SettingValue;
   label: string;
   sub?: string | null;
   color?: string;
+  wheel?: boolean;
+  scene?: ThemeScene;
+  level?: SettingsLevel;
 }
 
 export interface SettingsInput {
@@ -138,6 +168,7 @@ export interface SettingsInput {
 export interface SettingsLevel {
   html(): string;
   nudge(action: string): unknown;
+  drag?: ((event: PointerEvent) => void) | null;
   save?: boolean;
 }
 
@@ -159,6 +190,10 @@ export interface SettingsRow {
   label: string;
   hint?: string | null;
   text?: string | null;
+  note?: string | null;
+  group?: string;
+  grid?: number;
+  live?: boolean | 'left' | 'right';
   value?: SettingValue;
   options?: SettingsOption[];
   toggle?: boolean;
@@ -173,6 +208,9 @@ export interface SettingsRow {
   poster?: string | null;
   cover?: string | null;
   icon?: string | null;
+  badge?: string;
+  chosen?: boolean;
+  game?: Game | null;
   run?(): unknown;
   set?(value: SettingValue): void;
   choose?(value: SettingValue): unknown;
@@ -182,9 +220,13 @@ export interface SettingsRow {
 
 export interface SettingsCategory {
   id?: string;
+  icon?: string;
   label: string;
   note?: string;
   rows: SettingsRow[];
+  html?: string;
+  next?: (index: number, action: string) => number | null;
+  onFocus?: (row: number) => void;
   example?: boolean;
   player?: boolean;
   storage?: boolean;
@@ -200,9 +242,17 @@ export interface SettingsPicker {
   cols: number;
   images: PickerImage[] | null;
   currentUrl?: string | null;
-  preview: ((value: SettingValue) => void) | null;
-  cancelPreview: (() => void) | null;
+  value?: SettingValue;
+  level?: SettingsLevel;
+  live?: boolean | 'left' | 'right';
+  preview: ((value: SettingValue) => void) | null | undefined;
+  cancelPreview: (() => void) | null | undefined;
   previewed: boolean;
+}
+
+export interface SettingsPickState {
+  kind: 'finished' | 'banner' | 'showcase';
+  ids: string[];
 }
 
 /** Écran des réglages, ou un de ceux qui ont la même forme (profil, musique, succès, clips…) */
@@ -210,6 +260,7 @@ export interface SettingsView {
   mode: string | null;
   page?: string | null;
   gameId?: string | null;
+  pick?: SettingsPickState | null;
   category: number;
   row: number;
   zone: string;
@@ -230,21 +281,29 @@ export interface QuickItem {
   id?: string;
   pageId?: string;
   sub?: string | null;
+  note?: string | null;
   icon?: string;
+  iconClass?: string;
   cover?: string | null;
+  initial?: string;
   section?: string | null;
   level?: number;
   danger?: boolean;
+  apart?: boolean;
+  inert?: boolean;
   transport?: boolean;
   primary?: boolean;
   keepOpen?: boolean;
   toGame?: boolean;
   activeDot?: boolean;
+  hasNews?: boolean;
+  useful?: boolean;
   avatar?: boolean;
   badge?: string;
   battery?: PadBattery | null;
-  confirmLabel?: string;
+  confirmLabel?: string | null;
   run?(): unknown;
+  held?(): unknown;
   adjust?(delta: number): unknown;
   setPercent?(percent: number): unknown;
 }
@@ -277,6 +336,8 @@ export interface QuickMenuState {
   index: number;
   dockIndex: number;
   cardIndex: number;
+  dockIds?: string[];
+  pressedShort?: boolean;
   resumeTitle: string | null;
   fromGame: boolean;
   fromDesktopOverlay?: boolean;
@@ -631,6 +692,7 @@ export interface MusicPlayer extends MusicState {
 export interface YearPage {
   html: string;
   image?: string | null;
+  cover?: string | null;
   isCard?: boolean;
 }
 

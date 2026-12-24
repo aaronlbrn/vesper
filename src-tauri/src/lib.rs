@@ -5,6 +5,7 @@ pub mod achievements;
 pub mod admin_games;
 pub(crate) mod app_keyboard;
 pub mod app_update;
+pub(crate) mod art_copies;
 pub mod artwork_protocol;
 pub mod audio;
 pub mod autostart;
@@ -33,6 +34,7 @@ pub mod moments;
 pub mod official;
 pub mod over_game;
 pub mod overlay;
+pub(crate) mod pad_arrival;
 pub mod password_lock;
 pub mod play;
 pub mod pictures;
@@ -41,6 +43,7 @@ pub mod playstation;
 pub mod pointer;
 pub mod power;
 pub mod power_timer;
+pub(crate) mod quiet_windows;
 pub mod running_game;
 pub mod report;
 pub mod rest;
@@ -768,10 +771,12 @@ struct GuideEvent {
     over_game: bool,
     /// Opened as a floating overlay on the desktop (not in TV mode)
     desktop_overlay: bool,
+    /// Page to open at once: `"switcher"`
+    page: Option<&'static str>,
 }
 
 /// Guide / PS button: Vesper comes to the front with its quick menu, over a running game or the desktop.
-pub(crate) fn open_quick_menu(app: &AppHandle) {
+pub(crate) fn open_quick_menu(app: &AppHandle, page: Option<&'static str>) {
     let state = app.state::<AppState>();
     if state.transition_in_progress.load(Ordering::SeqCst) {
         return;
@@ -830,6 +835,7 @@ pub(crate) fn open_quick_menu(app: &AppHandle) {
             title,
             over_game,
             desktop_overlay,
+            page,
         },
     );
     if over_game {
@@ -1090,6 +1096,7 @@ const UNINSTALL: &str = "--uninstall";
 /// Removes what Vesper left in Windows outside its own folder. Its entry in `Run` is known to the uninstaller.
 fn leave_this_pc() {
     let _ = autostart::give_desk_back_at_next_start(false);
+    quiet_windows::give_back_now();
     if let Err(err) = admin_games::forget_all() {
         logs::error(format!("Autorisations des jeux non retirées : {err}"));
     }
@@ -1199,6 +1206,8 @@ pub fn run() {
             if !matches!(initial_cli, CliAction::Stream) && app_update::install_kept_at_start(!start_in_tray) {
                 std::process::exit(0);
             }
+            // What a crash on the TV may have left behind
+            quiet_windows::follow(false);
             let _ = tray::setup_tray(app.handle());
             if let Some(win) = app.get_webview_window("tv") {
                 rest::follow(&win);
@@ -1486,6 +1495,7 @@ pub fn run() {
                     logs::error(format!("Bureau non rendu en quittant : {e}"));
                 }
             }
+            quiet_windows::give_back_now();
             logs::info("Vesper se ferme");
             app_update::apply_pending_on_exit();
         }
@@ -1529,6 +1539,20 @@ mod tests {
         assert_eq!(title_to_resume(Some("Autre".into()), false, game), Some("Autre".into()));
         // On the TV, the home screen is back before the session is over
         assert_eq!(title_to_resume(None, true, game), None);
+    }
+
+    /// Read by `openMenuFromGame` in quick-menu.js.
+    #[test]
+    fn holding_ps_tells_the_menu_which_page_to_open() {
+        let event = |page| {
+            let event = GuideEvent { title: Some("Jeu".into()), over_game: true, desktop_overlay: false, page };
+            serde_json::to_value(event).unwrap()
+        };
+        assert_eq!(
+            event(Some("switcher")),
+            serde_json::json!({ "title": "Jeu", "over_game": true, "desktop_overlay": false, "page": "switcher" })
+        );
+        assert!(event(None)["page"].is_null());
     }
 
     #[test]

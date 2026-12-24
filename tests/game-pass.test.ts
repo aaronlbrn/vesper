@@ -141,7 +141,7 @@ test('accueil : les derniers arrivés d’abord, les premiers partis d’abord',
   chooseHomeRow('pass-new');
   assert.deepEqual(titles(), ['Passe 3', 'Passe 2'], 'pas un jeu arrivé l’an dernier');
   assert.match($('heroStore')!.textContent, /arrivé il y a 3 jours/);
-  assert.match($('heroDetails')!.textContent, /Action · 2024.*Description 3/s);
+  assert.match($('heroDetails')!.textContent, /Action.*Description 3/s);
   chooseHomeRow('pass-leaving');
   assert.deepEqual(titles(), ['Passe 6', 'Passe 5']);
   assert.match($('heroStore')!.textContent, /Quitte le Game Pass le \d/);

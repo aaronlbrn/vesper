@@ -4,6 +4,36 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **All your playtime, added up**: a game played on several stores now shows one total. 500 h of Fortnite on Epic and 1,000 h on Xbox make 1,500 h, with the share of each store on the game's page. Hours that two launchers both counted, such as a Ubisoft game started from Steam or Epic, are only counted once.
+- **Two more sources**: playtime is also read from the new Epic Games launcher, and from Prism Launcher and MultiMC for Minecraft.
+- **Deeper personalization**: pick a custom accent color (ten presets or a hue slider), set an evening theme from 8 pm to 7 am, choose a glowing, thin or flat selection frame, use your own screenshots as the home screen backdrop, hide home rows while arranging, and pick a short startup or replay it from Settings.
+- **Profile summary, banner and favorites**: your profile now opens on an at-a-glance summary with a game banner, three favorite games, this week's playtime, recent achievements, and twelve profile colors. Empty profile screens now offer an action to fill them.
+- **Notification history and Do Not Disturb**: browse your last 50 notifications in the Control Center, silence non-essential alerts (automatically during full-screen videos), and open what a notification refers to.
+- **Hold PS to switch games**: hold the PlayStation button briefly to jump straight to the Switcher, both on Vesper and over a running game.
+- **Wake the TV with your controller, and quiet Windows in TV mode**: optionally switch to TV mode when a controller connects (with safeguards for PC wake-up and full-screen desktop apps), and pause Windows pop-up notifications and Sticky Keys while on the TV, restoring your exact settings when you leave.
+
+### Improved
+- **Much smoother on modest PCs**: changing games no longer recalculates the whole screen, sounds and cover colors prepare ahead of your first press, the Control Center pre-warms at rest, and oversized game logos and covers are cached in smaller copies in the background.
+- **Console-grade Settings**: category icons, the clock and controller battery at the top right, live full-screen theme previews with miniature thumbnails, and grouped Appearance sections.
+- **Lighter home screen and clearer header**: shows two key tags by default (configurable to full, short or none), header icons show their name when focused or hovered, and the favorite star always sits in the same corner on a readable badge.
+- **Smarter search, compact keyboard and side-panel filters**: titles starting with your query come first, recent searches appear above a slimmer keyboard that leaves results visible, the Library footer shows playtime and last session, and filters slide in from the right with live updates.
+- **Focused Control Center and safer closing**: eight default icons for new layouts (keeping any custom layout you already made), one-line labels in Accessories and Power, initials for games without cover art in the Switcher, and "Close game" placed away from "Resume" with a short hold to confirm.
+- **Richer game pages and smoother launch**: game pages stay well composed even without achievements, display the clock, glide from the chosen cover, and keep the centered launch screen readable over any backdrop.
+- **Refined Storage, Year Review and Guided Tour**: Storage removes the duplicate legend to highlight your drives, the Year Review tightens large figures and softens low-resolution art, and the Guided Tour removes duplicate buttons and all-caps titles.
+- **A brighter picture behind your games**: on the default home screen, the shade now sits behind the text and lets more light through elsewhere. The picture also slides in from the side you are moving to.
+- **Button hints that never move**: they sit at the exact same spot on the home screen, the Library, Settings, a game's page and the Control Center.
+- **A calmer Control Center**: larger, brighter pictures, no more capital letters, and the clock stays in place when you open it.
+- **One typeface for every number**: times, sizes and durations use Vesper's own font, with digits that keep their width.
+- **Finer details**: confirmation windows are now glass, the glow of the selected cover and the shadow of game logos are no longer cut off, dark covers stand out from the background, and long lists fade out instead of stopping short.
+- **Storage at a glance**: the chart, its legend and your drives fit on one screen.
+- **Smoother on a 4K TV**: opening Settings no longer freezes the picture for almost half a second, and large game logos no longer hold up the home screen.
+- **At rest when you are**: left on a screen, Vesper no longer keeps your graphics card and processor busy. The glow of the frame breathes for a few seconds, then stays still.
+- **An empty Library with a face**: when no game is found, the Vesper bear naps until there is one.
+
+### Fixed
+- **Visual and wording fixes**: removed the dark box behind game logos and the vertical seam in YouTube TV's backdrop, stopped text from being cut mid-letter in large sizes and German, cleared the right column behind the "Session ended" card, moved notifications below the header, fixed "Reduced motion" on glowing borders, corrected the hold-to-arrange hint across all nine languages, allowed the startup screen to appear even without initial focus, and replaced technical error messages with plain language.
+
 ## [0.15.0] — A Cinema home screen, and a Control Center of your own
 
 ### New

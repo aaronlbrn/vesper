@@ -1,3 +1,5 @@
+use crate::art_copies::Copies;
+use crate::covers::ArtKind;
 use crate::stores::MAX_COVER_BYTES;
 use std::collections::HashMap;
 use std::fs;
@@ -19,26 +21,36 @@ pub(crate) const MAX_AUDIO_BYTES: u64 = 15 * 1024 * 1024;
 #[derive(Default)]
 struct ArtworkRegistry {
     next_id: u64,
-    by_id: HashMap<String, PathBuf>,
+    by_id: HashMap<String, Registered>,
     by_path: HashMap<PathBuf, String>,
+    copies: Copies,
+}
+
+#[derive(Clone)]
+struct Registered {
+    path: PathBuf,
+    /// Set for the pictures of the games: a smaller copy may be served
+    kind: Option<ArtKind>,
 }
 
 impl ArtworkRegistry {
-    fn register_validated(&mut self, canonical: PathBuf, meta: &fs::Metadata) -> String {
+    fn register_validated(&mut self, canonical: PathBuf, meta: &fs::Metadata, kind: Option<ArtKind>) -> String {
         let id = match self.by_path.get(&canonical) {
             Some(existing) => existing.clone(),
             None => {
                 self.next_id += 1;
                 let id = format!("{:x}", self.next_id);
                 self.by_path.insert(canonical.clone(), id.clone());
-                self.by_id.insert(id.clone(), canonical);
                 id
             }
         };
-        format!("{ORIGIN}/{id}?v={}", version_token(meta))
+        self.by_id.insert(id.clone(), Registered { path: canonical, kind });
+        // Not the address used when only originals were served: the page may have kept one for a year
+        let reduced = if kind.is_some() { "-r" } else { "" };
+        format!("{ORIGIN}/{id}?v={}{reduced}", version_token(meta))
     }
 
-    fn lookup(&self, id: &str) -> Option<PathBuf> {
+    fn lookup(&self, id: &str) -> Option<Registered> {
         self.by_id.get(id).cloned()
     }
 }
@@ -125,16 +137,25 @@ fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
 
 /// Registers an image file and returns its versioned `vesper-art` URL.
 pub fn artwork_url_for_file(path: &Path) -> Option<String> {
+    register_image(global_registry(), path, None)
+}
+
+/// Same for a picture of a game, served no larger than its place on a TV needs.
+pub fn game_art_url(path: &Path, kind: ArtKind) -> Option<String> {
+    register_image(global_registry(), path, Some(kind))
+}
+
+fn register_image(registry: &RwLock<ArtworkRegistry>, path: &Path, kind: Option<ArtKind>) -> Option<String> {
     let (canonical, meta) = validate_artwork_file(path)?;
-    let mut guard = global_registry().write().ok()?;
-    Some(guard.register_validated(canonical, &meta))
+    let mut guard = registry.write().ok()?;
+    Some(guard.register_validated(canonical, &meta, kind))
 }
 
 /// Registers a theme music file (`.mp3`, `.ogg`, `.wav`) and returns its versioned `vesper-art` URL.
 pub fn audio_url_for_file(path: &Path) -> Option<String> {
     let (canonical, meta) = validate_audio_file(path)?;
     let mut guard = global_registry().write().ok()?;
-    Some(guard.register_validated(canonical, &meta))
+    Some(guard.register_validated(canonical, &meta, None))
 }
 
 fn handle_request_with(
@@ -148,13 +169,24 @@ fn handle_request_with(
     };
 
     let asked = request.uri().path();
-    let path = match asked.strip_prefix("/mine/") {
-        Some(name) => crate::pictures::file_of(name),
+    let found = match asked.strip_prefix("/mine/") {
+        Some(name) => crate::pictures::file_of(name).map(|path| Registered { path, kind: None }),
         None => extract_valid_id(asked).and_then(|id| registry.read().ok()?.lookup(id)),
     };
-    let Some(path) = path else {
+    let Some(Registered { mut path, kind }) = found else {
         return empty_response(StatusCode::NOT_FOUND);
     };
+
+    // The smaller copy if there is one, the original otherwise: the page never waits
+    let mut without_copy = None;
+    if let (Some(kind), Ok(meta)) = (kind, fs::metadata(&path)) {
+        let copies = registry.read().map(|r| r.copies.clone()).unwrap_or_default();
+        let version = version_token(&meta);
+        match copies.find(&path, &version, kind) {
+            Some(copy) => path = copy,
+            None => without_copy = Some((copies, version, kind)),
+        }
+    }
 
     let Some((mime, max_bytes)) = served_type(&path) else {
         return empty_response(StatusCode::NOT_FOUND);
@@ -170,7 +202,7 @@ fn handle_request_with(
         return empty_response(StatusCode::NOT_FOUND);
     }
 
-    let cache_control = if request
+    let mut cache_control = if request
         .uri()
         .query()
         .is_some_and(|q| q.starts_with("v=") && q.len() > 2)
@@ -202,6 +234,10 @@ fn handle_request_with(
     }
     if bytes.is_empty() || bytes.len() as u64 > max_bytes {
         return empty_response(StatusCode::NOT_FOUND);
+    }
+    if without_copy.is_some_and(|(copies, version, kind)| copies.ask(&path, &version, kind, &bytes)) {
+        // The next time the page asks, its copy will be there
+        cache_control = CACHE_NO_CACHE;
     }
 
     Response::builder()
@@ -263,9 +299,7 @@ mod tests {
     }
 
     fn register_in(registry: &RwLock<ArtworkRegistry>, path: &Path) -> Option<String> {
-        let (canonical, meta) = validate_artwork_file(path)?;
-        let mut guard = registry.write().ok()?;
-        Some(guard.register_validated(canonical, &meta))
+        register_image(registry, path, None)
     }
 
     fn get_request(uri: &str) -> Request<Vec<u8>> {
@@ -323,6 +357,52 @@ mod tests {
             &payload.len().to_string()
         );
         assert!(head.body().is_empty());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_huge_logo_is_served_at_once_then_as_a_smaller_copy() {
+        use crate::art_copies::drawn::{picture, read};
+        let dir = TempDir::new("copies");
+        let registry = RwLock::new(ArtworkRegistry { copies: Copies::new(dir.0.join("reduced")), ..Default::default() });
+        let get = |url: &str| {
+            let resp = handle_request_with(&registry, &get_request(url));
+            assert_eq!(resp.status(), StatusCode::OK);
+            let caching = resp.headers().get(header::CACHE_CONTROL).unwrap().to_str().unwrap().to_string();
+            (resp.into_body(), caching)
+        };
+        let wait_for_copy = |url: &str| {
+            for _ in 0..1500 {
+                let (body, caching) = get(url);
+                if caching == CACHE_IMMUTABLE {
+                    return body;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            panic!("no copy");
+        };
+
+        let huge = picture("png", (2800, 400), |_, _| [10, 20, 30, 128]);
+        let file = dir.write("logo.png", &huge);
+        let url = register_image(&registry, &file, Some(ArtKind::Logo)).unwrap();
+        assert_eq!(get(&url), (huge.clone(), CACHE_NO_CACHE.to_string()), "the original, without waiting");
+        assert_eq!(read(&wait_for_copy(&url)).size, (1400, 200));
+        assert_eq!(fs::read(&file).unwrap(), huge);
+
+        // Another picture chosen: never the copy of the previous one
+        let new = picture("png", (3000, 600), |_, _| [1, 2, 3, 255]);
+        dir.write("logo.png", &new);
+        let new_url = register_image(&registry, &file, Some(ArtKind::Logo)).unwrap();
+        assert_ne!(url, new_url);
+        assert_eq!(get(&new_url), (new, CACHE_NO_CACHE.to_string()));
+        assert_eq!(read(&wait_for_copy(&new_url)).size, (1400, 280));
+
+        // Small enough, or not a picture of a game: nothing changes
+        let small = picture("png", (900, 300), |_, _| [1, 2, 3, 255]);
+        let small_url = register_image(&registry, &dir.write("small.png", &small), Some(ArtKind::Logo)).unwrap();
+        assert_eq!(get(&small_url), (small, CACHE_IMMUTABLE.to_string()));
+        let capture_url = register_image(&registry, &dir.write("capture.png", &huge), None).unwrap();
+        assert_eq!(get(&capture_url), (huge, CACHE_IMMUTABLE.to_string()));
     }
 
     #[test]

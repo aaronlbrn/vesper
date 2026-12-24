@@ -1,16 +1,17 @@
 /* Centre de contrôle façon PlayStation 5 (bouton PS / Guide) */
 import { syncAmbienceVeil } from './ambience.js';
-import { saveLayout } from './arrange.js';
+import { HOLD_MS, saveLayout } from './arrange.js';
 import { installAppUpdate } from './app-update.js';
 import { invokeBackend } from './backend.js';
 import type { CommandWithoutArgs } from './backend.js';
+import { afterBoot } from './boot.js';
 import { bluetoothSummary, getBluetoothItems, loadBluetooth } from './bluetooth.js';
 import { clipLength, getClipItems, openClips } from './clips.js';
 import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
 import { arrangedDock, dockEditHtml, dockEditNote, isDockHidden, moveDockIcon, resetDock, toggleDockIcon } from './dock-edit.js';
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
-import { refreshGlyphs, setBusy, setUsingPad, showToast, withFeedback } from './feedback.js';
+import { claimFeedback, feedback, refreshGlyphs, sayDone, setBusy, setUsingPad, showToast, withFeedback } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
 import { sayGoodNight } from './good-night.js';
 import { getVisibleGames } from './games.js';
@@ -21,6 +22,8 @@ import { getIntlLocale, t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
+import { markLogSeen, readLog, unreadCount } from './notif-log.js';
+import { clearNotifs, getNotifItems, notifSubtitle } from './notif-page.js';
 import { prefersReducedMotion } from './prefs.js';
 import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
 import { achievementsOfGame, nextAchievements, openAchievements } from './profile.js';
@@ -38,6 +41,12 @@ import { boxOf } from './tv-margin.js';
 import type { ConfirmOptions, DockItem, Game, QuickCard, QuickItem, QuickMenuState } from './types.js';
 import type { Commands, GuideEvent, PadBattery } from './backend-types.js';
 
+type QuickMenu = Omit<QuickMenuState, 'dockIds'> & {
+  dockIds?: string[] | null;
+  showAll?: boolean;
+  canShowAll?: boolean;
+};
+
 const PS_ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.8 12 4l8.5 6.8"/><path d="M5.5 9.6V19a1.2 1.2 0 0 0 1.2 1.2h4v-5.2h2.6v5.2h4A1.2 1.2 0 0 0 18.5 19V9.6"/></svg>',
   switcher: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="10" rx="2"/><path d="M8 19h11a2 2 0 0 0 2-2V9"/></svg>',
@@ -54,11 +63,12 @@ const PS_ICONS = {
   bluetooth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/></svg>',
   night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></svg>',
+  notifs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5z"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.2v13.6a.9.9 0 0 0 1.4.75l10.6-6.8a.9.9 0 0 0 0-1.5L8.9 4.45a.9.9 0 0 0-1.4.75z"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg>'
 };
 
-const POPOVER_META: Record<string, { titleKey: string; icon: string; }> = {
+const POPOVER_META: Record<string, { titleKey: string; icon: string }> = {
   game: { titleKey: 'quick.switcher', icon: PS_ICONS.switcher },
   sound: { titleKey: 'quick.sound', icon: PS_ICONS.sound },
   output: { titleKey: 'quick.output', icon: PS_ICONS.sound },
@@ -68,7 +78,8 @@ const POPOVER_META: Record<string, { titleKey: string; icon: string; }> = {
   pad: { titleKey: 'quick.accessories', icon: PS_ICONS.pad },
   bluetooth: { titleKey: 'quick.bluetooth', icon: PS_ICONS.bluetooth },
   power: { titleKey: 'quick.power', icon: PS_ICONS.power },
-  timer: { titleKey: 'timer.title', icon: PS_ICONS.power }
+  timer: { titleKey: 'timer.title', icon: PS_ICONS.power },
+  notifs: { titleKey: 'quick.notifs', icon: PS_ICONS.notifs }
 };
 
 // Pages ouvertes depuis une autre, et non depuis le dock
@@ -91,13 +102,17 @@ function nightLine() {
   return t('quick.night_until', { time });
 }
 
-function getDockItems() {
+const getDockItems = () => arrangedDock(allDockItems());
+
+/** `useful` : une icône d'habitude mise de côté, qui sert en ce moment */
+function allDockItems(): DockItem[] {
   const gp = state.globalProfile;
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   const { resumeTitle, volume } = state.quickMenu;
-  const items: QuickItem[] = [];
+  const unread = unreadCount();
+  const items: DockItem[] = [];
 
-  const switcher = {
+  const switcher: DockItem = {
     id: 'game',
     pageId: 'game',
     label: t('quick.switcher'),
@@ -158,6 +173,7 @@ function getDockItems() {
       label: t('quick.brightness'),
       sub: state.brightness && state.brightness.supported ? `${state.brightness.percent} %` : t('quick.screen'),
       icon: PS_ICONS.brightness,
+      useful: handheldMode,
       keepOpen: true,
       run: () => showQuickPage('brightness')
     });
@@ -183,6 +199,7 @@ function getDockItems() {
       label: t('quick.clips'),
       sub: resumeTitle && gp.clips_enabled ? t('quick.clips_keep', { length: clipLength() }) : t('quick.clips_sub'),
       icon: PS_ICONS.clips,
+      useful: Boolean(resumeTitle && gp.clips_enabled),
       keepOpen: Boolean(resumeTitle),
       run: () => (resumeTitle ? showQuickPage('clips') : openClips())
     });
@@ -194,6 +211,7 @@ function getDockItems() {
       label: state.updates.some(isUpdating) ? t('quick.downloads') : t('quick.updates'),
       sub: updatesSummary(),
       icon: PS_ICONS.updates,
+      useful: state.updates.some(isUpdating),
       badge: state.updates.length > 9 ? '9+' : String(state.updates.length),
       run: () => openSettings('updates')
     });
@@ -217,6 +235,7 @@ function getDockItems() {
       sub: bluetoothSummary(),
       icon: PS_ICONS.bluetooth,
       activeDot: Boolean(state.bluetooth && state.bluetooth.devices && state.bluetooth.devices.some((d) => d.connected)),
+      useful: Boolean(state.bluetooth && (state.bluetooth.scanning || state.bluetooth.busyAddress)),
       keepOpen: true,
       run: () => showQuickPage('bluetooth')
     },
@@ -238,8 +257,20 @@ function getDockItems() {
       sub: nightLine(),
       icon: PS_ICONS.night,
       activeDot: Boolean(state.night),
+      useful: Boolean(state.night),
       keepOpen: true,
       run: toggleNight
+    },
+    {
+      id: 'notifs',
+      pageId: 'notifs',
+      label: t('quick.notifs'),
+      sub: unread ? tCount(unread, 'notifs.unread_one', 'notifs.unread_many') : t('quick.notifs_sub'),
+      icon: PS_ICONS.notifs,
+      hasNews: unread > 0,
+      useful: unread > 0,
+      keepOpen: true,
+      run: () => showQuickPage('notifs')
     },
     {
       id: 'profile',
@@ -260,7 +291,7 @@ function getDockItems() {
     }
   );
 
-  return arrangedDock(items as DockItem[]);
+  return items;
 }
 
 const artOf = (game: Game | null | undefined) => (game && (game.hero_data_url || game.cover_data_url)) || null;
@@ -412,8 +443,8 @@ function getActivityCards(): QuickCard[] {
     cards.push({
       id: 'music',
       eyebrow: now.playing
-        ? t('quick.card.music_playing_eyebrow', { source: sourceName.toUpperCase() })
-        : t('quick.card.music_paused_eyebrow', { source: sourceName.toUpperCase() }),
+        ? t('quick.card.music_playing_eyebrow', { source: sourceName })
+        : t('quick.card.music_paused_eyebrow', { source: sourceName }),
       title: now.title || sourceName,
       sub: [now.artist, now.album].filter(Boolean).join(' · ') || sourceName,
       art: now.art || null,
@@ -496,14 +527,19 @@ function recentGames(running: string | null) {
     .slice(0, SWITCHER_GAMES);
 }
 
+/** Sans jaquette, l'initiale du jeu prend la même place */
+const thumbOf = (game: Game | null, title = game!.title) => ({
+  cover: (game && (game.cover_data_url || game.hero_data_url)) || null,
+  initial: (title.trim()[0] || '?').toUpperCase()
+});
+
 // En choisir un remplace le jeu ouvert, s'il y en a un
-function recentGameItems(running: string | null) {
+function recentGameItems(running: string | null): QuickItem[] {
   return recentGames(running).map((game, i) => ({
       section: i || !running ? null : t('home.row.recent'),
       label: game.title,
       sub: capitalize(formatWhen(lastPlayed(game))),
-      cover: game.cover_data_url || game.hero_data_url || null,
-      icon: PS_ICONS.play,
+      ...thumbOf(game),
       confirmLabel: t('hero.play'),
       run: () =>
         running
@@ -524,20 +560,23 @@ function getGameSwitcherItems(): QuickItem[] {
     {
       label: t('quick.resume_game'),
       sub: title,
-      icon: PS_ICONS.play,
+      ...thumbOf(findGameByTitle(title), title),
       confirmLabel: t('quick.card.resume'),
       toGame: true,
       run: resumeGame
     },
+    ...recentGameItems(title),
+    // Loin de Reprendre, et à garder appuyé : un appui de trop ne ferme pas une partie
     {
       label: t('quick.close_game'),
-      sub: title,
+      sub: state.quickMenu.pressedShort ? t('quick.close_hold') : title,
       icon: PS_ICONS.close,
       danger: true,
-      confirmLabel: t('common.close'),
-      run: () => confirmCloseGame(title)
-    },
-    ...recentGameItems(title)
+      apart: true,
+      confirmLabel: t('quick.close_hold'),
+      run: () => confirmCloseGame(title),
+      held: () => closeGame(title)
+    }
   ];
 }
 
@@ -553,6 +592,7 @@ function getPopoverItems(page: string): QuickItem[] {
   if (page === 'pad') return getPadItems();
   if (page === 'bluetooth') return getBluetoothItems(() => state.quickMenu.open && renderQuickMenu());
   if (page === 'clips') return getClipItems();
+  if (page === 'notifs') return getNotifItems(showQuickPage, redrawMenu);
   return [];
 }
 
@@ -571,7 +611,7 @@ function getPadItems() {
     },
     {
       label: t('quick.pad.turn_off'),
-      sub: t('quick.pad.turn_off_sub', { guide: padLabels(true).guide.replace(/^./, (c) => c.toUpperCase()) }),
+      sub: t('quick.pad.turn_off_sub', { guide: padLabels(true).guide }),
       run: turnPadOff
     },
     { label: t('quick.pad.settings'), sub: t('quick.pad.settings_sub'), run: () => openSettings('global', 'buttons') }
@@ -624,17 +664,15 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     ...(state.powerTimer ? [timerRow] : []),
     {
       label: t('quick.power.sleep'),
-      sub: t(sleepsOnTv ? 'quick.power.sleep_tv_sub' : 'quick.power.sleep_sub'),
+      sub: sleepsOnTv ? t('quick.power.sleep_tv_sub') : '',
       run: atOnce ? () => sayGoodNight(() => sendPower('sleep')) : power('sleep', t('quick.power.sleep_title'), t('quick.power.sleep'))
     },
     {
       label: t('quick.power.shutdown'),
-      sub: t('quick.power.shutdown_sub'),
       run: power('shut_down', t('quick.power.shutdown_title'), t('quick.power.shutdown_confirm'))
     },
     {
       label: t('quick.power.restart'),
-      sub: t('quick.power.restart_sub'),
       run: power('restart', t('quick.power.restart_title'), t('quick.power.restart_confirm'))
     },
     ...(state.players.length > 1
@@ -648,7 +686,6 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     },
     {
       label: t('quick.power.quit'),
-      sub: t('quick.power.quit_sub'),
       danger: true,
       run: () =>
         confirmFromMenu({
@@ -666,15 +703,18 @@ function getPowerItems(isTv: boolean): QuickItem[] {
 }
 
 export function showQuickPage(page: string | undefined) {
-  const qm = state.quickMenu;
+  const qm = state.quickMenu as QuickMenu;
+  cancelRowHold();
+  qm.pressedShort = false;
+  if (page === 'notifs') markLogSeen();
+  const dock = getDockItems();
+  qm.dockIds = dock.map((item) => item.id);
   if (page === 'main') {
     qm.page = 'main';
     qm.zone = 'dock';
-    const dock = getDockItems();
     qm.dockIndex = Math.max(0, Math.min(qm.dockIndex || 0, dock.length - 1));
     qm.index = qm.dockIndex;
   } else {
-    const dock = getDockItems();
     const targetDockId = dockPage(page);
     const dockIdx = dock.findIndex((d) => d.pageId === targetDockId || d.id === targetDockId);
     if (dockIdx >= 0) qm.dockIndex = dockIdx;
@@ -736,32 +776,78 @@ function confirmCloseGame(title: string, force?: boolean) {
       ? t('quick.close.force_msg')
       : t('quick.close.normal_msg'),
     confirmLabel: force ? t('quick.close.force_btn') : t('quick.close_game'),
-    onConfirm: async () => {
-      if (!hasTauri) {
-        showToast(t('quick.close.simulated'));
-        return;
-      }
-      setBusy(t('quick.close.closing', { title }));
-      let closed = true;
-      let failed = false;
-      try {
-        closed = (await invokeBackend('close_game', { force: Boolean(force) }))!;
-      } catch (err) {
-        failed = true;
-        showToast(String(err), true);
-      } finally {
-        setBusy(null);
-      }
-      if (!failed && closed) {
-        state.quickMenu.resumeTitle = null;
-        if (!(state.tvStatus && state.tvStatus.tv_mode_active)) {
-          showToast(t('quick.close.closed', { title }), false, { kind: 'success' });
-        }
-      } else if (!failed && !closed) {
-        confirmCloseGame(title, true);
-      }
-    }
+    onConfirm: () => closeGame(title, force)
   });
+}
+
+async function closeGame(title: string, force?: boolean) {
+  if (!hasTauri) {
+    showToast(t('quick.close.simulated'));
+    return;
+  }
+  setBusy(t('quick.close.closing', { title }));
+  let closed = true;
+  let failed = false;
+  try {
+    closed = (await invokeBackend('close_game', { force: Boolean(force) }))!;
+  } catch (err) {
+    failed = true;
+    showToast(String(err), true);
+  } finally {
+    setBusy(null);
+  }
+  if (!failed && closed) {
+    state.quickMenu.resumeTitle = null;
+    if (!(state.tvStatus && state.tvStatus.tv_mode_active)) {
+      showToast(t('quick.close.closed', { title }), false, { kind: 'success' });
+    }
+  } else if (!failed && !closed) {
+    confirmCloseGame(title, true);
+  }
+}
+
+/* Garder ✕ appuyé sur une ligne qui le demande : la jauge du cadre se remplit, puis l'action part */
+
+let rowHold: ReturnType<typeof setTimeout> | null = null;
+
+function cancelRowHold() {
+  if (!rowHold) return;
+  clearTimeout(rowHold);
+  rowHold = null;
+  for (const type of ['keyup', 'blur']) window.removeEventListener(type, letGo);
+  const ring = document.getElementById('cursor');
+  if (ring) ring.classList.remove('holding', 'on-row');
+}
+
+const letGo = (e: Event) => {
+  if (e.type === 'blur') cancelRowHold();
+  else if ((e as KeyboardEvent).key === 'Enter' || (e as KeyboardEvent).key === ' ') releaseRowHold();
+};
+
+function startRowHold(item: QuickItem) {
+  claimFeedback();
+  if (rowHold) return; // la touche se répète tant qu'elle est tenue
+  rowHold = setTimeout(() => {
+    cancelRowHold();
+    feedback('confirm');
+    closeQuickMenu();
+    setOverGame(false);
+    item.held?.();
+  }, HOLD_MS);
+  for (const type of ['keyup', 'blur']) window.addEventListener(type, letGo);
+  const ring = document.getElementById('cursor');
+  if (ring) ring.classList.add('holding', 'on-row');
+  feedback('press');
+}
+
+/** Lâché trop tôt : rien n'est fait, la ligne dit quoi faire */
+export function releaseRowHold() {
+  if (!rowHold) return;
+  cancelRowHold();
+  state.quickMenu.pressedShort = true;
+  sayDone(t('quick.close_hold'));
+  feedback('limit');
+  renderQuickMenu();
 }
 
 export async function recoverDesktop() {
@@ -823,16 +909,20 @@ export async function openQuickMenu(title: string | null = null) {
   if (sessionTicker && typeof sessionTicker.unref === 'function') sessionTicker.unref();
   if (!hasTauri) return;
   const menu = state.quickMenu;
+  let queued = false;
+  // Plusieurs réponses arrivent ensemble : un seul dessin suffit
+  const redrawSoon = () => {
+    if (queued) return;
+    queued = true;
+    Promise.resolve().then(() => {
+      queued = false;
+      if (state.quickMenu === menu && menu.open) renderQuickMenu();
+    });
+  };
   if (title) loadNextAchievementsFor(title, menu);
-  refreshBattery().then(() => {
-    if (state.quickMenu === menu && menu.open) renderQuickMenu();
-  });
-  refreshSystemBattery().then(() => {
-    if (state.quickMenu === menu && menu.open) renderQuickMenu();
-  });
-  refreshBrightness().then(() => {
-    if (state.quickMenu === menu && menu.open) renderQuickMenu();
-  });
+  refreshBattery().then(redrawSoon);
+  refreshSystemBattery().then(redrawSoon);
+  refreshBrightness().then(redrawSoon);
   refreshMusic();
   // Chaque réponse arrive quand elle peut, sans déplacer un choix déjà fait
   const fill = async <K extends CommandWithoutArgs>(command: K, apply: (answer: NonNullable<Commands[K]['result']>) => void) => {
@@ -840,7 +930,7 @@ export async function openQuickMenu(title: string | null = null) {
       const answer = await invokeBackend(command);
       if (!answer || state.quickMenu !== menu) return;
       apply(answer);
-      if (menu.open) renderQuickMenu();
+      redrawSoon();
     } catch (_) {}
   };
   fill('get_volume', (volume) => {
@@ -856,21 +946,14 @@ export async function openQuickMenu(title: string | null = null) {
     showToast(t('quick.game_screen_rate', { hz }), true, { kind: 'warning' });
   });
   fill('resumable_game', (foundTitle) => {
-    const prevDock = menu.page === 'main' && menu.zone === 'dock' && menu.dockIndex > 0 ? getDockItems()[menu.dockIndex] : null;
     menu.resumeTitle = foundTitle;
     loadNextAchievementsFor(foundTitle, menu);
-    if (prevDock) {
-      const nextIdx = getDockItems().findIndex((d) => d.id === prevDock.id);
-      if (nextIdx >= 0) {
-        menu.dockIndex = nextIdx;
-        menu.index = nextIdx;
-      }
-    }
   });
 }
 
 export function closeQuickMenu() {
   finishDockEdit();
+  cancelRowHold();
   state.quickMenu.open = false;
   clearInterval(sessionTicker!);
   sessionTicker = null;
@@ -920,6 +1003,7 @@ function popoverSubtitle(page: string) {
   if (page === 'pad') return state.padBattery ? t('quick.battery', { value: batteryText(state.padBattery) }) : t('quick.pad_sub');
   if (page === 'bluetooth') return bluetoothSummary();
   if (page === 'clips') return state.globalProfile.clips_enabled ? t('quick.clips_memory', { length: clipLength() }) : t('quick.clips_sub');
+  if (page === 'notifs') return notifSubtitle();
   return '';
 }
 
@@ -929,15 +1013,19 @@ function renderPopoverRowHtml(item: QuickItem, idx: number, focused: boolean) {
     'quick-row',
     focused ? 'focused-row' : '',
     item.danger ? 'is-danger' : '',
+    item.apart ? 'is-apart' : '',
     hasSlider ? 'has-slider' : ''
   ]
     .filter(Boolean)
     .join(' ');
   const icon = item.cover
     ? `<img class="quick-row-cover" src="${escapeHtml(item.cover)}" alt="" decoding="async" />`
-    : item.icon
-      ? `<span class="quick-row-icon">${item.icon}</span>`
-      : '';
+    : item.initial
+      ? `<span class="quick-row-cover quick-row-initial" aria-hidden="true">${escapeHtml(item.initial)}</span>`
+      : item.icon
+        ? `<span class="quick-row-icon ${item.iconClass || ''}">${item.icon}</span>`
+        : '';
+  const label = `<span class="quick-row-label">${escapeHtml(item.label)}</span>`;
   const section = item.section ? `<p class="quick-row-section">${escapeHtml(item.section)}</p>` : '';
   const slider = hasSlider
     ? `<div class="quick-slider" data-quick-slider="${idx}"><div class="quick-slider-track"><i style="width:${item.level}%"></i></div></div>`
@@ -946,7 +1034,7 @@ function renderPopoverRowHtml(item: QuickItem, idx: number, focused: boolean) {
     <button type="button" class="${cls}" data-quick="${idx}">
       <div class="quick-row-head">
         ${icon}
-        <span class="quick-row-label">${escapeHtml(item.label)}</span>
+        ${item.note ? `<span class="quick-row-text">${label}<span class="quick-row-note">${escapeHtml(item.note)}</span></span>` : label}
         <small class="quick-row-sub">${escapeHtml(item.sub || '')}</small>
       </div>
       ${slider}
@@ -954,19 +1042,24 @@ function renderPopoverRowHtml(item: QuickItem, idx: number, focused: boolean) {
 }
 
 export function renderQuickMenu() {
-  const qm = state.quickMenu;
-  const dock = getDockItems();
+  const qm = state.quickMenu as QuickMenu;
+  const allIcons = allDockItems();
+  const dock = arrangedDock(allIcons);
   const cards = getActivityCards();
   const isMain = qm.page === 'main';
   const isMusic = qm.page === 'music';
 
-  // Une réponse tardive peut ajouter une icône : on tient toujours la même
-  if (qm.edit) {
-    const at = dock.findIndex((item) => item.id === qm.edit!.id);
-    if (at >= 0) qm.dockIndex = qm.index = at;
-    qm.edit.id = dock[qm.dockIndex].id;
+  // Une réponse tardive peut ajouter une icône : on tient toujours la même. Sans choix fait, la première de la barre
+  const heldId = qm.edit ? qm.edit.id : qm.dockIndex > 0 && qm.dockIds && qm.dockIds[qm.dockIndex];
+  const heldAt = heldId ? dock.findIndex((item) => item.id === heldId) : -1;
+  if (heldAt >= 0) {
+    qm.dockIndex = heldAt;
+    if (isMain && qm.zone === 'dock') qm.index = heldAt;
   }
   qm.dockIndex = Math.max(0, Math.min(qm.dockIndex || 0, dock.length - 1));
+  if (qm.edit) qm.edit.id = dock[qm.dockIndex].id;
+  qm.dockIds = dock.map((item) => item.id);
+  qm.canShowAll = Boolean(qm.showAll) || dock.length < allIcons.length;
   qm.cardIndex = Math.max(0, Math.min(qm.cardIndex || 0, Math.max(0, cards.length - 1)));
 
   const activeList = getActiveList();
@@ -1086,7 +1179,7 @@ export function renderQuickMenu() {
           active ? 'is-active' : '',
           item.danger ? 'is-danger' : '',
           item.avatar ? 'is-avatar' : '',
-          isDockHidden(item.id) ? 'is-hidden' : ''
+          qm.edit && isDockHidden(item.id) ? 'is-hidden' : ''
         ]
           .filter(Boolean)
           .join(' ');
@@ -1095,30 +1188,40 @@ export function renderQuickMenu() {
           : `<span class="quick-dock-icon">${item.icon}</span>`;
         const dot = item.activeDot ? '<span class="quick-dock-dot" aria-hidden="true"></span>' : '';
         const badge = item.badge ? `<span class="quick-dock-badge mono">${escapeHtml(item.badge)}</span>` : '';
+        const news = item.hasNews ? '<span class="quick-dock-news" aria-hidden="true"></span>' : '';
         const bat = miniBatteryHtml(item.battery);
-        return `<button type="button" class="${cls}" data-quick-dock="${idx}" data-dock-id="${item.id}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${inner}${bat}${dot}${badge}</button>`;
+        return `<button type="button" class="${cls}" data-quick-dock="${idx}" data-dock-id="${item.id}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${inner}${bat}${dot}${news}${badge}</button>`;
       })
       .join('');
   }
 
   const current = activeList[qm.index];
-  document.getElementById('quickMenuHints')!.innerHTML = hintsHtml(current);
+  const hintsEl = document.getElementById('quickMenuHints');
+  const hints = hintsHtml(current);
+  if (hintsEl && hintsEl.dataset.shown !== hints) {
+    hintsEl.dataset.shown = hints;
+    hintsEl.innerHTML = hints;
+    refreshGlyphs();
+  } else if (qm.edit) {
+    refreshGlyphs();
+  }
 
-  refreshGlyphs();
   renderCaption(dock, cards);
   syncMusicProgressTicker();
 }
 
 function hintsHtml(current: Partial<QuickItem> | undefined) {
-  const { page, zone, edit } = state.quickMenu;
+  const { page, zone, edit, canShowAll, showAll } = state.quickMenu as QuickMenu;
   // Valider, annuler et masquer sont déjà des boutons, au-dessus de la barre
   if (edit) return padHintsHtml([['dpad', t('dock.move')], ['lb rb', t('dock.pick')]]);
   const isMain = page === 'main';
   return padHintsHtml([
     ...(!isMain ? [['lb rb', t('quick.hint.drawers')]] : []),
     ...(isMain && zone === 'dock' ? [['north', t('dock.arrange')]] : []),
+    ...(isMain && zone === 'dock' && canShowAll ? [['west', t(showAll ? 'dock.show_less' : 'dock.show_all')]] : []),
+    ...(page === 'notifs' && readLog().list.length ? [['north', t('notifs.clear')]] : []),
     ...(current && current.adjust ? [['dpad', t('quick.hint.adjust')]] : []),
-    ['confirm', (current && current.confirmLabel) || t('settings.choose')],
+    ...(current && current.inert ? [] : [['confirm', (current && current.confirmLabel) || t('settings.choose')]]),
     ['cancel', !isMain ? t('settings.back') : leadsToGame() ? t('quick.hint.back_to_game') : t('common.close')]
   ]);
 }
@@ -1189,31 +1292,56 @@ function updateQuickMenuFocus() {
 
 /** Un bouton de la manette, ou sa touche au clavier */
 export function quickMenuAction(action: string) {
-  const qm = state.quickMenu;
+  const qm = state.quickMenu as QuickMenu;
+  if (action !== 'confirm') cancelRowHold();
   if (qm.edit) dockEditAction(action);
   else if (action === 'cancel') quickMenuBack();
   else if (action === 'lb' || action === 'rb') quickMenuCyclePopover(action === 'rb' ? 1 : -1);
   else if (['left', 'right', 'up', 'down'].includes(action)) quickMenuDirection(action);
-  else if (action === 'confirm') runQuickItem(qm.index);
-  else if (action === 'north' && qm.page === 'main' && qm.zone === 'dock') startDockEdit();
+  else if (action === 'confirm') {
+    const item = getActiveList()[qm.index];
+    if (item && item.held) startRowHold(item);
+    else runQuickItem(qm.index);
+  } else if (qm.page === 'notifs' && action === 'north' && readLog().list.length) {
+    clearNotifs();
+    qm.index = 0;
+    claimFeedback();
+    feedback('back');
+    renderQuickMenu();
+  } else if (qm.page !== 'main' || qm.zone !== 'dock') return;
+  else if (action === 'north') startDockEdit();
+  else if (action === 'west' && qm.canShowAll) toggleShowAll();
+}
+
+/** Les icônes mises de côté rejoignent la barre, le temps que le menu reste ouvert */
+function toggleShowAll() {
+  const qm = state.quickMenu as QuickMenu;
+  const { id } = getDockItems()[qm.dockIndex];
+  slideDock(() => {
+    qm.showAll = !qm.showAll;
+    qm.dockIds = null;
+    qm.index = qm.dockIndex = Math.max(0, getDockItems().findIndex((item) => item.id === id));
+  });
 }
 
 /* Ranger la barre */
 
 export function startDockEdit() {
-  const qm = state.quickMenu;
+  const qm = state.quickMenu as QuickMenu;
   const held = getDockItems()[qm.dockIndex];
-  Object.assign(qm, { page: 'main', zone: 'dock', edit: { id: held.id, layout: structuredClone(state.layout) } });
+  Object.assign(qm, { page: 'main', zone: 'dock', showAll: false, edit: { id: held.id, layout: structuredClone(state.layout) } });
   renderQuickMenu();
 }
 
 /** Sans rien à l'écran : sert aussi quand le menu se ferme pendant le rangement */
 function finishDockEdit(keep = true) {
-  const { edit } = state.quickMenu;
+  const qm = state.quickMenu as QuickMenu;
+  const { edit } = qm;
   if (!edit) return;
   if (!keep) state.layout = edit.layout;
   else if (JSON.stringify(edit.layout) !== JSON.stringify(state.layout)) saveLayout();
-  state.quickMenu.edit = null;
+  qm.edit = null;
+  qm.dockIds = null;
 }
 
 function dockEditAction(action: string | undefined) {
@@ -1246,7 +1374,9 @@ function slideDock(change: () => unknown) {
   renderQuickMenu();
   if (prefersReducedMotion()) return;
   for (const el of buttons()) {
-    const gap = before.get(el.dataset.dockId)! - el.offsetLeft;
+    const prev = before.get(el.dataset.dockId);
+    if (prev == null) continue;
+    const gap = prev - el.offsetLeft;
     if (gap) el.animate([{ translate: `${gap}px` }, { translate: '0px' }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
 }
@@ -1355,6 +1485,11 @@ function runQuickItem(index: number) {
   const list = getActiveList();
   const item = list[index];
   if (!item) return;
+  if (item.inert) {
+    claimFeedback();
+    feedback('limit');
+    return;
+  }
   if (item.keepOpen) state.quickMenu.index = index;
   runAndClose(item);
 }
@@ -1491,6 +1626,15 @@ export function handleQuickMenuClick(e: MouseEvent) {
     return;
   }
 
+  // L'aide des boutons se clique aussi : sans manette, c'est le chemin vers Ranger et Tout afficher
+  const hint = (e.target as HTMLElement).closest<HTMLElement>('#quickMenuHints .pad-hints > span');
+  if (hint) {
+    const [action] = hint.querySelector<HTMLElement>('[data-pad-btn]')!.dataset.padBtn!.split(' ');
+    if (action === 'confirm') runQuickItem(state.quickMenu.index);
+    else if (action !== 'dpad') withFeedback(action, () => quickMenuAction(action));
+    return;
+  }
+
   if (!(e.target as HTMLElement).closest<HTMLElement>('#quickMenuSurface') && !(e.target as HTMLElement).closest<HTMLElement>('#quickMenuDock')) {
     dismissQuickMenu();
   }
@@ -1522,9 +1666,17 @@ export function toggleQuickMenu(title: string | null = null) {
   openQuickMenu(title);
 }
 
+/** PS gardé appuyé : directement le choix du jeu. Garder encore ne referme rien */
+export function openSwitcher() {
+  if (!state.quickMenu.open) toggleQuickMenu();
+  if (!state.quickMenu.open || state.quickMenu.page === 'game') return;
+  finishDockEdit();
+  if (getGameSwitcherItems().length) showQuickPage('game');
+}
+
 // Bouton PS pendant un jeu ou depuis le Bureau. Vesper n'est pas encore à l'écran : il attend que la page soit prête
-export function openMenuFromGame(payload: GuideEvent) {
-  const { title = null, over_game: overGame = false, desktop_overlay: desktopOverlay = false } = payload || {};
+export function openMenuFromGame(payload: GuideEvent | null | undefined) {
+  const { title = null, over_game: overGame = false, desktop_overlay: desktopOverlay = false, page = null } = payload || {};
   closeLaunchScreen();
   setUsingPad(true); // seul le bouton PS ou Guide mène ici
   if (state.quickMenu.open) state.quickMenu.resumeTitle = title;
@@ -1533,6 +1685,7 @@ export function openMenuFromGame(payload: GuideEvent) {
     state.quickMenu.fromGame = Boolean(title);
     state.quickMenu.fromDesktopOverlay = Boolean(desktopOverlay);
     renderQuickMenu();
+    if (page === 'switcher') openSwitcher();
   }
   // Une autre fenêtre de Vesper attend une réponse : elle garde son fond
   setOverGame(overGame && state.quickMenu.open);
@@ -1572,3 +1725,17 @@ async function quitVesper() {
     showToast(String(err), true);
   }
 }
+
+// Une notification arrivée pendant que le menu est ouvert y met son point tout de suite
+window.addEventListener('vesper-notifs', redrawMenu);
+
+const PREPARE_AFTER_MS = 1500; // l'accueil a fini d'arriver
+
+/** La première ouverture devait tout fabriquer : le menu est dessiné, fermé, une fois l'accueil au repos */
+function prepareQuickMenu() {
+  const draw = () => !state.quickMenu.open && renderQuickMenu();
+  const wait = setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(draw) : draw()), PREPARE_AFTER_MS);
+  if (typeof wait.unref === 'function') wait.unref();
+}
+
+setTimeout(() => afterBoot(prepareQuickMenu)); // boot.js n'est pas encore lu : les modules se citent en rond

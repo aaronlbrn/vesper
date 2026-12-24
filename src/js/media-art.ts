@@ -16,7 +16,8 @@ const LOGOS: Record<string, string> = {
 // Repère du logo : un carré de 24, comme les tracés
 const NETFLIX = `<path fill="#b1060f" d="M5.398 1.5V24c1.873-.225 2.81-.312 4.715-.398V14.83zM13.887 0v9.172l4.715 13.33V0z"/><path fill="#e50914" d="M5.398 0l8.348 23.602c2.346.059 4.856.398 4.856.398L10.113 0z"/>`;
 const PLEX_CHEVRON = '<path fill="url(#ink)" d="M6 0h7l8 12-8 12H6l8-12z"/>';
-const PLAY = '<path fill="#fff" d="M4 1.5L23 12 4 22.5z"/>';
+// Son côté gauche est droit : il s'efface, sinon il coupe l'écran en deux
+const PLAY = '<path fill="url(#fade)" d="M4 1.5L23 12 4 22.5z"/>';
 const DIAMOND = '<path fill="#a88bff" d="M12 0l12 12-12 12L0 12z"/>';
 const logo = (name: string, fill: string) => `<path fill="${fill}" d="${LOGOS[name]}"/>`;
 
@@ -65,6 +66,7 @@ function scene({ id, accent, letter = '' }: { id: string; accent: string; letter
     <defs>
       <radialGradient id="bg" cx="0.3" cy="0.12" r="1.05"><stop offset="0" stop-color="${art.from}"/><stop offset="1" stop-color="${art.to}"/></radialGradient>
       <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${ink}"/><stop offset="1" stop-color="${inkEnd}"/></linearGradient>
+      <linearGradient id="fade"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.8" stop-color="#fff"/></linearGradient>
     </defs>
     <rect width="${width}" height="${height}" fill="url(#bg)"/>${shapes(art)}
   </svg>`;

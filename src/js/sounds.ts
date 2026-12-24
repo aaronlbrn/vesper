@@ -6,6 +6,7 @@
 
   const IDLE_MS = 8000;
   const HELD_MS = 150; // bouton maintenu : les sons se font discrets
+  const LATE_MS = 1000; // un son en attente plus vieux que ça ne répond plus à rien
 
   /* Familles de sons : même esthétique, autre matière selon le thème. */
   const PACKS: Record<string, SoundPack> = {
@@ -48,7 +49,7 @@
   }
 
   // Sortie commune : son direct, réverbération sombre et soyeuse, limiteur contre les pics
-  function makeStage<C extends BaseAudioContext>(ctx: C) {
+  function makeStage<C extends BaseAudioContext>(ctx: C, room = makeRoom(ctx, 1.3), noise = makeWhiteNoise(ctx, 2)) {
     const out = ctx.createDynamicsCompressor();
     out.threshold.value = -8;
     out.ratio.value = 6;
@@ -58,7 +59,6 @@
     master.gain.value = 0.62;
     master.connect(out).connect(ctx.destination);
 
-    const room = makeRoom(ctx, 1.3);
     const soft = ctx.createBiquadFilter();
     soft.type = 'lowpass';
     soft.frequency.value = 2400;
@@ -66,7 +66,7 @@
     clear.type = 'highpass';
     clear.frequency.value = 180;
     room.connect(soft).connect(clear).connect(master);
-    return { ctx, master, room, noise: makeWhiteNoise(ctx, 2) };
+    return { ctx, master, room, noise };
   }
 
   function tone(ctx: BaseAudioContext, dest: AudioNode, type: OscillatorType, f0: number, f1: number, at: number, rise: number, tau: number, dur: number, amp: number, lpFreq: number) {
@@ -208,6 +208,22 @@
       tone(ctx, bus, 'sine', 1174.66, 1174.66, t + 1.2, 0.12, 0.45, 1.5, 0.035, 2600);
       return { wet: 0.72, seconds: 3.6, own: true };
     },
+    // Démarrage court : le même accord, posé en une seconde
+    bootShort(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number) {
+      tone(ctx, bus, 'sine', 65.41, 65.41, t, 0.12, 0.4, 1.5, 0.18, 0);
+      tone(ctx, bus, 'sine', 130.81, 130.81, t + 0.02, 0.15, 0.4, 1.45, 0.12, 0);
+      [
+        [196.0, 0.04, 0.09],
+        [293.66, 0.14, 0.08],
+        [392.0, 0.24, 0.06]
+      ].forEach(([f, delay, amp]) => {
+        tone(ctx, bus, 'sine', f * 0.998, f * 0.998, t + delay, 0.14, 0.36, 1.3, amp, 1500);
+        tone(ctx, bus, 'sine', f * 1.002, f * 1.002, t + delay, 0.14, 0.36, 1.3, amp, 1500);
+      });
+      air(ctx, noise, bus, t, 0.3, 0.2, 0.9, 420, 1600, 1.0, 0.05);
+      tone(ctx, bus, 'sine', 1174.66, 1174.66, t + 0.36, 0.05, 0.3, 1.1, 0.035, 2600);
+      return { wet: 0.6, seconds: 1.9, own: true };
+    },
     trophy(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number) {
       tone(ctx, bus, 'sine', 196.0, 196.0, t, 0.02, 0.08, 0.3, 0.12, 0);
       tone(ctx, bus, 'sine', 783.99, 783.99, t, 0.006, 0.12, 0.48, 0.16, 3000);
@@ -327,13 +343,40 @@
     return { level, send, seconds: info.seconds + 0.15 };
   }
 
+  type Scheduled = ReturnType<typeof schedule>;
+
   let stage: ReturnType<typeof makeStage<AudioContext>> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let last = { name: '', at: 0 };
   let moveStreak = 0;
+  let longest: Scheduled | null = null; // le dernier son long, que l'on peut faire taire
 
-  function start(name: string, how: SoundHow) {
+  // La sortie audio et ses matières, une par une : d'un bloc, elles feraient attendre le premier appui
+  const parts: { ctx?: AudioContext; room?: ConvolverNode; noise?: AudioBuffer } = {};
+  const MAKE = [
+    () => (parts.ctx = new AudioContext({ latencyHint: 'interactive' })),
+    () => (parts.room = makeRoom(parts.ctx!, 1.3)),
+    () => (parts.noise = makeWhiteNoise(parts.ctx!, 2)),
+    () => (stage = makeStage(parts.ctx!, parts.room, parts.noise))
+  ];
+
+  function makeNext() {
+    MAKE[0]();
+    MAKE.shift();
+  }
+
+  const whenIdle = (run: () => void) =>
+    typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(run, { timeout: 1500 }) : setTimeout(run, 60);
+
+  // Au repos, la sortie audio est rendue à Windows et au jeu
+  function restLater() {
+    clearTimeout(idleTimer!);
+    idleTimer = setTimeout(() => stage!.ctx.suspend(), IDLE_MS);
+  }
+
+  function start(name: string, how: { pan?: number; pitch?: number; volume?: number; pack?: string }) {
     const used = schedule(stage!, name, stage!.ctx.currentTime + 0.004, how);
+    if (used.seconds > 1.5) longest = used;
     setTimeout(() => {
       used.level.disconnect();
       used.send.disconnect();
@@ -359,8 +402,8 @@
       last = { name, at: now };
       if (bumping) return;
       try {
-        if (!stage) stage = makeStage(new AudioContext({ latencyHint: 'interactive' }));
-        const { ctx } = stage;
+        while (MAKE.length) makeNext();
+        const { ctx } = stage!;
         const streakPitch = name === 'move' ? 1 + Math.min(moveStreak, 8) * 0.014 : 1;
         // Jamais deux fois exactement le même son, comme un vrai objet
         const alive = {
@@ -369,14 +412,32 @@
           volume: held ? 0.55 : 1,
           pack: this.pack
         };
+        // Sans geste, la sortie peut rester suspendue longtemps : à son réveil, les vieux sons ne partent pas en rafale
         if (ctx.state === 'running') start(name, alive);
-        else ctx.resume().then(() => start(name, alive), () => {});
-        // Au repos, la sortie audio est rendue à Windows et au jeu
-        clearTimeout(idleTimer!);
-        idleTimer = setTimeout(() => ctx.suspend(), IDLE_MS);
+        else ctx.resume().then(() => Date.now() - now < LATE_MS && start(name, alive), () => {});
+        restLater();
       } catch (_) {
         // Pas de sortie audio : les menus marchent sans son
       }
+    },
+    /** Prépare tout sans rien jouer, par petits morceaux, quand la page n'a rien d'autre à faire */
+    warm() {
+      const next = () => {
+        try {
+          if (!MAKE.length) return;
+          makeNext();
+          if (MAKE.length) whenIdle(next);
+          else restLater();
+        } catch (_) {
+          // Pas de sortie audio : le premier son réessaiera
+        }
+      };
+      whenIdle(next);
+    },
+    /** Fait taire en douceur le long son en cours : le démarrage rejoué puis coupé */
+    hush() {
+      if (longest) longest.level.gain.setTargetAtTime(0, stage!.ctx.currentTime, 0.08);
+      longest = null;
     },
     /** Le son fabriqué hors écoute, pour le mesurer */
     async render(name, seconds = 4, pack = 'verre') {

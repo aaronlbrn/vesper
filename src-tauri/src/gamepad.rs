@@ -1,3 +1,4 @@
+use crate::haptics::Haptic;
 use crate::playstation::PadBattery;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -430,24 +431,32 @@ impl GuideTap {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HoldStep {
     None,
+    /// PS held for a moment: the game switcher
+    Switcher,
     /// Held long enough: the controller vibrates
     LetGo,
     GiveDeskBack,
 }
 
+/// Longer than `GUIDE_TAP`: letting go afterwards is not a short press.
+const SWITCHER_HOLD: Duration = Duration::from_millis(700);
 /// Longer than any press meant for a menu.
 const WAY_OUT_HOLD: Duration = Duration::from_secs(5);
 
 struct GuidePress {
     since: Instant,
     alone: bool,
+    /// Windows keeps this gesture for itself on Xbox controllers
+    playstation: bool,
+    switcher_shown: bool,
     /// Controllers connected at that time
     pads: usize,
     told: bool,
 }
 
-/// The way out of the TV without any picture: Guide / PS held alone, then let go. An Xbox controller held
-/// a little longer turns off: the button is then never let go, and nothing happens.
+/// Guide / PS held alone. After a moment, the game switcher. Much longer, then let go: the way out of the TV
+/// without any picture. An Xbox controller held a little longer turns off: the button is then never let go,
+/// and nothing happens.
 #[derive(Default)]
 struct GuideHold {
     press: Option<GuidePress>,
@@ -467,11 +476,28 @@ impl GuideHold {
                 _ => HoldStep::None,
             };
         }
-        let press = self.press.get_or_insert(GuidePress { since: now, alone: true, pads, told: false });
+        let press = self.press.get_or_insert(GuidePress {
+            since: now,
+            alone: true,
+            playstation: true,
+            switcher_shown: false,
+            pads,
+            told: false,
+        });
         press.alone &= !pad.any_besides_guide();
-        if press.alone && !press.told && now - press.since >= WAY_OUT_HOLD {
+        press.playstation &= pad.brand == "playstation";
+        let held = now - press.since;
+        if !press.alone {
+            return HoldStep::None;
+        }
+        if !press.told && held >= WAY_OUT_HOLD {
             press.told = true;
+            press.switcher_shown = true;
             return HoldStep::LetGo;
+        }
+        if press.playstation && !press.switcher_shown && held >= SWITCHER_HOLD {
+            press.switcher_shown = true;
+            return HoldStep::Switcher;
         }
         HoldStep::None
     }
@@ -479,6 +505,20 @@ impl GuideHold {
 
 fn connected_pads() -> usize {
     XINPUT_CONNECTED_MASK.load(Ordering::Relaxed).count_ones() as usize + crate::playstation::connected()
+}
+
+/// The user did not ask for the TV: when it is not there, nothing is said and nothing moves.
+fn go_to_tv_with_pad(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    let Ok(profile) = state.persisted.lock().map(|p| p.global_profile.clone()) else {
+        return;
+    };
+    if crate::switcher::tv_sight(&profile) == crate::switcher::TvSight::Gone {
+        crate::logs::info("Manette allumée, mais la télé est absente : on reste au Bureau");
+        return;
+    }
+    crate::logs::info("Manette allumée : passage sur la télé");
+    crate::wake_tv(app);
 }
 
 /// Same as closing the window of Vesper: the desk comes back, Vesper waits near the clock.
@@ -803,6 +843,7 @@ fn listen(app: AppHandle) {
     let mut create_button = CreateButton::default();
     let mut last_press: Option<Instant> = None;
     let mut lost: Option<LostPad> = None;
+    let mut turned_on = crate::pad_arrival::Watch::new(started_at);
 
     loop {
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
@@ -907,8 +948,10 @@ fn listen(app: AppHandle) {
 
         let state = app.state::<crate::AppState>();
         let tv_active = state.tv_mode_active.load(Ordering::SeqCst);
-        match guide_hold.update(&cur, connected_pads(), now) {
-            HoldStep::LetGo if tv_active => crate::haptics::signal(),
+        let pads = connected_pads();
+        let hold_step = guide_hold.update(&cur, pads, now);
+        match hold_step {
+            HoldStep::LetGo if tv_active => crate::haptics::signal(Haptic::Error),
             HoldStep::GiveDeskBack if tv_active => give_desk_back(app.clone()),
             _ => {}
         }
@@ -920,16 +963,42 @@ fn listen(app: AppHandle) {
             keep_screen_awake();
         }
 
-        let (guide_wake_enabled, no_tv_mode) = state
+        let (guide_wake_enabled, no_tv_mode, hold_switcher, tv_on_pad) = state
             .persisted
             .lock()
             .map(|p| {
                 (
                     p.global_profile.guide_wake_enabled,
                     p.global_profile.desktop_only || p.global_profile.handheld_mode,
+                    p.global_profile.guide_hold_switcher,
+                    p.global_profile.tv_on_pad,
                 )
             })
-            .unwrap_or((true, false));
+            .unwrap_or((true, false, true, false));
+        let guide_held = hold_switcher && hold_step == HoldStep::Switcher;
+
+        // A controller kind unknown to `connected_pads` is only seen in `cur`
+        if turned_on.update(pads.max(usize::from(cur.connected)), tv_active, now) && tv_on_pad {
+            let arrival = turned_on.arrival(
+                now,
+                crate::pad_arrival::Surroundings {
+                    on_tv: tv_active,
+                    no_tv_mode,
+                    switching: state.transition_in_progress.load(Ordering::SeqCst),
+                    screen_taken: crate::play::is_playing()
+                        || crate::running_game::is_app_filling_screen(),
+                },
+            );
+            match arrival {
+                Ok(()) => {
+                    turned_on.went(now);
+                    last_wake = Some(now);
+                    let app = app.clone();
+                    thread::spawn(move || go_to_tv_with_pad(&app));
+                }
+                Err(why) => crate::logs::info(format!("Manette allumée, on reste au Bureau ({why:?})")),
+            }
+        }
 
         // Only from the desk: in TV, desktop-only or handheld mode these buttons do not switch to TV
         let tv_combo = !tv_active && !no_tv_mode && cur.tv_combo() && !prev.tv_combo();
@@ -943,7 +1012,7 @@ fn listen(app: AppHandle) {
             // - Options+Circle (`tv_combo`) switches from Desktop to TV when no game is running.
             let idle = state.watchdog.phase() == crate::switcher::WatchdogPhase::Idle;
             let guide_triggered =
-                guide_tapped || (idle && cur.wake_combo() && !prev.wake_combo());
+                guide_tapped || guide_held || (idle && cur.wake_combo() && !prev.wake_combo());
             let tv_combo_triggered = idle && tv_combo;
             if (guide_triggered || tv_combo_triggered)
                 && last_wake.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
@@ -960,9 +1029,11 @@ fn listen(app: AppHandle) {
                 }
                 match action {
                     BackgroundAction::None => {}
-                    BackgroundAction::OpenQuickMenu => {
-                        crate::open_quick_menu(&app);
+                    BackgroundAction::OpenQuickMenu if guide_held => {
+                        crate::haptics::signal(Haptic::Confirm);
+                        crate::open_quick_menu(&app, Some("switcher"));
                     }
+                    BackgroundAction::OpenQuickMenu => crate::open_quick_menu(&app, None),
                     BackgroundAction::RefuseTvInGame => {
                         crate::logs::info("Réveil à la manette ignoré : un jeu est en cours sur le Bureau");
                         // The combo also serves the game: told once, not at every press
@@ -1019,7 +1090,10 @@ fn listen(app: AppHandle) {
             );
         }
 
-        let actions: [(&str, bool, bool); 10] = [
+        if guide_held {
+            crate::haptics::signal(Haptic::Confirm);
+        }
+        let actions: [(&str, bool, bool); 11] = [
             ("confirm", cur.confirm, prev.confirm),
             ("cancel", cur.cancel, prev.cancel),
             ("north", cur.north, prev.north),
@@ -1028,6 +1102,7 @@ fn listen(app: AppHandle) {
             ("create", cur.create, prev.create),
             ("menu", cur.menu, prev.menu),
             ("guide", guide_tapped, false),
+            ("guide_hold", guide_held, false),
             ("l3", l3, prev.l3),
             ("r3", r3, prev.r3),
         ];
@@ -1660,6 +1735,84 @@ mod tests {
         hold.update(&pad(true, true), 1, at(21_000));
         assert_eq!(hold.update(&pad(true, false), 1, at(25_500)), HoldStep::None);
         assert_eq!(hold.update(&pad(false, false), 1, at(26_000)), HoldStep::None);
+    }
+
+    #[test]
+    fn ps_held_for_a_moment_opens_the_switcher_once() {
+        let pad = |guide| PadButtons { connected: true, brand: "playstation", guide, ..Default::default() };
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+
+        let mut hold = GuideHold::default();
+        let mut tap = GuideTap::default();
+        let mut steps = Vec::new();
+        // Read every 45 ms, as during a game
+        for ms in (0..2000).step_by(45) {
+            assert!(!tap.update(&pad(true), at(ms)));
+            match hold.update(&pad(true), 1, at(ms)) {
+                HoldStep::None => {}
+                step => steps.push((ms, step)),
+            }
+        }
+        assert_eq!(steps, [(720, HoldStep::Switcher)]);
+        assert_eq!(hold.update(&pad(false), 1, at(2000)), HoldStep::None);
+        assert!(!tap.update(&pad(false), at(2000)), "letting go is not a short press");
+
+        // Just after the threshold too
+        hold.update(&pad(true), 1, at(3000));
+        tap.update(&pad(true), at(3000));
+        assert_eq!(hold.update(&pad(true), 1, at(3700)), HoldStep::Switcher);
+        tap.update(&pad(true), at(3700));
+        assert_eq!(hold.update(&pad(false), 1, at(3701)), HoldStep::None);
+        assert!(!tap.update(&pad(false), at(3701)));
+
+        // A short press stays one
+        hold.update(&pad(true), 1, at(5000));
+        tap.update(&pad(true), at(5000));
+        assert_eq!(hold.update(&pad(false), 1, at(5200)), HoldStep::None);
+        assert!(tap.update(&pad(false), at(5200)));
+    }
+
+    #[test]
+    fn the_way_out_still_works_after_the_switcher() {
+        let pad = |guide| PadButtons { connected: true, brand: "playstation", guide, ..Default::default() };
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let mut hold = GuideHold::default();
+        hold.update(&pad(true), 1, at(0));
+        assert_eq!(hold.update(&pad(true), 1, at(700)), HoldStep::Switcher);
+        assert_eq!(hold.update(&pad(true), 1, at(4990)), HoldStep::None);
+        assert_eq!(hold.update(&pad(true), 1, at(5000)), HoldStep::LetGo);
+        assert_eq!(hold.update(&pad(true), 1, at(5050)), HoldStep::None);
+        assert_eq!(hold.update(&pad(false), 1, at(5400)), HoldStep::GiveDeskBack);
+
+        // Between the two, letting go does nothing
+        hold.update(&pad(true), 1, at(10_000));
+        assert_eq!(hold.update(&pad(true), 1, at(10_800)), HoldStep::Switcher);
+        assert_eq!(hold.update(&pad(false), 1, at(13_000)), HoldStep::None);
+    }
+
+    #[test]
+    fn the_switcher_needs_ps_alone_on_a_playstation_controller() {
+        let ps = PadButtons { connected: true, brand: "playstation", guide: true, ..Default::default() };
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let mut hold = GuideHold::default();
+
+        let xbox = PadButtons { brand: "xbox", ..ps.clone() };
+        hold.update(&xbox, 1, at(0));
+        assert_eq!(hold.update(&xbox, 1, at(1000)), HoldStep::None, "Windows uses this gesture");
+        hold.update(&PadButtons { guide: false, ..xbox.clone() }, 1, at(1100));
+
+        // Another button joined for a moment, before the end
+        hold.update(&ps, 1, at(2000));
+        hold.update(&PadButtons { confirm: true, ..ps.clone() }, 1, at(2300));
+        assert_eq!(hold.update(&ps, 1, at(2900)), HoldStep::None);
+        hold.update(&PadButtons { guide: false, ..ps.clone() }, 1, at(3000));
+
+        // Turned off while held
+        hold.update(&ps, 1, at(4000));
+        assert_eq!(hold.update(&PadButtons::default(), 0, at(4800)), HoldStep::None);
     }
 
     #[test]

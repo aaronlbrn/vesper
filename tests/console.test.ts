@@ -206,13 +206,19 @@ test('l’accueil commence par « Continuer » dès qu’il y a de quoi la rempl
 });
 
 test('sous le titre : quand, combien de temps, où ; rien n’est écrit deux fois', async () => {
+  const { prefs } = await js('prefs');
+  const savedInfo = prefs.home_info;
   const saved = state.games;
   state.games = saved.map((g, i) => (i ? g : { ...g, last_played_unix: now() - DAY }));
   state.play = { sessions: [{ game_id: 'steam:1', title: 'Jeu 1', start: now() - DAY, seconds: 7200 }], shops: {}, playnite: [] };
+  prefs.home_info = 'short';
   showScreen('home', { fresh: true });
   assert.equal($('heroStore')!.textContent, 'Hier · 2 h de jeu · steam');
   assert.doesNotMatch($('heroDetails')!.textContent, /2 h/);
   state.gameMeta = { 'steam:1': { times: { main: 36000 } } };
+  showScreen('home', { fresh: true });
+  assert.equal($('heroStore')!.textContent, 'Hier · 2 h de jeu · steam', 'en mode court, la jauge n’est pas à droite');
+  prefs.home_info = 'full';
   showScreen('home', { fresh: true });
   assert.equal($('heroStore')!.textContent, 'Hier · steam', 'la jauge le dit déjà');
   assert.match($('heroDetails')!.textContent, /2 h/);
@@ -221,6 +227,7 @@ test('sous le titre : quand, combien de temps, où ; rien n’est écrit deux fo
   assert.equal($('btnGameHub')!.style.display, 'none');
   await pad('rb');
   assert.equal($('btnGameHub')!.style.display, '');
+  prefs.home_info = savedInfo;
   state.games = saved;
   state.play = { sessions: [], shops: {}, playnite: [] };
   state.gameMeta = {};
@@ -295,28 +302,34 @@ test('la jaquette choisie devient l’écran de lancement ; ailleurs, il s’ouv
   const { animate, getBoundingClientRect } = proto;
   const moves: any[] = [];
   proto.animate = (function (this: Element, frames: any) {
-    moves.push([this.id || this.className, frames[0].clipPath]);
-    return { cancel() {}, finished: Promise.resolve() };
+    moves.push([this.id || this.className, frames[0]]);
+    return { cancel() {}, reverse() {}, finished: Promise.resolve() };
   }) as never;
   proto.getBoundingClientRect = (function (this: Element) {
     return this.matches('.poster') ? { left: 100, top: 200, width: 200, height: 300 } : getBoundingClientRect.call(this);
   }) as never;
   const { launchGame, closeLaunchScreen } = await js('launch');
   state.tvStatus = status(true);
-  const grows = () => moves.some(([who, clip]) => who === 'launchScreen' && /^inset\(200px .* 100px round/.test(clip));
-  await launchGame(state.games[0]);
-  assert.equal($('launchScreen')!.classList.contains('open'), true);
-  assert.ok(grows());
-  assert.ok(calls.some((c) => c.cmd === 'launch_installed_game'));
-  assert.equal(document.querySelector<HTMLElement>('.launch-cover'), null, 'rien ne reste derrière');
-  closeLaunchScreen();
+  const grows = () =>
+    moves.some(([who, frame]) => who === 'poster-flight' && frame.transform === 'none') &&
+    moves.some(([who, frame]) => who === 'launchScreen' && frame.opacity === 0);
+  try {
+    await launchGame(state.games[0]);
+    assert.equal($('launchScreen')!.classList.contains('open'), true);
+    assert.ok(grows());
+    assert.ok(calls.some((c) => c.cmd === 'launch_installed_game'));
+    await settle();
+    assert.equal(document.querySelector<HTMLElement>('.poster-flight'), null, 'rien ne reste derrière');
+    closeLaunchScreen();
 
-  moves.length = 0;
-  await launchGame(state.games[4]); // pas celui qu'on a sous les yeux
-  assert.equal(grows(), false);
-  closeLaunchScreen();
-  Object.assign(proto, { animate, getBoundingClientRect });
-  showScreen('home', { fresh: true });
+    moves.length = 0;
+    await launchGame(state.games[4]); // pas celui qu'on a sous les yeux
+    assert.equal(grows(), false);
+  } finally {
+    closeLaunchScreen();
+    Object.assign(proto, { animate, getBoundingClientRect });
+    showScreen('home', { fresh: true });
+  }
 });
 
 const START = 1_700_000_000;

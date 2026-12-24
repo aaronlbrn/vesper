@@ -73,6 +73,15 @@ pub fn is_game_in_front() -> bool {
         && native::process_path(pid).is_none_or(|path| may_be_a_game(&path))
 }
 
+/// Does anything but Vesper and the Windows desktop fill the screen in front: a game, a film, a call?
+pub fn is_app_filling_screen() -> bool {
+    let pid = native::front_pid();
+    pid != 0
+        && pid != std::process::id()
+        && native::front_fills_screen()
+        && !native::process_path(pid).is_some_and(|path| crate::launch::is_shell(&path))
+}
+
 /// Foreground fullscreen game (even started outside Vesper): `(hwnd, exe_path, fallback_title)`.
 pub fn foreground_game() -> Option<(isize, String, String)> {
     let pid = native::front_pid();

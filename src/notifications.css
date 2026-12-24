@@ -2,8 +2,8 @@
 
 .notif-stack {
   position: fixed;
-  top: 0.75rem; /* sur l'en-tête, jamais sur les jaquettes ni les rangées */
-  right: 1.6rem;
+  top: 0; /* feedback.js la place sous l'en-tête, à côté de ce qui est choisi */
+  right: var(--screen-x, 1.6rem);
   z-index: 96;
   display: flex;
   flex-direction: column;
@@ -11,6 +11,10 @@
   gap: 0.7rem;
   width: min(26rem, calc(100vw - 3rem));
   pointer-events: none;
+}
+
+.notif-stack.moving {
+  transition: translate 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .notif-stack.overlay-mode {

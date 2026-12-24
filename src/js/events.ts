@@ -34,9 +34,11 @@ import {
   forgetRailGoal,
   scrollGames,
   moveSelection,
+  openChosenHub,
   openFilterDrawer,
   openSearch,
   openSeeAll,
+  playChosen,
   renderStage,
   runBatchAction,
   renderStageHints,
@@ -45,7 +47,6 @@ import {
 } from './home.js';
 import { checkIdle, wakeUp } from './idle.js';
 import {
-  activatePrimaryAction,
   applyLaunchState,
   askTvSound,
   closeLaunchModeModal,
@@ -55,7 +56,15 @@ import {
   moveLaunchChoice,
   runLaunchChoice
 } from './launch.js';
-import { applyWatchedCandidates, closeLibraryModal, getLibraryModalActionElements, libraryModalAction, openAddGame } from './library.js';
+import {
+  applyWatchedCandidates,
+  closeLibraryModal,
+  forgetSearches,
+  getLibraryModalActionElements,
+  libraryModalAction,
+  openAddGame,
+  renderRecentSearches
+} from './library.js';
 import { momentTaken } from './moments.js';
 import { lookForGames } from './new-games.js';
 import { closeNotification } from './notifications.js';
@@ -161,7 +170,7 @@ export function bindEvents() {
   if (headerEq) headerEq.onclick = () => openSettings('music');
   (document.getElementById('btnGameOptions') as HTMLButtonElement).onclick = () => openSettings('game');
   (document.getElementById('btnGameFavorite') as HTMLButtonElement).onclick = () => toggleSelectedFavorite();
-  (document.getElementById('btnGameHub') as HTMLButtonElement).onclick = () => openGameHub();
+  (document.getElementById('btnGameHub') as HTMLButtonElement).onclick = openChosenHub;
   document.getElementById('heroDetails')!.onclick = () => openGameHub();
   document.getElementById('gameHub')!.onclick = handleGameHubClick;
   // Entrée agit sur le choix de Vesper, pas sur le dernier bouton cliqué à la souris
@@ -184,7 +193,9 @@ export function bindEvents() {
   quickMenuEl!.addEventListener('pointerdown', handleQuickMenuPointerDown);
 
   // Image introuvable ou hors ligne : garder la case vide
-  document.getElementById('settingsRows')!.addEventListener('scroll', markMore, { passive: true });
+  for (const id of ['settingsRows', 'settingsCategories']) {
+    document.getElementById(id)!.addEventListener('scroll', markMore, { passive: true });
+  }
   document.getElementById('settingsRows')!.addEventListener('error', (e) => (e.target as HTMLElement).remove(), true);
   document.getElementById('settingsView')!.addEventListener('pointerdown', (e) => {
     const vol = (e.target as HTMLElement).closest<HTMLElement>('[data-player-action="volume"]');
@@ -270,7 +281,7 @@ export function bindEvents() {
     if (e.target && (e.target as HTMLElement).id === 'launchModeModal') closeLaunchModeModal();
   };
 
-  (document.getElementById('btnPlay') as HTMLButtonElement).onclick = activatePrimaryAction;
+  (document.getElementById('btnPlay') as HTMLButtonElement).onclick = playChosen;
 
   (document.getElementById('btnAddGame') as HTMLButtonElement).onclick = openAddGame;
   const appUpdateBtn = (document.getElementById('btnAppUpdate') as HTMLButtonElement | null);
@@ -303,7 +314,7 @@ export function bindEvents() {
     }
     state.zone = 'cards';
     if (state.selectedIndex === idx) {
-      activatePrimaryAction();
+      playChosen();
     } else {
       state.selectedIndex = idx;
       renderStage();
@@ -350,15 +361,26 @@ export function bindEvents() {
     );
   }
   window.addEventListener('mousedown', leaveTab, true);
-  const search = (document.getElementById('librarySearch') as HTMLInputElement | null);
-  search!.addEventListener('input', () => setSearchQuery(search!.value));
-  search!.addEventListener('keydown', (e) => {
+  const search = document.getElementById('librarySearch') as HTMLInputElement;
+  search.addEventListener('input', () => setSearchQuery(search.value));
+  for (const type of ['focus', 'blur', 'input']) search.addEventListener(type, renderRecentSearches);
+  const recents = document.getElementById('searchRecents')!;
+  recents.onmousedown = (e) => e.preventDefault(); // le champ reste choisi pendant le clic
+  recents.onclick = (e) => {
+    const recent = (e.target as HTMLElement).closest<HTMLElement>('[data-recent-search]');
+    if ((e.target as HTMLElement).closest<HTMLElement>('[data-forget-searches]')) forgetSearches();
+    if (!recent) return;
+    search.value = recent.getAttribute('data-recent-search')!;
+    search.blur();
+    setSearchQuery(search.value);
+  };
+  search.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       clearSearch();
     } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
-      search!.blur(); // les flèches et Entrée agissent alors sur les résultats
+      search.blur(); // les flèches et Entrée agissent alors sur les résultats
     } else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
-      search!.select();
+      search.select();
     } else {
       return;
     }
@@ -641,7 +663,7 @@ export function bindEvents() {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       e.preventDefault();
       const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const action = low === 'y' ? 'north' : SETTINGS_KEYS[low];
+      const action = low === 'f' ? 'west' : low === 'y' ? 'north' : SETTINGS_KEYS[low];
       // Entrée est encore enfoncée quand le rangement commence
       if (action && !(e.repeat && action === 'confirm')) withFeedback(action, () => arrangeAction(action));
       return;
@@ -683,7 +705,7 @@ export function bindEvents() {
       withFeedback('west', () => (state.screen === 'media' ? mediaWest() : toggleSelectedFavorite()));
     } else if (e.key.toLowerCase() === 'i' || e.key.toLowerCase() === 'h') {
       e.preventDefault();
-      withFeedback('confirm', () => openGameHub());
+      withFeedback('confirm', openChosenHub);
     } else if (e.key.toLowerCase() === 'm') {
       e.preventDefault();
       openSettings('global');

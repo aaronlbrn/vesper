@@ -5,8 +5,8 @@ import { openConfirmModal } from './confirm.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { applyEmulation } from './emulation.js';
 import { claimFeedback, feedback, refreshGlyphs, sayDone, showToast } from './feedback.js';
-import { escapeHtml, formatSizeMb } from './format.js';
-import { getHiddenGames, getVisibleGames } from './games.js';
+import { escapeHtml, formatSizeMb, normalizeText } from './format.js';
+import { getHiddenGames, getVisibleGames, getVisibleItems } from './games.js';
 import { getStoreFilters, renderAddGameBadge, renderStage, slideIn } from './home.js';
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
@@ -25,6 +25,52 @@ export function switchStoreFilter(delta: number) {
   state.selectedIndex = 0;
   renderStage();
   slideIn(delta, ['#gameRail']);
+}
+
+/* Recherches récentes : celles qui ont mené à un jeu, par joueur, sur ce PC */
+const SEARCHES_KEY = 'vesper.searches';
+const SEARCHES_KEPT = 5;
+
+function readSearches(): Record<string, string[]> {
+  try {
+    return JSON.parse(localStorage.getItem(SEARCHES_KEY)!) || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveSearches(list: string[]) {
+  try {
+    localStorage.setItem(SEARCHES_KEY, JSON.stringify({ ...readSearches(), [state.profile.id]: list }));
+  } catch (_) {}
+}
+
+export const recentSearches = (): string[] => readSearches()[state.profile.id] || [];
+
+/** Un jeu trouvé vient d'être ouvert : cette recherche sera proposée la prochaine fois */
+export function rememberSearch() {
+  const query = state.searchQuery;
+  if (state.screen !== 'library' || !query || !getVisibleItems()[state.selectedIndex]) return;
+  const same = (other: string) => normalizeText(other) === normalizeText(query);
+  saveSearches([query, ...recentSearches().filter((other) => !same(other))].slice(0, SEARCHES_KEPT));
+}
+
+export function forgetSearches() {
+  saveSearches([]);
+  renderRecentSearches();
+}
+
+/** À la souris et au vrai clavier : sous le champ, tant qu'il est vide. À la manette, elles sont sur le clavier à l'écran */
+export function renderRecentSearches() {
+  const input = document.getElementById('librarySearch') as HTMLInputElement | null;
+  const items = document.activeElement === input && !input!.value ? recentSearches() : [];
+  const el = document.getElementById('searchRecents');
+  el!.hidden = !items.length;
+  el!.innerHTML = items.length
+    ? `<div class="search-recents-head"><span>${escapeHtml(t('library.recent_searches'))}</span><button type="button" tabindex="-1" data-forget-searches>${escapeHtml(t('library.recent_clear'))}</button></div>${items
+        .map((query) => `<button type="button" tabindex="-1" class="search-recent" data-recent-search="${escapeHtml(query)}">${escapeHtml(query)}</button>`)
+        .join('')}`
+    : '';
 }
 
 export async function rescanAllStores() {
