@@ -412,5 +412,7 @@
     "Программа удаления не открылась (код {code}).",
     "アンインストーラーを開けませんでした（コード {code}）。",
     "卸载程序未能打开（代码 {code}）。"
-  ]
+  ],
+  "Installation de Vesper {version}…": ["Installing Vesper {version}…", "Instalando Vesper {version}…", "Vesper {version} wird installiert…", "Installazione di Vesper {version}…", "Instalando o Vesper {version}…", "Установка Vesper {version}…", "Vesper {version} をインストール中…", "正在安装 Vesper {version}…"],
+  "La mise à jour n’a pas pu s’installer. Vesper se rouvre…": ["The update could not be installed. Reopening Vesper…", "No se pudo instalar la actualización. Vesper se vuelve a abrir…", "Das Update konnte nicht installiert werden. Vesper wird wieder geöffnet…", "Impossibile installare l’aggiornamento. Vesper si riapre…", "Não foi possível instalar a atualização. O Vesper está reabrindo…", "Не удалось установить обновление. Vesper открывается снова…", "アップデートをインストールできませんでした。Vesper を開き直しています…", "无法安装更新。正在重新打开 Vesper…"]
 }

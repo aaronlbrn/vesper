@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Updates without the desktop**: while an update installs, a Vesper screen stays on your TV until the new version is there, instead of the Windows desktop. You will see it from the next update on.
+
 ### Fixed
 - **The frame stays on the covers**: moving quickly up or down in the Library no longer sends the frame over the tabs or off the bottom of the screen.
 

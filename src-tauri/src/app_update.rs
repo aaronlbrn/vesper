@@ -6,10 +6,9 @@
 //! when the user clicks "Redémarrer pour mettre à jour"). A PC always turned off with Vesper open never lets it
 //! install on quit: the installer is also kept on disk, for the next start.
 
-use crate::{logs, overlay};
+use crate::{logs, overlay, update_screen};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
@@ -112,14 +111,14 @@ fn keep(folder: &Path, kept: &Kept, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn forget_kept(folder: &Path) {
-    for name in [KEPT, INSTALLER] {
+    for name in [KEPT, INSTALLER, update_screen::FILE] {
         let _ = std::fs::remove_file(folder.join(name));
     }
 }
 
 /// The kept installer, if it is newer than this Vesper, untouched since its download and never tried.
 /// A new version is tried once.
-fn take_kept(folder: &Path, current: &str, pubkey: &str) -> Option<PathBuf> {
+fn take_kept(folder: &Path, current: &str, pubkey: &str) -> Option<(PathBuf, String)> {
     let described = std::fs::read(folder.join(KEPT)).ok().and_then(|json| serde_json::from_slice::<Kept>(&json).ok());
     let Some(kept) = described else {
         // The installer of the update that has just been done
@@ -136,7 +135,17 @@ fn take_kept(folder: &Path, current: &str, pubkey: &str) -> Option<PathBuf> {
         return None;
     }
     let _ = std::fs::remove_file(folder.join(KEPT));
-    Some(path)
+    Some((path, kept.version))
+}
+
+/// The installer just downloaded, ready to run. If it fails, the next start must not try it again by itself.
+fn put_down(folder: &Path, version: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
+    let _ = std::fs::remove_file(folder.join(KEPT));
+    std::fs::write(folder.join(TRIED), version)?;
+    let path = folder.join(INSTALLER);
+    std::fs::write(&path, bytes)?;
+    Ok(path)
 }
 
 fn is_newer(version: &str, current: &str) -> bool {
@@ -160,20 +169,21 @@ fn is_signed(bytes: &[u8], signature: &str, pubkey: &str) -> bool {
 }
 
 /// At the start of Vesper, before anything is shown. True: the installer runs and will open the new Vesper,
-/// this one must leave at once.
-pub fn install_kept_at_start() -> bool {
+/// this one must leave at once. `on_screen`: Vesper was about to be seen, so the installation is shown too.
+pub fn install_kept_at_start(on_screen: bool) -> bool {
     let Some(pubkey) = configured_pubkey() else {
         return false;
     };
-    let Some(installer) = take_kept(&kept_folder(), env!("CARGO_PKG_VERSION"), pubkey) else {
+    let Some((installer, version)) = take_kept(&kept_folder(), env!("CARGO_PKG_VERSION"), pubkey) else {
         return false;
     };
     logs::info("Mise à jour gardée depuis la dernière fois : installation avant d’ouvrir Vesper");
-    // Silent, as an update, then open Vesper again as it was asked for. The arguments of Vesper are plain flags
-    let started = std::process::Command::new(installer)
-        .args(["/S", "/UPDATE", "/R", "/ARGS"])
-        .raw_arg(std::env::args().skip(1).filter(|a| a.starts_with("--") && !a.contains([' ', '"', '/'])).collect::<Vec<_>>().join(" "))
-        .spawn();
+    // Then Vesper opens again as it was asked for
+    let reopen = update_screen::plain_flags(std::env::args().skip(1));
+    if on_screen && update_screen::hand_over(&installer, &version, reopen.clone(), None) {
+        return true;
+    }
+    let started = update_screen::installer_command(&installer, &reopen).spawn();
     if let Err(err) = &started {
         logs::error(format!("Installation au démarrage impossible : {err}"));
     }
@@ -332,6 +342,24 @@ pub async fn check_and_download(app: &AppHandle, silent: bool) -> Result<AppUpda
     Ok(published)
 }
 
+/// Applies the downloaded update behind the update screen. True: Vesper must leave at once, without giving the TV
+/// back, and will open again with `reopen`. False: nothing has changed.
+pub fn install_behind_screen(reopen: Vec<String>, area: Option<update_screen::Area>) -> bool {
+    let Ok(pending) = pending_lock().lock() else {
+        return false;
+    };
+    let Some((update, bytes)) = pending.as_ref() else {
+        return false;
+    };
+    match put_down(&kept_folder(), &update.version, bytes) {
+        Ok(installer) => update_screen::hand_over(&installer, &update.version, reopen, area),
+        Err(err) => {
+            logs::error(format!("Installateur non écrit : {err}"));
+            false
+        }
+    }
+}
+
 /// Applies the downloaded update immediately and restarts Vesper.
 pub fn install_downloaded_and_restart(app: &AppHandle) -> Result<(), String> {
     let pending = pending_lock()
@@ -394,13 +422,16 @@ mod tests {
         assert_eq!(take_kept(&folder, "1.0.0", &key), None, "already installed");
 
         keep(&folder, &kept("1.0.1"), b"test").unwrap();
-        assert_eq!(take_kept(&folder, "1.0.0", &key), Some(folder.join(INSTALLER)));
+        assert_eq!(take_kept(&folder, "1.0.0", &key), Some((folder.join(INSTALLER), "1.0.1".to_string())));
         assert_eq!(take_kept(&folder, "1.0.1", &key), None, "done");
         assert!(!folder.join(INSTALLER).exists(), "nothing is left behind");
         keep(&folder, &kept("1.0.1"), b"test").unwrap();
         assert_eq!(take_kept(&folder, "1.0.0", &key), None, "it failed the first time");
         keep(&folder, &kept("1.0.2"), b"test").unwrap();
         assert!(take_kept(&folder, "1.0.0", &key).is_some(), "the next version has its chance");
+
+        assert_eq!(put_down(&folder, "1.0.3", b"test").unwrap(), folder.join(INSTALLER));
+        assert_eq!(take_kept(&folder, "1.0.0", &key), None, "asked by the user, never again by itself");
         let _ = std::fs::remove_dir_all(folder);
     }
 

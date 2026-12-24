@@ -57,6 +57,7 @@ pub mod desk_watch;
 pub mod tv_check;
 pub mod tv_page;
 pub mod tv_watch;
+pub mod update_screen;
 pub mod updates;
 pub mod volume;
 
@@ -274,9 +275,10 @@ pub(crate) fn show_vesper_fullscreen(app: &AppHandle, force_foreground: bool) {
     }
 }
 
+static OPENING: AtomicBool = AtomicBool::new(false);
+
 /// Opened with Windows: Vesper covers the desk at once, then goes to the TV as soon as Windows sees it.
 fn open_on_tv(app: AppHandle) {
-    static OPENING: AtomicBool = AtomicBool::new(false);
     /// A TV that is still waking up is not listed yet
     const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -315,6 +317,43 @@ fn open_on_tv(app: AppHandle) {
         }
         OPENING.store(false, Ordering::SeqCst);
     });
+}
+
+static PAGE_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// Opened by an update: its screen leaves once Vesper is behind it, on the right display.
+fn relieve_update_screen(app: AppHandle) {
+    if !update_screen::is_shown() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        while !PAGE_LOADED.load(Ordering::SeqCst)
+            || OPENING.load(Ordering::SeqCst)
+            || state.transition_in_progress.load(Ordering::SeqCst)
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The time for the page to be painted
+        std::thread::sleep(Duration::from_millis(200));
+        update_screen::dismiss();
+    });
+}
+
+/// The display Vesper is on.
+pub(crate) fn area_of_vesper(app: &AppHandle) -> Option<update_screen::Area> {
+    let monitor = app.get_webview_window("tv")?.current_monitor().ok()??;
+    let (at, size) = (monitor.position(), monitor.size());
+    Some(update_screen::Area { x: at.x, y: at.y, width: size.width as i32, height: size.height as i32 })
+}
+
+/// Leaves at once, and not through the usual exit, which would give the desk back.
+pub(crate) fn leave_for_update() -> ! {
+    haptics::reset_dualsense_effects();
+    discord_rpc::shutdown();
+    std::thread::sleep(Duration::from_millis(100));
+    logs::info("Vesper se ferme pour se mettre à jour");
+    std::process::exit(0)
 }
 
 struct TransitionGuard<'a> {
@@ -1057,6 +1096,9 @@ fn leave_this_pc() {
 pub fn run() {
     logs::record_panics();
     let cli_args: Vec<String> = std::env::args().collect();
+    if update_screen::run_if_asked(&cli_args) {
+        return;
+    }
     if cli_args.iter().any(|arg| arg == UNINSTALL) {
         leave_this_pc();
         return;
@@ -1117,7 +1159,12 @@ pub fn run() {
                 CliAction::Tv => open_on_tv(app.clone()),
             }
         }))
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .on_page_load(|webview, page| {
+            if webview.label() == "tv" && page.event() == tauri::webview::PageLoadEvent::Finished {
+                PAGE_LOADED.store(true, Ordering::SeqCst);
+            }
+        });
     let app = if app_update::is_configured() {
         app.plugin(tauri_plugin_updater::Builder::new().build())
     } else {
@@ -1147,7 +1194,7 @@ pub fn run() {
         })
         .setup(move |app| {
             // Here and not earlier: a second Vesper has already left, the first one must not be replaced
-            if !matches!(initial_cli, CliAction::Stream) && app_update::install_kept_at_start() {
+            if !matches!(initial_cli, CliAction::Stream) && app_update::install_kept_at_start(!start_in_tray) {
                 std::process::exit(0);
             }
             let _ = tray::setup_tray(app.handle());
@@ -1196,6 +1243,7 @@ pub fn run() {
                     let _ = restore_desktop_internal(&app_handle, true);
                 });
             }
+            relieve_update_screen(app.handle().clone());
             gamepad::spawn_gamepad_listener(app.handle().clone());
             hotkeys::start(app.handle().clone(), hotkeys_enabled);
             let audio_app = app.handle().clone();
