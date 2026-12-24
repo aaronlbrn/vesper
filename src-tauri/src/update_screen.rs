@@ -416,14 +416,15 @@ mod window {
 
     impl Artist {
         fn canvas(&self, hwnd: HWND, width: i32, height: i32) -> windows::core::Result<Canvas> {
-            Canvas::new(self, self.window_target(hwnd, width as u32, height as u32)?, width as f32, height as f32)
+            let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour;
+            Canvas::new(self, self.window_target(hwnd, width as u32, height as u32)?, width as f32, height as f32, hour)
         }
     }
 }
 
 mod painting {
     use std::time::Duration;
-    use windows::core::{w, Interface, Result};
+    use windows::core::{w, Interface, Result, PCWSTR};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Direct2D::Common::*;
     use windows::Win32::Graphics::Direct2D::*;
@@ -431,69 +432,127 @@ mod painting {
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
     use windows_numerics::{Matrix3x2, Vector2};
 
-    /// The bear is the one of the launch screen, at the same place
+    /// The bear and the name are the ones of the launch screen, at the same place
     const PAGE: &str = include_str!("../../src/index.html");
+    const SORA: &[u8] = include_bytes!("../../src/assets/fonts/sora.woff2");
 
     // The colors of `.boot` in styles.css
-    const SKY: u32 = 0x0d1840;
     const BODY: u32 = 0x2f56cc;
     const SCREEN: u32 = 0x0a1233;
     const EYES: u32 = 0x7f9bea;
-    const TEXT: u32 = 0xf5f6f8;
-    const TRACK: u32 = 0x24336b;
-    const BAR: u32 = 0x7db4ff;
+    const NAME: u32 = 0xffffff;
+    const TEXT: u32 = 0xc9cfda;
+    const ACCENT: u32 = 0x7db4ff;
+    const GLOW: u32 = 0x487ce8;
 
     // The sizes of `.boot` in styles.css, in rem
     const BEAR: f32 = 22.0;
     const GAP: f32 = 3.4;
-    const NAME: f32 = 20.0 * 705.0 / 3085.0;
-    const BAR_WIDTH: f32 = 20.0;
-    const BAR_HEIGHT: f32 = 0.45;
-    const BAR_LAP: f32 = 1.8;
+    const NAME_WIDTH: f32 = 20.0;
+    const NAME_HEIGHT: f32 = NAME_WIDTH * 705.0 / 3085.0;
 
-    /// The drawing of a class in the launch screen.
-    pub(super) fn drawing_of(class: &str) -> Option<&'static str> {
-        let (_, after) = PAGE.split_once(&format!("class=\"{class}\" d=\""))?;
-        after.split_once('"').map(|(d, _)| d)
+    const BAR_WIDTH: f32 = 18.0;
+    const BAR_HEIGHT: f32 = 0.3;
+    const BAR_LAP: f32 = 2.2;
+    const BREATH: f32 = 4.2;
+
+    /// The sky of the launch screen at an hour: `.boot[data-sky]` in styles.css.
+    pub(super) struct Sky {
+        base: u32,
+        light: u32,
+        strength: f32,
+        /// Center, radii and end of the light, as parts of the screen
+        center: (f32, f32),
+        radii: (f32, f32),
+        end: f32,
     }
 
-    /// The lines of a drawing made of `M`, `L` and `Z` only.
-    pub(super) fn outlines(d: &str) -> Option<Vec<Vec<(f32, f32)>>> {
-        let mut all: Vec<Vec<(f32, f32)>> = Vec::new();
-        for step in d.split_inclusive(['M', 'L', 'Z']).collect::<Vec<_>>().windows(2) {
-            let command = step[0].chars().last()?;
-            let numbers = step[1].trim_end_matches(['M', 'L', 'Z']).trim();
-            if command == 'Z' {
-                continue;
-            }
-            let (x, y) = numbers.split_once(' ')?;
-            let point = (x.parse().ok()?, y.trim().parse().ok()?);
-            if command == 'M' {
-                all.push(Vec::new());
-            }
-            all.last_mut()?.push(point);
+    pub(super) fn sky_at(hour: u16) -> Sky {
+        match hour {
+            5..=8 => Sky { base: 0x0f1942, light: 0xa46c98, strength: 0.24, center: (0.5, 1.0), radii: (0.9, 0.8), end: 0.64 },
+            9..=17 => Sky { base: 0x0d1840, light: 0x487ce8, strength: 0.22, center: (0.5, 0.15), radii: (0.85, 0.75), end: 0.65 },
+            18..=21 => Sky { base: 0x101438, light: 0x8c52b2, strength: 0.24, center: (0.65, 0.95), radii: (0.9, 0.8), end: 0.65 },
+            _ => Sky { base: 0x070d26, light: 0x243e94, strength: 0.2, center: (0.5, 0.25), radii: (0.8, 0.7), end: 0.68 },
         }
-        (!all.is_empty()).then_some(all)
     }
 
-    /// Where the bar starts and ends, from 0 to 1: it crosses its track, slower at both ends.
-    pub(super) fn bar_at(elapsed: Duration) -> (f32, f32) {
+    /// The first drawing at or after a class in the launch screen.
+    pub(super) fn drawing_of(class: &str) -> Option<&'static str> {
+        let (_, after) = PAGE.split_once(&format!("class=\"{class}\""))?;
+        after.split_once(" d=\"")?.1.split_once('"').map(|(d, _)| d)
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub(super) enum Step {
+        Move(f32, f32),
+        Line(f32, f32),
+        Curve([f32; 4]),
+        Close,
+    }
+
+    /// The steps of a drawing made of `M`, `L`, `H`, `V`, `Q` and `Z`.
+    pub(super) fn steps_of(d: &str) -> Option<Vec<Step>> {
+        let mut steps = Vec::new();
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut rest = d.trim();
+        while let Some(command) = rest.chars().next() {
+            let after = &rest[command.len_utf8()..];
+            let end = after.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(after.len());
+            let numbers: Vec<f32> = after[..end].split_whitespace().map(|n| n.parse().ok()).collect::<Option<_>>()?;
+            rest = &after[end..];
+            let size = match command {
+                'M' | 'L' => 2,
+                'H' | 'V' => 1,
+                'Q' => 4,
+                'Z' if numbers.is_empty() => {
+                    steps.push(Step::Close);
+                    continue;
+                }
+                _ => return None,
+            };
+            if numbers.is_empty() || numbers.len() % size != 0 {
+                return None;
+            }
+            for (i, n) in numbers.chunks(size).enumerate() {
+                match command {
+                    'H' => x = n[0],
+                    'V' => y = n[0],
+                    _ => (x, y) = (n[size - 2], n[size - 1]),
+                }
+                steps.push(match command {
+                    'M' if i == 0 => Step::Move(x, y),
+                    'Q' => Step::Curve([n[0], n[1], x, y]),
+                    _ => Step::Line(x, y),
+                });
+            }
+        }
+        (!steps.is_empty()).then_some(steps)
+    }
+
+    /// Where the light of the bar is, in widths of its track: it comes from the left and leaves by the right.
+    pub(super) fn light_at(elapsed: Duration) -> f32 {
         let lap = (elapsed.as_secs_f32() / BAR_LAP).fract();
-        let eased = lap * lap * (3.0 - 2.0 * lap);
-        let start = eased * 1.35 - 0.35;
-        (start.max(0.0), (start + 0.35).min(1.0))
+        lap * lap * (3.0 - 2.0 * lap) * 1.8 - 0.4
     }
 
-    fn color(rgb: u32) -> D2D1_COLOR_F {
+    /// From 0, breathed out, to 1.
+    pub(super) fn breath_at(elapsed: Duration) -> f32 {
+        (1.0 - (elapsed.as_secs_f32() / BREATH * std::f32::consts::TAU).cos()) / 2.0
+    }
+
+    fn color(rgb: u32, a: f32) -> D2D1_COLOR_F {
         let part = |shift: u32| ((rgb >> shift) & 0xff) as f32 / 255.0;
-        D2D1_COLOR_F { r: part(16), g: part(8), b: part(0), a: 1.0 }
+        D2D1_COLOR_F { r: part(16), g: part(8), b: part(0), a }
     }
 
     pub struct Artist {
         factory: ID2D1Factory,
         writing: IDWriteFactory,
+        /// None: Windows is too old to read it
+        sora: Option<IDWriteFontCollection>,
         body: ID2D1PathGeometry,
         screen: ID2D1PathGeometry,
+        name: ID2D1PathGeometry,
         round: ID2D1StrokeStyle,
     }
 
@@ -501,6 +560,7 @@ mod painting {
         pub fn new() -> Result<Self> {
             unsafe {
                 let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+                let writing: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
                 let round = factory.CreateStrokeStyle(
                     &D2D1_STROKE_STYLE_PROPERTIES {
                         startCap: D2D1_CAP_STYLE_ROUND,
@@ -512,7 +572,9 @@ mod painting {
                 Ok(Self {
                     body: shape(&factory, "boot-body")?,
                     screen: shape(&factory, "boot-screen")?,
-                    writing: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
+                    name: shape(&factory, "boot-name")?,
+                    sora: sora(&writing).inspect_err(|e| crate::logs::error(format!("Police Sora illisible : {e}"))).ok(),
+                    writing,
                     factory,
                     round,
                 })
@@ -547,6 +609,28 @@ mod painting {
         pub fn picture_target(&self, picture: &windows::Win32::Graphics::Imaging::IWICBitmap) -> Result<ID2D1RenderTarget> {
             unsafe { self.factory.CreateWicBitmapRenderTarget(picture, &Self::properties()) }
         }
+
+        #[cfg(test)]
+        pub fn has_sora(&self) -> bool {
+            self.sora.is_some()
+        }
+    }
+
+    /// The font of the interface, as it is delivered with it: nothing is installed in Windows.
+    unsafe fn sora(writing: &IDWriteFactory) -> Result<IDWriteFontCollection> {
+        let factory: IDWriteFactory5 = writing.cast()?;
+        let unpacked = factory.UnpackFontFile(DWRITE_CONTAINER_TYPE_WOFF2, SORA.as_ptr().cast(), SORA.len() as u32)?;
+        let size = unpacked.GetFileSize()?;
+        let (mut data, mut context) = (std::ptr::null_mut(), std::ptr::null_mut());
+        unpacked.ReadFileFragment(&mut data, 0, size, &mut context)?;
+        let loader = factory.CreateInMemoryFontFileLoader()?;
+        factory.RegisterFontFileLoader(&loader)?;
+        // Without an owner, the loader keeps its own copy
+        let file = loader.CreateInMemoryFontFileReference(&factory, data, size as u32, None);
+        unpacked.ReleaseFileFragment(context);
+        let builder = factory.CreateFontSetBuilder()?;
+        builder.AddFontFile(&file?)?;
+        factory.CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?.cast()
     }
 
     unsafe fn shape(factory: &ID2D1Factory, class: &str) -> Result<ID2D1PathGeometry> {
@@ -554,10 +638,26 @@ mod painting {
         let sink = geometry.Open()?;
         // Same rule as SVG: the holes turn the other way
         sink.SetFillMode(D2D1_FILL_MODE_WINDING);
-        for line in drawing_of(class).and_then(outlines).unwrap_or_default() {
-            let points: Vec<Vector2> = line.iter().map(|&(x, y)| Vector2 { X: x, Y: y }).collect();
-            sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLines(&points[1..]);
+        let at = |x, y| Vector2 { X: x, Y: y };
+        let mut open = false;
+        for step in drawing_of(class).and_then(steps_of).unwrap_or_default() {
+            if open && matches!(step, Step::Move(..) | Step::Close) {
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                open = false;
+            }
+            match step {
+                Step::Move(x, y) => {
+                    sink.BeginFigure(at(x, y), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
+                }
+                Step::Line(x, y) if open => sink.AddLine(at(x, y)),
+                Step::Curve([a, b, x, y]) if open => {
+                    sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: at(a, b), point2: at(x, y) })
+                }
+                _ => {}
+            }
+        }
+        if open {
             sink.EndFigure(D2D1_FIGURE_END_CLOSED);
         }
         sink.Close()?;
@@ -568,35 +668,78 @@ mod painting {
         target: ID2D1RenderTarget,
         body: ID2D1PathGeometry,
         screen: ID2D1PathGeometry,
+        name: ID2D1PathGeometry,
         round: ID2D1StrokeStyle,
         letters: IDWriteTextFormat,
         brush: ID2D1SolidColorBrush,
+        sky: Sky,
+        sky_light: ID2D1RadialGradientBrush,
+        glow: ID2D1RadialGradientBrush,
+        bar_light: ID2D1LinearGradientBrush,
         width: f32,
         height: f32,
         rem: f32,
     }
 
     impl Canvas {
-        pub fn new(artist: &Artist, target: ID2D1RenderTarget, width: f32, height: f32) -> Result<Self> {
+        pub fn new(artist: &Artist, target: ID2D1RenderTarget, width: f32, height: f32, hour: u16) -> Result<Self> {
             let rem = (width * 0.01).min(height * 0.017778).max(1.0);
+            let sky = sky_at(hour);
+            let center = Vector2 { X: width / 2.0, Y: (height - (BEAR + GAP + NAME_HEIGHT) * rem) / 2.0 + BEAR / 2.0 * rem };
             unsafe {
+                let stops = |stops: &[(f32, u32, f32)]| {
+                    let stops: Vec<_> = stops
+                        .iter()
+                        .map(|&(position, rgb, a)| D2D1_GRADIENT_STOP { position, color: color(rgb, a) })
+                        .collect();
+                    target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                };
+                let radial = |center: Vector2, radii: (f32, f32), stops: &ID2D1GradientStopCollection| {
+                    let place = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                        center,
+                        gradientOriginOffset: Vector2::default(),
+                        radiusX: radii.0,
+                        radiusY: radii.1,
+                    };
+                    target.CreateRadialGradientBrush(&place, None, stops)
+                };
+                let sora = artist.sora.as_ref();
+                let family: PCWSTR = if sora.is_some() { w!("Sora") } else { w!("Segoe UI") };
                 let letters = artist.writing.CreateTextFormat(
-                    w!("Segoe UI"),
-                    None,
-                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    family,
+                    sora,
+                    DWRITE_FONT_WEIGHT_NORMAL,
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
-                    1.9 * rem,
+                    1.5 * rem,
                     w!(""),
                 )?;
                 letters.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                 Ok(Self {
-                    brush: target.CreateSolidColorBrush(&color(TEXT), None)?,
+                    sky_light: radial(
+                        Vector2 { X: sky.center.0 * width, Y: sky.center.1 * height },
+                        (sky.radii.0 * width, sky.radii.1 * height),
+                        &stops(&[(0.0, sky.light, sky.strength), (sky.end, sky.light, 0.0)])?,
+                    )?,
+                    // Several steps: a straight one shows its edge on a TV
+                    glow: radial(
+                        center,
+                        (BEAR * 1.25 * rem, BEAR * 1.25 * rem),
+                        &stops(&[(0.0, GLOW, 0.42), (0.35, GLOW, 0.26), (0.65, GLOW, 0.08), (1.0, GLOW, 0.0)])?,
+                    )?,
+                    bar_light: target.CreateLinearGradientBrush(
+                        &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default(),
+                        None,
+                        &stops(&[(0.0, ACCENT, 0.0), (0.5, ACCENT, 1.0), (1.0, ACCENT, 0.0)])?,
+                    )?,
+                    brush: target.CreateSolidColorBrush(&color(TEXT, 1.0), None)?,
                     body: artist.body.clone(),
                     screen: artist.screen.clone(),
+                    name: artist.name.clone(),
                     round: artist.round.clone(),
                     target,
                     letters,
+                    sky,
                     width,
                     height,
                     rem,
@@ -605,63 +748,82 @@ mod painting {
         }
 
         pub fn paint(&self, text: &str, elapsed: Duration) -> Result<()> {
-            let Self { target, brush, rem, width, .. } = self;
-            let (rem, width) = (*rem, *width);
-            let with = |rgb: u32| unsafe {
-                brush.SetColor(&color(rgb));
+            let Self { target, brush, rem, width, height, .. } = self;
+            let (rem, width, height) = (*rem, *width, *height);
+            let with = |rgb: u32, a: f32| unsafe {
+                brush.SetColor(&color(rgb, a));
                 brush
             };
+            let everything = D2D_RECT_F { left: 0.0, top: 0.0, right: width, bottom: height };
+            let breath = breath_at(elapsed);
             unsafe {
                 target.BeginDraw();
                 target.SetTransform(&Matrix3x2::identity());
-                target.Clear(Some(&color(SKY)));
+                target.Clear(Some(&color(self.sky.base, 1.0)));
+                target.FillRectangle(&everything, &self.sky_light);
+                self.glow.SetOpacity(0.65 + 0.35 * breath);
+                target.FillRectangle(&everything, &self.glow);
 
-                let top = (self.height - (BEAR + GAP + NAME) * rem) / 2.0;
+                let top = (height - (BEAR + GAP + NAME_HEIGHT) * rem) / 2.0;
                 let scale = BEAR * rem / 532.0;
+                // It breathes from its feet, which stay on the ground
+                let tall = scale * (1.0 + 0.022 * breath);
+                let feet = top + 484.0 * scale;
+                target.SetTransform(&Matrix3x2 {
+                    M11: scale,
+                    M12: 0.0,
+                    M21: 0.0,
+                    M22: tall,
+                    M31: (width - BEAR * rem) / 2.0 + 10.0 * scale,
+                    M32: feet - 474.0 * tall,
+                });
+                target.FillGeometry(&self.screen, with(SCREEN, 1.0), None);
+                target.FillGeometry(&self.body, with(BODY, 1.0), None);
+                for x in [140.0, 296.0] {
+                    let eye = |x| Vector2 { X: x, Y: 274.0 };
+                    target.DrawLine(eye(x), eye(x + 76.0), with(EYES, 0.75 + 0.25 * breath), 20.0, &self.round);
+                }
+
+                let scale = NAME_WIDTH * rem / 3085.0;
                 target.SetTransform(&Matrix3x2 {
                     M11: scale,
                     M12: 0.0,
                     M21: 0.0,
                     M22: scale,
-                    M31: (width - BEAR * rem) / 2.0 + 10.0 * scale,
-                    M32: top + 10.0 * scale,
+                    M31: (width - NAME_WIDTH * rem) / 2.0 - scale,
+                    M32: top + (BEAR + GAP) * rem + 500.0 * scale,
                 });
-                target.FillGeometry(&self.screen, with(SCREEN), None);
-                target.FillGeometry(&self.body, with(BODY), None);
-                for x in [140.0, 296.0] {
-                    let eye = |x| Vector2 { X: x, Y: 274.0 };
-                    target.DrawLine(eye(x), eye(x + 76.0), with(EYES), 20.0, &self.round);
-                }
+                target.FillGeometry(&self.name, with(NAME, 1.0), None);
 
                 target.SetTransform(&Matrix3x2::identity());
-                let text_top = top + (BEAR + GAP) * rem;
-                let place = D2D_RECT_F { left: 0.0, top: text_top, right: width, bottom: text_top + 3.0 * rem };
+                let text_top = height - 8.6 * rem;
+                let place = D2D_RECT_F { left: 0.0, top: text_top, right: width, bottom: text_top + 2.4 * rem };
                 target.DrawText(
                     &text.encode_utf16().collect::<Vec<u16>>(),
                     &self.letters,
                     &place,
-                    with(TEXT),
+                    with(TEXT, 1.0),
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                     DWRITE_MEASURING_MODE_NATURAL,
                 );
 
-                let bar = |from: f32, to: f32| {
-                    let left = (width - BAR_WIDTH * rem) / 2.0;
-                    let top = text_top + 4.4 * rem;
-                    D2D1_ROUNDED_RECT {
-                        rect: D2D_RECT_F {
-                            left: left + from * BAR_WIDTH * rem,
-                            top,
-                            right: left + to * BAR_WIDTH * rem,
-                            bottom: top + BAR_HEIGHT * rem,
-                        },
-                        radiusX: BAR_HEIGHT * rem / 2.0,
-                        radiusY: BAR_HEIGHT * rem / 2.0,
-                    }
+                let left = (width - BAR_WIDTH * rem) / 2.0;
+                let bar_top = text_top + 3.4 * rem;
+                let track = D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left,
+                        top: bar_top,
+                        right: left + BAR_WIDTH * rem,
+                        bottom: bar_top + BAR_HEIGHT * rem,
+                    },
+                    radiusX: BAR_HEIGHT * rem / 2.0,
+                    radiusY: BAR_HEIGHT * rem / 2.0,
                 };
-                target.FillRoundedRectangle(&bar(0.0, 1.0), with(TRACK));
-                let (from, to) = bar_at(elapsed);
-                target.FillRoundedRectangle(&bar(from, to), with(BAR));
+                target.FillRoundedRectangle(&track, with(NAME, 0.1));
+                let light = left + light_at(elapsed) * BAR_WIDTH * rem;
+                self.bar_light.SetStartPoint(Vector2 { X: light - 0.4 * BAR_WIDTH * rem, Y: 0.0 });
+                self.bar_light.SetEndPoint(Vector2 { X: light + 0.4 * BAR_WIDTH * rem, Y: 0.0 });
+                target.FillRoundedRectangle(&track, &self.bar_light);
                 target.EndDraw(None, None)
             }
         }
@@ -721,22 +883,28 @@ mod tests {
     }
 
     #[test]
-    fn the_bear_is_the_one_of_the_launch_screen() {
-        for class in ["boot-body", "boot-screen"] {
-            let lines = painting::drawing_of(class).and_then(painting::outlines).expect(class);
-            assert!(lines.iter().all(|line| line.len() > 20), "{class}");
-            assert!(lines.iter().flatten().all(|(x, y)| (0.0..=512.0).contains(x) && (0.0..=512.0).contains(y)));
+    fn the_bear_and_the_name_are_the_ones_of_the_launch_screen() {
+        use painting::Step::*;
+        for class in ["boot-body", "boot-screen", "boot-name"] {
+            let steps = painting::drawing_of(class).and_then(painting::steps_of).expect(class);
+            assert!(steps.len() > 20 && matches!(steps[0], Move(..)), "{class}");
         }
-        assert_eq!(painting::outlines("M1 2L3 4Z"), Some(vec![vec![(1.0, 2.0), (3.0, 4.0)]]));
-        assert_eq!(painting::outlines("M1 2Q3 4 5 6Z"), None, "curves are not drawn");
+        assert_eq!(
+            painting::steps_of("M1 2 3 4H5V-6Q1 2 3 4 5 6 7 8Z"),
+            Some(vec![Move(1.0, 2.0), Line(3.0, 4.0), Line(5.0, 4.0), Line(5.0, -6.0), Curve([1.0, 2.0, 3.0, 4.0]), Curve([5.0, 6.0, 7.0, 8.0]), Close])
+        );
+        assert_eq!(painting::steps_of("M1 2C3 4 5 6 7 8Z"), None, "not a drawing it knows");
     }
 
     #[test]
-    fn the_bar_stays_in_its_track() {
-        for ms in (0..4000).step_by(7) {
-            let (from, to) = painting::bar_at(Duration::from_millis(ms));
-            assert!(0.0 <= from && from <= to && to <= 1.0, "{ms} ms: {from} {to}");
-        }
+    fn the_font_of_the_interface_is_read() {
+        assert!(painting::Artist::new().unwrap().has_sora());
+    }
+
+    #[test]
+    fn the_light_of_the_bar_restarts_out_of_sight() {
+        assert!(painting::light_at(Duration::ZERO) <= -0.4);
+        assert!(painting::light_at(Duration::from_millis(2199)) > 1.39);
     }
 
     #[test]
@@ -754,15 +922,17 @@ mod tests {
         use windows::Win32::Graphics::Imaging::*;
         use windows::Win32::System::Com::*;
         let folder = PathBuf::from(std::env::var("VESPER_PICTURE").unwrap());
-        for (name, width, height) in [("4k", 3840u32, 2160u32), ("1200p", 1920, 1200), ("720p", 1280, 720)] {
+        for (name, width, height, hour, ms) in
+            [("nuit", 3840u32, 2160u32, 1, 1100), ("jour", 1920, 1200, 14, 2100), ("soir", 1280, 720, 20, 3000), ("matin", 2560, 1440, 7, 700)]
+        {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
                 let picture = wic.CreateBitmap(width, height, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad).unwrap();
                 let artist = painting::Artist::new().unwrap();
                 let target = artist.picture_target(&picture).unwrap();
-                let canvas = painting::Canvas::new(&artist, target, width as f32, height as f32).unwrap();
-                canvas.paint("Installation de Vesper 0.15.0…", Duration::from_millis(900)).unwrap();
+                let canvas = painting::Canvas::new(&artist, target, width as f32, height as f32, hour).unwrap();
+                canvas.paint("Installation de Vesper 0.15.0…", Duration::from_millis(ms)).unwrap();
                 let mut pixels = vec![0u8; (width * height * 4) as usize];
                 picture.CopyPixels(std::ptr::null(), width * 4, &mut pixels).unwrap();
                 let mut file = b"BM".to_vec();
