@@ -32,17 +32,30 @@ export function closeConfirmModal() {
   if (onCancel) onCancel();
 }
 
+/** Haut et bas parcourent d'abord la liste, puis passent d'un bouton à l'autre comme gauche et droite */
+export function moveInConfirmModal(direction: string) {
+  const list = document.querySelector<HTMLElement>('#confirmModalBody .news-list');
+  const way = { up: -1, down: 1 }[direction];
+  if (list && way) {
+    const left = way > 0 ? list.scrollHeight - list.clientHeight - list.scrollTop : list.scrollTop;
+    if (left > 1) {
+      list.scrollTop += way * Math.max(40, list.clientHeight * 0.6);
+      return;
+    }
+  }
+  state.confirmModal.focusIndex = state.confirmModal.focusIndex === 0 ? 1 : 0;
+  renderConfirmModal();
+}
+
 export function renderConfirmModal() {
   const body = document.getElementById('confirmModalBody');
+  const scrolled = body!.querySelector('.news-list')?.scrollTop || 0;
   const cm = state.confirmModal;
   body!.innerHTML = `
     <div>
       <h2 class="setup-title" style="margin-top: 0;">${escapeHtml(cm.title)}</h2>
-      ${
-        cm.items
-          ? `<ul class="news-list">${cm.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
-          : `<p class="setup-sub">${escapeHtml(cm.message)}</p>`
-      }
+      ${cm.message ? `<p class="setup-sub">${escapeHtml(cm.message)}</p>` : ''}
+      ${cm.items ? `<ul class="news-list">${cm.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
     </div>
     <div class="modal-footer" style="margin-top: 1rem; justify-content: flex-end;">
       <div class="modal-footer-actions">
@@ -51,6 +64,8 @@ export function renderConfirmModal() {
       </div>
     </div>
   `;
+  const list = body!.querySelector('.news-list');
+  if (list) list.scrollTop = scrolled;
   (document.getElementById('btnConfirmCancel') as HTMLButtonElement).onclick = closeConfirmModal;
   (document.getElementById('btnConfirmOk') as HTMLButtonElement).onclick = async () => {
     const fn = cm.onConfirm;

@@ -2,7 +2,7 @@
 import { arrangeAction, cancelHold, finishArrange, releaseHold, startHold } from './arrange.js';
 import { endBoot, isBooting } from './boot.js';
 import { viewerAction } from './clips.js';
-import { closeConfirmModal, renderConfirmModal } from './confirm.js';
+import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
 import { gameHubAction, toggleSelectedFavorite } from './game-hub.js';
@@ -138,8 +138,7 @@ function runPadAction(action: string) {
     if (action === 'cancel') {
       closeConfirmModal();
     } else if (action === 'left' || action === 'right' || action === 'up' || action === 'down') {
-      state.confirmModal.focusIndex = state.confirmModal.focusIndex === 0 ? 1 : 0;
-      renderConfirmModal();
+      moveInConfirmModal(action);
     } else if (action === 'confirm') {
       const btn = document.getElementById(
         state.confirmModal.focusIndex === 1 ? 'btnConfirmOk' : 'btnConfirmCancel'

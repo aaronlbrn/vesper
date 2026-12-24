@@ -6,7 +6,7 @@ import { padHintsHtml, padLabels } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
 import { playSound, refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, formatWhen } from './format.js';
-import { growFrom, posterFrom, posterOf, shrinkTo } from './from-poster.js';
+import { posterFrom, posterOf, shrinkTo } from './from-poster.js';
 import { closeGameHub, openGameHub } from './game-hub.js';
 import { forgetHomeRows, getVisibleItems, minecraftVersion } from './games.js';
 import { fallbackHue, forgetPlaces, renderStage, selectGame } from './home.js';
@@ -20,6 +20,7 @@ import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
+import { boxOf } from './tv-margin.js';
 import type { AppToLaunch, Game, LaunchModal, LaunchingState, MissingGame } from './types.js';
 import type { LaunchEvent } from './backend-types.js';
 
@@ -213,7 +214,6 @@ const gameOf = ({ app, id }: Pick<LaunchingState, 'app' | 'id'>): AppToLaunch | 
   app || state.games.find((g) => g.id === id);
 const launchPoster = ({ app }: Pick<LaunchingState, 'app'>, game: AppToLaunch | Game) =>
   app ? posterFrom('#mediaRail', app.poster) : posterOf(game);
-const launchTexts = (screen: HTMLElement) => [...screen.querySelectorAll<HTMLElement>('.launch-content, .launch-hints')];
 
 function renderLaunchScreen() {
   const { launching } = state;
@@ -226,24 +226,30 @@ function renderLaunchScreen() {
   if (opening || !drawn || drawn.game !== game.id) drawLaunch(screen, game, launching.app);
   drawLaunchBody(screen, game);
   if (!opening) return;
+  screen.classList.toggle('from-hub', state.gameHub.open);
   screen.classList.add('open');
   screen.setAttribute('aria-hidden', 'false');
-  if (state.gameHub.open) {
-    arriveFromHub(screen, launching);
-    return;
-  }
-  const poster = launchPoster(launching, game);
-  if (poster) growFrom(screen, poster, launchTexts(screen));
+  if (state.gameHub.open) arriveFromHub(screen, launching);
+}
+
+const COVER_SCALE = 1.15; // floutée, une jaquette déborde : ses bords ne se voient pas
+
+/** L'écran d'avant montre peut-être déjà cette image, un peu agrandie : on y entre à partir de là, sans saut */
+function shownScale(image: string) {
+  const shown = document.querySelector<HTMLImageElement>(state.gameHub.open ? '#gameHub .hub-backdrop img' : '.backdrop-img.active');
+  if (!shown || shown.getAttribute('src') !== image) return 0;
+  return Number((boxOf(shown).width / shown.offsetWidth).toFixed(3)) || 0;
 }
 
 function drawLaunch(screen: HTMLElement, game: AppToLaunch | Game, app: AppToLaunch | undefined) {
   screen.classList.toggle('is-app', Boolean(app));
   const image = app ? app.image : game.hero_data_url || game.cover_data_url;
   const look = image ? (app || game.hero_data_url ? '' : 'is-soft') : 'is-plain';
+  const from = (image && shownScale(image)) || (look === 'is-soft' ? COVER_SCALE : 1);
   screen.innerHTML = `
     ${
       image
-        ? `<img class="launch-image ${look}" src="${escapeHtml(image)}" alt="" />`
+        ? `<img class="launch-image ${look}" src="${escapeHtml(image)}" alt="" decoding="sync" />`
         : `<div class="launch-image ${look}" style="--poster-hue:${fallbackHue(game.title)}"></div>`
     }
     <div class="launch-scrim"></div>
@@ -256,6 +262,7 @@ function drawLaunch(screen: HTMLElement, game: AppToLaunch | Game, app: AppToLau
       <div class="launch-body"></div>
     </div>
     <div class="launch-hints"></div>`;
+  screen.querySelector<HTMLElement>('.launch-image')!.style.setProperty('--launch-from', String(from));
   drawn = { game: game.id, body: '' };
 }
 
@@ -361,7 +368,7 @@ export function closeLaunchScreen({ toPoster = false } = {}) {
   screen.setAttribute('aria-hidden', 'true');
   renderStage();
   const poster = toPoster && game && !state.gameHub.open && launchPoster(launching, game);
-  if (poster) shrinkTo(screen, poster, launchTexts(screen), () => {});
+  if (poster) shrinkTo(screen, poster, screen.querySelectorAll('.launch-content, .launch-hints'));
 }
 
 // Le jeu continue de démarrer, mais ne passera plus devant tout seul

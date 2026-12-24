@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Dedicated profile for Sunshine / Moonlight streaming sessions on a virtual display.
@@ -869,13 +870,17 @@ pub fn settings_file_path() -> PathBuf {
     data_dir().join("settings.json")
 }
 
-/// Writes through a temporary file, so that a crash never leaves a truncated file.
+/// Writes through a temporary file, so that neither a crash nor a power cut leaves a truncated file.
 pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content)?;
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(content.as_bytes())?;
+    // On the disk before it takes the name of the other one: otherwise a power cut can leave it full of zeros
+    file.sync_all()?;
+    drop(file);
     fs::rename(tmp, path)
 }
 
@@ -888,7 +893,7 @@ pub enum LoadedFrom {
     Nothing,
 }
 
-fn backup_path(path: &Path) -> PathBuf {
+pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("backup.json")
 }
 

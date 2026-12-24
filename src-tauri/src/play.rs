@@ -2,7 +2,7 @@
 //! Only the presence of the game's processes is looked at.
 
 use crate::{moments, running_game};
-use crate::settings::{data_dir, write_atomic};
+use crate::settings::{backup_path, data_dir, write_atomic};
 use crate::switcher::{find_game_pids, WatchTarget};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -22,6 +22,8 @@ const GONE_AFTER: Duration = Duration::from_secs(15);
 const SAVE_EVERY: u64 = 60;
 /// Shorter than this, the game was only opened.
 const MIN_SECONDS: u64 = 60;
+/// Longer than this in one go, a file from elsewhere is not believed.
+const MAX_SECONDS: u64 = 7 * 24 * 3600;
 
 /// One time a game was played.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,16 +42,55 @@ pub struct Session {
 #[serde(default)]
 struct Journal {
     sessions: Vec<Session>,
+    /// The file is there, but another program held it: it is read again before anything is written over it
+    #[serde(skip)]
+    unread: bool,
+}
+
+impl Session {
+    fn is_same(&self, other: &Session) -> bool {
+        self.game_id == other.game_id && self.start == other.start
+    }
+
+    /// Could this have been played, for a session that comes from a file someone gave?
+    pub fn is_plausible(&self, now: u64) -> bool {
+        self.start > 0
+            && (MIN_SECONDS..=MAX_SECONDS).contains(&self.seconds)
+            && self.start.checked_add(self.seconds).is_some_and(|end| end <= now)
+    }
 }
 
 impl Journal {
+    fn knows(&self, session: &Session) -> bool {
+        self.sessions.iter().rev().any(|s| s.is_same(session))
+    }
+
     /// The session being played is written again as it grows.
     fn record(&mut self, session: &Session) {
-        let same = |s: &&mut Session| s.game_id == session.game_id && s.start == session.start;
-        match self.sessions.iter_mut().rev().find(same) {
+        match self.sessions.iter_mut().rev().find(|s| s.is_same(session)) {
             Some(known) => known.seconds = session.seconds,
             None => self.sessions.push(session.clone()),
         }
+    }
+
+    /// Adds the sessions it does not know, oldest first.
+    fn merge(&mut self, others: Vec<Session>) {
+        for session in others {
+            if !self.knows(&session) {
+                self.sessions.push(session);
+            }
+        }
+        self.sessions.sort_by_key(|s| s.start);
+    }
+
+    /// Reads the file that another program held.
+    fn catch_up(&mut self, path: &Path) -> std::io::Result<()> {
+        if self.unread {
+            let file = open(path)?;
+            self.merge(file.sessions);
+            self.unread = false;
+        }
+        Ok(())
     }
 }
 
@@ -203,23 +244,91 @@ fn journal_path() -> PathBuf {
     data_dir().join("parties.json")
 }
 
-/// A damaged file is set aside, never overwritten.
+/// An error only when the file is there and cannot be read for now. A damaged file is set aside, and one that is
+/// damaged or gone gives way to the copy.
+fn open(path: &Path) -> std::io::Result<Journal> {
+    match fs::read(path) {
+        Ok(raw) => {
+            if let Ok(journal) = serde_json::from_slice(&raw) {
+                return Ok(journal);
+            }
+            crate::logs::error("Temps de jeu illisible : la copie de secours est utilisée");
+            let _ = fs::copy(path, path.with_extension("damaged.json"));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    Ok(copy_of(path))
+}
+
+fn copy_of(path: &Path) -> Journal {
+    fs::read(backup_path(path)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
+}
+
 fn load(path: &Path) -> Journal {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return Journal::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_else(|_| {
-        let _ = fs::copy(path, path.with_extension("damaged.json"));
-        Journal::default()
-    })
+    match open(path) {
+        Ok(journal) => {
+            if !backup_path(path).exists() {
+                let _ = keep_copy(path, &journal);
+            }
+            journal
+        }
+        Err(e) => {
+            crate::logs::error(format!("Temps de jeu non lu pour l’instant : {e}"));
+            Journal { unread: true, ..copy_of(path) }
+        }
+    }
+}
+
+fn write(path: &Path, journal: &Journal) -> std::io::Result<()> {
+    write_atomic(path, &serde_json::to_string(journal)?)
+}
+
+/// The copy holds every session but the one being played: that one is all a power cut can take.
+fn keep_copy(path: &Path, journal: &Journal) -> std::io::Result<()> {
+    if journal.sessions.is_empty() {
+        return Ok(());
+    }
+    write(&backup_path(path), journal)
+}
+
+fn save_in(path: &Path, journal: &mut Journal, session: &Session) -> std::io::Result<()> {
+    let caught_up = journal.catch_up(path);
+    if caught_up.is_ok() && !journal.knows(session) {
+        keep_copy(path, journal)?;
+    }
+    journal.record(session);
+    caught_up?;
+    write(path, journal)
+}
+
+fn add_in(path: &Path, journal: &mut Journal, sessions: Vec<Session>) -> std::io::Result<()> {
+    journal.catch_up(path)?;
+    keep_copy(path, journal)?;
+    journal.merge(sessions);
+    write(path, journal)
 }
 
 fn save(session: &Session) {
     let mut journal = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
-    journal.record(session);
-    if let Ok(json) = serde_json::to_string(&*journal) {
-        let _ = write_atomic(&journal_path(), &json);
+    if let Err(e) = save_in(&journal_path(), &mut journal, session) {
+        crate::logs::error(format!("Temps de jeu non enregistré : {e}"));
     }
+}
+
+/// Every session followed by Vesper, oldest first.
+pub fn sessions() -> Vec<Session> {
+    let mut journal = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = journal.catch_up(&journal_path());
+    journal.sessions.clone()
+}
+
+/// Sessions of another PC, added to those of this one. Adding the same ones again changes nothing.
+pub fn add_sessions(sessions: Vec<Session>) -> std::io::Result<()> {
+    if sessions.is_empty() {
+        return Ok(());
+    }
+    add_in(&journal_path(), &mut JOURNAL.lock().unwrap_or_else(|e| e.into_inner()), sessions)
 }
 
 /// Time played, for the interface.
@@ -235,11 +344,7 @@ pub struct PlayTime {
 
 pub fn play_time(games: &[crate::stores::DetectedGame]) -> PlayTime {
     PlayTime {
-        sessions: JOURNAL
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .sessions
-            .clone(),
+        sessions: sessions(),
         shops: crate::playtime_sources::collect_launcher_playtimes(games),
         playnite: playnite_sessions(),
     }
@@ -460,14 +565,100 @@ mod tests {
         assert_eq!(played, Duration::from_secs(3));
     }
 
+    /// A folder of its own, gone with the test
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("vesper_play_{name}_{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn journal(&self) -> PathBuf {
+            self.0.join("parties.json")
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
-    fn a_damaged_file_is_set_aside() {
-        let dir = std::env::temp_dir().join(format!("vesper_play_test_{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("parties.json");
-        fs::write(&path, "{\"sessions\": [").unwrap();
-        assert!(load(&path).sessions.is_empty());
-        assert!(dir.join("parties.damaged.json").exists());
-        fs::remove_dir_all(dir).unwrap();
+    fn a_damaged_file_is_set_aside_and_the_copy_takes_over() {
+        let folder = Folder::new("damaged");
+        let path = folder.journal();
+        let mut journal = load(&path);
+        save_in(&path, &mut journal, &session(100, 60)).unwrap();
+        save_in(&path, &mut journal, &session(900, 60)).unwrap();
+        save_in(&path, &mut journal, &session(900, 120)).unwrap();
+        assert_eq!(load(&path).sessions, [session(100, 60), session(900, 120)]);
+
+        // What a power cut leaves: a truncated file, or one full of zeros
+        for damaged in [&b"{\"sessions\": ["[..], &[0u8; 64][..], &[0xff, 0xfe, 0x00][..]] {
+            fs::write(&path, damaged).unwrap();
+            let journal = load(&path);
+            assert_eq!(journal.sessions, [session(100, 60)], "only the session being played is lost");
+            assert_eq!(fs::read(folder.0.join("parties.damaged.json")).unwrap(), damaged);
+        }
+        fs::remove_file(&path).unwrap();
+        assert_eq!(load(&path).sessions, [session(100, 60)], "gone");
+    }
+
+    #[test]
+    fn the_file_of_an_earlier_version_gets_its_copy_at_once() {
+        let folder = Folder::new("earlier");
+        let path = folder.journal();
+        write(&path, &Journal { sessions: vec![session(100, 60)], ..Default::default() }).unwrap();
+        load(&path);
+        fs::write(&path, "{").unwrap();
+        assert_eq!(load(&path).sessions, [session(100, 60)]);
+    }
+
+    #[test]
+    fn without_a_copy_a_damaged_file_starts_again_from_nothing() {
+        let folder = Folder::new("nothing");
+        fs::write(folder.journal(), "{").unwrap();
+        assert!(load(&folder.journal()).sessions.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_by_another_program_is_never_overwritten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = Folder::new("held");
+        let path = folder.journal();
+        fs::write(&path, serde_json::to_string(&Journal { sessions: vec![session(100, 60)], ..Default::default() }).unwrap()).unwrap();
+
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut journal = load(&path);
+        assert!(save_in(&path, &mut journal, &session(900, 60)).is_err());
+        drop(held);
+
+        save_in(&path, &mut journal, &session(900, 120)).unwrap();
+        assert_eq!(load(&path).sessions, [session(100, 60), session(900, 120)]);
+    }
+
+    #[test]
+    fn sessions_of_another_pc_are_added_once() {
+        let folder = Folder::new("added");
+        let path = folder.journal();
+        let mut journal = load(&path);
+        save_in(&path, &mut journal, &session(500, 60)).unwrap();
+        for _ in 0..2 {
+            add_in(&path, &mut journal, vec![session(900, 60), session(100, 60), session(500, 30)]).unwrap();
+            assert_eq!(load(&path).sessions, [session(100, 60), session(500, 60), session(900, 60)]);
+        }
+    }
+
+    #[test]
+    fn sessions_that_make_no_sense_are_left_out() {
+        let now = 10_000_000;
+        let odd = [session(0, 60), session(100, 5), session(now + 9, 60), session(100, u64::MAX), session(now - 60, 7200)];
+        assert!(odd.iter().all(|s| !s.is_plausible(now)));
+        assert!(session(now - 3600, 3600).is_plausible(now));
     }
 }

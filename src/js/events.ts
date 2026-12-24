@@ -4,7 +4,7 @@ import { setTvMargin } from './tv-margin.js';
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
 import { clipSaved, viewerAction } from './clips.js';
-import { closeConfirmModal, renderConfirmModal } from './confirm.js';
+import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
@@ -577,8 +577,7 @@ export function bindEvents() {
         closeConfirmModal();
       } else if (e.key.startsWith('Arrow')) {
         e.preventDefault();
-        state.confirmModal.focusIndex = state.confirmModal.focusIndex === 0 ? 1 : 0;
-        renderConfirmModal();
+        moveInConfirmModal(e.key.slice(5).toLowerCase());
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         const btn = document.getElementById(

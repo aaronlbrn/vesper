@@ -5,6 +5,7 @@ import { showToast } from './feedback.js';
 import { getIntlLocale, t } from './i18n.js';
 import { askInSettings } from './settings.js';
 import { state } from './state.js';
+import type { Brought } from './backend-types.js';
 import type { SettingsInput } from './types.js';
 
 // Ce que la page garde elle-même. Le reste ne vaut que pour ce PC ou pour la soirée
@@ -57,12 +58,26 @@ export function askExport() {
   askPassword({ note: t('transfer.export_note'), action: t('transfer.export_confirm') }, exportSettings);
 }
 
-async function importSettings(password: string) {
+async function importSettings(password: string, programs: boolean) {
   showToast(t('transfer.importing'));
-  const page = await invokeBackend('import_settings', { password, page: readPage() });
+  const page = await invokeBackend('import_settings', { password, page: readPage(), programs });
   writePage(page || {});
   sessionStorage.setItem(IMPORTED_KEY, '1');
   window.location.reload();
+}
+
+/** Un fichier peut venir de n'importe qui : ce qu'il ferait ouvrir à Vesper se montre en entier, et se refuse d'un appui */
+function askPrograms(programs: Brought[], next: (programs: boolean) => unknown) {
+  if (!programs.length) return next(false);
+  openConfirmModal({
+    title: t('transfer.programs'),
+    items: programs.map(({ title, path }) => [title, path].filter(Boolean).join(' — ')),
+    message: t('transfer.programs_text'),
+    cancelLabel: t('transfer.programs_leave'),
+    confirmLabel: t('transfer.programs_take'),
+    onCancel: () => next(false),
+    onConfirm: () => next(true)
+  });
 }
 
 export async function askImport() {
@@ -73,17 +88,19 @@ export async function askImport() {
     title: t('transfer.import'),
     message: t('transfer.import_text', { date }),
     confirmLabel: t('transfer.import_confirm'),
-    onConfirm: async () => {
-      if (file.has_keys) {
-        askPassword({ secret: true, note: t('transfer.import_note'), action: t('transfer.import_confirm') }, importSettings);
-        return;
-      }
-      try {
-        await importSettings('');
-      } catch (err) {
-        showToast(String(err), true);
-      }
-    }
+    onConfirm: () =>
+      askPrograms(file.programs, async (programs) => {
+        const run = (password: string) => importSettings(password, programs);
+        if (file.has_keys) {
+          askPassword({ secret: true, note: t('transfer.import_note'), action: t('transfer.import_confirm') }, run);
+          return;
+        }
+        try {
+          await run('');
+        } catch (err) {
+          showToast(String(err), true);
+        }
+      })
   });
 }
 

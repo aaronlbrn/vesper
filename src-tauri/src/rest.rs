@@ -1,6 +1,12 @@
-//! Out of sight, Vesper gives its memory back: WebView2 is never told that its window is hidden or minimised,
-//! and would keep the page running with all its pictures. The page is frozen as it is, and goes on where it was.
+//! Out of sight, Vesper gives its memory back: WebView2 is never told that its window is hidden, minimised or
+//! behind a game, and would keep the page running with all its pictures. The page is frozen as it is, and goes on
+//! where it was.
+//! Most of the video memory stays with the graphics process of WebView2, whatever the page does (327 MB, then 281).
 
+#[cfg(windows)]
+use std::cell::Cell;
+#[cfg(windows)]
+use std::time::Instant;
 use std::time::Duration;
 use tauri::WebviewWindow;
 
@@ -8,6 +14,13 @@ use tauri::WebviewWindow;
 const BEFORE_REST: Duration = Duration::from_secs(10);
 /// Started near the clock, the page still has to load the library.
 const BEFORE_FIRST_REST: Duration = Duration::from_secs(45);
+/// Behind a game that fills the screen, Vesper is often wanted again at once: a launcher, a loading screen.
+const BEFORE_REST_BEHIND: Duration = Duration::from_secs(30);
+/// Nothing tells a window that another one covers it, or has just left: it has to look.
+#[cfg(windows)]
+const LOOK: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const LOOK_AT_REST: Duration = Duration::from_millis(200);
 /// WebView2 frees what it can by itself first.
 #[cfg(windows)]
 const BEFORE_TRIM: Duration = Duration::from_secs(3);
@@ -15,15 +28,45 @@ const BEFORE_TRIM: Duration = Duration::from_secs(3);
 /// To be called once for each window, from the main thread.
 #[cfg(windows)]
 pub fn follow(window: &WebviewWindow) {
-    follow_after(window, BEFORE_FIRST_REST, BEFORE_REST);
+    follow_after(window, Delays { first: BEFORE_FIRST_REST, away: BEFORE_REST, behind: BEFORE_REST_BEHIND });
+}
+
+/// Time out of sight before the page rests.
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct Delays {
+    first: Duration,
+    /// Hidden or minimised
+    away: Duration,
+    /// Behind another application that fills the screen
+    behind: Duration,
+}
+
+/// Since when the window has been behind another one.
+#[cfg(windows)]
+#[derive(Default)]
+struct Behind(Cell<Option<Instant>>);
+
+#[cfg(windows)]
+impl Behind {
+    /// Has it lasted this long?
+    fn lasts(&self, is_behind: bool, now: Instant, delay: Duration) -> bool {
+        let since = is_behind.then(|| self.0.get().unwrap_or(now));
+        self.0.set(since);
+        since.is_some_and(|since| now - since >= delay)
+    }
+
+    fn forget(&self) {
+        self.0.set(None);
+    }
 }
 
 #[cfg(windows)]
-fn follow_after(window: &WebviewWindow, first: Duration, then: Duration) {
+fn follow_after(window: &WebviewWindow, delays: Delays) {
     let Ok(hwnd) = window.hwnd() else { return };
     let hwnd = hwnd.0 as isize;
     let _ = window.with_webview(move |webview| {
-        if let Err(err) = win32::follow(hwnd, webview.controller(), webview.environment(), first, then) {
+        if let Err(err) = win32::follow(hwnd, webview.controller(), webview.environment(), delays) {
             crate::logs::error(format!("Repos : {err}"));
         }
     });
@@ -45,8 +88,10 @@ pub fn wake(_window: &WebviewWindow) {}
 
 #[cfg(windows)]
 mod win32 {
+    use super::{Behind, Delays, LOOK, LOOK_AT_REST};
+    use crate::running_game::is_out_of_sight;
     use std::cell::Cell;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Controller, ICoreWebView2Environment, ICoreWebView2Environment8, ICoreWebView2_19,
         ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
@@ -60,38 +105,42 @@ mod win32 {
     };
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        IsIconic, IsWindowVisible, KillTimer, SendMessageTimeoutW, SetTimer, SMTO_ABORTIFHUNG, WM_APP,
-        WM_NCDESTROY, WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
+        IsIconic, IsWindowVisible, KillTimer, SendMessageTimeoutW, SetTimer, SMTO_ABORTIFHUNG, WA_INACTIVE,
+        WM_ACTIVATE, WM_APP, WM_NCDESTROY, WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
     };
 
     /// Also the id of the timer: "REST"
     const ID: usize = 0x5245_5354;
+    /// Timer that looks at what covers the window: "LOOK"
+    const LOOK_ID: usize = 0x4C4F_4F4B;
     const WM_WAKE: u32 = WM_APP + 0x2E5;
 
     struct Page {
         controller: ICoreWebView2Controller,
         environment: ICoreWebView2Environment,
         resting: Cell<bool>,
-        delay: Duration,
+        behind: Behind,
+        delays: Delays,
     }
 
     pub fn follow(
         raw: isize,
         controller: ICoreWebView2Controller,
         environment: ICoreWebView2Environment,
-        first: Duration,
-        then: Duration,
+        delays: Delays,
     ) -> Result<()> {
         let hwnd = HWND(raw as *mut _);
-        let page = Box::into_raw(Box::new(Page { controller, environment, resting: Cell::new(false), delay: then }));
+        let page = Page { controller, environment, resting: Cell::new(false), behind: Behind::default(), delays };
+        let page = Box::into_raw(Box::new(page));
         unsafe {
             if !SetWindowSubclass(hwnd, Some(watch), ID, page as usize).as_bool() {
                 drop(Box::from_raw(page));
                 return Err(windows::core::Error::from_thread());
             }
             if is_away(hwnd) {
-                rest_in(hwnd, first);
+                rest_in(hwnd, delays.first);
             }
+            look_every(hwnd, LOOK);
         }
         Ok(())
     }
@@ -111,6 +160,10 @@ mod win32 {
         SetTimer(Some(hwnd), ID, delay.as_millis() as u32, None);
     }
 
+    unsafe fn look_every(hwnd: HWND, delay: Duration) {
+        SetTimer(Some(hwnd), LOOK_ID, delay.as_millis() as u32, None);
+    }
+
     /// Every way to hide, minimise or show the window goes through here, from Vesper or from Windows.
     unsafe extern "system" fn watch(
         hwnd: HWND,
@@ -128,10 +181,15 @@ mod win32 {
                 let _ = KillTimer(Some(hwnd), ID);
                 state.wake();
             }
-            WM_SHOWWINDOW => rest_in(hwnd, state.delay),
+            WM_SHOWWINDOW => rest_in(hwnd, state.delays.away),
+            // In front again, sometimes without having been hidden: before anything is drawn
+            WM_ACTIVATE if wparam.0 as u32 & 0xFFFF != WA_INACTIVE && !is_away(hwnd) => {
+                let _ = KillTimer(Some(hwnd), ID);
+                state.wake();
+            }
             WM_SIZE if is_away(hwnd) => {
                 if !state.resting.get() {
-                    rest_in(hwnd, state.delay);
+                    rest_in(hwnd, state.delays.away);
                 }
             }
             WM_SIZE => {
@@ -141,7 +199,7 @@ mod win32 {
             WM_WAKE => {
                 state.wake();
                 if is_away(hwnd) {
-                    rest_in(hwnd, state.delay);
+                    rest_in(hwnd, state.delays.away);
                 }
                 return LRESULT(1);
             }
@@ -155,6 +213,10 @@ mod win32 {
                 }
                 return LRESULT(0);
             }
+            WM_TIMER if wparam.0 == LOOK_ID => {
+                state.look(hwnd);
+                return LRESULT(0);
+            }
             WM_NCDESTROY => {
                 let _ = RemoveWindowSubclass(hwnd, Some(watch), ID);
                 drop(Box::from_raw(page as *mut Page));
@@ -165,6 +227,26 @@ mod win32 {
     }
 
     impl Page {
+        /// A game that fills the screen hides Vesper as well as anything, and needs the memory more.
+        unsafe fn look(&self, hwnd: HWND) {
+            if is_away(hwnd) {
+                self.behind.forget();
+                return;
+            }
+            let is_behind = is_out_of_sight(hwnd.0 as isize);
+            let lasts = self.behind.lasts(is_behind, Instant::now(), self.delays.behind);
+            if lasts && !self.resting.get() {
+                self.rest();
+                rest_in(hwnd, super::BEFORE_TRIM);
+                look_every(hwnd, LOOK_AT_REST);
+            } else if !is_behind && self.resting.get() {
+                let _ = KillTimer(Some(hwnd), ID);
+                self.wake();
+            } else if !self.resting.get() {
+                look_every(hwnd, LOOK);
+            }
+        }
+
         fn rest(&self) {
             if self.resting.replace(true) {
                 return;
@@ -175,6 +257,7 @@ mod win32 {
         }
 
         fn wake(&self) {
+            self.behind.forget();
             if !self.resting.replace(false) {
                 return;
             }
@@ -239,6 +322,21 @@ mod tests {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
     use windows::core::{Interface, BOOL};
 
+    #[test]
+    fn the_wait_behind_a_game_starts_again_each_time_vesper_is_seen() {
+        let (start, delay) = (Instant::now(), Duration::from_secs(30));
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let behind = Behind::default();
+        assert!(!behind.lasts(true, at(0), delay));
+        assert!(!behind.lasts(true, at(29), delay));
+        assert!(behind.lasts(true, at(30), delay));
+        assert!(!behind.lasts(false, at(31), delay));
+        assert!(!behind.lasts(true, at(32), delay), "a loading screen left for a moment");
+        assert!(behind.lasts(true, at(62), delay));
+        behind.forget();
+        assert!(!behind.lasts(true, at(63), delay), "woken for the menu of the PS button");
+    }
+
     fn suspended(window: &WebviewWindow) -> bool {
         let (tx, rx) = channel();
         let _ = window.with_webview(move |w| unsafe {
@@ -295,6 +393,70 @@ mod tests {
         assert!(suspended(window), "not shown in the end");
         window.show().unwrap();
         assert!(answers(window, &said, second).is_some());
+
+        let game = Game::start();
+        pause();
+        std::thread::sleep(BEFORE_TRIM);
+        assert!(suspended(window), "behind another application");
+        wake(window);
+        let time = answers(window, &said, second).expect("the menu of the PS button, over the game");
+        println!("woken behind a game in {time:?}");
+        assert!(time < Duration::from_millis(250), "the PS button does not wait longer: {time:?}");
+        pause();
+        assert!(suspended(window), "the game goes on");
+        window.set_focus().unwrap();
+        let time = answers(window, &said, second).expect("Vesper comes back in front");
+        println!("in front again in {time:?}");
+        std::thread::sleep(second);
+        assert!(!suspended(window), "the game is still there, but Vesper is in front");
+        drop(game);
+
+        let game = Game::start();
+        pause();
+        assert!(suspended(window), "a second game");
+        while said.try_recv().is_ok() {}
+        window.eval("requestAnimationFrame(() => window.__TAURI__.event.emit('rest-test'))").unwrap();
+        let start = Instant::now();
+        drop(game);
+        assert!(said.recv_timeout(2 * second).is_ok(), "seen again once the game has gone");
+        println!("seen again {:?} after the game was closed", start.elapsed());
+    }
+
+    /// A black window over the whole screen, from another program. Closed with the test, even a failed one.
+    struct Game(std::process::Child);
+
+    impl Game {
+        fn start() -> Self {
+            use std::os::windows::process::CommandExt;
+            const NO_CONSOLE: u32 = 0x0800_0000;
+            let script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; \
+                $f.FormBorderStyle = 'None'; $f.BackColor = 'Black'; $f.StartPosition = 'Manual'; \
+                $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $true; \
+                $t = New-Object Windows.Forms.Timer; $t.Interval = 20000; $t.Add_Tick({ $f.Close() }); $t.Start(); \
+                $f.Add_Shown({ [Console]::Out.WriteLine($f.Handle) }); [Windows.Forms.Application]::Run($f)";
+            let mut game = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", script])
+                .creation_flags(NO_CONSOLE)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map(Self)
+                .unwrap();
+            let mut handle = String::new();
+            let mut said = std::io::BufReader::new(game.0.stdout.as_mut().unwrap());
+            std::io::BufRead::read_line(&mut said, &mut handle).unwrap();
+            // As Vesper does with the game it has just started
+            crate::running_game::put_in_front(handle.trim().parse().unwrap());
+            assert_ne!(crate::running_game::front_pid(), std::process::id(), "Vesper gives the front away");
+            game
+        }
+    }
+
+    impl Drop for Game {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
     }
 
     /// Opens a small window for a few seconds: `cargo test -- --ignored a_page_out_of_sight`
@@ -318,7 +480,7 @@ mod tests {
                 .build()
                 .unwrap();
             let second = Duration::from_secs(1);
-            follow_after(&window, second, second);
+            follow_after(&window, Delays { first: second, away: second, behind: second });
             let (app, tx) = (app.clone(), tx.clone());
             std::thread::spawn(move || {
                 let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scenario(&app, &window)));

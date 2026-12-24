@@ -2,10 +2,13 @@
 //!
 //! The keys are encrypted with a password of the user: those of the settings file only open on this PC. The
 //! screens, the sound outputs and the start with Windows belong to a PC, and never come from the file.
+//! Neither do its programs, unless the user has seen them and agreed: the file may come from anyone.
 
 use crate::password_lock::Locked;
 use crate::pictures::{self, Drawn};
-use crate::settings::{GlobalTvProfile, PersistedState};
+use crate::play::Session;
+use crate::settings::{GlobalTvProfile, ManualGameEntry, PersistedState};
+use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -31,6 +34,17 @@ pub struct Transfer {
     pictures: BTreeMap<String, Drawn>,
     #[serde(default)]
     keys: Option<Locked>,
+    #[serde(default)]
+    sessions: Vec<Session>,
+}
+
+/// What the file would let Vesper open on this PC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Brought {
+    /// Game or console, empty for a folder of the network
+    pub title: String,
+    /// With its arguments
+    pub path: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -78,13 +92,20 @@ impl Keys {
 }
 
 /// Without a password, the keys are left out.
-pub fn export(settings: &PersistedState, page: Page, password: &str, now: u64) -> Result<String, String> {
-    export_with(settings, page, password, now, pictures::load)
+pub fn export(
+    settings: &PersistedState,
+    page: Page,
+    sessions: Vec<Session>,
+    password: &str,
+    now: u64,
+) -> Result<String, String> {
+    export_with(settings, page, sessions, password, now, pictures::load)
 }
 
 fn export_with(
     settings: &PersistedState,
     page: Page,
+    sessions: Vec<Session>,
     password: &str,
     now: u64,
     picture: impl Fn(&str) -> Option<Drawn>,
@@ -106,6 +127,7 @@ fn export_with(
         page,
         pictures,
         keys,
+        sessions,
     };
     serde_json::to_string_pretty(&file).map_err(crate::lang::technical)
 }
@@ -135,17 +157,96 @@ pub fn read(text: &str) -> Result<Transfer, String> {
     serde_json::from_value(value).map_err(|e| crate::lang::logged(e, unknown()))
 }
 
+/// The path in full when it is on a drive, `C:\Jeux\jeu.exe`. Only reads the text: looking for a file on another
+/// computer would already tell it who is logged in here.
+fn on_a_drive(path: &str) -> Option<String> {
+    let has_drive = |path: &str| matches!(path.as_bytes(), [letter, b':', b'\\' | b'/', _, ..] if letter.is_ascii_alphabetic());
+    let path = path.trim();
+    let full = has_drive(path).then(|| std::path::absolute(path).ok())??.to_string_lossy().into_owned();
+    has_drive(&full).then_some(full)
+}
+
+/// The tools of Windows can do anything with the right arguments, and none is a game.
+fn may_be_brought(program: &str) -> bool {
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    on_a_drive(program).is_some_and(|path| !process_path_matches_folder(&path, &windows))
+}
+
+fn is_same_path(a: &str, b: &str) -> bool {
+    normalize_windows_path(a) == normalize_windows_path(b)
+}
+
+/// What this PC already opens needs no question.
+struct Known<'a>(&'a PersistedState);
+
+impl Known<'_> {
+    fn game(&self, game: &ManualGameEntry) -> bool {
+        self.0.manual_games.iter().any(|g| {
+            is_same_path(&g.exe_path, &game.exe_path)
+                && g.arguments == game.arguments
+                && g.working_dir == game.working_dir
+        })
+    }
+
+    fn emulator(&self, path: &str) -> bool {
+        let chosen = self.0.emulation.emulators.values().chain(self.0.emulation.per_game.values());
+        chosen.chain(self.0.emulation_found.emulators.iter().map(|e| &e.path)).any(|p| is_same_path(p, path))
+    }
+
+    fn folder(&self, path: &str) -> bool {
+        self.0.watched_folders.iter().chain(&self.0.emulation.folders).any(|p| is_same_path(p, path))
+    }
+}
+
 impl Transfer {
     pub fn has_keys(&self) -> bool {
         self.keys.is_some()
     }
 
+    /// Sessions of the PC of the file.
+    pub fn sessions(&self, now: u64) -> Vec<Session> {
+        self.sessions.iter().filter(|s| s.is_plausible(now)).cloned().collect()
+    }
+
+    /// Everything the user has to agree to, which `settings_for` leaves out otherwise.
+    pub fn brings(&self, here: &PersistedState, exists: impl Fn(&str) -> bool) -> Vec<Brought> {
+        let known = Known(here);
+        let games = self.settings.manual_games.iter().filter(|g| !known.game(g) && may_be_brought(&g.exe_path));
+        let mut all: Vec<Brought> = games
+            .map(|g| {
+                let arguments = g.arguments.as_deref().unwrap_or_default();
+                Brought { title: g.title.clone(), path: format!("{} {arguments}", g.exe_path).trim().to_string() }
+            })
+            .collect();
+
+        let emulation = &self.settings.emulation;
+        let of_consoles = emulation.emulators.iter().map(|(system, path)| {
+            (crate::emulation::system_display_name(system).unwrap_or_default().to_string(), path)
+        });
+        let of_games = emulation.per_game.values().map(|path| (String::new(), path));
+        for (title, path) in of_consoles.chain(of_games) {
+            let seen = all.iter().any(|b| is_same_path(&b.path, path));
+            if !seen && !known.emulator(path) && may_be_brought(path) && exists(path) {
+                all.push(Brought { title, path: path.clone() });
+            }
+        }
+
+        for folder in self.settings.watched_folders.iter().chain(&emulation.folders) {
+            let seen = all.iter().any(|b| is_same_path(&b.path, folder));
+            if !seen && !known.folder(folder) && on_a_drive(folder).is_none() {
+                all.push(Brought { title: String::new(), path: folder.clone() });
+            }
+        }
+        all
+    }
+
     /// The settings to use on this PC, which has those of `here`. Pictures still have the names of the file.
-    /// Without a password, the keys of the file are left aside.
+    /// Without a password, the keys of the file are left aside. `agreed`: the user accepts what `brings` told.
     pub fn settings_for(
         &self,
         here: &PersistedState,
         password: &str,
+        agreed: bool,
         sound_outputs: &[String],
         exists: impl Fn(&str) -> bool,
     ) -> Result<PersistedState, String> {
@@ -169,8 +270,25 @@ impl Transfer {
             });
         }
         new.game_overrides.retain(|_, chosen| !chosen.is_empty());
+
+        let known = Known(here);
+        if agreed || !self.settings.manual_games.iter().any(|g| !known.game(g)) {
+            new.manual_games.retain(|g| known.game(g) || may_be_brought(&g.exe_path));
+        } else {
+            new.manual_games.clone_from(&here.manual_games);
+        }
+        for game in new.manual_games.iter_mut().filter(|g| !known.game(g)) {
+            for path in [&mut game.working_dir, &mut game.cover_path, &mut game.install_dir] {
+                path.take_if(|path| on_a_drive(path).is_none());
+            }
+        }
+        for folders in [&mut new.watched_folders, &mut new.emulation.folders] {
+            folders.retain(|path| agreed || known.folder(path) || on_a_drive(path).is_some());
+        }
         // An empty path is a choice: no emulator for this console
-        let is_here = |path: &String| path.is_empty() || exists(path);
+        let is_here = |path: &String| {
+            path.is_empty() || ((known.emulator(path) || (agreed && may_be_brought(path))) && exists(path))
+        };
         new.emulation.per_game.retain(|_, path| is_here(path));
         new.emulation.emulators.retain(|_, path| is_here(path));
         for (system, path) in &here.emulation.emulators {
@@ -254,6 +372,8 @@ mod tests {
     use super::*;
     use crate::settings::{GameTvOverride, MediaSite, Player, OWNER};
 
+    const HERE: &str = r"D:\Emu\here.exe";
+
     const PASSWORD: &str = "canapé et manette";
 
     fn from_another_pc() -> PersistedState {
@@ -276,11 +396,125 @@ mod tests {
     fn exported(password: &str) -> String {
         let page = Page::from([("vesper.prefs".into(), "{}".into())]);
         let picture = |id: &str| Some(Drawn { poster: format!("image {id}"), wide: None });
-        export_with(&from_another_pc(), page, password, 42, picture).unwrap()
+        export_with(&from_another_pc(), page, vec![session(1000, 90)], password, 42, picture).unwrap()
+    }
+
+    fn session(start: u64, seconds: u64) -> Session {
+        Session { game_id: "steam:1".into(), title: "Jeu".into(), start, seconds, player: String::new() }
+    }
+
+    fn file_of(settings: &PersistedState) -> Transfer {
+        read(&export_with(settings, Page::new(), Vec::new(), "", 0, |_| None).unwrap()).unwrap()
+    }
+
+    fn is_here(path: &str) -> bool {
+        assert!(!path.starts_with(['\\', '/']), "another computer is never asked: {path}");
+        path == HERE
     }
 
     fn adopt(file: &Transfer, here: &PersistedState, password: &str) -> Result<PersistedState, String> {
-        file.settings_for(here, password, &["speakers".into()], |path| path == "here.exe")
+        file.settings_for(here, password, true, &["speakers".into()], is_here)
+    }
+
+    fn game(exe_path: &str) -> ManualGameEntry {
+        ManualGameEntry {
+            id: format!("manual:{exe_path}"),
+            title: "Celeste".into(),
+            exe_path: exe_path.into(),
+            arguments: Some("-windowed".into()),
+            working_dir: None,
+            cover_path: None,
+            install_dir: None,
+        }
+    }
+
+    #[test]
+    fn programs_of_the_file_wait_for_an_agreement() {
+        let mut there = PersistedState::default();
+        there.manual_games = vec![game(r"D:\Jeux\Celeste.exe"), game(r"D:\Jeux\Known.exe")];
+        there.emulation.emulators.insert("ds".into(), HERE.into());
+        there.emulation.per_game.insert("rom:1".into(), HERE.into());
+        there.watched_folders = vec![r"E:\Jeux".into(), r"\\NAS\Jeux".into()];
+        there.emulation.folders = vec![r"\\nas\jeux\".into(), r"\\NAS\Roms".into()];
+        let mut here = PersistedState::default();
+        here.manual_games = vec![game(r"d:\jeux\known.exe"), game(r"D:\Jeux\Mine.exe")];
+        here.emulation.folders = vec![r"\\nas\roms".into()];
+        let file = file_of(&there);
+
+        let brought = file.brings(&here, is_here);
+        let shown: Vec<_> = brought.iter().map(|b| (b.title.as_str(), b.path.as_str())).collect();
+        let expected =
+            [("Celeste", r"D:\Jeux\Celeste.exe -windowed"), ("Nintendo DS", HERE), ("", r"\\NAS\Jeux")];
+        assert_eq!(shown, expected, "each one once, and nothing this PC already opens");
+
+        let refused = file.settings_for(&here, "", false, &[], is_here).unwrap();
+        assert_eq!(refused.manual_games, here.manual_games);
+        assert!(refused.emulation.emulators.is_empty() && refused.emulation.per_game.is_empty());
+        assert_eq!(refused.watched_folders, [r"E:\Jeux"]);
+        assert_eq!(refused.emulation.folders, [r"\\NAS\Roms"]);
+
+        let agreed = file.settings_for(&here, "", true, &[], is_here).unwrap();
+        assert_eq!(agreed.manual_games, there.manual_games);
+        assert_eq!(agreed.emulation, there.emulation);
+        assert_eq!(agreed.watched_folders, there.watched_folders);
+        assert!(file.brings(&agreed, is_here).is_empty(), "the same file again asks nothing");
+    }
+
+    #[test]
+    fn a_tool_of_windows_or_a_program_from_elsewhere_is_never_taken() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let tool = format!(r"{windows}\System32\cmd.exe");
+        for path in [
+            tool.as_str(),
+            &tool.replace('\\', "/"),
+            &tool.to_uppercase(),
+            &format!(r"{}\Jeux\..\Windows\System32\cmd.exe", &windows[..2]),
+            &format!(r"{windows}.\System32\cmd.exe"),
+            r"\\ailleurs\partage\jeu.exe",
+            "//ailleurs/partage/jeu.exe",
+            r"\\?\UNC\ailleurs\partage\jeu.exe",
+            r"\\.\C:\Jeux\jeu.exe",
+            r"C:jeu.exe",
+            "jeu.exe",
+            "",
+        ] {
+            let mut there = PersistedState::default();
+            there.manual_games = vec![game(path)];
+            there.emulation.emulators.insert("ds".into(), path.into());
+            let file = file_of(&there);
+            let nothing = PersistedState::default();
+            let everything_exists = |path: &str| {
+                is_here(path);
+                true
+            };
+            assert!(file.brings(&nothing, everything_exists).is_empty(), "{path}");
+            let new = file.settings_for(&nothing, "", true, &[], everything_exists).unwrap();
+            assert!(new.manual_games.is_empty(), "{path}");
+            assert!(new.emulation.emulators.values().all(|p| p.is_empty()), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_game_of_the_file_never_leads_to_another_computer() {
+        let mut there = PersistedState::default();
+        let mut odd = game(r"D:\Jeux\Celeste.exe");
+        odd.cover_path = Some(r"\\ailleurs\partage\a.png".into());
+        odd.working_dir = Some("//ailleurs/partage".into());
+        odd.install_dir = Some(r"D:\Jeux".into());
+        there.manual_games = vec![odd];
+        let new = adopt(&file_of(&there), &PersistedState::default(), "").unwrap();
+        let taken = &new.manual_games[0];
+        assert_eq!((&taken.cover_path, &taken.working_dir), (&None, &None));
+        assert_eq!(taken.install_dir.as_deref(), Some(r"D:\Jeux"));
+    }
+
+    #[test]
+    fn sessions_travel_too() {
+        let file = read(&exported("")).unwrap();
+        assert_eq!(file.sessions(5000), [session(1000, 90)]);
+        assert!(file.sessions(1000).is_empty(), "not from the future");
+        let earlier = exported("").replace("\"sessions\"", "\"unknown\"");
+        assert!(read(&earlier).unwrap().sessions(5000).is_empty(), "a file of an earlier version");
     }
 
     #[test]
@@ -333,18 +567,17 @@ mod tests {
             let chosen = GameTvOverride { audio_device_id: Some(output.into()), ..Default::default() };
             there.game_overrides.insert(game.into(), chosen);
         }
-        for (system, path) in [("nes", "here.exe"), ("snes", "gone.exe"), ("ps1", "gone.exe"), ("n64", "")] {
+        for (system, path) in [("nes", HERE), ("snes", r"D:\gone.exe"), ("ps1", r"D:\gone.exe"), ("n64", "")] {
             there.emulation.emulators.insert(system.into(), path.into());
         }
         let mut here = PersistedState::default();
         here.emulation.emulators.insert("snes".into(), "mine.exe".into());
         here.emulation.emulators.insert("nes".into(), "mine.exe".into());
-        let file = read(&export_with(&there, Page::new(), "", 0, |_| None).unwrap()).unwrap();
-        let new = adopt(&file, &here, "").unwrap();
+        let new = adopt(&file_of(&there), &here, "").unwrap();
         assert!(new.game_overrides.contains_key("a") && new.game_overrides.contains_key("c"));
         assert!(!new.game_overrides.contains_key("b"));
         let emulators: Vec<_> = new.emulation.emulators.iter().map(|(s, p)| (s.as_str(), p.as_str())).collect();
-        assert_eq!(emulators, [("n64", ""), ("nes", "here.exe"), ("snes", "mine.exe")]);
+        assert_eq!(emulators, [("n64", ""), ("nes", HERE), ("snes", "mine.exe")]);
     }
 
     #[test]

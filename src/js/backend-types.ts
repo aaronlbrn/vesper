@@ -99,6 +99,12 @@ export interface BrightnessState {
   percent: number;
 }
 
+/** transfer.rs */
+export interface Brought {
+  title: string;
+  path: string;
+}
+
 /** clips.rs */
 export interface Clip {
   id: string;
@@ -679,6 +685,7 @@ export interface PickedGameFile {
 export interface PickedSettings {
   exported_at: number;
   has_keys: boolean;
+  programs: Brought[];
 }
 
 /** play.rs */
@@ -966,7 +973,7 @@ export interface Commands {
   get_volume: { args: undefined; result: VolumeState };
   hide_to_tray: { args: undefined; result: null };
   import_game_meta: { args: { meta: Record<string, Record<string, GameMeta>> }; result: null };
-  import_settings: { args: { password: string; page: Page }; result: Page };
+  import_settings: { args: { password: string; page: Page; programs: boolean }; result: Page };
   install_app_update: { args: undefined; result: null };
   install_owned_game: { args: { gameId: string; withPad: boolean }; result: null };
   installed_launchers: { args: undefined; result: string[] };

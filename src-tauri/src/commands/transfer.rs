@@ -14,6 +14,8 @@ fn picked() -> std::sync::MutexGuard<'static, Option<Transfer>> {
 pub(crate) struct PickedSettings {
     exported_at: u64,
     has_keys: bool,
+    /// Shown to the user, who takes them or not
+    programs: Vec<transfer::Brought>,
 }
 
 fn now_unix() -> u64 {
@@ -30,7 +32,7 @@ pub(crate) async fn export_settings(app: AppHandle, page: Page, password: String
             .lock()
             .map_err(crate::lang::technical)?
             .clone();
-        let text = transfer::export(&settings, page, &password, now_unix())?;
+        let text = transfer::export(&settings, page, play::sessions(), &password, now_unix())?;
         let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let chosen = app
             .dialog()
@@ -73,7 +75,12 @@ pub(crate) async fn pick_settings_file(app: AppHandle) -> Result<Option<PickedSe
         }
         let text = std::fs::read_to_string(&path).map_err(|e| crate::lang::logged(e, unreadable()))?;
         let read = transfer::read(&text)?;
-        let told = PickedSettings { exported_at: read.exported_at, has_keys: read.has_keys() };
+        let programs = {
+            let state = app.state::<AppState>();
+            let here = state.persisted.lock().map_err(crate::lang::technical)?;
+            read.brings(&here, |path| Path::new(path).is_file())
+        };
+        let told = PickedSettings { exported_at: read.exported_at, has_keys: read.has_keys(), programs };
         *picked() = Some(read);
         Ok(Some(told))
     })
@@ -82,19 +89,21 @@ pub(crate) async fn pick_settings_file(app: AppHandle) -> Result<Option<PickedSe
 }
 
 /// Replaces the settings with those of the file chosen. `page` is what the page keeps now, for the copy of
-/// before; returns what it must keep instead.
+/// before; returns what it must keep instead. `programs`: the user takes those told by `pick_settings_file`.
 #[tauri::command]
-pub(crate) async fn import_settings(app: AppHandle, password: String, page: Page) -> Result<Page, String> {
+pub(crate) async fn import_settings(app: AppHandle, password: String, page: Page, programs: bool) -> Result<Page, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let file = picked().clone().ok_or_else(|| crate::lang::technical("Aucun fichier de réglages choisi"))?;
         let outputs: Vec<String> = probe_hardware().audio_outputs.into_iter().map(|o| o.id).collect();
         let state = app.state::<AppState>();
         let profile = {
             let mut guard = state.persisted.lock().map_err(crate::lang::technical)?;
-            let mut new = file.settings_for(&guard, &password, &outputs, |path| Path::new(path).is_file())?;
-            let before = transfer::export(&guard, page, "", now_unix())?;
+            let mut new = file.settings_for(&guard, &password, programs, &outputs, |path| Path::new(path).is_file())?;
+            let before = transfer::export(&guard, page, play::sessions(), "", now_unix())?;
             settings::write_atomic(&transfer::backup_path(), &before)
                 .map_err(|e| crate::lang::logged(e, tr!("La copie de vos réglages actuels a échoué : rien n’a changé.")))?;
+            play::add_sessions(file.sessions(now_unix()))
+                .map_err(|e| tr!("Vos réglages ne sont pas enregistrés : {e}", e))?;
             let saved = file.save_pictures(&mut new);
             if let Err(err) = save_state(&new) {
                 saved.iter().for_each(|id| pictures::forget(id));

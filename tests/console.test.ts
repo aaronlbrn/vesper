@@ -297,37 +297,61 @@ test('sur la télé, l’en-tête garde l’essentiel', () => {
 
 // --- Lancer, puis revenir
 
-test('la jaquette choisie devient l’écran de lancement ; ailleurs, il s’ouvre simplement', async () => {
-  const proto = window.Element.prototype;
-  const { animate, getBoundingClientRect } = proto;
-  const moves: any[] = [];
-  proto.animate = (function (this: Element, frames: any) {
-    moves.push([this.id || this.className, frames[0]]);
-    return { cancel() {}, reverse() {}, finished: Promise.resolve() };
-  }) as never;
-  proto.getBoundingClientRect = (function (this: Element) {
-    return this.matches('.poster') ? { left: 100, top: 200, width: 200, height: 300 } : getBoundingClientRect.call(this);
-  }) as never;
-  const { launchGame, closeLaunchScreen } = await js('launch');
+test('au lancement, on entre dans la grande image du jeu : elle part du cadrage de l’écran d’avant et ne recommence jamais', async () => {
+  const { applyLaunchState, closeLaunchScreen, launchGame } = await js('launch');
+  const { closeGameHub, openGameHub } = await js('game-hub');
   state.tvStatus = status(true);
-  const grows = () =>
-    moves.some(([who, frame]) => who === 'poster-flight' && frame.transform === 'none') &&
-    moves.some(([who, frame]) => who === 'launchScreen' && frame.opacity === 0);
+  const game = state.games[0];
+  const { hero_data_url: hero, cover_data_url: cover } = game;
+  const image = () => document.querySelector<HTMLElement>('#launchScreen .launch-image')!;
+  const from = () => image().style.getPropertyValue('--launch-from');
+  const { getBoundingClientRect } = window.Element.prototype;
+  const offsetWidth = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'offsetWidth')!;
   try {
-    await launchGame(state.games[0]);
+    // L'accueil Cinéma recule lentement : l'image est à 1,05 quand on appuie. Celle de la Fiche est à 1,02
+    game.hero_data_url = 'data:image/png;base64,aGVybw==';
+    for (const id of ['bgA', 'bgB']) $(id)!.classList.remove('active');
+    $('bgA')!.setAttribute('src', game.hero_data_url);
+    $('bgA')!.classList.add('active');
+    window.Element.prototype.getBoundingClientRect = function (this: Element) {
+      const width = this.id === 'bgA' ? 1050 : this.matches('.hub-backdrop img') ? 1020 : 0;
+      return width ? ({ left: 0, top: 0, width, height: 600 } as DOMRect) : getBoundingClientRect.call(this);
+    };
+    Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 1000 });
+    await launchGame(game);
     assert.equal($('launchScreen')!.classList.contains('open'), true);
-    assert.ok(grows());
     assert.ok(calls.some((c) => c.cmd === 'launch_installed_game'));
-    await settle();
-    assert.equal(document.querySelector<HTMLElement>('.poster-flight'), null, 'rien ne reste derrière');
+    assert.equal(image().getAttribute('src'), game.hero_data_url);
+    assert.equal(from(), '1.05');
+    assert.equal(image().classList.contains('is-soft'), false);
+    assert.equal(document.querySelector('.poster-flight'), null, 'la jaquette ne grandit plus');
+
+    // Un message du lanceur : le texte change, l'image continue son mouvement
+    const before = image();
+    applyLaunchState({ game_id: game.id, state: 'waiting', message: 'Steam attend' });
+    assert.match($('launchScreen')!.textContent, /Steam attend/);
+    assert.equal(image(), before);
     closeLaunchScreen();
 
-    moves.length = 0;
-    await launchGame(state.games[4]); // pas celui qu'on a sous les yeux
-    assert.equal(grows(), false);
+    openGameHub(game.id);
+    await launchGame(game);
+    assert.equal(from(), '1.02', 'depuis la Fiche, c’est son image qu’on a sous les yeux');
+    await settle();
+    closeLaunchScreen();
+    closeGameHub({ covered: true });
+
+    // Sans grande image, la jaquette sert de fond flou
+    game.hero_data_url = null;
+    game.cover_data_url = 'data:image/png;base64,Y292ZXI=';
+    await launchGame(game);
+    assert.equal(image().classList.contains('is-soft'), true);
+    assert.equal(from(), '1.15');
   } finally {
     closeLaunchScreen();
-    Object.assign(proto, { animate, getBoundingClientRect });
+    closeGameHub({ covered: true });
+    Object.assign(game, { hero_data_url: hero, cover_data_url: cover });
+    window.Element.prototype.getBoundingClientRect = getBoundingClientRect;
+    Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', offsetWidth);
     showScreen('home', { fresh: true });
   }
 });

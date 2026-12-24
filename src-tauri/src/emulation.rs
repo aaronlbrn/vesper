@@ -130,7 +130,7 @@ pub fn systems() -> &'static [(&'static str, &'static str)] {
     SYSTEMS
 }
 
-fn system_display_name(system_id: &str) -> Option<&'static str> {
+pub fn system_display_name(system_id: &str) -> Option<&'static str> {
     SYSTEMS
         .iter()
         .find(|(id, _)| *id == system_id)

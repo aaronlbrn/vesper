@@ -1043,6 +1043,21 @@ body:has(#tvCheck.open) .cursor {
   font-size: 1.05rem;
   line-height: 1.45;
   color: var(--ink-soft);
+  min-height: 5rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Une longue liste défile : les boutons restent visibles */
+#confirmModalBody,
+#confirmModalBody > :first-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#confirmModalBody > .modal-footer {
+  flex: none;
 }
 
 .news-list li::marker {
@@ -4969,6 +4984,7 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   height: 100%;
   object-fit: cover;
   opacity: 0.4;
+  scale: calc(var(--launch-from, 1) * 1.1);
 }
 
 /* Une application a sa couleur : elle remplit l'écran */
@@ -6154,7 +6170,7 @@ html.over-game .quick-menu {
   pointer-events: auto;
 }
 
-/* La jaquette qui grandit jusqu'à l'écran, ou qui en revient (from-poster.js) */
+/* On renonce au lancement : l'écran redevient la jaquette (from-poster.ts) */
 .poster-flight {
   position: fixed;
   object-fit: cover;
@@ -6204,10 +6220,19 @@ html.over-game .quick-menu {
 }
 
 /* Rien qu'une jaquette : agrandie, elle ne sert que de couleur */
-:is(.hub-backdrop.is-soft img, .launch-image.is-soft) {
+.hub-backdrop.is-soft img {
   opacity: 0.4;
   filter: blur(18px) saturate(1.15) brightness(calc(1 - var(--hub-scroll, 0) * 0.24));
   transform: translateY(calc(var(--hub-scroll, 0) * -2rem)) scale(1.08);
+}
+
+/* Aussi floue que l'écran d'où l'on vient : l'accueil, ou la Fiche */
+.launch-image.is-soft {
+  filter: blur(2.6rem) saturate(1.2);
+}
+
+.from-hub .launch-image.is-soft {
+  filter: blur(18px) saturate(1.15);
 }
 
 /* Barre collante discrète qui descend quand le titre du hero sort de l'écran */
@@ -6419,6 +6444,7 @@ button.hub-tile.focused-row {
 /* Les sept derniers jours, un trait par jour */
 .hub-week {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 0.8rem;
@@ -6429,8 +6455,10 @@ button.hub-tile.focused-row {
   white-space: nowrap;
 }
 
+/* À côté de la durée tant que les sept lettres s'y lisent, sinon dessous */
 .hub-days {
-  flex: 0 1 11.5rem;
+  flex: 1 1 8.4rem;
+  max-width: 11.5rem;
   display: flex;
   gap: 0.35rem;
   height: 4.6rem;
@@ -8847,9 +8875,42 @@ html.has-game-accent .btn-play {
   pointer-events: none;
 }
 
-/* Écran de lancement : l'image avance à peine, et garde sa place quand il se referme */
-.launch-image:not(.is-soft, .is-plain) {
-  animation: launch-ken-burns 18s ease-out forwards;
+/* Écran de lancement : on entre dans l'image (scale), puis elle avance encore, très lentement (transform).
+   Depuis la Fiche, elle attend que les textes soient partis (HUB_LEAVES_MS) */
+.launch-image:not(.is-plain) {
+  animation:
+    launch-zoom 0.6s cubic-bezier(0.3, 0.9, 0.25, 1) backwards,
+    launch-ken-burns 18s ease-out forwards;
+}
+
+.launch-screen.from-hub .launch-image {
+  --launch-light: 0.4; /* la Fiche est déjà sombre : aucun éclair */
+  animation-delay: 0.14s;
+}
+
+.launch-image.is-plain {
+  scale: none;
+}
+
+.reduced-motion .launch-image {
+  scale: var(--launch-from, 1);
+}
+
+.launch-screen:not(.from-hub) :is(.launch-content, .launch-hints) {
+  animation: launch-texts-in 0.35s var(--ease) 0.22s backwards;
+}
+
+@keyframes launch-zoom {
+  from {
+    scale: var(--launch-from, 1);
+    opacity: var(--launch-light, 1);
+  }
+}
+
+@keyframes launch-texts-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes launch-ken-burns {
@@ -9321,7 +9382,9 @@ html.input-pad .storage-row-actions {
   .hero-details.details-enter,
   .session-card,
   .empty-bear,
-  .launch-image
+  .launch-image,
+  .launch-content,
+  .launch-hints
 ),
 .reduced-motion :is(.poster.selected, .launch-pulse)::after {
   animation: none !important;

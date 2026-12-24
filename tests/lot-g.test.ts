@@ -7,7 +7,7 @@ after(() => setTimeout(() => process.exit(), 50));
 
 const $ = (id: string) => window.document.getElementById(id)!;
 const { openGameHub, closeGameHub } = await import('../src/js/game-hub.js');
-const { launchGame, closeLaunchScreen } = await import('../src/js/launch.js');
+const { launchGame, closeLaunchScreen, leaveLaunch } = await import('../src/js/launch.js');
 const { updateClock } = await import('../src/js/feedback.js');
 const { showScreen } = await import('../src/js/home.js');
 const { closeSessionEnd } = await import('../src/js/session-end.js');
@@ -209,20 +209,30 @@ test('Transitions jaquette -> Fiche -> lancement : utilisent transform/opacity e
     assert.equal($('launchScreen').classList.contains('open'), true);
     assert.equal(state.gameHub.open, false, 'la Fiche s’est refermée derrière le lancement');
 
-    // Accueil -> Lancement : vol depuis la jaquette, nettoyé sans fuite
+    // Accueil -> Lancement : on entre dans l'image (styles.css), aucune jaquette ne vole
     closeLaunchScreen();
     log.length = 0;
     await launchGame(state.games[0]);
-    assert.ok(log.some(([who, keys]) => who === 'poster-flight' && keys.includes('transform')), 'vol depuis la jaquette au lancement');
+    assert.equal($('launchScreen').classList.contains('open'), true);
+    assert.equal(log.some(([who]) => who === 'poster-flight'), false, 'pas de vol depuis la jaquette');
     assert.ok(log.every(([, keys]) => !keys.includes('clipPath')), 'jamais clipPath : seulement transform et opacity');
     await settle();
+
+    // On renonce : l'écran redevient la jaquette, nettoyée sans fuite
+    log.length = 0;
+    leaveLaunch();
+    assert.equal($('launchScreen').classList.contains('open'), false);
+    assert.ok(log.some(([who, keys]) => who === 'poster-flight' && keys.includes('transform')), 'la jaquette reprend sa place');
+    assert.ok(log.every(([, keys]) => !keys.includes('clipPath')));
+    await settle();
     assert.equal(document.querySelector('.poster-flight'), null, 'jaquette volante nettoyée');
+    assert.equal($('launchScreen').classList.contains('from-poster'), false);
 
     // Mode animations réduites : aucun vol
-    closeLaunchScreen();
-    log.length = 0;
     prefs.motion = 'reduced';
     await launchGame(state.games[0]);
+    log.length = 0;
+    leaveLaunch();
     assert.equal(log.some(([who]) => who === 'poster-flight'), false, 'reduced-motion respecté');
   } finally {
     prefs.motion = 'auto';

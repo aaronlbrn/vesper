@@ -4,6 +4,16 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### Improved
+- **Step into your game**: on launch, Vesper now moves into the game's large picture instead of stretching its cover. It works the same from the home screen, the Library, a game's page and your media apps.
+- **Out of the way while you play**: once a game has filled the screen for half a minute, Vesper stops drawing and gives most of its memory (RAM) back. The PS button answers just as fast.
+- **Your playtime moves with you**: exported settings now include the sessions Vesper counted. On the other PC, they are added to those already there.
+
+### Fixed
+- **Imported settings no longer bring programs without asking**: Vesper shows each program or network folder the file would add, and you decide. Windows' own tools and programs on another computer are always left out.
+- **Playtime survives a power cut**: it is written more safely and has a backup copy, used if the file is ever damaged.
+- **The 7-day chart** no longer sticks out of its card in German, Japanese and Chinese, and long lists in a message scroll instead of pushing the buttons off the screen.
+
 ## [0.16.0] — All your playtime, deeper personalization, and a smoother TV experience
 
 ### New

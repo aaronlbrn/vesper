@@ -46,7 +46,7 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 pub(crate) use crate::switcher::pids_where;
 pub use native::{
     active_monitor_origin, covers_screen, cover_everything, exclusive_fullscreen, front_pid,
-    front_window, fill_screen, framed_window, is_covered_by_other_window, is_too_small, monitor_of,
+    front_window, fill_screen, framed_window, is_covered_by_other_window, is_out_of_sight, is_too_small, monitor_of,
     owns_front, process_path, put_behind, put_in_front, remove_frame, stop_covering,
 };
 
@@ -201,7 +201,7 @@ mod native {
         IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, SetWindowPos,
         ShowWindowAsync, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST,
         HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-        SW_RESTORE, SetWindowLongW, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_EX_NOACTIVATE,
+        SW_RESTORE, SetWindowLongW, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_THICKFRAME,
     };
     use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
@@ -329,6 +329,22 @@ mod native {
     /// True when another process's visible fullscreen window sits above `handle` in Z-order on the same
     /// monitor (e.g. a game in front of Vesper while Windows kept foreground focus on Vesper).
     pub fn is_covered_by_other_window(handle: isize) -> bool {
+        is_covered_by(handle, |ex| {
+            let is_tool = (ex & WS_EX_TOOLWINDOW.0) != 0;
+            let is_click_through = (ex & WS_EX_TRANSPARENT.0) != 0 && (ex & WS_EX_NOACTIVATE.0) != 0;
+            !is_tool && !is_click_through
+        })
+    }
+
+    /// Nothing of this window can be seen, for sure: the display of another program drawn over the screen, which may
+    /// be see-through, does not count, and neither does anything while the user is in Vesper.
+    pub fn is_out_of_sight(handle: isize) -> bool {
+        let may_be_see_through = WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
+        front_pid() != std::process::id() && is_covered_by(handle, |ex| ex & may_be_see_through == 0)
+    }
+
+    /// `counts`: does a window with this extended style hide what is behind it?
+    fn is_covered_by(handle: isize, counts: impl Fn(u32) -> bool) -> bool {
         if handle == 0 {
             return false;
         }
@@ -346,19 +362,16 @@ mod native {
                 }
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(above, Some(&mut pid));
-                if pid != 0 && pid != my_pid && IsWindowVisible(above).as_bool() && !IsIconic(above).as_bool() {
-                    let ex = GetWindowLongW(above, GWL_EXSTYLE) as u32;
-                    let is_tool = (ex & WS_EX_TOOLWINDOW.0) != 0;
-                    let is_click_through =
-                        (ex & WS_EX_TRANSPARENT.0) != 0 && (ex & WS_EX_NOACTIVATE.0) != 0;
-                    if !is_tool
-                        && !is_click_through
-                        && !is_cloaked(above)
-                        && MonitorFromWindow(above, MONITOR_DEFAULTTONEAREST) == target_mon
-                        && covers(above)
-                    {
-                        return true;
-                    }
+                if pid != 0
+                    && pid != my_pid
+                    && IsWindowVisible(above).as_bool()
+                    && !IsIconic(above).as_bool()
+                    && counts(GetWindowLongW(above, GWL_EXSTYLE) as u32)
+                    && !is_cloaked(above)
+                    && MonitorFromWindow(above, MONITOR_DEFAULTTONEAREST) == target_mon
+                    && covers(above)
+                {
+                    return true;
                 }
                 cur = GetWindow(above, GW_HWNDPREV);
             }
@@ -622,6 +635,9 @@ mod native {
         None
     }
     pub fn remove_frame(_handle: isize) {}
+    pub fn is_out_of_sight(_handle: isize) -> bool {
+        false
+    }
     pub fn is_covered_by_other_window(_handle: isize) -> bool {
         false
     }

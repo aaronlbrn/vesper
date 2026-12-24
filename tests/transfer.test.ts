@@ -31,7 +31,7 @@ beforeEach(() => {
   state.settings.picker = null;
   state.globalProfile.steamgriddb_api_key = null;
   replies.export_settings = true;
-  replies.pick_settings_file = { exported_at: 1766500000, has_keys: false };
+  replies.pick_settings_file = { exported_at: 1766500000, has_keys: false, programs: [] };
   replies.import_settings = { 'vesper.library.sort': 'name', 'vesper.night': 'piège' };
 });
 
@@ -63,7 +63,7 @@ test('renoncer au fichier ou à la confirmation ne change rien', async () => {
   replies.pick_settings_file = null;
   await open('import');
   assert.equal(state.confirmModal.open, false);
-  replies.pick_settings_file = { exported_at: 1766500000, has_keys: false };
+  replies.pick_settings_file = { exported_at: 1766500000, has_keys: false, programs: [] };
   await open('import');
   assert.equal(state.confirmModal.open, true);
   assert.match(document.getElementById('confirmModalBody')!.textContent, /2025/);
@@ -75,7 +75,7 @@ test('l’import confirmé écrit ce que la page garde, et rien d’autre', asyn
   await open('import');
   await press('right', 'confirm');
   await settle();
-  assert.equal(sent('import_settings').length, 1);
+  assert.deepEqual(sent('import_settings').map((args) => args.programs), [false], 'aucun programme : rien à demander');
   assert.equal(localStorage.getItem('vesper.library.sort'), 'name');
   assert.equal(localStorage.getItem('vesper.night'), null);
   assert.equal(sessionStorage.getItem('vesper.imported'), '1');
@@ -86,7 +86,7 @@ test('l’import confirmé écrit ce que la page garde, et rien d’autre', asyn
 });
 
 test('un fichier avec des clés demande son mot de passe, caché', async () => {
-  replies.pick_settings_file = { exported_at: 1766500000, has_keys: true };
+  replies.pick_settings_file = { exported_at: 1766500000, has_keys: true, programs: [] };
   replies.import_settings = ({ password }: { password: any }) => (password === 'le bon mot' ? {} : Promise.reject('pas le bon'));
   await open('import');
   await press('right', 'confirm');
@@ -97,4 +97,52 @@ test('un fichier avec des clés demande son mot de passe, caché', async () => {
   assert.equal(sessionStorage.getItem('vesper.imported'), null);
   await type('le bon mot');
   assert.equal(sessionStorage.getItem('vesper.imported'), '1');
+});
+
+const PROGRAMS = [
+  { title: 'Celeste <b>', path: 'D:\\Jeux\\Celeste.exe -windowed' },
+  { title: '', path: '\\\\NAS\\Jeux' }
+];
+
+test('les programmes du fichier sont montrés en entier, et laissés de côté sans accord', async () => {
+  for (const [presses, taken] of [[['confirm'], false], [['cancel'], false], [['right', 'confirm'], true]] as const) {
+    calls.length = 0;
+    sessionStorage.clear();
+    replies.pick_settings_file = { exported_at: 1766500000, has_keys: false, programs: PROGRAMS };
+    await open('import');
+    await press('right', 'confirm');
+    await settle();
+    assert.deepEqual(sent('import_settings'), [], 'rien avant la réponse');
+    const lines = [...document.querySelectorAll('#confirmModalBody li')].map((li) => li.textContent);
+    assert.deepEqual(lines, ['Celeste <b> — D:\\Jeux\\Celeste.exe -windowed', '\\\\NAS\\Jeux']);
+    assert.match(document.getElementById('confirmModalBody')!.textContent, /si ce fichier vient de vous/);
+    await press(...presses);
+    await settle();
+    assert.deepEqual(sent('import_settings').map((args) => args.programs), [taken]);
+  }
+});
+
+test('avec des clés aussi, la réponse sur les programmes est gardée', async () => {
+  replies.pick_settings_file = { exported_at: 1766500000, has_keys: true, programs: PROGRAMS };
+  await open('import');
+  await press('right', 'confirm');
+  await settle();
+  await press('right', 'confirm');
+  await settle();
+  await type('le bon mot');
+  assert.deepEqual(sent('import_settings'), [{ password: 'le bon mot', page: sent('import_settings')[0].page, programs: true }]);
+});
+
+test('une longue liste défile à la manette avant de changer de bouton', async () => {
+  const { openConfirmModal, closeConfirmModal } = await import('../src/js/confirm.js');
+  openConfirmModal({ title: 'Liste', items: Array.from({ length: 40 }, (_, i) => `Programme ${i}`) });
+  const list = document.querySelector<HTMLElement>('#confirmModalBody .news-list')!;
+  Object.defineProperties(list, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+  await press('down');
+  assert.ok(list.scrollTop > 0, 'la liste avance');
+  assert.equal(state.confirmModal.focusIndex, 0, 'le bouton choisi ne change pas');
+  list.scrollTop = 600;
+  await press('down');
+  assert.equal(state.confirmModal.focusIndex, 1, 'arrivé en bas, on passe au bouton');
+  closeConfirmModal();
 });
