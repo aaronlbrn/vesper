@@ -643,9 +643,7 @@ export function renderStage() {
 
   if (library) {
     const selectedEl = rail.querySelector('.poster.selected');
-    if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
-      selectedEl.scrollIntoView({ behavior, block: 'nearest' });
-    }
+    if (selectedEl) scrollGrid(rail, selectedEl, behavior);
   } else {
     scrollRail(rail, state.selectedIndex, behavior);
   }
@@ -670,20 +668,50 @@ export function scrollRail(rail, index, behavior = isMovingFast() || prefersRedu
   const room = rail.clientWidth - 2 * parseFloat(railStyle.paddingLeft) + parseFloat(railStyle.getPropertyValue('--card-gap')) * rem;
   const fits = Math.max(1, Math.floor(room / step) || 1);
   // Pendant un défilement, on part de là où la rangée s'arrêtera
-  const moving = railGoal && railGoal.rail === rail && performance.now() < railGoal.until;
+  const moving = isHeadingTo(rail, 'left');
   const first = Math.round((moving ? railGoal.left : rail.scrollLeft) / step) || 0;
   const left = railFirst(first, index, rail.querySelectorAll('.poster').length, fits) * step;
   railGoal = { rail, left, until: performance.now() + 700 };
   rail.scrollTo({ left, behavior });
 }
 
+/** Où la grille s'arrête : elle ne bouge que si la jaquette et sa marge dépassent en haut ou en bas */
+export function gridTop(from, { top, height, margin, view, max }) {
+  const highest = top - margin;
+  const lowest = top + height + margin - view;
+  return Math.max(0, Math.min(highest, Math.max(lowest, from), max));
+}
+
+// Positions sans les transformations : la jaquette grandit pendant que la grille défile
+function scrollGrid(rail, el, behavior) {
+  const from = isHeadingTo(rail, 'top') ? railGoal.top : rail.scrollTop;
+  const top = gridTop(from, {
+    top: el.offsetTop - (el.offsetParent === rail ? 0 : rail.offsetTop),
+    height: el.offsetHeight,
+    margin: parseFloat(getComputedStyle(el).scrollMarginTop) || 0,
+    view: rail.clientHeight,
+    max: rail.scrollHeight - rail.clientHeight
+  });
+  railGoal = { rail, top, until: performance.now() + 1000 };
+  rail.scrollTo({ top, behavior });
+}
+
 let railGoal = null;
+
+const isHeadingTo = (rail, side) => Boolean(railGoal) && railGoal.rail === rail && side in railGoal && performance.now() < railGoal.until;
+
+/** La molette ou le doigt reprend la main : la rangée ne va plus où on l'envoyait */
+export function forgetRailGoal() {
+  railGoal = null;
+}
 
 /** Ce qu'il reste à défiler : le curseur attend la jaquette là où elle s'arrêtera, au lieu de courir après */
 export function railOffset(el) {
-  if (!railGoal || el.parentElement !== railGoal.rail || performance.now() > railGoal.until) return 0;
-  const { rail, left } = railGoal;
-  return rail.scrollLeft - Math.min(left, rail.scrollWidth - rail.clientWidth);
+  const rail = el.parentElement;
+  return {
+    x: isHeadingTo(rail, 'left') ? rail.scrollLeft - Math.min(railGoal.left, rail.scrollWidth - rail.clientWidth) : 0,
+    y: isHeadingTo(rail, 'top') ? rail.scrollTop - Math.min(railGoal.top, rail.scrollHeight - rail.clientHeight) : 0
+  };
 }
 
 // Rien à afficher : on cherche encore, la recherche a échoué, ou il n'y a vraiment rien

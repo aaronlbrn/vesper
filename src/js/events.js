@@ -31,6 +31,7 @@ import {
   jumpToLetter,
   changeScreen,
   changeTab,
+  forgetRailGoal,
   scrollGames,
   moveSelection,
   openFilterDrawer,
@@ -339,6 +340,7 @@ export function bindEvents() {
   // Une molette ne fait défiler que de haut en bas : ces listes vont de gauche à droite
   for (const id of ['gameRail', 'mediaRail', 'rowTabs', 'storeTabList']) {
     const list = document.getElementById(id);
+    for (const type of ['wheel', 'pointerdown']) list.addEventListener(type, forgetRailGoal, { passive: true });
     list.addEventListener(
       'wheel',
       (e) => {

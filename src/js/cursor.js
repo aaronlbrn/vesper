@@ -44,7 +44,8 @@ function measure(el) {
   }
   const side = Math.min(box.width, box.height) / 2;
   const own = radius.endsWith('%') ? side * (parseFloat(radius) / 50) : (parseFloat(radius) || 0) * (box.width / (el.offsetWidth || box.width));
-  return { x: box.left + railOffset(el), y: box.top, w: box.width, h: box.height, r: Math.min(side, own) };
+  const ahead = railOffset(el);
+  return { x: box.left + ahead.x, y: box.top + ahead.y, w: box.width, h: box.height, r: Math.min(side, own) };
 }
 
 function show(on) {

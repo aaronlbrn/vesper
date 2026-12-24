@@ -2,6 +2,11 @@
 
 This project follows semantic versioning ([SemVer](https://semver.org/)).
 
+## [Unreleased]
+
+### Fixed
+- **The frame stays on the covers**: moving quickly up or down in the Library no longer sends the frame over the tabs or off the bottom of the screen.
+
 ## [0.14.1] — Lighter in the background
 
 ### Fixed

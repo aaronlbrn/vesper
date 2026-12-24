@@ -4,7 +4,7 @@ import { chosen, dispatchControllerAction, emit, errors, press, replies, settle,
 
 after(() => setTimeout(() => process.exit(), 50));
 
-const { showScreen, renderStage, openSeeAll, railFirst } = await import('../src/js/home.js');
+const { showScreen, renderStage, openSeeAll, railFirst, gridTop, railOffset } = await import('../src/js/home.js');
 const { openGameHub, closeGameHub } = await import('../src/js/game-hub.js');
 const name = () => chosen().getAttribute('aria-label');
 const small = state.games;
@@ -175,4 +175,31 @@ test('la rangée reste immobile tant que le choix tient à l’écran', () => {
   assert.deepEqual(walk(6, [10, 9, 8, 7, 6, 5]), [6, 6, 6, 6, 5, 4]);
   assert.equal(railFirst(5, 1, 3, 6), 0, 'une rangée courte ne défile jamais');
   assert.equal(railFirst(0, 3, 12, 2), 2, 'écran très étroit : le choix reste visible');
+});
+
+test('Bibliothèque : la grille ne défile que si la jaquette dépasse', () => {
+  const at = (from, top) => gridTop(from, { top, height: 300, margin: 20, view: 700, max: 2000 });
+  assert.equal(at(500, 700), 500, 'déjà visible : rien ne bouge');
+  assert.equal(at(500, 400), 380, 'au-dessus');
+  assert.equal(at(500, 1000), 620, 'en dessous');
+  assert.equal(at(500, 5), 0);
+  assert.equal(at(1900, 2500), 2000);
+});
+
+test('Bibliothèque : le cadre attend la jaquette là où elle s’arrête', async () => {
+  showScreen('library');
+  const rail = document.getElementById('gameRail');
+  const set = (el, values) => {
+    for (const [key, value] of Object.entries(values)) Object.defineProperty(el, key, { value, configurable: true, writable: true });
+  };
+  set(rail, { scrollTop: 600, clientHeight: 700, scrollHeight: 2700 });
+  set(chosen(), { offsetTop: 300, offsetHeight: 300 });
+  renderStage();
+  const { x, y } = railOffset(chosen());
+  assert.equal(x, 0);
+  assert.ok(y >= 300, 'le défilement qui reste est compté d’avance');
+  rail.dispatchEvent(new window.Event('wheel'));
+  assert.deepEqual(railOffset(chosen()), { x: 0, y: 0 }, 'la molette reprend la main');
+  for (const key of ['scrollTop', 'clientHeight', 'scrollHeight']) delete rail[key];
+  showScreen('home');
 });
