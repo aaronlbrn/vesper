@@ -18,11 +18,7 @@ export function renderHeader() {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-current', active ? 'page' : 'false');
   });
-  getHeaderButtons().forEach((btn, idx) => {
-    const focused = inHeader && idx === state.headerIndex;
-    btn.classList.toggle('nav-focus', focused);
-    if (focused && btn.scrollIntoView) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  });
+  const chosen = getHeaderButtons()[state.headerIndex];
   document.querySelector<HTMLElement>('.tv-stage')!.classList.toggle('header-focus', inHeader);
 
   const avatar = (document.getElementById('btnProfile') as HTMLButtonElement | null);
@@ -93,6 +89,13 @@ export function renderHeader() {
   switchBtn!.setAttribute('aria-label', switchLabel);
   switchBtn!.classList.toggle('active-tv', isTv);
   switchBtn!.disabled = Boolean(state.busyMessage);
+  // À la manette, sur la télé, tout cela est à un bouton : Options pour les réglages, PS / Guide pour le reste
+  if (isTv && state.usingPad) {
+    for (const id of ['btnAppUpdate', 'btnToggleTvMode', 'btnAddGame', 'btnUpdates', 'btnMusic', 'btnOpenSettings', 'btnQuickMenu']) {
+      document.getElementById(id)!.hidden = true;
+    }
+  } else for (const id of ['btnOpenSettings', 'btnQuickMenu']) document.getElementById(id)!.hidden = false;
+  focusHeaderButton(chosen, inHeader);
   renderSystemBatteryHeader();
 
   document
@@ -101,6 +104,18 @@ export function renderHeader() {
   fitHeader();
   positionTabIndicator();
   renderHeaderTip();
+}
+
+/** Des boutons ont pu apparaître ou partir : le même reste choisi, ou le plus proche */
+function focusHeaderButton(chosen: HTMLElement | undefined, inHeader: boolean) {
+  const buttons = getHeaderButtons();
+  const place = chosen ? buttons.indexOf(chosen) : -1;
+  if (inHeader) state.headerIndex = place >= 0 ? place : Math.max(0, Math.min(state.headerIndex, buttons.length - 1));
+  document.querySelectorAll<HTMLElement>('#tvHeader .nav-focus, .recovery-banner .nav-focus').forEach((btn) => btn.classList.remove('nav-focus'));
+  const focused = inHeader ? buttons[state.headerIndex] : undefined;
+  if (!focused) return;
+  focused.classList.add('nav-focus');
+  if (focused.scrollIntoView) focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 const MAX_TIGHT = 3;
@@ -237,6 +252,7 @@ export function positionTabIndicator() {
 /** Ce qui change la place sans passer par renderHeader : fenêtre, polices, batterie, minuteur */
 export function watchHeaderFit() {
   window.addEventListener('resize', () => fitHeader());
+  window.addEventListener('vesper-device', () => renderHeader());
   if (document.fonts) document.fonts.ready.then(() => fitHeader(true));
   if (typeof ResizeObserver === 'function') {
     new ResizeObserver(() => fitHeader()).observe(document.querySelector<HTMLElement>('.tv-header-status')!);

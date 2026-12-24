@@ -116,6 +116,8 @@ pub struct ClipStatus {
     pub recording: bool,
     pub buffered_seconds: u32,
     pub message: String,
+    /// The Share button of the Xbox Series controllers can be read on this PC
+    pub share_button: bool,
 }
 
 #[cfg(windows)]
@@ -331,6 +333,7 @@ pub fn status() -> ClipStatus {
             recording: false,
             buffered_seconds: 0,
             message: crate::lang::technical("État de capture indisponible."),
+            share_button: false,
         };
     };
 
@@ -364,6 +367,7 @@ pub fn status() -> ClipStatus {
             recording,
             buffered_seconds,
             message,
+            share_button: crate::share_button::is_available(),
         };
     }
 
@@ -379,6 +383,7 @@ pub fn status() -> ClipStatus {
         recording: false,
         buffered_seconds: 0,
         message,
+        share_button: crate::share_button::is_available(),
     }
 }
 
@@ -575,6 +580,44 @@ pub fn capture_is_discreet() -> bool {
     return capture::can_hide_border();
     #[cfg(not(windows))]
     false
+}
+
+/// Shortest part worth keeping: the pictures are cut on whole seconds.
+const TRIM_MIN_MS: u64 = 1000;
+
+/// Copies the part of a clip between two moments into a new clip of the same game, without encoding it again: it starts on
+/// the full picture just before `start_ms`, at most a second earlier. The clip itself is left as it is.
+#[cfg(windows)]
+pub fn trim(folder: &Path, id: &str, start_ms: u64, end_ms: u64) -> Result<Clip, String> {
+    let source = storage::resolve_inside_folder(folder, id, false)?;
+    let is_video = storage::mime_for_clip_path(&source) == Some("video/mp4");
+    if !is_video || end_ms < start_ms.saturating_add(TRIM_MIN_MS) {
+        return Err(tr!("Gardez au moins une seconde."));
+    }
+    let game = id.replace('\\', "/").rsplit_once('/').map(|(game, _)| game.to_string()).unwrap_or_else(|| tr!("Jeu"));
+    let size = fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
+    storage::check_free_space(folder, size)?;
+    let stem = storage::current_local_stem();
+    let (final_path, temp_path, rel_id) = storage::allocate_output_paths(folder, &game, &stem, "mp4")?;
+    if let Err(e) = muxer::copy_part(&source, &temp_path, start_ms, end_ms) {
+        let _ = fs::remove_file(&temp_path);
+        crate::logs::error(format!("Découpe du clip : {e}"));
+        return Err(tr!("Ce clip n’a pas pu être raccourci."));
+    }
+    storage::commit_temp_file(&temp_path, &final_path)?;
+    let thumb = generate_clip_thumbnail(folder, &rel_id, &final_path);
+    let meta = fs::metadata(&final_path).map_err(crate::lang::technical)?;
+    let created = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    Ok(Clip {
+        path: clip_url(&rel_id),
+        id: rel_id,
+        game: storage::sanitize_game_name(&game),
+        kind: "video".to_string(),
+        created,
+        duration_ms: storage::read_mp4_duration_ms(&final_path),
+        size: meta.len(),
+        thumb,
+    })
 }
 
 /// Lists all clips and screenshots inside `folder`, newest first.
@@ -1115,6 +1158,23 @@ mod tests {
             "MP4 audio stream must have decodable samples: {}",
             verif.decoded_audio_samples
         );
+
+        // The second half of it, as a clip of its own
+        let asked = verif.duration_ms - verif.duration_ms / 2;
+        let part = trim(&tmp_dir, &clip.id, verif.duration_ms / 2, verif.duration_ms).expect("trim should succeed");
+        let part_path = storage::resolve_inside_folder(&tmp_dir, &part.id, false).expect("trimmed mp4");
+        let cut = muxer::verify_mp4_with_source_reader(&part_path).expect("the part can be read");
+        eprintln!("[e2e] asked={asked} ms, trimmed={cut:?}, clip={part:?}");
+        assert!(part.id != clip.id && mp4_path.exists(), "the first clip stays");
+        assert!(cut.duration_ms + 100 >= asked && cut.duration_ms <= asked + 1050, "{} ms", cut.duration_ms);
+        // As many pictures a second as before: neither a hole nor a frozen end
+        let pace = |v: &muxer::Mp4Verification| v.decoded_video_frames as f64 * 1000.0 / v.duration_ms as f64;
+        assert!((pace(&cut) - pace(&verif)).abs() < 6.0, "{} then {} pictures a second", pace(&verif), pace(&cut));
+        assert_eq!((cut.width, cut.height), (verif.width, verif.height));
+        assert!(cut.has_audio && cut.decoded_audio_samples > 0 && cut.decoded_video_frames > 0);
+        assert!(part.thumb.is_some());
+        assert!(trim(&tmp_dir, &clip.id, 500, 900).is_err(), "too short");
+        assert!(trim(&tmp_dir, "../x.mp4", 0, 2000).is_err());
 
         // Explicitly delete the temporary clip and thumbnail right after verification.
         fs::remove_file(&mp4_path).expect("delete temporary mp4");

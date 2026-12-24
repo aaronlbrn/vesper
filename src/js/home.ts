@@ -1,4 +1,5 @@
 /* Écrans Jeux et Bibliothèque : jaquettes, fond et déplacements */
+import { keepInPage } from './page-store.js';
 import { playGameTheme, setAmbienceDucked, stopGameTheme, syncAmbienceVeil } from './ambience.js';
 import { applyGameAmbilight, clearGameAmbilight } from './ambilight.js';
 import { startLibrary } from './app.js';
@@ -1743,9 +1744,7 @@ export function jumpToLetter(letter: string | null) {
   if (state.screen !== 'library') return;
   if (!isSortedByName()) {
     state.librarySort = 'name';
-    try {
-      localStorage.setItem('vesper.library.sort', 'name');
-    } catch (_) {}
+    keepInPage('vesper.library.sort', 'name');
   }
   const items = getVisibleItems();
   const idx = items.findIndex((item) => item.game && firstLetterOf(item.game.title) === letter);
@@ -1830,9 +1829,7 @@ function getFilterDrawerRows(): FilterRow[] {
       value: state.librarySort,
       set: (value: SettingValue) => {
         state.librarySort = value;
-        try {
-          localStorage.setItem('vesper.library.sort', value);
-        } catch (_) {}
+        keepInPage('vesper.library.sort', String(value));
       }
     },
     filter('status', t('home.drawer.status'), [

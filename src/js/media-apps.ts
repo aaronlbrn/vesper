@@ -1,4 +1,4 @@
-/* Onglet Multimédia façon PS5 : YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Crunchyroll et vos sites */
+/* Onglet Multimédia façon PS5 : YouTube TV, Stremio, Plex, Jellyfin, Twitch, Netflix, Disney+, Prime Video, Canal+… et vos sites */
 import { applyGameAmbilight } from './ambilight.js';
 import { arrangeButtonsHtml, arrangeHints, inOrder, saveLayout } from './arrange.js';
 import { invokeBackend } from './backend.js';
@@ -22,7 +22,10 @@ const MEDIA_TAGLINE_KEYS: Record<string, string> = {
   jellyfin: 'media.tagline.jellyfin',
   twitch: 'media.tagline.twitch',
   netflix: 'media.tagline.netflix',
-  crunchyroll: 'media.tagline.crunchyroll'
+  crunchyroll: 'media.tagline.crunchyroll',
+  disney_plus: 'media.tagline.disney_plus',
+  prime_video: 'media.tagline.prime_video',
+  canal_plus: 'media.tagline.canal_plus'
 };
 
 const DEFAULT_MEDIA_APPS = [
@@ -32,7 +35,10 @@ const DEFAULT_MEDIA_APPS = [
   { id: 'jellyfin', name: 'Jellyfin', tagline: 'Serveur média libre et local', accent: '#00a4dc', url: 'http://localhost:8096', default_url: 'http://localhost:8096', configurable_url: true, installed: false, launch_kind: 'web', control: 'mouse' },
   { id: 'twitch', name: 'Twitch', tagline: 'Streams en direct et rediffusions', accent: '#9146ff', url: 'https://www.twitch.tv', default_url: 'https://www.twitch.tv', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' },
   { id: 'netflix', name: 'Netflix', tagline: 'Séries, films et documentaires', accent: '#e50914', url: 'https://www.netflix.com', default_url: 'https://www.netflix.com', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' },
-  { id: 'crunchyroll', name: 'Crunchyroll', tagline: 'Anime en simulcast et catalogue VOSTFR', accent: '#f47521', url: 'https://www.crunchyroll.com', default_url: 'https://www.crunchyroll.com', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' }
+  { id: 'crunchyroll', name: 'Crunchyroll', tagline: 'Anime en simulcast et catalogue VOSTFR', accent: '#f47521', url: 'https://www.crunchyroll.com', default_url: 'https://www.crunchyroll.com', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' },
+  { id: 'disney_plus', name: 'Disney+', tagline: 'Disney, Pixar, Marvel et Star Wars', accent: '#1a6dff', url: 'https://www.disneyplus.com', default_url: 'https://www.disneyplus.com', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' },
+  { id: 'prime_video', name: 'Prime Video', tagline: 'Films, séries et sport avec Prime', accent: '#1399ff', url: 'https://www.primevideo.com', default_url: 'https://www.primevideo.com', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' },
+  { id: 'canal_plus', name: 'Canal+', tagline: 'Chaînes en direct, films, séries et sport', accent: '#d8d8d8', url: 'https://www.canalplus.com', default_url: 'https://www.canalplus.com', configurable_url: false, installed: false, launch_kind: 'web', control: 'mouse' }
 ] as MediaAppItem[];
 
 const CONTROL_KEYS: Record<string, string> = { remote: 'media.control.remote', mouse: 'media.control.mouse', app: 'media.control.app' };

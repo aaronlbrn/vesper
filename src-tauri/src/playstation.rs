@@ -222,10 +222,27 @@ fn select_active_pad(
         .map(|(_, info)| info)
 }
 
+impl Model {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::DualSense => "DualSense",
+            Self::DualShock4 => "DualShock 4",
+        }
+    }
+}
+
+/// One controller among those connected
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KnownPad {
+    pub(crate) id: String,
+    pub(crate) model: Model,
+    pub(crate) battery: Option<PadBattery>,
+}
+
 #[cfg(windows)]
 pub use reader::battery;
 #[cfg(windows)]
-pub(crate) use reader::{active_pad, connected, poll, poll_missed_by_browsers, start, turn_off};
+pub(crate) use reader::{active_pad, known_pads, connected, poll, poll_missed_by_browsers, start, turn_off};
 
 #[cfg(not(windows))]
 pub(crate) fn poll_missed_by_browsers() -> PadButtons {
@@ -235,6 +252,11 @@ pub(crate) fn poll_missed_by_browsers() -> PadButtons {
 #[cfg(not(windows))]
 pub(crate) fn active_pad() -> Option<ActivePadInfo> {
     None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn known_pads() -> Vec<KnownPad> {
+    Vec::new()
 }
 
 #[cfg(not(windows))]
@@ -332,6 +354,17 @@ mod reader {
     /// Last known battery state of the active PlayStation controller, or `None` if disconnected or unknown.
     pub fn battery() -> Option<PadBattery> {
         select_active_battery(pads().values().map(|p| (p.last_input, p.battery)))
+    }
+
+    /// Every controller that answers, always in the same order.
+    pub(crate) fn known_pads() -> Vec<KnownPad> {
+        let mut all: Vec<KnownPad> = pads()
+            .iter()
+            .filter(|(_, p)| p.buttons.connected)
+            .map(|(path, p)| KnownPad { id: path.clone(), model: p.model, battery: p.battery })
+            .collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all
     }
 
     /// Info for the most recently used connected PlayStation controller.

@@ -90,6 +90,7 @@ fn export_with(
     picture: impl Fn(&str) -> Option<Drawn>,
 ) -> Result<String, String> {
     let mut settings = settings.clone();
+    settings.page.clear(); // the page says what is worth taking elsewhere
     let keys = Keys::take_from(&mut settings);
     let keys = if password.is_empty() || keys.is_empty() {
         None
@@ -160,6 +161,9 @@ impl Transfer {
         keys.put_in(&mut new, here);
         new.global_profile = of_this_pc(new.global_profile, &here.global_profile);
         new.language = here.language.clone();
+        new.page = here.page.clone();
+        new.page.extend(self.page.clone());
+        crate::page_store::check(&new.page)?;
         new.confirmed_tv_settings = here.confirmed_tv_settings.clone();
         new.emulation_found = here.emulation_found.clone();
 
@@ -169,6 +173,17 @@ impl Transfer {
             });
         }
         new.game_overrides.retain(|_, chosen| !chosen.is_empty());
+        // A file from elsewhere never chooses what runs on this PC
+        for launch in new.game_launch.values_mut() {
+            launch.before.clear();
+            launch.after.clear();
+        }
+        for (game, launch) in &here.game_launch {
+            let kept = new.game_launch.entry(game.clone()).or_default();
+            kept.before.clone_from(&launch.before);
+            kept.after.clone_from(&launch.after);
+        }
+        new.game_launch.retain(|_, launch| !launch.is_empty());
         // An empty path is a choice: no emulator for this console
         let is_here = |path: &String| path.is_empty() || exists(path);
         new.emulation.per_game.retain(|_, path| is_here(path));
@@ -324,6 +339,35 @@ mod tests {
         assert_eq!(new.retro_account, here.retro_account, "the name goes with its key");
         let new = adopt(&read(&exported(PASSWORD)).unwrap(), &PersistedState::default(), "").unwrap();
         assert_eq!((new.retro_account.user.as_str(), new.retro_account.api_key.as_str()), ("ailleurs", ""));
+    }
+
+    #[test]
+    fn what_the_page_keeps_goes_with_the_settings() {
+        let page = |pairs: &[(&str, &str)]| -> Page { pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        let mut there = PersistedState::default();
+        there.page = page(&[("vesper.prefs", "there"), ("vesper.night", "there")]);
+        let mut here = PersistedState::default();
+        here.page = page(&[("vesper.prefs", "here"), ("vesper.searches", "here")]);
+        let text = export_with(&there, page(&[("vesper.prefs", "there")]), "", 0, |_| None).unwrap();
+        let new = adopt(&read(&text).unwrap(), &here, "").unwrap();
+        assert_eq!(new.page, page(&[("vesper.prefs", "there"), ("vesper.searches", "here")]));
+    }
+
+    #[test]
+    fn programs_around_a_game_stay_those_of_this_pc() {
+        let launch = |arguments: &str, before: &str| crate::game_launch::GameLaunch {
+            arguments: arguments.into(),
+            before: before.into(),
+            after: String::new(),
+        };
+        let mut there = PersistedState::default();
+        there.game_launch.insert("a".into(), launch("-there", "there.exe"));
+        there.game_launch.insert("b".into(), launch("", "there.exe"));
+        let mut here = PersistedState::default();
+        here.game_launch.insert("a".into(), launch("-here", "here.exe"));
+        let file = read(&export_with(&there, Page::new(), "", 0, |_| None).unwrap()).unwrap();
+        let new = adopt(&file, &here, "").unwrap();
+        assert_eq!(new.game_launch, [("a".to_string(), launch("-there", "here.exe"))].into());
     }
 
     #[test]

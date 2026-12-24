@@ -10,6 +10,7 @@ pub mod artwork_protocol;
 pub mod audio;
 pub mod autostart;
 pub mod bluetooth;
+mod bluetooth_le;
 pub mod clips;
 pub mod commands;
 pub mod covers;
@@ -32,6 +33,7 @@ pub mod media_apps;
 pub mod mixer;
 pub mod moments;
 pub mod official;
+mod outside_game;
 pub mod over_game;
 pub mod overlay;
 pub(crate) mod pad_arrival;
@@ -42,13 +44,17 @@ pub mod playtime_sources;
 pub mod playstation;
 pub mod pointer;
 pub mod power;
+pub mod game_launch;
+pub mod page_store;
 pub mod power_timer;
 pub(crate) mod quiet_windows;
+mod processes;
 pub mod running_game;
 pub mod report;
 pub mod rest;
 pub mod secrets;
 pub mod settings;
+mod share_button;
 pub mod sign_in;
 pub mod spotify;
 pub mod storage;
@@ -84,7 +90,7 @@ use stores::manual::{
     PickedGameFile,
 };
 use stores::{
-    apply_hidden_ids, launch_game_target, populate_game_covers, recompute_store_summaries,
+    apply_hidden_ids, populate_game_covers, recompute_store_summaries,
     apply_custom_titles, refresh_emulated,
     scan_all_stores, sort_games_in_place, LibraryPayload,
 };
@@ -775,6 +781,13 @@ struct GuideEvent {
     page: Option<&'static str>,
 }
 
+/// Title of the game of the library this program belongs to.
+pub(crate) fn library_title_of(state: &AppState, exe_path: &str) -> Option<String> {
+    let library = state.library.lock().ok()?;
+    let game = library.games.iter().find(|g| switcher::process_path_matches_folder(exe_path, &g.install_dir))?;
+    Some(game.title.clone())
+}
+
 /// Guide / PS button: Vesper comes to the front with its quick menu, over a running game or the desktop.
 pub(crate) fn open_quick_menu(app: &AppHandle, page: Option<&'static str>) {
     let state = app.state::<AppState>();
@@ -787,19 +800,8 @@ pub(crate) fn open_quick_menu(app: &AppHandle, page: Option<&'static str>) {
         let fg = foreground::current();
         state.game_window.store(fg, Ordering::SeqCst);
         let detected_ext = running_game::foreground_game().map(|(hwnd, exe_path, fallback_title)| {
-            let norm_exe = normalize_windows_path(&exe_path);
-            let matched_title = state.library.lock().ok().and_then(|lib| {
-                lib.games.iter().find_map(|g| {
-                    let dir = normalize_windows_path(&g.install_dir);
-                    if !dir.is_empty() && norm_exe.starts_with(&dir) {
-                        Some(g.title.clone())
-                    } else {
-                        None
-                    }
-                })
-            });
             ExternalGame {
-                title: matched_title.unwrap_or(fallback_title),
+                title: library_title_of(&state, &exe_path).unwrap_or(fallback_title),
                 target: WatchTarget::ExactExe(exe_path),
                 hwnd,
                 media: false,
@@ -1169,6 +1171,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(page_store::init(&persisted.page))
         .on_page_load(|webview, page| {
             if webview.label() == "tv" && page.event() == tauri::webview::PageLoadEvent::Finished {
                 PAGE_LOADED.store(true, Ordering::SeqCst);
@@ -1278,6 +1281,7 @@ pub fn run() {
             });
             overlay::prewarm(app.handle().clone());
             overlay::start_monitors(app.handle().clone());
+            outside_game::start(app.handle().clone());
             tv_watch::start(app.handle().clone());
             desk_watch::start(app.handle().clone());
             updates::start(app.handle().clone());
@@ -1341,12 +1345,17 @@ pub fn run() {
             commands::artwork::pick_local_artwork,
             commands::pictures::pick_picture,
             commands::pictures::save_avatar_picture,
+            commands::transfer::save_page,
             commands::transfer::export_settings,
             commands::transfer::pick_settings_file,
             commands::transfer::import_settings,
             commands::artwork::reset_game_artwork,
             commands::artwork::game_theme_audio,
             commands::artwork::pick_game_theme_audio,
+            commands::game::game_launch,
+            commands::game::set_game_arguments,
+            commands::game::pick_game_program,
+            commands::game::clear_game_program,
             commands::game::resumable_game,
             commands::game::resume_game,
             commands::game::leave_launch,
@@ -1355,6 +1364,7 @@ pub fn run() {
             commands::game::show_launcher,
             commands::game::close_game,
             commands::game::pad_battery,
+            commands::game::pad_levels,
             commands::game::pad_conflicts,
             commands::game::game_trailer,
             commands::game::game_media,
@@ -1379,6 +1389,7 @@ pub fn run() {
             commands::clips::clip_save,
             commands::clips::clip_screenshot,
             commands::clips::clip_delete,
+            commands::clips::clip_trim,
             commands::clips::clip_reveal,
             commands::game::play_time,
             commands::game::pad_turn_off,
@@ -1420,6 +1431,7 @@ pub fn run() {
             commands::system::power_action,
             commands::system::power_timer,
             commands::system::set_power_timer,
+            commands::system::start_idle_sleep,
             commands::system::cancel_power_timer,
             commands::system::quit_vesper,
             commands::system::open_logs,

@@ -1,0 +1,726 @@
+/* Visite guidée interactive, sur le vrai accueil */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 82;
+  background: rgba(5, 7, 11, 0.58);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s var(--ease);
+}
+
+.tour-overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* L'ombre est celle du cadre : ce qu'il entoure garde toute sa lumière */
+.tour-overlay.has-spot {
+  background: none;
+}
+
+.tour-spotlight {
+  position: fixed;
+  border-radius: 0.9rem;
+  box-shadow: 0 0 0 200vmax rgba(5, 7, 11, 0.8);
+  pointer-events: none;
+}
+
+.tour-spotlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  box-shadow: 0 0 2rem rgb(var(--accent-rgb) / 0.45);
+  animation: tour-spot-in 0.28s var(--ease);
+}
+
+@keyframes tour-spot-in {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+.tour-card {
+  position: fixed;
+  left: 50%;
+  bottom: 2.6rem;
+  transform: translateX(-50%);
+  width: min(92vw, 38rem);
+  padding: 1.65rem 1.85rem;
+  border-radius: 1.05rem;
+  background: rgba(var(--surface-rgb) / 0.96);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1.4rem 3.5rem rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(22px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.tour-step {
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.tour-dots {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.tour-dots i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: width 0.2s var(--ease), background 0.2s ease;
+}
+
+.tour-dots i.done {
+  background: rgba(var(--accent-rgb) / 0.55);
+}
+
+.tour-dots i.active {
+  width: 1.45rem;
+  background: var(--accent);
+}
+
+.tour-title {
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.tour-body {
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-top: 0.35rem;
+}
+
+.tour-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.tour-card[data-place='top'] {
+  top: 2.6rem;
+  bottom: auto;
+}
+
+/* Mode Console portable (Handheld 7"–8", 16:9 & 16:10, zones tactiles agrandies) */
+body.handheld-mode {
+  touch-action: manipulation;
+}
+
+html:has(body.handheld-mode) {
+  font-size: max(12.5px, min(1.16vw, 1.92vh));
+}
+
+body.handheld-mode .tv-stage {
+  padding: 1.35rem 2.1rem 1.75rem;
+}
+
+body.handheld-mode .header-btn,
+body.handheld-mode .screen-tab,
+body.handheld-mode .row-tab,
+body.handheld-mode .store-tab {
+  min-height: 2.75rem;
+  padding-inline: 0.95rem;
+}
+
+body.handheld-mode .btn-play,
+body.handheld-mode .btn-secondary {
+  min-height: 3.15rem;
+  padding-inline: 1.35rem;
+}
+
+body.handheld-mode .game-rail {
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+body.handheld-mode .library-mode .game-rail {
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  touch-action: pan-y;
+}
+
+body.handheld-mode .quick-dock-btn {
+  width: 3.7rem;
+  height: 3.7rem;
+}
+
+body.handheld-mode .quick-row,
+body.handheld-mode .set-row,
+body.handheld-mode .setup-choice {
+  min-height: 3.5rem;
+}
+
+body.handheld-mode .setup-panel {
+  zoom: 1.1;
+  max-height: calc(90dvh / 1.1);
+}
+
+
+/* --- Onglet Multimédia façon PS5 --- */
+.tv-stage.media-mode .library-bar,
+.tv-stage.media-mode .row-name,
+.tv-stage.media-mode .stage-rail-wrap,
+.tv-stage.media-mode > .hero,
+.tv-stage.media-mode .details-peek,
+.tv-stage.media-mode .az-hud {
+  display: none !important;
+}
+
+.media-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding-top: 1.5rem;
+}
+
+.media-stage[hidden] {
+  display: none;
+}
+
+/* Peu d'applications : la rangée s'arrête à la dernière au lieu de laisser un grand vide */
+.media-stage .game-rail {
+  padding-right: var(--stage-x);
+}
+
+.media-poster .poster-name {
+  text-shadow: 0 1px 0.6rem rgba(0, 0, 0, 0.5);
+}
+
+.media-control::before {
+  content: '·';
+  margin-right: 0.8rem;
+}
+
+/* Le clavier à l'écran couvre le bas : le champ passe au-dessus des jaquettes */
+.media-stage.editing .hero {
+  order: -1;
+  margin: 1.6rem 0 1.4rem;
+}
+
+.media-url {
+  width: 26rem;
+}
+
+.media-name {
+  width: 15rem;
+}
+
+.media-picture {
+  display: contents;
+}
+
+/* Un site a deux boutons de plus : les champs leur laissent la place, et le reste passe à la ligne s'il le faut */
+.media-stage.editing .hero-actions {
+  flex-wrap: wrap;
+}
+
+.media-stage.editing .hero-actions button {
+  white-space: nowrap;
+}
+
+.media-url:has(~ .media-picture) {
+  width: 18rem;
+}
+
+.media-name:has(~ .media-picture) {
+  width: 11rem;
+}
+
+.media-picture img {
+  height: 2.3rem;
+  aspect-ratio: 2 / 3;
+  margin-left: -0.6rem;
+  border-radius: 0.3rem;
+  object-fit: cover;
+}
+
+.media-poster.is-hidden .poster-img {
+  filter: grayscale(1) brightness(0.55);
+}
+
+/* On range les applications, pas ce qui vient après elles */
+.arranging .media-add,
+.arranging .media-poster.is-hidden {
+  visibility: hidden;
+}
+
+/* Bibliothèque : filtres combinables, saut A–Z, sélection par lot, virtualisation et carte « Tout voir » */
+.library-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.library-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.library-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.owned-note {
+  font-size: 1rem;
+  color: var(--ink-muted);
+}
+
+.owned-note[hidden],
+.library-tools[hidden],
+.library-az[hidden] {
+  display: none;
+}
+
+.lib-filters,
+.lib-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.lib-chip {
+  font-family: inherit;
+  font-size: 0.96rem;
+  color: var(--ink-soft);
+  background: rgb(var(--surface-rgb) / 0.82);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.36rem 0.78rem;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.lib-chip:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+}
+
+.lib-chip.active {
+  color: #0b0d11;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.lib-chip.is-danger {
+  color: #ff9c9c;
+  border-color: rgba(224, 82, 82, 0.45);
+}
+
+.lib-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lib-batch-count {
+  font-size: 0.96rem;
+  color: var(--ink);
+  margin-right: 0.25rem;
+}
+
+/* Index A–Z vertical discret sur le côté droit, affiché uniquement en tri A–Z */
+.library-az {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  flex: 0 0 auto;
+  margin-top: 1.35rem;
+  padding: 0.35rem 0.25rem;
+  border-radius: 0.75rem;
+  background: rgb(var(--surface-rgb) / 0.55);
+  border: 1px solid var(--line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.az-btn {
+  flex: none;
+  min-width: 1.9rem;
+  min-height: 1.65rem;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  border-radius: 0.38rem;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.az-btn:hover:not(:disabled),
+.az-btn.active {
+  color: var(--bg);
+  background: var(--ink);
+}
+
+.az-btn.empty,
+.az-btn:disabled {
+  opacity: 0.24;
+  cursor: default;
+}
+
+.virtual-spacer {
+  grid-column: 1 / -1;
+  pointer-events: none;
+}
+
+.poster-see-all {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  background: linear-gradient(155deg, rgb(var(--surface-rgb) / 0.9), rgb(var(--accent-rgb) / 0.22));
+  border: 1px dashed var(--line-strong);
+}
+
+.see-all-count {
+  font-size: 1.7rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.see-all-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.poster-check {
+  position: absolute;
+  top: 0.55rem;
+  left: 0.55rem;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  background: rgba(11, 13, 17, 0.65);
+  color: #0b0d11;
+  font-size: 0.96rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.poster-check.checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.poster.batch-selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Lettre géante A–Z en surimpression lors du saut LT/RT en Bibliothèque */
+.az-hud {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.86);
+  width: 6.4rem;
+  height: 6.4rem;
+  border-radius: 1.4rem;
+  background: rgb(var(--surface-rgb) / 0.88);
+  backdrop-filter: blur(22px);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+  display: grid;
+  place-items: center;
+  font-size: 3.1rem;
+  font-weight: 700;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 64;
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.az-hud.visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+/* Tiroir Filtres, Tri & Sélection : le panneau des listes des Réglages, la Bibliothèque reste visible à gauche */
+.library-filter-drawer {
+  position: fixed;
+  z-index: 66;
+  background: rgba(8, 10, 14, 0.3);
+}
+
+.filter-drawer-panel {
+  padding-block: 2.6rem 1.4rem;
+}
+
+.library-filter-drawer h3 {
+  padding-bottom: 0.2rem;
+}
+
+.filter-drawer-sub {
+  padding: 0 1.4rem 1.2rem;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.filter-drawer-list {
+  scroll-padding: 0.45rem;
+}
+
+.filter-drawer-row {
+  min-height: 3.5rem;
+  padding-block: 0.4rem;
+  transition: transform 0.12s var(--ease);
+}
+
+html.size-large .filter-drawer-row {
+  min-height: 3.3rem;
+}
+
+.filter-drawer-foot,
+.filter-drawer-foot > button {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+
+.filter-drawer-foot {
+  padding: 1.1rem 1.4rem 0;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.filter-drawer-foot > button {
+  gap: 0.45rem;
+  font: inherit;
+  white-space: nowrap;
+}
+
+/* L'aide des boutons de la Bibliothèque ne vaut plus : celle du panneau la remplace */
+body:has(.library-filter-drawer.open) .stage-hints {
+  visibility: hidden;
+}
+
+/* Aucun jeu trouvé : l'ours et son message se placent dans ce qui reste visible */
+body:has(.library-filter-drawer.open) .library-mode .empty-box {
+  width: calc(100% - 36rem + var(--stage-x));
+}
+
+.filter-drawer-foot > button:hover {
+  color: var(--ink);
+}
+
+.header-btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Aperçu vidéo silencieux (clip du joueur ou bande-annonce officielle) en fondu sur le fond d'accueil */
+.backdrop-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.65s ease;
+}
+
+.backdrop-video.active {
+  opacity: 1;
+}
+
+html[data-backdrop='color'] .backdrop-video {
+  display: none;
+}
+
+html[data-backdrop='soft'] .backdrop-video {
+  filter: blur(18px) brightness(0.76);
+  transform: scale(1.04);
+}
+
+/* Lisibilité TV à 3 m (densité "tv" : aucun texte lisible sous 24 px en 1920x1080) */
+html[data-density='tv'] :is(
+  .header-btn,
+  .count-badge,
+  .avatar-btn,
+  .pad-battery,
+  .power-timer,
+  .recovery-banner,
+  .store-tab,
+  .library-search,
+  .lib-chip,
+  .lib-batch-count,
+  .az-btn,
+  .header-tip,
+  .poster-check,
+  .poster-name,
+  .poster-version,
+  .see-all-label,
+  .row-tab,
+  .hero-meta,
+  .override-indicator,
+  .btn-play,
+  .btn-secondary,
+  .btn-compact,
+  .hero-details,
+  .hero-status-pill,
+  .details-peek,
+  .empty-box,
+  .key-cap,
+  .pad-hints,
+  .filter-drawer-sub,
+  .search-count,
+  .search-recents-head,
+  .search-recent,
+  .hub-pill,
+  .hub-meta-line,
+  .hub-tile-label,
+  .hub-tile-sub,
+  .hub-durations > span,
+  .hub-facts dt,
+  .hub-next small,
+  .hub-note-input,
+  .hero-note,
+  .set-label small,
+  .set-note,
+  .settings-foot,
+  .set-value,
+  .setup-body .setup-badge,
+  .hero-meta-pill,
+  .hero-duration-head,
+  .poster-badge,
+  .stage-hints
+) {
+  font-size: 1.13rem;
+}
+
+/* Textes secondaires des menus et fenêtres : plus discrets, mais lisibles du canapé */
+html[data-density='tv'] :is(
+  .setup-panel .setup-sub,
+  .quick-card-sub,
+  .quick-caption span,
+  .quick-status-mode,
+  .quick-status-time,
+  .quick-pop-sub,
+  .quick-row-sub,
+  .pick-current-eyebrow,
+  .setting-group-title,
+  .modal-tab,
+  .form-label,
+  .form-input,
+  .modal-item-title,
+  .modal-item-sub,
+  .btn-danger,
+  .modal-note,
+  .tour-step,
+  .launch-note-label,
+  .launch-meta,
+  .storage-center-sub,
+  .storage-drive,
+  .storage-badge,
+  .storage-folder-btn
+) {
+  font-size: 1.05rem;
+}
+
+/* Le détail se lit dans la Fiche : ici, l'essentiel en grand */
+html[data-density='tv'] .tv-stage:not(.library-mode) .hero-details {
+  --above: 26.4rem;
+  max-width: 34rem;
+  gap: 0.6rem;
+  line-height: 1.4;
+}
+
+html[data-density='tv'] .tv-stage:not(.library-mode) .hero-details[data-info='short']:not(:empty) {
+  width: 34rem;
+}
+
+html[data-density='tv'] .details-text {
+  -webkit-line-clamp: 2;
+}
+
+html[data-density='tv'] .tv-stage {
+  padding: 1.5rem var(--stage-x) 1.8rem;
+}
+
+html[data-density='tv'] .tv-stage.library-mode {
+  padding-bottom: 3.1rem; /* la place de l'aide des boutons */
+}
+
+html[data-density='tv'] .tv-stage:not(.library-mode) .game-rail {
+  --card: 10.2rem;
+  --card-gap: 1.65rem;
+}
+
+/* Un peu moins de jaquette, pour que tout tienne au-dessus du bord de l'écran */
+html.size-large .tv-stage:not(.library-mode) .game-rail {
+  --card: 9.2rem;
+}
+
+html[data-density='tv'] .tv-stage:not(.library-mode) .poster.selected {
+  transform: translate3d(0, -0.2rem, 0) scale(1.12);
+}
+
+html[data-density='tv'] .hero-title {
+  font-size: 2.85rem;
+}
+
+html[data-density='tv'] .library-mode .hero-title {
+  font-size: 1.5rem;
+}
+
+@media (max-width: 1120px) {
+  html[data-density='tv'] .tv-stage {
+    padding: 1.3rem var(--stage-x) 1.8rem;
+  }
+  .hub-shell {
+    padding: 1.5rem 1.8rem 3rem;
+  }
+  .hub-tiles {
+    flex-wrap: wrap;
+  }
+  .hub-tile {
+    flex-basis: calc(50% - 0.5rem);
+  }
+  .hub-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library-search {
+    width: 13.5rem;
+  }
+  .library-search-box {
+    width: 16.5rem;
+  }
+}
+

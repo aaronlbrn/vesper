@@ -1,0 +1,226 @@
+/* La couleur du jeu choisi. Jamais de fondu sur :root : toute la page serait recalculée à chaque image.
+   Ce qui se voit (cadre, halo du fond, bouton Jouer, trait de l'onglet) a son propre fondu */
+@property --live-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #7db4ff;
+}
+
+:root {
+  --bg: #0b0d11;
+  --bg-rgb: 11 13 17;
+  --surface: #141820;
+  --surface-rgb: 20 24 32;
+  --accent: #7db4ff;
+  --accent-rgb: 125 180 255;
+  --live-accent: var(--accent);
+  --surface-hover: color-mix(in srgb, var(--surface), white 5%);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ink: #f5f6f8;
+  --ink-muted: #9aa3b2;
+  --ink-soft: #c9cfda;
+  --ink-faint: #8b94a5;
+  --ok: #38b287;
+  --ok-bg: rgba(56, 178, 135, 0.14);
+  --alert: #e05252;
+  --alert-bg: rgba(224, 82, 82, 0.15);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Matières unifiées (panneaux vitrés, cartes surélevées, filet spéculaire 1 px et grain anti-banding OLED) */
+  --glass-panel: linear-gradient(160deg, color-mix(in srgb, var(--surface), white 4%) 0%, rgb(var(--surface-rgb) / 0.9) 100%);
+  --glass-card: linear-gradient(155deg, color-mix(in srgb, var(--surface) 88%, white 6%), rgb(var(--surface-rgb) / 0.86));
+  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --oled-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  /* Le curseur, le même partout : cadre clair teinté par le jeu choisi, et ce qu'il entoure s'éclaire un peu */
+  --focus-line: color-mix(in srgb, var(--ink) 74%, var(--live-accent) 26%);
+  --focus-fill: rgba(255, 255, 255, 0.15);
+  --focus-width: 0.2rem;
+  --focus-gap: 0.2rem;
+  /* La marge de tous les écrans, et la place de l'aide des boutons : elle ne bouge jamais d'un écran à l'autre */
+  --screen-x: 3.25rem;
+  --legend-bottom: 0.75rem;
+}
+
+html.has-game-accent {
+  --live-accent: var(--game-accent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* Tout grandit avec l'écran : 1 rem = 1 % de la largeur, donc la même proportion sur le bureau et la télé */
+html {
+  color-scheme: dark; /* barres de défilement et listes de Windows sombres, comme le reste */
+  font-size: max(10px, min(1vw, 1.7778vh));
+}
+
+html[data-density='compact'] {
+  font-size: max(9.5px, min(0.88vw, 1.56vh));
+}
+
+html[data-density='tv'] {
+  --screen-x: 2.6rem;
+  font-size: max(11px, min(1.12vw, 1.98vh));
+}
+
+@media (max-width: 1120px) {
+  :root,
+  html[data-density='tv'] {
+    --screen-x: 1.8rem;
+  }
+}
+
+html.size-large {
+  font-size: max(12px, min(1.25vw, 2.2vh));
+}
+
+/* Contraste renforcé (Accessibilité) : les textes gris s'éclaircissent, les fonds deviennent pleins, le cadre s'épaissit */
+html.high-contrast {
+  --ink: #ffffff;
+  --ink-muted: #dfe4ec;
+  --ink-soft: #eef1f6;
+  --ink-faint: #d3d9e3;
+  --line: rgba(255, 255, 255, 0.4);
+  --line-strong: rgba(255, 255, 255, 0.65);
+  --focus-line: #ffffff;
+  --focus-fill: rgba(255, 255, 255, 0.24);
+  --focus-width: 0.34rem;
+}
+
+.high-contrast .backdrop-scrim {
+  background: rgb(var(--bg-rgb) / 0.84);
+}
+
+.high-contrast :is(.hub-scrim, .launch-scrim) {
+  background: linear-gradient(0deg, rgb(var(--bg-rgb) / 0.98) 40%, rgb(var(--bg-rgb) / 0.75));
+}
+
+.high-contrast .settings-view::after {
+  background: var(--bg);
+}
+
+.high-contrast .setup-modal {
+  background: rgb(var(--bg-rgb) / 0.94);
+  backdrop-filter: none;
+}
+
+.high-contrast :is(.btn-secondary, .hub-tile, .hub-pill, .hero-status-pill, .hero-meta-pill, .quick-card, .poster-badge, .session-card, .setup-panel, .settings-picker-panel, .hub-picker-panel, .filter-drawer-panel, .vesper-keyboard) {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  backdrop-filter: none;
+}
+
+.high-contrast :is(.backdrop-scrim, .hub-scrim, .setup-screen, .who-screen)::before {
+  display: none;
+}
+
+html,
+body {
+  width: 100%;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Sora', 'Segoe UI Variable Display', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  user-select: none;
+}
+
+/* Heure, durées, tailles : la police de l'interface, avec des chiffres de même largeur pour que rien ne tremble */
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Un chemin de fichier se lit lettre à lettre */
+:is(.modal-item-title, .modal-item-sub).mono {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: var(--focus-width) solid var(--focus-line);
+  outline-offset: var(--focus-gap);
+}
+
+/* Une grande taille écarte les lettres : les titres se resserrent, comme celui du jeu */
+:is(.setup-body h1, .settings-head h2, .who-screen h1, .year-title, .year-page h2, .empty-copy strong) {
+  letter-spacing: -0.02em;
+}
+
+/* Fond plein écran cinématique 16:9 */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0;
+  /* Elle arrive du côté où l'on va : --from vaut 1, -1 ou 0 (home.js) */
+  transform: translate3d(calc(var(--from, 0) * 1.4%), 0, 0) scale(1.04);
+  transition: opacity 0.45s var(--ease), transform 0.9s var(--ease);
+}
+
+.backdrop-img.active {
+  opacity: 1;
+  transform: none;
+}
+
+.backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  /* L'ombre va là où il y a du texte (en-tête, coin du jeu choisi, aide du bas). Ailleurs, l'image reste visible */
+  background:
+    radial-gradient(ellipse 72% 70% at 0% 100%, rgb(var(--bg-rgb) / 0.86) 0%, rgb(var(--bg-rgb) / 0.62) 42%, transparent 100%),
+    radial-gradient(ellipse 54% 50% at 100% 86%, rgb(var(--bg-rgb) / 0.7) 0%, rgb(var(--bg-rgb) / 0.52) 50%, transparent 100%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.88) 0%, rgb(var(--bg-rgb) / 0.72) 14%, rgb(var(--bg-rgb) / 0.3) 28%, transparent 50%),
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.96) 0%, rgb(var(--bg-rgb) / 0.74) 13%, rgb(var(--bg-rgb) / 0.36) 34%, rgb(var(--bg-rgb) / 0.16) 56%);
+  transition: background-color 0.3s ease;
+}
+
+/* Micro-grain anti-banding 8 bits sur les grands dégradés TV OLED */
+:is(.backdrop-scrim, .hub-scrim, .setup-screen, .who-screen)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--oled-grain);
+  background-repeat: repeat;
+  opacity: 0.045;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+.backdrop.dimmed .backdrop-scrim {
+  background-color: rgb(var(--bg-rgb) / 0.78);
+}
+
+/* Capture d'écran du joueur en fond : un voile plus ferme garde les textes lisibles sur une scène claire */
+.backdrop.is-capture .backdrop-scrim {
+  background:
+    radial-gradient(ellipse 76% 74% at 0% 100%, rgb(var(--bg-rgb) / 0.92) 0%, rgb(var(--bg-rgb) / 0.72) 46%, transparent 100%),
+    radial-gradient(ellipse 60% 58% at 100% 86%, rgb(var(--bg-rgb) / 0.84) 0%, rgb(var(--bg-rgb) / 0.64) 54%, transparent 100%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.92) 0%, rgb(var(--bg-rgb) / 0.78) 18%, rgb(var(--bg-rgb) / 0.42) 38%, rgb(var(--bg-rgb) / 0.28) 60%),
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.97) 0%, rgb(var(--bg-rgb) / 0.82) 18%, rgb(var(--bg-rgb) / 0.48) 42%, rgb(var(--bg-rgb) / 0.24) 68%);
+}
+

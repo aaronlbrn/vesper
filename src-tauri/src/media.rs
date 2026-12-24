@@ -388,6 +388,11 @@ pub fn now_playing() -> Option<NowPlaying> {
     native::now_playing()
 }
 
+/// Whether any program plays a video or music, browsers included.
+pub fn is_anything_playing() -> bool {
+    native::is_anything_playing()
+}
+
 /// Sends a transport action (`"toggle"`, `"next"`, `"previous"`) to Spotify's GSMTC session.
 pub fn control(action: &str) -> Result<(), String> {
     let parsed = parse_action(action)
@@ -564,6 +569,22 @@ mod native {
         }
         op.GetResults()
             .map_err(|_| tr!("Windows ne répond pas pour la musique. Réessayez."))
+    }
+
+    pub fn is_anything_playing() -> bool {
+        let playing = || -> Result<bool, String> {
+            let request = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().map_err(crate::lang::technical)?;
+            let sessions = await_op(&request, ASYNC_TIMEOUT)?.GetSessions().map_err(crate::lang::technical)?;
+            Ok((0..sessions.Size().unwrap_or(0)).any(|i| {
+                sessions
+                    .GetAt(i)
+                    .and_then(|session| session.GetPlaybackInfo())
+                    .and_then(|info| info.PlaybackStatus())
+                    .is_ok_and(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+            }))
+        };
+        // Without an answer, better to leave the PC on
+        playing().unwrap_or(true)
     }
 
     fn find_media_session(
@@ -1048,6 +1069,9 @@ mod native {
 
     pub fn now_playing() -> Option<NowPlaying> {
         None
+    }
+    pub fn is_anything_playing() -> bool {
+        false
     }
     pub fn control(_action: MediaAction) -> Result<(), String> {
         Err(crate::lang::technical("Pilotage média disponible uniquement sous Windows."))

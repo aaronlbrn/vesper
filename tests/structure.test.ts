@@ -17,7 +17,7 @@ test('chaque commande appelée par l’interface existe dans Vesper', () => {
 });
 
 test('l’interface ne charge rien sur internet pour s’afficher', () => {
-  for (const path of ['src/index.html', 'src/overlay.html', 'src/styles.css', 'src/notifications.css', 'src/fonts.css', 'src/keyboard.css', 'src-tauri/tauri.conf.json']) {
+  for (const path of ['src/index.html', 'src/overlay.html', ...readdirSync('src/styles').map((name) => `src/styles/${name}`), 'src/notifications.css', 'src/fonts.css', 'src/keyboard.css', 'src-tauri/tauri.conf.json']) {
     assert.doesNotMatch(read(path), /fonts\.(googleapis|gstatic)\.com/, path);
   }
 });

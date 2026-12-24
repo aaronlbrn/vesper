@@ -138,16 +138,98 @@ pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Resul
     }
 }
 
+fn game_of(game_id: &str, state: &AppState) -> Result<stores::DetectedGame, String> {
+    let lib = state.library.lock().map_err(|_| "Library lock poisoned".to_string())?;
+    lib.games.iter().find(|g| g.id == game_id).cloned().ok_or_else(|| tr!("Jeu introuvable."))
+}
+
+fn launch_of(game_id: &str, state: &AppState) -> Result<game_launch::GameLaunch, String> {
+    let persisted = state.persisted.lock().map_err(|_| "State lock poisoned".to_string())?;
+    Ok(persisted.game_launch.get(game_id).cloned().unwrap_or_default())
+}
+
+fn launch_info(game_id: &str, state: &AppState) -> Result<game_launch::GameLaunchInfo, String> {
+    Ok(game_launch::GameLaunchInfo {
+        launch: launch_of(game_id, state)?,
+        takes_arguments: game_launch::takes_arguments(&game_of(game_id, state)?),
+    })
+}
+
+fn change_launch(
+    game_id: &str,
+    state: &AppState,
+    change: impl FnOnce(&mut game_launch::GameLaunch),
+) -> Result<game_launch::GameLaunchInfo, String> {
+    {
+        let mut persisted = state.persisted.lock().map_err(|_| "State lock poisoned".to_string())?;
+        change(persisted.game_launch.entry(game_id.to_string()).or_default());
+        persisted.game_launch.retain(|_, launch| !launch.is_empty());
+        save_state(&persisted)?;
+    }
+    launch_info(game_id, state)
+}
+
+#[tauri::command(async)]
+pub(crate) fn game_launch(game_id: String, state: State<'_, AppState>) -> Result<game_launch::GameLaunchInfo, String> {
+    launch_info(&game_id, &state)
+}
+
+#[tauri::command(async)]
+pub(crate) fn set_game_arguments(
+    game_id: String,
+    arguments: String,
+    state: State<'_, AppState>,
+) -> Result<game_launch::GameLaunchInfo, String> {
+    let arguments: String = arguments.trim().chars().take(1000).collect();
+    change_launch(&game_id, &state, |launch| launch.arguments = arguments)
+}
+
+/// Only the window of Windows chooses what runs: the interface never gives a path. `None` when it is closed.
+#[tauri::command]
+pub(crate) async fn pick_game_program(
+    game_id: String,
+    after: bool,
+    app: AppHandle,
+) -> Result<Option<game_launch::GameLaunchInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
+        let picked = app
+            .dialog()
+            .file()
+            .set_title(if after { tr!("Programme à ouvrir après le jeu") } else { tr!("Programme à ouvrir avant le jeu") })
+            .add_filter(tr!("Programmes et scripts"), &["exe", "bat", "cmd"])
+            .blocking_pick_file();
+        let Some(file) = picked else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|_| crate::lang::technical("Chemin de fichier non valide."))?;
+        if !game_launch::is_program(&path) {
+            return Err(tr!("Choisissez un programme (.exe) ou un script (.bat, .cmd)."));
+        }
+        let path = path.to_string_lossy().into_owned();
+        change_launch(&game_id, &app.state::<AppState>(), |launch| {
+            *if after { &mut launch.after } else { &mut launch.before } = path;
+        })
+        .map(Some)
+    })
+    .await
+    .map_err(crate::lang::technical)?
+}
+
+#[tauri::command(async)]
+pub(crate) fn clear_game_program(
+    game_id: String,
+    after: bool,
+    state: State<'_, AppState>,
+) -> Result<game_launch::GameLaunchInfo, String> {
+    change_launch(&game_id, &state, |launch| {
+        if after { &mut launch.after } else { &mut launch.before }.clear();
+    })
+}
+
 fn direct_launch(game_id: &str, state: &AppState) -> Result<Option<(String, stores::ExecutableLaunch)>, String> {
-    let (title, target) = {
-        let lib = state.library.lock().map_err(|_| "Library lock poisoned".to_string())?;
-        let game = lib
-            .games
-            .iter()
-            .find(|g| g.id == game_id)
-            .ok_or_else(|| tr!("Jeu introuvable."))?;
-        (game.title.clone(), game.launch_target.clone())
-    };
+    let game = game_of(game_id, state)?;
+    let (title, target) = (game.title.clone(), game_launch::target_of(&game, Some(&launch_of(game_id, state)?)));
     match target {
         stores::LaunchTarget::Executable { path, args, working_dir } => {
             stores::resolve_executable(&path, &args, working_dir.as_deref()).map(|launch| Some((title, launch)))
@@ -277,6 +359,12 @@ impl Drop for Replacing<'_> {
 #[tauri::command]
 pub(crate) fn pad_battery() -> Option<playstation::PadBattery> {
     gamepad::battery()
+}
+
+/// Every connected controller, each with its own battery
+#[tauri::command(async)]
+pub(crate) fn pad_levels() -> Vec<gamepad::PadLevel> {
+    gamepad::pad_levels()
 }
 
 #[tauri::command(async)]
@@ -529,6 +617,7 @@ pub(crate) async fn launch_installed_game(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
 
+        let added = launch_of(&game_id, &state)?;
         let (target, install_dir, title, store_name, is_manual, is_emulated, is_minecraft) = {
             let lib = state
                 .library
@@ -540,7 +629,7 @@ pub(crate) async fn launch_installed_game(
                 .find(|g| g.id == game_id)
                 .ok_or_else(|| tr!("Jeu introuvable."))?;
             (
-                g.launch_target.clone(),
+                game_launch::target_of(g, Some(&added)),
                 g.install_dir.clone(),
                 g.title.clone(),
                 g.store_name.clone(),
@@ -653,10 +742,18 @@ pub(crate) async fn launch_installed_game(
         haptics::reset_dualsense_effects();
         logs::info(format!("Lancement de {title} ({game_id}), {action:?}"));
         over_game::note_window_before_launch(&app);
-        let resolved_exe = match launch_game_target(&target, &game_id) {
+        // Without it, the game still starts
+        if let Err(err) = game_launch::run_before(&added.before) {
+            emit_tv_error(&app, &err);
+        }
+        let resolved_exe = match game_launch::start(&target, &game_id, &added) {
             Ok(exe) => exe,
             Err(launch_err) => {
                 logs::error(format!("Lancement de {title} impossible : {launch_err}"));
+                // It may undo what the one before did
+                if let Err(err) = game_launch::run_after(&added.after) {
+                    logs::error(err);
+                }
                 let applied_override = action == LaunchTvAction::ApplyGameOverride
                     || (action == LaunchTvAction::ActivateTvAndLaunch && game_override.is_some());
                 if applied_override {
@@ -689,7 +786,7 @@ pub(crate) async fn launch_installed_game(
             *last = Some(watch_target.clone());
         }
         launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
-        play::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), is_emulated.then_some(store_name));
+        play::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), is_emulated.then_some(store_name), added.after);
 
         if state.tv_mode_active.load(Ordering::SeqCst) {
             if let Ok(mut guard) = state.active_game_title.lock() {

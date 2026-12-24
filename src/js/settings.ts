@@ -306,7 +306,7 @@ export function renderSettings() {
 
   const view = document.getElementById('settingsView');
   if (view) {
-    const isMusic = st.mode === 'music';
+    const isMusic = st.mode === 'music' && !st.page;
     const art = isMusic && state.music.now && state.music.now.art ? safeCssUrl(state.music.now.art) : 'none';
     view.classList.toggle('music-view', isMusic);
     view.classList.toggle('music-player-open', Boolean(category.player));

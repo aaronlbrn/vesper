@@ -80,3 +80,33 @@ fn leave_windows(flags: EXIT_WINDOWS_FLAGS) -> windows::core::Result<()> {
         SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
     unsafe { ExitWindowsEx(flags, reason) }
 }
+
+/// Whether a program asks Windows to keep the screen on: every video player does.
+pub fn is_screen_wanted() -> bool {
+    use windows::Win32::System::Power::{CallNtPowerInformation, SystemExecutionState, ES_DISPLAY_REQUIRED};
+    let mut wanted = 0u32;
+    let code = unsafe {
+        CallNtPowerInformation(
+            SystemExecutionState,
+            None,
+            0,
+            Some((&raw mut wanted).cast()),
+            size_of::<u32>() as u32,
+        )
+    };
+    code.is_ok() && wanted & ES_DISPLAY_REQUIRED.0 != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED};
+
+    #[test]
+    fn a_program_that_keeps_the_screen_on_is_seen() {
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED) };
+        let seen = is_screen_wanted();
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        assert!(seen);
+    }
+}

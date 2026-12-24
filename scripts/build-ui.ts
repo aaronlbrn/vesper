@@ -25,6 +25,9 @@ function mirror(from: string, to: string) {
   for (const name of files(to)) if (!wanted.includes(name)) rmSync(path.join(to, name));
 }
 
+/** src/styles/ en une seule feuille, dans l'ordre des numéros : à force égale, la dernière règle l'emporte */
+const styles = () => files(at('src/styles')).sort().map((name) => readFileSync(at('src/styles', name), 'utf8')).join('');
+
 /** Les types disparaissent à la traduction : un fichier qui ne contenait qu'eux n'a rien à faire dans l'app */
 const onlyTypes = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '').trim() === 'export {};';
 
@@ -41,6 +44,8 @@ function build(): boolean {
       else if (code.startsWith('"use strict";')) writeFileSync(file, code.replace(/^"use strict";\r?\n/, ''));
     }
     cpSync(at('src'), path.join(out, 'src'), { recursive: true, filter: (file) => !file.endsWith('.ts') });
+    rmSync(path.join(out, 'src/styles'), { recursive: true });
+    writeFileSync(path.join(out, 'src/styles.css'), styles());
     for (const dir of ['dist', 'src-tauri/generated']) mkdirSync(at(dir), { recursive: true });
     mirror(path.join(out, 'src'), at('dist'));
     mirror(path.join(out, 'src-tauri/src'), at('src-tauri/generated'));

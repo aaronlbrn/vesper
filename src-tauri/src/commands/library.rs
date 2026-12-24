@@ -325,6 +325,7 @@ pub(crate) async fn remove_manual_game(
                 return Err(tr!("Jeu introuvable."));
             }
             persisted.game_overrides.remove(&id);
+            persisted.game_launch.remove(&id);
             persisted.hidden_game_ids.retain(|hid| hid != &id);
             persisted.set_favorite(&id, false);
             persisted.local_last_played.remove(&id);

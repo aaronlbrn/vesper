@@ -1,4 +1,5 @@
 /* Mode nuit : volume réduit de moitié, menus muets et interface assombrie, jusqu'au matin */
+import { keepInPage } from './page-store.js';
 import { refreshDualSenseLightbar } from './ambilight.js';
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
@@ -40,12 +41,7 @@ function show() {
   refreshDualSenseLightbar();
 }
 
-function remember() {
-  try {
-    if (state.night) localStorage.setItem(KEY, JSON.stringify(state.night));
-    else localStorage.removeItem(KEY);
-  } catch (_) {}
-}
+const remember = () => keepInPage(KEY, state.night && JSON.stringify(state.night));
 
 export async function toggleNight() {
   const before = state.night;

@@ -1,8 +1,8 @@
 // Lot E (audit n° 5) : U1 aperçu live, U2 pastille/compteur, U3 notif actionnable, U4 vignette/note, U5 continuité, U7 repos OLED, W1 jalons, W2 profil, W3 clavier rapide, C7 ours vivant, W4 ciel boot
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { after, afterEach, beforeEach, test } from 'node:test';
 import { calls, dispatchControllerAction, press, replies, settle, state } from './helpers.js';
+import { css } from './css.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
 const { closeSettings, openSettings } = await js('settings');
@@ -98,7 +98,6 @@ test('U2 : pastille « Ranger… » au maintien, fondu #rowTabs et compteur de r
   await press('right');
   assert.match(counter.textContent, /^2 \/ \d+$/);
 
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.row-tabs\.more-before/);
 });
 
@@ -156,7 +155,6 @@ test('U5 : transition directionnelle des étapes de l’assistant et continuité
     body!.animate = origAnimate;
   }
 
-  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   assert.match(css, /body\.hub-open \.tv-stage/);
 });
 

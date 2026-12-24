@@ -1,13 +1,13 @@
 // Fluidité : couleur du jeu sans recalculer la page, animations réduites, premier appui préparé, style du cadre
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import type { Game } from '../src/js/types.js';
 import { errors, state, type Loose } from './helpers.js';
+import { css as styles } from './css.js';
 
 const { applyGameAmbilight, clearGameAmbilight, imagesAhead } = await import('../src/js/ambilight.js');
 const { showScreen } = await import('../src/js/home.js');
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = styles.replace(/\/\*[\s\S]*?\*\//g, '');
 const $ = (sel: string) => window.document.querySelector<HTMLElement>(sel);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

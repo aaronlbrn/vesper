@@ -1,5 +1,6 @@
 /* Visite guidée interactive en 5 étapes sur l’écran d’accueil */
 import { invokeBackend } from './backend.js';
+import { captureWords } from './clip-gesture.js';
 import { padLabels } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
 import { escapeHtml } from './format.js';
@@ -72,7 +73,7 @@ function getTourSteps() {
       target: null,
       title: t('tour.clips.title'),
       body: [
-        state.usingPad ? t('tour.clips.body_pad', { create: b.create }) : t('tour.clips.body_kb'),
+        state.usingPad ? t('tour.clips.body_pad', captureWords(gp.clip_gesture, b)) : t('tour.clips.body_kb'),
         ...(gp.clips_enabled ? [] : [t('tour.clips.off')])
       ].join(' ')
     },

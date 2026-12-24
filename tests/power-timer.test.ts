@@ -162,3 +162,56 @@ test('sur la télé, la veille y reste ; seul l’arrêt annonce le retour des �
   await press('cancel');
   state.tvStatus = before;
 });
+
+test('laissé seul une heure, le PC s’endort après deux minutes pour l’en empêcher', async () => {
+  const { checkIdle, isResting, tickIdle, wakeUp } = await import('../src/js/idle.js');
+  const { closeQuickMenu } = await import('../src/js/quick-menu.js');
+  closeQuickMenu();
+  const before = state.tvStatus;
+  state.tvStatus = { tv_mode_active: true, notes: [] } as never;
+  document.hasFocus = () => true;
+  const later = (minutes: number) => Date.now() + minutes * 60000;
+  const asked = () => calls.filter((c) => c.cmd === 'start_idle_sleep').length;
+  const status = () => $('#restStatus')!;
+  replies.start_idle_sleep = true;
+
+  wakeUp();
+  checkIdle(later(70));
+  assert.equal(asked(), 0, 'rien sans l’avoir choisi');
+  state.globalProfile.idle_sleep = true;
+  wakeUp();
+  checkIdle(later(57));
+  assert.equal(asked(), 0);
+  checkIdle(later(58));
+  assert.equal(asked(), 1);
+  checkIdle(later(59));
+  assert.equal(asked(), 1, 'refusé ou non, pas redemandé avant une heure');
+
+  // Le moteur compte : l'écran noir le dit
+  emit('vesper://power-timer', { action: 'sleep', until: 'idle', seconds_left: 120 });
+  assert.ok(isResting());
+  assert.equal(status().hidden, false);
+  assert.match(status().textContent, /Veille dans 2 min.*bouton/);
+  checkIdle(later(60));
+  assert.equal(status().hidden, false, 'l’écran ne redevient pas noir par-dessus');
+  const cancelled = calls.filter((c) => c.cmd === 'cancel_power_timer').length;
+  await press('right');
+  assert.equal(calls.filter((c) => c.cmd === 'cancel_power_timer').length, cancelled + 1);
+  assert.equal(state.powerTimer, null);
+  assert.equal(isResting(), false);
+
+  // Une minuterie choisie garde la main
+  emit('vesper://power-timer', { action: 'sleep', until: 'minutes', seconds_left: 7200 });
+  checkIdle(later(65));
+  assert.equal(asked(), 1);
+  emit('vesper://power-timer', null);
+
+  // Au réveil du PC, l'heure repart de zéro
+  wakeUp();
+  tickIdle(Date.now());
+  tickIdle(later(8 * 60));
+  assert.equal(asked(), 1);
+  assert.equal(isResting(), false);
+  state.globalProfile.idle_sleep = false;
+  state.tvStatus = before;
+});

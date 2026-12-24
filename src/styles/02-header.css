@@ -1,0 +1,747 @@
+/* Écran principal. Toutes les tailles sont en rem : voir la taille de base sur html */
+.tv-stage {
+  --stage-x: var(--screen-x);
+  position: relative;
+  z-index: 10;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 1.9rem var(--stage-x) 2.4rem;
+  transition: opacity 0.28s var(--ease), transform 0.34s var(--ease);
+}
+
+/* L'accueil glisse vers le haut pendant que la Fiche monte */
+body.hub-open .tv-stage {
+  opacity: 0;
+  transform: translateY(-2.4rem);
+  pointer-events: none;
+}
+
+.tv-header {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  min-width: 0;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* Nom de l'icône choisie ou survolée dans l'en-tête, posé dessous sans rien décaler */
+.header-tip {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  padding: 0.34rem 0.78rem;
+  border-radius: 0.55rem;
+  background: rgb(var(--surface-rgb) / 0.94);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 0.45rem 1.3rem rgba(0, 0, 0, 0.55);
+  color: var(--ink);
+  font-size: 0.96rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: none;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+}
+
+.header-tip.visible {
+  opacity: 1;
+}
+
+.high-contrast .header-tip {
+  background: var(--bg);
+  border-color: var(--ink);
+}
+
+.reduced-motion .header-tip {
+  transition: none;
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0.7rem;
+  margin-right: 1.8rem;
+}
+
+.brand-bear {
+  width: 2.9rem;
+  height: 2.9rem;
+}
+
+.brand-bear-eyes-awake,
+.brand-bear-eyes-asleep {
+  transform-origin: 256px 274px;
+  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
+}
+
+.brand-bear-eyes-awake {
+  opacity: var(--bear-awake, 1);
+}
+
+.brand-bear-eyes-asleep {
+  opacity: var(--bear-asleep, 0);
+}
+
+/* Mode nuit : l'ours de l'en-tête ferme doucement les yeux */
+html.night .brand-bear-eyes-awake {
+  opacity: 0;
+  transform: scaleY(0.12);
+}
+
+html.night .brand-bear-eyes-asleep {
+  opacity: 0.9;
+}
+
+/* Le p descend sous la ligne : on recentre sur les lettres */
+.brand-name {
+  width: 5.6rem;
+  margin-top: 0.35rem;
+  fill: var(--ink);
+}
+
+html[data-brand='none'] .header-brand,
+html[data-brand='name'] .brand-bear,
+html[data-brand='logo'] .brand-name {
+  display: none;
+}
+
+.screen-tabs,
+.tv-header-right,
+.tv-header-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.screen-tabs,
+.tv-header-status {
+  flex: none;
+}
+
+.tv-header-right {
+  overflow-x: auto;
+  padding: 0.45rem;
+  margin: -0.45rem -0.45rem -0.45rem auto;
+  scrollbar-width: none;
+  flex-shrink: 1;
+}
+
+.tv-header-right > * {
+  flex-shrink: 0;
+}
+
+/* Trop de boutons ou des mots trop longs : l'en-tête se resserre par étapes (header.ts) */
+.tv-header:is([data-tight='1'], [data-tight='2'], [data-tight='3']) .brand-name {
+  display: none;
+}
+
+.tv-header:is([data-tight='1'], [data-tight='2'], [data-tight='3']) .header-brand {
+  margin-right: 0.8rem;
+}
+
+/* Le nom du bouton choisi reste écrit en bas de l'écran */
+.tv-header .tv-switch-btn.active-tv:not(:disabled),
+.tv-header:is([data-tight='2'], [data-tight='3']) :is(.tv-switch-btn:not(:disabled), .app-update-btn) {
+  font-size: 0;
+}
+
+.tv-header .tv-switch-btn.active-tv:not(:disabled)::before,
+.tv-header:is([data-tight='2'], [data-tight='3']) :is(.tv-switch-btn:not(:disabled), .app-update-btn)::before {
+  content: '';
+  width: 1.55rem;
+  height: 1.55rem;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.tv-switch-btn {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='5' width='19' height='12.5' rx='2'/%3E%3Cpath d='M7 21h10'/%3E%3C/svg%3E");
+}
+
+.tv-switch-btn.active-tv {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6L4 11l5 5M4 11h11a5 5 0 0 1 5 5v2'/%3E%3C/svg%3E");
+}
+
+.app-update-btn {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.4-5.7M20 3.5V8h-4.5'/%3E%3C/svg%3E");
+}
+
+.tv-header[data-tight='3'] {
+  gap: 0.4rem;
+}
+
+.tv-header[data-tight='3'] .screen-tab {
+  margin-right: 0.2rem;
+  padding-inline: 0.45rem;
+}
+
+.tv-header[data-tight='3'] .tv-header-right {
+  gap: 0.1rem;
+}
+
+.tv-header[data-tight='3'] .pad-battery span {
+  display: none;
+}
+
+@media (max-width: 1120px) {
+  .tv-stage {
+    padding: 1.3rem var(--stage-x) 1.8rem;
+  }
+  .header-brand {
+    margin-right: 0.8rem;
+  }
+  html:not([data-brand='name']) .brand-name {
+    display: none;
+  }
+  .screen-tab {
+    font-size: 1.12rem;
+    margin-right: 0.35rem;
+    padding: 0.3rem 0.5rem;
+  }
+  .header-btn {
+    font-size: 0.9rem;
+    padding: 0.36rem 0.6rem;
+    gap: 0.3rem;
+  }
+  .tv-header-right {
+    gap: 0.3rem;
+  }
+}
+
+.screen-tabs {
+  position: relative;
+}
+
+.screen-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -0.15rem;
+  height: 0.18rem;
+  border-radius: 999px;
+  background: var(--live-accent);
+  box-shadow: 0 0 0.75rem color-mix(in srgb, var(--live-accent) 70%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.26s var(--ease), width 0.26s var(--ease), opacity 0.2s ease, background-color 0.4s var(--ease), box-shadow 0.4s var(--ease);
+}
+
+.screen-tab-indicator.ready {
+  opacity: 1;
+}
+
+.screen-tab {
+  font-size: 1.3rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  padding: 0.35rem 0.7rem;
+  margin-left: -0.7rem;
+  margin-right: 0.9rem;
+  border-radius: 0.6rem;
+  transition: color 0.18s ease, transform 0.12s var(--ease);
+}
+
+.bumper-hint + .screen-tab {
+  margin-left: 0;
+}
+
+.screen-tab:hover,
+.screen-tab.active {
+  color: var(--ink);
+}
+
+.screen-tab.active {
+  font-weight: 700;
+}
+
+/* Égaliseur discret dans l'en-tête sur la télé lorsqu'une musique tourne en fond */
+.header-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.16rem;
+  height: 1.1rem;
+  padding: 0.15rem 0.35rem;
+  margin-right: 0.45rem;
+  border-radius: 0.4rem;
+  color: var(--live-accent);
+  transition: background 0.16s ease, transform 0.12s var(--ease);
+}
+
+.header-eq[hidden] {
+  display: none;
+}
+
+.header-eq:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.header-eq i {
+  display: block;
+  width: 0.18rem;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: eq-bounce 0.9s ease-in-out infinite alternate;
+}
+
+.header-eq i:nth-child(2) {
+  animation-delay: -0.35s;
+  animation-duration: 0.72s;
+}
+
+.header-eq i:nth-child(3) {
+  animation-delay: -0.6s;
+  animation-duration: 1.05s;
+}
+
+@keyframes eq-bounce {
+  from {
+    transform: scaleY(0.28);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 1rem;
+  color: var(--ink);
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.6rem;
+  transition: background 0.18s ease;
+}
+
+.header-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.header-btn.tv-switch-btn {
+  background: rgb(var(--bg-rgb) / 0.45);
+  border: 1px solid var(--line-strong);
+}
+
+/* Sur la télé, revenir au Bureau est un bouton parmi les autres */
+.header-btn.tv-switch-btn.active-tv:not(:disabled) {
+  gap: 0;
+  padding: 0.45rem 0.62rem;
+  background: none;
+  border-color: transparent;
+}
+
+.header-btn.app-update-btn {
+  background: rgb(var(--accent-rgb) / 0.22);
+  border: 1px solid rgb(var(--accent-rgb) / 0.55);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.header-btn.app-update-btn:hover {
+  background: rgb(var(--accent-rgb) / 0.34);
+}
+
+/* Focus manette / clavier dans l'en-tête */
+/* Sans cursor.ts, chaque élément dessine lui-même le cadre */
+.nav-focus,
+.focused-row {
+  outline: var(--focus-width) solid var(--focus-line);
+  outline-offset: var(--focus-gap);
+}
+
+html.has-cursor :is(.nav-focus, .focused-row, .who-card.focused-row .settings-avatar),
+html.has-cursor .tv-stage:not(.header-focus) .poster.selected {
+  outline-color: transparent;
+}
+
+.cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 93; /* au-dessus de tous les écrans à choix, sous l'écran d'attente */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s linear;
+  will-change: transform, width, height;
+}
+
+.cursor.on {
+  opacity: 1;
+}
+
+.cursor::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * (var(--focus-width) + var(--focus-gap)));
+  border: var(--focus-width) solid var(--focus-line);
+  border-radius: calc(var(--r, 0px) + var(--focus-width) + var(--focus-gap));
+  box-shadow: 0 0 1.25rem color-mix(in srgb, var(--live-accent) 34%, transparent);
+  transition: transform 0.1s var(--ease), border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+/* Respiration lumineuse discrète une fois le curseur posé. Seule l'opacité bouge, et elle s'arrête après quelques
+   souffles : une ombre animée sans fin faisait redessiner toute la télé 120 fois par seconde */
+.cursor-glow {
+  position: absolute;
+  inset: calc(-1 * (var(--focus-width) + var(--focus-gap)));
+  border-radius: calc(var(--r, 0px) + var(--focus-width) + var(--focus-gap));
+  box-shadow: 0 0 2.05rem color-mix(in srgb, var(--live-accent) 40%, transparent);
+  opacity: 0;
+}
+
+.cursor.on.settled:not(.holding):not(.pressing) .cursor-glow {
+  animation: cursor-breathe 2.6s ease-in-out 6 alternate;
+}
+
+@keyframes cursor-breathe {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Validation : bref éclat lumineux et léger ressort */
+.cursor.pressing::before {
+  transform: scale(0.985);
+  border-color: #ffffff;
+  box-shadow: 0 0 2.3rem color-mix(in srgb, var(--live-accent) 72%, white 28%);
+}
+
+/* Bouton maintenu : la barre se remplit, puis la jaquette peut être déplacée */
+.cursor.holding::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 0.6rem;
+  height: 0.35rem;
+  border-radius: 0.2rem;
+  background: var(--ink);
+  box-shadow: 0 0 0.6rem rgba(0, 0, 0, 0.8);
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: hold-fill 0.5s linear 0.3s forwards;
+}
+
+@keyframes hold-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Sur une ligne du Centre de contrôle, la jauge passe sous le texte */
+.cursor.holding.on-row::after {
+  bottom: 0.25rem;
+}
+
+/* Pastille « Ranger… » qui paraît dès 0,3 s au-dessus de la jauge de maintien */
+.cursor-hold-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translate(-50%, 0.25rem);
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(10, 13, 20, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 0.35rem 1rem rgba(0, 0, 0, 0.6);
+  animation: hold-pill-in 0.2s var(--ease) 0.3s forwards;
+}
+
+@keyframes hold-pill-in {
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* Ranger : une flèche de chaque côté où la jaquette peut aller */
+.arrange-arrow {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #0b0d11;
+}
+
+.arrange-arrow svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.cursor .arrange-arrow {
+  position: absolute;
+  top: 50%;
+  margin-top: -1.25rem;
+  box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.cursor .arrange-arrow.is-left {
+  left: -1.6rem;
+}
+
+.cursor .arrange-arrow.is-right {
+  right: -1.6rem;
+}
+
+.row-tabs .arrange-arrow {
+  flex: none;
+  align-self: center;
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.row-tabs .arrange-arrow svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.arranging .poster:not(.selected) {
+  filter: brightness(0.6);
+}
+
+/* Décrochage physique en mode rangement : la jaquette se soulève du rail */
+.arranging .poster.selected {
+  transform: translate3d(0, -0.55rem, 0) scale(1.18);
+  box-shadow:
+    0 1.6rem 3.3rem rgba(0, 0, 0, 0.82),
+    0 0 2.4rem color-mix(in srgb, var(--live-accent) 54%, transparent);
+}
+
+/* Soulevée, elle demande plus de place, sans quoi sa lueur et son ombre sont coupées ; les rangées restent cliquables */
+.arranging:not(.library-mode, .cinema) .row-name + .stage-rail-wrap .game-rail {
+  margin-top: -2.7rem;
+  margin-bottom: -6.8rem;
+  padding-top: 4.4rem;
+  padding-bottom: 9rem;
+}
+
+.arranging .row-name {
+  position: relative;
+  z-index: 2;
+}
+
+.arranging .poster.selected::after {
+  animation: none;
+  opacity: 0;
+}
+
+.arranging main.hero .hero-actions:not(.arrange-actions),
+.arrange-actions[hidden] {
+  display: none;
+}
+
+.arrange-actions {
+  flex-wrap: wrap;
+}
+
+.arrange-actions > button {
+  white-space: nowrap;
+  padding: 0 1.25rem;
+}
+
+.arrange-actions .btn-play {
+  min-width: auto;
+}
+
+/* Sa place reste prise : rien ne bouge en dessous quand on commence à ranger */
+.arranging .details-peek,
+/* L1 / R1 choisissent un autre jeu pendant qu'on range, ils ne changent plus d'écran */
+.arranging .screen-tabs .bumper-hint {
+  visibility: hidden;
+}
+
+/* « Garder cette image ? » passe devant tout, son cadre aussi */
+body:has(#tvCheck.open) .cursor {
+  z-index: 95;
+}
+
+.avatar-btn {
+  width: 2.3rem;
+  height: 2.3rem;
+  margin: 0 0.35rem;
+  border-radius: 50%;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--profile-ink, #0b0d11);
+}
+
+.header-btn[hidden] {
+  display: none;
+}
+.avatar-btn,
+.settings-avatar {
+  overflow: hidden;
+}
+.avatar-btn img,
+.settings-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* Morceau en cours */
+.now-playing {
+  display: flex;
+  align-items: center;
+  gap: 1.35rem;
+  margin-bottom: 1.6rem;
+}
+.now-art {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 6.2rem;
+  height: 6.2rem;
+  border-radius: 0.95rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s var(--ease);
+}
+.now-playing.is-paused .now-art {
+  transform: scale(0.92);
+}
+.now-art svg {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+.now-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.now-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 38rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+.now-text > strong,
+.now-text > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.now-text strong {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.settings-head .now-playing {
+  margin: 1.4rem 0 0;
+}
+.settings-head .now-art {
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 0.7rem;
+}
+.settings-head .now-text strong {
+  font-size: 1.15rem;
+}
+
+.clock {
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+
+/* Le bouton garde sa place, sans inviter à appuyer de nouveau */
+.btn-play.starting {
+  opacity: 0.7;
+}
+
+.pad-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-right: 0.6rem;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+.pad-battery[hidden] {
+  display: none;
+}
+.pad-battery b {
+  width: 1.7rem;
+  height: 0.85rem;
+  padding: 0.12rem;
+  border: 0.1rem solid currentColor;
+  border-radius: 0.22rem;
+}
+.pad-battery i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.power-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-right: 0.6rem;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.power-timer[hidden] {
+  display: none;
+}
+.power-timer svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.pad-battery.low {
+  color: #ff8f8f;
+}
+
+/* Clavier à l'écran : ce qu'on remplit reste visible au-dessus */
+.typing {
+  border-color: var(--ink) !important;
+}
+.keyboard-open .setup-modal,
+.keyboard-open .settings-picker {
+  padding-bottom: 24rem;
+}
+
+.recovery-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.55rem;
+  background: #35191c;
+  border: 1px solid rgba(224, 82, 82, 0.42);
+  font-size: 0.95rem;
+}
+
+.recovery-banner.visible {
+  display: flex;
+}
+

@@ -1,4 +1,5 @@
 /* État de l’interface et profil local */
+import './page-store.js'; // avant la première lecture
 import { invokeBackend } from './backend.js';
 import { LIBRARY_SORTS, PROFILE_COLORS, PROFILE_KEY } from './constants.js';
 import { t } from './i18n.js';
@@ -29,6 +30,7 @@ export const state: AppState = {
     hdr_mode: 'keep',
     dpi_scale: 0,
     audio_device_id: 'tv_auto',
+    idle_sleep: false,
     after_game_close: 'vesper_tv',
     custom_playnite_path: null,
     steamgriddb_api_key: null,
@@ -90,6 +92,7 @@ export const state: AppState = {
   hiddenGameIds: [],
   favoriteGameIds: [],
   layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] }, // rangées et ordres choisis, voir arrange.ts
+  gameLaunch: null, // arguments et programmes du dernier jeu regardé, voir game-launch.ts
   adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.ts
   arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }
   watchedFolders: [],
@@ -128,6 +131,7 @@ export const state: AppState = {
   },
   detectedPadBrand: null, // 'xbox' | 'playstation' | null
   padBattery: null, // { percent, charging, rough } ; rough : quatre niveaux seulement
+  pads: [], // toutes les manettes reliées, chacune avec sa batterie
   padConflicts: [], // [{ id, app_name, detail, advice }] (DS4Windows, Steam Big Picture…)
   bluetooth: { loaded: false, available: true, loading: false, scanning: false, busyAddress: null, devices: [], nearby: [] },
   systemBattery: null, // { present, percent, charging, plugged_in, power_saver, remaining_minutes }

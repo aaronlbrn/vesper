@@ -20,6 +20,18 @@ fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// Replaces what the page keeps, see `page_store.rs`.
+#[tauri::command(async)]
+pub(crate) fn save_page(page: Page, state: State<'_, AppState>) -> Result<(), String> {
+    page_store::check(&page)?;
+    let mut persisted = state.persisted.lock().map_err(crate::lang::technical)?;
+    if persisted.page == page {
+        return Ok(());
+    }
+    persisted.page = page;
+    save_state(&persisted)
+}
+
 /// `day` names the file. Returns false when the user gives up.
 #[tauri::command]
 pub(crate) async fn export_settings(app: AppHandle, page: Page, password: String, day: String) -> Result<bool, String> {

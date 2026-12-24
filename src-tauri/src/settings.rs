@@ -166,6 +166,15 @@ pub struct GlobalTvProfile {
     /// Height of the clips: 1080 | 1440 | 2160
     #[serde(default = "default_clip_height")]
     pub clips_height: u32,
+    /// The PC goes to sleep after an hour without anyone, see `power_timer::start_idle`
+    #[serde(default)]
+    pub idle_sleep: bool,
+    /// What keeps a clip on the controller: "double" | "hold" (Create / View) | "sticks" (both kept clicked)
+    #[serde(default = "default_clip_gesture")]
+    pub clip_gesture: String,
+    /// The Share button of the Xbox Series controllers too, see `share_button`
+    #[serde(default)]
+    pub clip_share_button: bool,
     /// Dedicated Sunshine / Moonlight streaming profile (virtual display)
     #[serde(default)]
     pub stream_profile: StreamProfile,
@@ -205,6 +214,10 @@ fn default_clip_seconds() -> u32 {
 
 fn default_clip_height() -> u32 {
     1080
+}
+
+fn default_clip_gesture() -> String {
+    "double".to_string()
 }
 
 fn default_desktop_launch_mode() -> String {
@@ -250,6 +263,9 @@ impl Default for GlobalTvProfile {
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),
+            idle_sleep: false,
+            clip_gesture: default_clip_gesture(),
+            clip_share_button: false,
             stream_profile: StreamProfile::default(),
             discord_rpc_enabled: true,
             discord_in_menus: true,
@@ -586,8 +602,14 @@ pub struct PersistedState {
     /// Language of the interface the last time, for what is said before it opens. Empty: the one of Windows
     #[serde(default)]
     pub language: String,
+    /// See `page_store`
+    #[serde(default)]
+    pub page: crate::transfer::Page,
     #[serde(default)]
     pub game_overrides: HashMap<String, GameTvOverride>,
+    /// Game id -> arguments and programs added to its start
+    #[serde(default)]
+    pub game_launch: HashMap<String, crate::game_launch::GameLaunch>,
     #[serde(default)]
     pub local_last_played: HashMap<String, u64>,
     #[serde(default)]
@@ -675,6 +697,7 @@ impl PersistedState {
         out.retro_account = out.retro_account.redacted();
         out.xbox_account = out.xbox_account.redacted();
         out.igdb = out.igdb.redacted();
+        out.page.clear(); // the page already has it
         out
     }
 

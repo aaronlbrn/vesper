@@ -1,0 +1,1221 @@
+/* Visionneuse de clips et captures : fondu + léger zoom */
+.clip-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: #000;
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.975);
+  pointer-events: none;
+  transition: opacity 0.24s var(--ease), transform 0.26s var(--ease), visibility 0.24s;
+}
+
+.clip-viewer.open {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.clip-viewer video,
+.clip-viewer img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.clip-bar {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 1rem;
+  padding: 6rem 4rem 2.2rem;
+  background: linear-gradient(transparent, rgba(8, 10, 14, 0.92) 60%);
+  transition: opacity 0.3s var(--ease);
+}
+
+/* Rien sur l'image pendant la lecture, sauf au début */
+.clip-viewer.playing .clip-bar {
+  opacity: 0;
+  transition-delay: 2.5s;
+}
+
+.clip-viewer.playing.awake .clip-bar,
+.clip-viewer.playing .clip-bar:focus-within {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.clip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.clip-actions .btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.clip-progress .set-bar {
+  cursor: pointer;
+}
+
+.clip-title {
+  display: flex;
+  align-items: baseline;
+  gap: 1.2rem;
+  font-size: 1.15rem;
+}
+
+.clip-title strong {
+  font-size: 1.7rem;
+}
+
+.clip-progress {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-progress .set-bar {
+  position: relative;
+  flex: 1;
+  width: auto;
+}
+
+/* Raccourcir : la barre reste, la partie gardée est encadrée */
+.clip-viewer.trimming .clip-bar {
+  opacity: 1;
+}
+
+.clip-viewer.trimming .set-bar {
+  overflow: visible;
+}
+
+.clip-progress .set-bar i {
+  position: absolute;
+  inset-block: -0.45rem;
+  border: 0.15rem solid var(--ink);
+  border-radius: 0.35rem;
+}
+
+.launch-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 68;
+  background: var(--bg);
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease), visibility 0.3s;
+}
+
+.launch-screen.open {
+  visibility: visible;
+  opacity: 1;
+}
+
+.launch-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.4;
+}
+
+/* Une application a sa couleur : elle remplit l'écran */
+.launch-screen.is-app .launch-image {
+  opacity: 0.85;
+}
+
+.launch-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(62% 58% at 50% 50%, rgb(var(--bg-rgb) / 0.56) 0%, transparent 100%);
+}
+
+.launch-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.8rem;
+  padding: 0 var(--screen-x);
+  text-align: center;
+}
+
+.launch-content h2 {
+  max-width: 22ch;
+  font-size: 3.6rem;
+  line-height: 1.1;
+}
+
+.launch-logo {
+  display: block;
+  max-width: 34rem;
+  max-height: 14rem;
+  object-fit: contain;
+  filter: drop-shadow(0 0.1rem 1.2rem rgba(0, 0, 0, 0.7));
+}
+
+.launch-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.launch-state {
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+
+.launch-state.is-failed {
+  font-size: 1.9rem;
+  font-weight: 700;
+}
+
+/* Une lueur de la couleur du jeu va et vient : ça vit, sans roue qui tourne */
+.launch-pulse {
+  position: relative;
+  width: 16rem;
+  height: 0.22rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.launch-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--live-accent);
+  animation: launch-pulse 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes launch-pulse {
+  from {
+    transform: translateX(-30%);
+  }
+  to {
+    transform: translateX(180%);
+  }
+}
+
+/* Fin d'une partie */
+.session-card {
+  position: fixed;
+  right: 3.25rem;
+  bottom: 4.6rem;
+  z-index: 70;
+  width: min(29rem, calc(100vw - 4rem));
+  border-radius: 1.2rem;
+  background: var(--glass-panel);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1.6rem 4rem rgba(0, 0, 0, 0.6), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.35);
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(1.6rem);
+  transition: opacity 0.25s var(--ease), transform 0.4s var(--ease), visibility 0.25s;
+}
+
+.session-card.open {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+
+html.over-game .session-card {
+  display: none;
+}
+
+/* Ce qu'elle recouvre s'efface : aucun mot coupé ne dépasse derrière elle. Il revient quand elle part */
+.hero-details {
+  transition: opacity 0.25s var(--ease);
+}
+
+.session-open .hero-details {
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+}
+
+.session-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  object-fit: cover;
+}
+
+.session-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.2rem 1.5rem 1.5rem;
+  font-size: 1.13rem;
+}
+
+.session-eyebrow {
+  color: var(--ink-soft);
+}
+
+.session-body h2 {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.session-time {
+  font-size: 2.9rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.session-card.open .session-time {
+  animation: session-pop 0.45s var(--ease) 0.1s both;
+}
+
+@keyframes session-pop {
+  from {
+    opacity: 0;
+    transform: translateY(0.45rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.session-trophies {
+  font-weight: 600;
+  color: #f2c14e;
+}
+
+.session-milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  padding: 0.24rem 0.68rem;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #ffd978;
+  background: rgba(242, 193, 78, 0.14);
+  border: 1px solid rgba(242, 193, 78, 0.32);
+}
+
+/* Passage de profil (« Qui joue ? ») : bref voile teinté à la couleur du joueur */
+.profile-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(75% 75% at 50% 42%, color-mix(in srgb, var(--profile-color, var(--accent)) 36%, transparent), transparent 72%);
+  transition: opacity 0.24s var(--ease);
+}
+
+.profile-veil.active {
+  opacity: 1;
+}
+
+.session-note {
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.session-note span {
+  margin-right: 0.6rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-top: 0.6rem;
+}
+
+/* La note s'écrit au-dessus du clavier */
+.keyboard-open .session-card {
+  bottom: 25rem;
+}
+
+.keyboard-open .session-image {
+  display: none;
+}
+
+.launch-message {
+  max-width: 44ch;
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+
+.launch-choices {
+  display: flex;
+  gap: 1rem;
+}
+
+.launch-hints {
+  position: absolute;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
+}
+
+/* État occupé lors des transitions Bureau <-> Télé */
+.busy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 10, 14, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease);
+}
+
+.busy-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.busy-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.4rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.busy-spinner {
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: var(--ink);
+  animation: vesper-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+/* Invisible, elle tournait quand même et tenait la carte graphique éveillée */
+.busy-overlay:not(.visible) .busy-spinner {
+  animation: none;
+}
+
+@keyframes vesper-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Modale d'ajout / gestion des jeux manuels, dossiers surveillés et jeux masqués */
+.library-panel {
+  width: min(94vw, 45rem);
+  max-height: 74dvh;
+  zoom: 1.2;
+  overflow-y: auto;
+}
+
+.confirm-panel {
+  width: min(92vw, 30rem);
+}
+
+/* Les boutons restent visibles quand le formulaire dépasse */
+.library-panel .modal-footer {
+  position: sticky;
+  bottom: -2rem;
+  margin-bottom: -2rem;
+  padding-bottom: 1.5rem;
+  background: var(--surface);
+}
+
+/* Au-dessus de tout, écran de repos compris */
+.tv-check {
+  z-index: 95;
+}
+
+.tv-check-actions {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.tv-check-actions button {
+  justify-content: center;
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.modal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-tab {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  padding: 0.4rem 0.78rem;
+  border-radius: 0.45rem;
+  border: 1px solid transparent;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.modal-tab:hover {
+  color: var(--ink);
+}
+
+.modal-tab.active {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--line-strong);
+  font-weight: 500;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.form-label {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.form-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.form-row .form-input {
+  flex: 1;
+}
+
+.form-input {
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.78rem;
+  border-radius: 0.45rem;
+  background: rgb(var(--bg-rgb) / 0.78);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.85rem;
+  user-select: text;
+}
+
+.form-input.mono {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+.form-input:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.modal-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+
+.modal-list-item.focused-row {
+  background: var(--focus-fill);
+}
+
+.modal-item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-item-title {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-item-sub {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  margin-top: 0.14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.btn-compact {
+  height: 2.5rem;
+  padding: 0 1rem;
+  font-size: 0.96rem;
+  border-radius: 1.25rem;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.6rem;
+  padding: 0 1.3rem;
+  border-radius: 1.3rem;
+  background: var(--alert-bg);
+  border: 1px solid rgba(224, 82, 82, 0.55);
+  color: #ffd5d5;
+  font-size: 0.96rem;
+  font-weight: 500;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.btn-danger:hover,
+.btn-danger.focused-row {
+  background: rgba(224, 82, 82, 0.28);
+  border-color: var(--alert);
+}
+
+.btn-secondary.focused-row {
+  background: var(--focus-fill);
+}
+
+.candidate-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.72rem 0.85rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.candidate-row:hover {
+  background: var(--surface-hover);
+}
+
+.candidate-row.focused-row {
+  background: var(--focus-fill);
+}
+
+.candidate-check {
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 0.28rem;
+  border: 1.5px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  color: var(--bg);
+  background: transparent;
+}
+
+.candidate-check.checked {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.modal-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1.1rem;
+}
+
+.modal-note {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.modal-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* =========================================================
+   LECTEUR SPOTIFY (CENTRE DE CONTRÔLE PS5 & PLEIN ÉCRAN)
+   ========================================================= */
+
+.quick-surface.quick-music {
+  background: rgb(var(--bg-rgb) / 0.92);
+}
+
+.quick-surface.quick-music::before,
+.settings-view.music-view::before {
+  content: "";
+  position: absolute;
+  inset: -4rem;
+  z-index: 0;
+  background-image: var(--music-art, none);
+  background-position: center;
+  background-size: cover;
+  filter: blur(55px) saturate(1.55) brightness(0.42);
+  transform: scale(1.18);
+  opacity: 0.85;
+  pointer-events: none;
+  transition: background-image 0.5s ease;
+}
+
+.quick-surface.quick-music > *,
+.settings-view.music-view > :not(.settings-picker, .settings-status) {
+  position: relative;
+  z-index: 1;
+}
+
+.quick-transport-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.15rem;
+  padding: 0.35rem 0 0.75rem;
+}
+
+.quick-transport-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  transition: transform 0.16s var(--ease), background 0.16s, border-color 0.16s, box-shadow 0.16s;
+}
+
+.quick-transport-btn svg {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+
+.quick-transport-btn.is-primary {
+  width: 3.85rem;
+  height: 3.85rem;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.quick-transport-btn.is-primary svg {
+  width: 1.85rem;
+  height: 1.85rem;
+}
+
+.quick-transport-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.quick-transport-btn.focused-row {
+  background: var(--focus-fill);
+  transform: scale(1.1);
+}
+
+.apple-progress {
+  margin-top: 1.6rem;
+}
+
+.apple-progress.compact {
+  margin-top: 0.65rem;
+}
+
+.apple-bar {
+  position: relative;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.apple-progress.compact .apple-bar {
+  height: 0.34rem;
+}
+
+.apple-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.94);
+  transition: width 0.25s linear;
+}
+
+.apple-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.45rem;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.apple-progress.compact .apple-times {
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.settings-view.music-player-open {
+  grid-template: minmax(0, 1fr) auto / 19rem minmax(0, 1fr);
+}
+
+.settings-view.music-player-open .settings-rows {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem 2rem;
+}
+
+.apple-player {
+  width: 100%;
+  max-width: 66rem;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apple-deck {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.8rem;
+}
+
+.apple-player.has-lyrics {
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(21rem, 25rem) minmax(0, 1fr);
+  gap: 3.6rem;
+  align-items: center;
+}
+
+.apple-player.has-lyrics .apple-deck {
+  flex-direction: column;
+  gap: 1.5rem;
+  text-align: center;
+}
+
+.apple-player.has-lyrics .apple-art {
+  width: 15.5rem;
+}
+
+.apple-player.has-lyrics .apple-info {
+  width: 100%;
+  max-width: none;
+}
+
+.apple-player.has-lyrics .apple-source,
+.apple-player.has-lyrics .apple-album {
+  display: none;
+}
+
+.apple-player.has-lyrics .apple-title {
+  font-size: 1.65rem;
+  -webkit-line-clamp: 1;
+}
+
+.apple-player.has-lyrics .apple-artist {
+  font-size: 1.15rem;
+  margin-top: 0.3rem;
+}
+
+.apple-player.has-lyrics .apple-progress {
+  margin-top: 1.1rem;
+}
+
+.apple-player.has-lyrics .apple-controls {
+  gap: 1.15rem;
+  margin: 1.25rem 0 1.2rem;
+}
+
+.apple-player.has-lyrics .apple-btn {
+  width: 4.1rem;
+  height: 4.1rem;
+}
+
+.apple-player.has-lyrics .apple-btn svg {
+  width: 1.85rem;
+  height: 1.85rem;
+}
+
+.apple-player.has-lyrics .apple-btn.primary {
+  width: 5rem;
+  height: 5rem;
+}
+
+.apple-player.has-lyrics .apple-btn.primary svg {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+.apple-btn.pill {
+  width: auto;
+  height: 3.8rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.apple-btn.pill svg {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+
+.apple-player.has-lyrics .apple-btn.pill {
+  width: auto;
+  height: 3.4rem;
+  padding: 0 1rem;
+  font-size: 0.92rem;
+}
+
+.apple-btn.active-toggle {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.apple-lyrics {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 28vh 1rem 38vh 0;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 14%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(transparent 0, #000 14%, #000 78%, transparent 100%);
+}
+
+.apple-lyrics::-webkit-scrollbar {
+  display: none;
+}
+
+.lyric-line {
+  font-size: 2.15rem;
+  font-weight: 700;
+  line-height: 1.28;
+  padding: 0.65rem 0;
+  color: rgba(255, 255, 255, 0.56);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  transform-origin: left center;
+  transition: color 0.32s ease, transform 0.32s ease;
+}
+
+.lyric-line.past {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.lyric-line.active {
+  color: #ffffff;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.72);
+  transform: scale(1.04);
+}
+
+.lyric-line.empty {
+  font-size: 1.5rem;
+  letter-spacing: 0.2em;
+}
+
+.lyrics-msg {
+  font-size: 1.55rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.lyrics-msg small {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 1rem;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.lyrics-plain {
+  white-space: pre-line;
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.apple-art {
+  flex: none;
+  width: 21rem;
+  aspect-ratio: 1;
+  border-radius: 1.55rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.58);
+  transition: transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.apple-player.is-paused .apple-art {
+  transform: scale(0.9);
+}
+
+.apple-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.apple-art svg {
+  width: 5.5rem;
+  height: 5.5rem;
+}
+
+.apple-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 34rem;
+}
+
+.apple-source {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 0.65rem;
+}
+
+.apple-title {
+  margin: 0;
+  font-size: 2.35rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.apple-artist {
+  margin: 0.5rem 0 0;
+  font-size: 1.4rem;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apple-album {
+  margin: 0.25rem 0 0;
+  font-size: 1.05rem;
+  color: rgba(255, 255, 255, 0.48);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apple-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.2rem;
+  margin: 2rem 0 1.8rem;
+}
+
+.apple-btn {
+  flex: none;
+  width: 5.2rem;
+  height: 5.2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.apple-btn svg {
+  width: 2.35rem;
+  height: 2.35rem;
+}
+
+.apple-btn.primary {
+  width: 6.4rem;
+  height: 6.4rem;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.apple-btn.primary svg {
+  width: 3.1rem;
+  height: 3.1rem;
+}
+
+.apple-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.apple-btn.focused-row {
+  background: var(--focus-fill);
+  transform: scale(1.08);
+  box-shadow: 0 0.8rem 2.4rem rgba(0, 0, 0, 0.45);
+}
+
+.apple-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem 1.1rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.apple-volume .apple-bar {
+  flex: 1 1 auto;
+}
+
+.apple-vol-icon {
+  display: inline-flex;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.apple-vol-icon svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.apple-vol-val {
+  min-width: 3.4rem;
+  text-align: right;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.apple-volume.focused-row {
+  background: var(--focus-fill);
+}
+
+.apple-empty-actions {
+  margin-top: 2rem;
+}
+
+.apple-open-btn {
+  padding: 1rem 2rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 1.15rem;
+  font-weight: 600;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.apple-open-btn.focused-row,
+.apple-open-btn:hover {
+  background: var(--focus-fill);
+}
+
+/* Centre de contrôle par-dessus le jeu : la fenêtre est transparente, le jeu se voit derrière */
+html.over-game,
+html.over-game body {
+  background: transparent;
+}
+
+html.over-game :is(.backdrop, .tv-stage, .game-hub) {
+  visibility: hidden;
+}
+
+/* visibility: visible d'un enfant passerait outre */
+html.over-game .tv-stage {
+  opacity: 0;
+}
+
+html.over-game .launch-screen,
+html.over-game .settings-view {
+  transition: none;
+}
+
+html.over-game .quick-menu {
+  backdrop-filter: none;
+}
+

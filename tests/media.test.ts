@@ -79,6 +79,18 @@ test('chaque application dit ce que fera la manette', async () => {
   }
 });
 
+test('Disney+, Prime Video et Canal+ sont proposés d’office, chacun avec son dessin', async () => {
+  const { mediaPoster } = await import('../src/js/media-art.js');
+  const added = ['disney_plus', 'prime_video', 'canal_plus'];
+  const drawn = [...added, 'site-inconnu'].map((id) => mediaPoster({ id, accent: '#123456', letter: '' }));
+  assert.equal(new Set(drawn).size, 4, 'aucun ne retombe sur le dessin d’un site sans logo');
+  state.mediaApps.list = [];
+  showScreen('media');
+  assert.deepEqual(names().filter((name) => ['Disney+', 'Prime Video', 'Canal+'].includes(name!)), ['Disney+', 'Prime Video', 'Canal+']);
+  state.mediaApps.list = LIST as never;
+  showScreen('media');
+});
+
 test('passer d’une jaquette à l’autre sonne comme les jeux, et le bord aussi', async () => {
   state.mediaApps.index = 0;
   showScreen('media');

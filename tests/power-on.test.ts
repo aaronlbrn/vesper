@@ -41,6 +41,7 @@ async function reachPower(displays = TWO) {
   await pad('confirm');
   if (displays.length > 1) await pad('confirm'); // « Passer sur la télé »
   await pad('confirm');
+  while (['edges', 'reading'].includes(state.setupStep)) await pad('confirm');
   assert.equal(state.setupStep, 'power');
 }
 

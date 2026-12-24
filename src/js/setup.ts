@@ -17,6 +17,7 @@ import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
+import { comfortChoices, comfortQuestion, isComfortStep, nudgeComfort } from './setup-comfort.js';
 import { isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
@@ -26,7 +27,7 @@ import type { SetupChoice, SetupQuestion } from './types.js';
 import type { DisplayInfo, Step } from './backend-types.js';
 
 /* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, demande avant d'y passer, puis si l'image et le son arrivent,
-   laisse régler la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
+   laisse régler les bords de l'image, la taille du texte et la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
 let lastSetupStep: string | null = null;
 let setupDirection = 0;
@@ -63,6 +64,7 @@ function goBack() {
 /** Manette et clavier */
 export function setupAction(action: string) {
   if (state.setupStep === 'music' && nudgeAmbienceVolume(action)) return;
+  if (nudgeComfort(action)) return;
   const choices = getSetupStepChoices();
   const step = { down: 1, right: 1, up: -1, left: -1 }[action];
   if (step && choices.length) {
@@ -188,6 +190,16 @@ async function tryNextOutput() {
   playTest();
 }
 
+/* Le confort : ce qui se voit d'abord, avant l'accueil */
+
+/** Les bords ne se règlent que devant la télé : au Bureau, rien n'est coupé */
+function askComfort(toast: string | null = null) {
+  state.setupToast = toast;
+  goTo(state.tvStatus.tv_mode_active ? 'edges' : 'reading');
+}
+
+const afterComfort = () => (state.setupStep === 'edges' ? goTo('reading') : askMusic(state.setupToast));
+
 /* La musique d'ambiance */
 
 /** Elle joue déjà derrière l'assistant : chaque cran s'entend. Éteinte, il n'y a rien à régler */
@@ -265,6 +277,7 @@ function signInChoices(): SetupChoice[] {
 /** Les seules questions. Aucun chiffre à lire */
 function guidedChoices() {
   if (isPadStep()) return padChoices();
+  if (isComfortStep()) return comfortChoices(afterComfort);
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
     const { displays } = state.hardware;
@@ -289,7 +302,7 @@ function guidedChoices() {
     return [
       { title: t('setup.switch.yes'), apply: switchToTv },
       // Le son sort encore du bureau : rien à écouter, la suite des réglages
-      { title: t('setup.switch.stay'), apply: () => askMusic(t('setup.done.discover_toast')) }
+      { title: t('setup.switch.stay'), apply: () => askComfort(t('setup.done.discover_toast')) }
     ];
   }
   if (state.setupStep === 'music') return [{ title: t('tour.next'), apply: () => askPower(state.setupToast) }];
@@ -300,13 +313,13 @@ function guidedChoices() {
     ];
   }
   return [
-    { title: t('common.yes'), apply: () => askMusic() },
+    { title: t('common.yes'), apply: () => askComfort() },
     ...(pluggedOutputs().length > 1 ? [{ title: t('setup.sound.other'), apply: tryNextOutput }] : []),
     { title: t('setup.sound.again'), apply: playTest }
   ];
 }
 
-const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'music', 'power'].includes(state.setupStep);
+const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'edges', 'reading', 'music', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -353,7 +366,7 @@ export function getSetupStepChoices() {
           gp.desktop_only = false;
           gp.handheld_mode = true;
           gp.desktop_launch_mode = 'desktop';
-          askMusic(t('setup.mode.handheld_toast'));
+          askComfort(t('setup.mode.handheld_toast'));
         }
       },
       {
@@ -365,7 +378,7 @@ export function getSetupStepChoices() {
           gp.desktop_only = true;
           gp.handheld_mode = false;
           gp.desktop_launch_mode = 'desktop';
-          askMusic(t('setup.mode.desktop_toast'));
+          askComfort(t('setup.mode.desktop_toast'));
         }
       }
     ];
@@ -476,7 +489,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === a.id,
       apply: () => {
         gp.audio_device_id = a.id;
-        askMusic();
+        askComfort();
       }
     }));
     audioChoices.unshift({
@@ -486,7 +499,7 @@ export function getSetupStepChoices() {
       badgeOk: true,
       apply: () => {
         gp.audio_device_id = 'tv_auto';
-        askMusic();
+        askComfort();
       }
     });
     audioChoices.push({
@@ -496,7 +509,7 @@ export function getSetupStepChoices() {
       badgeOk: gp.audio_device_id === 'keep',
       apply: () => {
         gp.audio_device_id = 'keep';
-        askMusic();
+        askComfort();
       }
     });
     return audioChoices;
@@ -539,6 +552,7 @@ const POWER_ICON =
 /** Le dessin, le nom de l'appareil et la question */
 function question(): SetupQuestion {
   if (isPadStep()) return padQuestion();
+  if (isComfortStep()) return comfortQuestion();
   if (state.setupStep === 'tv') {
     const tv = proposedTv();
     return {
@@ -627,7 +641,7 @@ export function renderSetupWizard() {
   body!.innerHTML = `${isGuided() ? guidedHtml(choices) : detailedHtml(choices)}
     <footer class="setup-footer">
       ${state.setupStep === 'display' ? `<button type="button" id="btnSetupRefreshDisplays"><span class="pad-glyph" data-pad-btn="north"></span>${escapeHtml(t('setup.refresh_displays'))}</button>` : ''}
-      ${padHintsHtml([...(state.setupStep === 'music' ? [['dpad', t('quick.hint.adjust')]] : []), ['confirm', t('settings.choose')]])}
+      ${padHintsHtml([...(state.setupStep === 'music' || isComfortStep() ? [['dpad', t('quick.hint.adjust')]] : []), ['confirm', t('settings.choose')]])}
       ${canLeave ? `<button type="button" id="btnSetupBack"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t(state.setupTrail.length ? 'settings.back' : 'common.close'))}</button>` : ''}
     </footer>`;
   if (dir !== 0 && !prefersReducedMotion() && typeof body!.animate === 'function') {

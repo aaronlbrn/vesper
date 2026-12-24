@@ -29,6 +29,8 @@ declare global {
   interface Window {
     /** Absent dans un simple navigateur */
     __TAURI__?: Tauri;
+    /** Goûts gardés dans settings.json, voir page-store.ts */
+    __VESPER_PAGE__?: Record<string, string>;
     VesperGlyphs: {
       swapped: boolean;
       keyLabelFor(btn: string | null, el: Element | null): string | null;

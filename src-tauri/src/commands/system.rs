@@ -59,6 +59,12 @@ pub(crate) fn set_power_timer(
     power_timer::set(&app, action, until, warning, run_power)
 }
 
+/// Nobody for an hour. False when something is going on: the interface asks again later.
+#[tauri::command(async)]
+pub(crate) fn start_idle_sleep(app: AppHandle) -> Result<bool, String> {
+    power_timer::start_idle(&app, run_power)
+}
+
 #[tauri::command(async)]
 pub(crate) fn cancel_power_timer(app: AppHandle) {
     power_timer::cancel(&app);

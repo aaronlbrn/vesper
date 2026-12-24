@@ -4,6 +4,27 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Launch options for your games**: add your own arguments, a program or script to open before the game, and another one after it, in the game's Options → Launch. Arguments work for Steam games and for games Vesper starts itself.
+- **Trim a clip with the controller**: open a clip, press Menu, choose the start and the end, and save. The result is a new clip, the original stays.
+- **Clips for games started outside Vesper**: the last minutes are kept there too, once clips are turned on.
+- **Choose how to keep a clip**: double press, long press, or both sticks clicked. On Xbox Series controllers, the Share button can do it too, once turned on in Settings.
+- **Recent Xbox controllers pair from the couch**: Vesper now finds Bluetooth Low Energy controllers.
+- **The battery of every controller**: with several connected, the Control Center shows each one.
+- **Disney+, Prime Video and Canal+** in Multimedia.
+- **Sleep after an hour without you** (off by default): Vesper warns you two minutes before, and any button cancels. Never during a game, a video, music or a download.
+- **"Resume" first on wake**: if a game was left open when the PC went to sleep, one press takes you back to it.
+- **Screen edges and text size at first start**: two short steps, each skipped with one press.
+
+### Improved
+- **Lighter header on the TV**: with a controller, only Search, your profile, the battery and the clock remain.
+- **Nothing to set up first**: the services that need a key now sit under "To go further", one page each.
+- **Your tastes are kept with your settings**: theme, sounds, sorting, Night mode and recent searches are saved in Vesper's settings file, no longer only in its page.
+- **Steadier screens**: a game's page and the Control Center only redraw what changed when an answer arrives late.
+
+### Fixed
+- **An expired Spotify session** is now recognized in every language, not only in French, and asks you to connect again.
+
 ## [0.16.0] — All your playtime, deeper personalization, and a smoother TV experience
 
 ### New

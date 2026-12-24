@@ -4247,6 +4247,7 @@ dependencies = [
  "ureq",
  "webview2-com",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-future",
  "windows-numerics",

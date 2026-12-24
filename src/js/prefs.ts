@@ -1,4 +1,6 @@
 /* Goûts de ce PC, gardés par la page : ambiance, démarrage, écran de veille, sons, fond, densité, Ambilight */
+import { keepInPage } from './page-store.js';
+
 const KEY = 'vesper.prefs';
 const DEFAULTS = {
   locale: 'auto',
@@ -57,9 +59,7 @@ export function reloadPrefs() {
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
   prefs[key] = value;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(prefs));
-  } catch (_) {}
+  keepInPage(KEY, JSON.stringify(prefs));
 }
 
 /** Animations réduites : le choix fait dans Accessibilité, sinon celui de Windows */

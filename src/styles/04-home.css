@@ -1,0 +1,1247 @@
+/* Jeu sélectionné : titre et actions à gauche, détails à droite */
+.hero {
+  margin-top: auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4rem;
+  text-shadow: 0 0.05rem 0.7rem rgb(var(--bg-rgb) / 0.75);
+}
+
+.hero :is(.btn-play, .btn-secondary) {
+  text-shadow: none;
+}
+
+.hero-main {
+  min-width: 0;
+}
+
+.hero-title {
+  font-size: 3.4rem;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  max-width: 18ch;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+
+/* Le titre dans l'écriture du jeu */
+.hero-logo {
+  display: block;
+  max-width: 24rem;
+  max-height: 9rem;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 0.1rem 0.9rem rgba(0, 0, 0, 0.65));
+}
+
+/* Un logo n'a pas de lignes à couper : son ombre finit sans bord net */
+.hero-title:has(> .hero-logo:not([hidden])) {
+  display: block;
+  overflow: visible;
+}
+
+.hero-logo[hidden],
+.override-indicator[hidden] {
+  display: none;
+}
+
+.hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 1rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+/* « Vous en étiez là » : la dernière image de la partie, en vignette, à côté de sa note */
+.moment {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: 40rem;
+  line-height: 1.4;
+}
+
+/* La vignette s'ouvre en grand */
+.moment-picture {
+  flex: none;
+  width: 10rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.6rem;
+  background: none;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 0.4rem 1.4rem rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.moment-picture img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.hero-note {
+  margin-top: 1rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.hero-note[hidden],
+.library-mode .hero-note {
+  display: none;
+}
+
+/* La vignette prend sa place sur le titre : les boutons restent à l'écran */
+.tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+  max-height: 7.5rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) {
+  -webkit-line-clamp: 1;
+  max-width: 40rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+  max-height: 4.4rem;
+}
+
+html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+  max-height: 3.7rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .hero-note {
+  margin-top: 0.7rem;
+}
+
+:is(html[data-density='tv'] body, body.handheld-mode) .hero-note img {
+  width: 8.5rem;
+}
+
+.moment b {
+  font-weight: 500;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.override-indicator {
+  font-size: 0.96rem;
+  padding: 0.16rem 0.55rem;
+  border-radius: 0.35rem;
+  background: rgb(var(--bg-rgb) / 0.6);
+  color: var(--ok);
+  font-weight: 500;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 1.4rem;
+}
+
+.btn-play,
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  height: 3.3rem;
+  border-radius: 1.65rem;
+  font-size: 1.1rem;
+  transition: background 0.18s ease, transform 0.12s var(--ease);
+}
+
+/* Retour tactile à l'enfoncement (souris :active et manette .is-pressed) */
+:is(
+  .btn-play,
+  .btn-secondary,
+  .header-btn,
+  .avatar-btn,
+  .screen-tab,
+  .store-tab,
+  .row-tab,
+  .setup-choice,
+  .set-row,
+  .set-category,
+  .pick-option,
+  .quick-row,
+  .hub-tile,
+  .hub-shot-card,
+  .filter-drawer-row
+):is(:active, .is-pressed):not(:disabled) {
+  transform: scale(0.965);
+}
+
+.quick-dock-btn:is(:active, .is-pressed) {
+  transform: scale(1.04);
+}
+
+.quick-card:is(:active, .is-pressed) {
+  transform: translateY(-0.1rem) scale(0.985);
+}
+
+.btn-play {
+  min-width: 13rem;
+  padding: 0 1.8rem;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.btn-play:hover {
+  background: #ffffff;
+}
+
+.btn-secondary {
+  padding: 0 1.5rem;
+  background: rgb(var(--surface-rgb) / 0.78);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.btn-secondary:hover {
+  background: rgba(40, 47, 61, 0.94);
+}
+
+.hero-details {
+  /* Aussi large que son texte : une seule ligne vient se ranger contre la marge, pas au milieu de l'écran */
+  flex: 0 1 auto;
+  max-width: 29rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+/* Accueil : entre les jaquettes et l'aide des boutons, jamais par-dessus */
+.tv-stage:not(.library-mode) .hero-details {
+  --above: 28.6rem;
+  max-height: calc(100dvh - var(--above) - 5rem);
+  margin-bottom: 1.2rem;
+  /* Un bloc qui ne tient pas part dans une colonne d'à côté, hors de vue : il disparaît en entier, jamais à moitié */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.tv-stage:not(.library-mode) .hero-details > * {
+  width: 100%;
+}
+
+/* L'essentiel : les trois lignes gardent leur place, même vides */
+.tv-stage:not(.library-mode) .hero-details[data-info='short']:not(:empty) {
+  flex: none;
+  width: 29rem;
+}
+
+[data-info='short'] .hero-badges-row {
+  height: 2rem;
+  margin-bottom: 0.55rem;
+  overflow: hidden;
+}
+
+[data-info='short'] .hero-meta-pill {
+  height: 2rem;
+  white-space: nowrap;
+}
+
+[data-info='short'] .details-top {
+  height: 3.4rem;
+  gap: 0.9rem;
+}
+
+[data-info='short'] .details-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-info='short'] .details-text {
+  -webkit-line-clamp: 2;
+  height: 2lh;
+}
+
+.details-top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.details-top strong {
+  display: block;
+  font-weight: 600;
+}
+
+.details-sub {
+  color: var(--ink-soft);
+}
+
+.details-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  flex: none;
+  overflow: hidden;
+}
+
+/* Âge conseillé */
+.pegi {
+  flex-shrink: 0;
+  height: 5rem;
+}
+
+html[data-density='tv'] .pegi {
+  height: 4rem;
+}
+
+html .hero-details[data-info='short'] .pegi {
+  height: 100%;
+}
+
+.hub-pegi {
+  height: 2.6rem;
+  width: auto;
+}
+
+/* Une aide pour chacun : boutons de la manette, ou boutons à cliquer */
+.with-pad .pointer-only,
+html:not(.with-pad) .pad-only {
+  display: none;
+}
+
+/* Badges SVG des boutons Xbox / PlayStation (dessinés en 24 de haut) */
+.pad-glyph,
+.bumper-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pad-glyph svg,
+.bumper-hint svg {
+  display: block;
+  width: auto;
+  height: 1.5rem;
+}
+
+/* Touches clavier quand le dernier périphérique utilisé est le clavier ou la souris */
+.pad-hint-empty {
+  display: none !important;
+}
+
+.key-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.5rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 0.34rem;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.key-cap.on-light {
+  color: var(--bg);
+  border-color: rgba(11, 13, 17, 0.36);
+  background: rgba(11, 13, 17, 0.08);
+}
+
+/* Bibliothèque : filtres et recherche */
+.library-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.library-mode .library-bar {
+  display: flex;
+}
+
+.store-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.store-tab {
+  font-size: 1rem;
+  color: var(--ink-soft);
+  padding: 0.4rem 0.8rem;
+  border-radius: 1.2rem;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+
+.store-tab:hover {
+  color: var(--ink);
+}
+
+.store-tab.active {
+  color: var(--bg);
+  background: var(--ink);
+  font-weight: 600;
+}
+
+.store-tab-list {
+  display: flex;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.store-tab-list .store-tab {
+  flex: none;
+}
+
+/* Il reste des boutiques de ce côté */
+.store-tab-list.more-before {
+  --before: 2.5rem;
+}
+
+.store-tab-list.more-after {
+  --after: 2.5rem;
+}
+
+.store-tab-list:is(.more-before, .more-after) {
+  mask-image: linear-gradient(90deg, transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent);
+}
+
+.library-search {
+  width: 17rem;
+  flex-shrink: 0;
+  height: 2.5rem;
+  padding: 0 1rem;
+  border-radius: 1.25rem;
+  background: rgb(var(--bg-rgb) / 0.6);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 1rem;
+  user-select: text;
+}
+
+.library-search::placeholder {
+  color: var(--ink-muted);
+}
+
+.library-search:focus {
+  outline: 0.14rem solid var(--ink);
+  outline-offset: 0.1rem;
+}
+
+.library-search-box {
+  position: relative;
+  z-index: 5; /* la liste des dernières recherches passe sur les jaquettes */
+  flex: none;
+  width: 18.5rem;
+}
+
+.library-search-box > .library-search {
+  width: 100%;
+}
+
+/* Le nombre de jeux trouvés se lit dans le champ, à droite de ce qu'on tape */
+.library-search-box:has(.search-count:not([hidden])) > .library-search {
+  padding-right: 8.6rem;
+}
+
+.search-count {
+  position: absolute;
+  inset: 0 1rem 0 auto;
+  display: flex;
+  align-items: center;
+  font-size: 1rem;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.search-recents {
+  position: absolute;
+  inset: calc(100% + 0.6rem) 0 auto;
+  padding: 0.5rem;
+  border-radius: 1rem;
+  background: rgb(var(--surface-rgb) / 0.97);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1.2rem 2.6rem rgba(0, 0, 0, 0.5);
+}
+
+:is(.search-count, .search-recents)[hidden] {
+  display: none;
+}
+
+.search-recents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.7rem 0.5rem;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+.search-recents-head button {
+  flex-shrink: 0;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.5rem;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.search-recent {
+  display: block;
+  width: 100%;
+  padding: 0.65rem 0.7rem;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.05rem;
+  text-align: left;
+}
+
+.search-recent:hover,
+.search-recents-head button:hover {
+  background: var(--focus-fill);
+  color: var(--ink);
+}
+
+/* Pendant qu'on tape à l'écran, les jaquettes prennent toute la place au-dessus du clavier */
+html body .tv-stage.library-mode:has(.library-search.typing) {
+  padding-bottom: var(--search-keys);
+}
+
+.library-mode:has(.library-search.typing) :is(.hero, .stage-hints) {
+  display: none;
+}
+
+.library-mode:has(.library-search.typing) .store-tabs > .bumper-hint {
+  visibility: hidden;
+}
+
+/* « Très grande » : une jaquette de plus par rangée, pour que la suivante se devine */
+html.size-large .library-mode:has(.library-search.typing) .game-rail {
+  --lib-col-min: 9rem;
+}
+
+.count-badge {
+  min-width: 1.3rem;
+  padding: 0.08rem 0.38rem;
+  border-radius: 0.65rem;
+  background: var(--ok);
+  color: #06130e;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.count-badge[hidden] {
+  display: none;
+}
+
+/* Posé sur l'icône : à côté, il pousserait l'avatar hors de l'en-tête */
+#btnFilters {
+  position: relative;
+}
+
+#btnFilters .count-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.1rem;
+  padding: 0 0.25rem;
+  font-size: 0.78rem;
+}
+
+/* Jaquettes 2:3. Accueil : une ligne, agrandissement GPU sans reflow (transform: scale) + reflet console.
+   --card et --card-gap servent aussi au défilement (home.ts). */
+.game-rail {
+  --card: 11.2rem;
+  --card-gap: 1.8rem;
+  flex: none; /* sinon les jaquettes sont coupées dès que la hauteur manque */
+  display: flex;
+  align-items: flex-start;
+  gap: var(--card-gap);
+  /* De la place en haut et en bas pour que la lueur et l'ombre ne soient jamais coupées net */
+  margin: -0.2rem calc(-1 * var(--stage-x)) -4.8rem;
+  padding: 2.4rem 60vw 7rem var(--stage-x);
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+}
+
+.game-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.poster {
+  position: relative;
+  flex: none;
+  width: var(--card);
+  aspect-ratio: 2 / 3;
+  border-radius: 0.78rem;
+  overflow: hidden;
+  background: #1a202b;
+  text-align: left;
+  scroll-margin-block: 1rem;
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center top;
+  box-shadow: 0 0.45rem 1.2rem rgba(0, 0, 0, 0.45);
+  transition: transform 0.24s var(--ease), box-shadow 0.24s var(--ease), filter 0.22s ease;
+  will-change: transform;
+}
+
+/* Liseré : une jaquette sombre garde son bord sur un fond sombre. La lumière accroche le haut de celle qu'on choisit */
+.poster::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+  z-index: 2;
+  transition: box-shadow 0.24s var(--ease);
+}
+
+.poster.selected::before {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.poster::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(120deg, transparent 32%, rgba(255, 255, 255, 0.24) 50%, transparent 68%);
+  transform: translateX(-115%) rotate(12deg);
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* Hiérarchie de profondeur sur le rail d'accueil : les voisines reculent légèrement */
+.tv-stage:not(.library-mode):not(.arranging) .poster:not(.selected) {
+  filter: brightness(0.84) saturate(0.92);
+}
+
+.tv-stage:not(.library-mode):not(.arranging) .poster.selected {
+  filter: brightness(1.04);
+}
+
+/* Décalage subtil des jaquettes à l'arrivée d'une rangée L2 / R2 */
+.game-rail.row-stagger .poster {
+  animation: row-card-in 0.26s var(--ease) both;
+}
+.game-rail.row-stagger .poster:nth-child(2) { animation-delay: 16ms; }
+.game-rail.row-stagger .poster:nth-child(3) { animation-delay: 32ms; }
+.game-rail.row-stagger .poster:nth-child(4) { animation-delay: 48ms; }
+.game-rail.row-stagger .poster:nth-child(5) { animation-delay: 64ms; }
+.game-rail.row-stagger .poster:nth-child(6) { animation-delay: 80ms; }
+.game-rail.row-stagger .poster:nth-child(7) { animation-delay: 96ms; }
+.game-rail.row-stagger .poster:nth-child(8) { animation-delay: 112ms; }
+
+@keyframes row-card-in {
+  from {
+    opacity: 0.35;
+    translate: 0 0.55rem;
+  }
+  to {
+    opacity: 1;
+    translate: none;
+  }
+}
+
+.poster.selected {
+  z-index: 3;
+  transform: translate3d(0, -0.2rem, 0) scale(1.13);
+  box-shadow:
+    0 1.45rem 3.1rem rgba(0, 0, 0, 0.72),
+    0 0 2.4rem color-mix(in srgb, var(--live-accent) 36%, transparent);
+}
+
+/* Enfoncement immédiat (0 ms) dès que le doigt appuie sur une jaquette */
+.poster.selected:is(:active, .is-pressed, .is-holding) {
+  transform: translate3d(0, 0, 0) scale(1.09);
+  transition-duration: 0.12s;
+}
+
+.library-mode .poster.selected:is(:active, .is-pressed) {
+  transform: translate3d(0, -0.05rem, 0) scale(1.02);
+  transition-duration: 0.12s;
+}
+
+.poster.selected::after {
+  opacity: 1;
+  animation: poster-sheen 0.65s var(--ease) forwards;
+}
+
+@keyframes poster-sheen {
+  from {
+    transform: translateX(-115%) rotate(12deg);
+  }
+  to {
+    transform: translateX(115%) rotate(12deg);
+  }
+}
+
+.poster.selected,
+.poster:focus-visible {
+  outline: var(--focus-width) solid var(--focus-line);
+  outline-offset: var(--focus-gap);
+}
+
+/* Le focus est dans l'en-tête : la jaquette reste choisie, sans cadre fort */
+.header-focus .poster.selected {
+  outline-color: rgba(245, 246, 248, 0.35);
+}
+
+/* … et ses boutons ne répondent pas : ils s'effacent, le blanc plein est réservé à ce qui est choisi */
+.hero-actions {
+  transition: opacity 0.18s ease;
+}
+
+.header-focus .hero-actions {
+  opacity: 0.4;
+}
+
+.poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: opacity 0.2s var(--ease);
+}
+
+.poster-img.is-loading {
+  opacity: 0;
+}
+
+/* En bas de la jaquette : le nom du jeu est presque toujours en haut */
+.poster-marks {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  pointer-events: none;
+}
+
+/* Le bas est déjà pris par la version, la mise à jour ou le nom écrit */
+.poster:has(.poster-version, .poster-update, .poster-name) .poster-marks {
+  inset: 0 0 auto;
+}
+
+/* Toujours le coin en bas à droite, sur un petit fond sombre : lisible sur une jaquette claire */
+.poster-fav {
+  position: absolute;
+  right: 0.45rem;
+  bottom: 0.45rem;
+  z-index: 1;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.34rem;
+  border-radius: 50%;
+  background: rgba(11, 13, 17, 0.62);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+/* Ce qui est écrit en bas laisse sa place à l'étoile : à côté d'elle, ou au-dessus si c'est trop long */
+.poster:has(.poster-fav) .poster-marks {
+  flex-wrap: wrap;
+}
+
+.poster:has(.poster-fav) :is(.poster-marks, .poster-version)::after {
+  content: '';
+  width: 1.7rem;
+  height: 1.65rem;
+  margin-left: auto;
+}
+
+.poster:has(.poster-version, .poster-update, .poster-name) .poster-marks::after {
+  content: none;
+}
+
+.poster:has(.poster-fav) .poster-update {
+  padding-bottom: 2.45rem;
+}
+
+.poster:has(.poster-fav) .poster-name {
+  padding-right: 2.5rem;
+  overflow-wrap: anywhere;
+}
+
+/* À installer : jaquette en retrait tant qu'elle n'est pas choisie */
+.poster-owned .poster-img {
+  opacity: 0.55;
+}
+
+.poster-owned.selected .poster-img {
+  opacity: 1;
+}
+
+.poster-get {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 2rem;
+  height: 2rem;
+  padding: 0.35rem;
+  border-radius: 0.5rem;
+  background: rgba(11, 13, 17, 0.86);
+  color: var(--ink);
+}
+
+/* Mise à jour en cours ou disponible, en bas de la jaquette */
+.poster-update {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 2.2rem 0.55rem 0.6rem;
+  background: linear-gradient(transparent, rgba(8, 10, 14, 0.92) 55%);
+  font-size: 0.94rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poster-version {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  padding: 2.6rem 0.7rem 0.6rem;
+  background: linear-gradient(transparent, rgba(8, 10, 14, 0.92) 55%);
+  font-size: 1rem;
+  text-align: left;
+}
+
+.poster-version b {
+  font-size: 1.25em;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.poster-update i {
+  display: block;
+  height: 0.35rem;
+  margin-top: 0.4rem;
+  border-radius: 0.2rem;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+
+.poster-update b {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+.hero-update {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-update[hidden] {
+  display: none;
+}
+
+/* Sans image : dégradé sobre dérivé du titre + nom de la boutique discret */
+.poster.is-fallback {
+  background:
+    radial-gradient(120% 90% at 15% 10%, hsl(var(--poster-hue, 220) 42% 32% / 0.72), transparent 70%),
+    linear-gradient(160deg, hsl(var(--poster-hue, 220) 30% 20%), hsl(var(--poster-hue, 220) 26% 10%));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.poster-name {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 2.2rem 0.9rem 0.9rem;
+  background: linear-gradient(transparent, rgba(6, 8, 12, 0.72) 55%);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.poster-fallback-store {
+  font-size: 0.85em;
+  font-weight: 500;
+  color: rgba(245, 246, 248, 0.72);
+}
+
+/* Conteneur jaquettes + index A–Z latéral en Bibliothèque */
+.stage-rail-wrap {
+  display: contents;
+}
+
+.library-mode .stage-rail-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  margin-top: 0.25rem;
+}
+
+.library-mode .game-rail {
+  --card: auto;
+  --lib-col-min: 11.5rem;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--lib-col-min), 1fr));
+  grid-auto-rows: max-content;
+  gap: 1.5rem;
+  margin: 0 -0.25rem 0 -1.25rem;
+  padding: 1.55rem 1.25rem 2.4rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Les rangées s'effacent aux bords au lieu d'être tranchées */
+  mask-image: linear-gradient(180deg, transparent, #000 1.1rem, #000 calc(100% - 1.7rem), transparent);
+}
+
+html[data-density='compact'] .library-mode .game-rail {
+  --lib-col-min: 9.8rem;
+  gap: 1.15rem;
+}
+
+html[data-density='tv'] .library-mode .game-rail {
+  --lib-col-min: 10rem;
+}
+
+/* À la manette, une seule barre : le titre, puis tous les boutons sur une ligne (renderStageHints) */
+.with-pad body:not(.handheld-mode) .library-mode .hero-actions:not(.arrange-actions) {
+  display: none;
+}
+
+.with-pad body:not(.handheld-mode) .library-mode .hero-title {
+  flex: 0 1 auto;
+}
+
+.library-mode .poster {
+  transform-origin: center center;
+  scroll-margin-block: 1.75rem;
+}
+
+.library-mode .poster.selected {
+  width: auto;
+  z-index: 3;
+  transform: translate3d(0, -0.22rem, 0) scale(1.06);
+  box-shadow:
+    0 1.15rem 2.5rem rgba(0, 0, 0, 0.65),
+    0 0 1.8rem color-mix(in srgb, var(--live-accent) 30%, transparent);
+}
+
+/* Accueil : une rangée à la fois, L2 / R2 pour en changer */
+.row-name {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  margin-top: 1.5rem;
+  position: relative;
+  z-index: 1; /* la rangée déborde dessous : les onglets restent cliquables */
+}
+
+.row-name[hidden],
+.details-peek[hidden],
+.library-mode :is(.row-name, .details-peek) {
+  display: none;
+}
+
+.row-tabs {
+  display: flex;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.row-tabs.more-before {
+  --before: 2.2rem;
+}
+
+.row-tabs.more-after {
+  --after: 2.2rem;
+}
+
+.row-tabs:is(.more-before, .more-after) {
+  mask-image: linear-gradient(90deg, transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent);
+}
+
+.row-counter {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+  letter-spacing: 0.04em;
+  opacity: 0.82;
+}
+
+.hero-note-input {
+  width: min(34rem, 100%);
+}
+
+.row-tab {
+  flex: none;
+  padding: 0.3rem 0.8rem;
+  font-size: 1.15rem;
+  color: var(--ink-soft);
+  transition: color 0.18s ease;
+}
+
+.row-tab:hover,
+.row-tab.active {
+  color: var(--ink);
+}
+
+.row-tab.active {
+  font-weight: 700;
+}
+
+/* Pendant le rangement, une rangée masquée reste là, éteinte, pour être remise */
+.row-tab.is-hidden {
+  opacity: 0.55;
+}
+
+.row-tab.is-hidden svg {
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 0.4em;
+  vertical-align: -0.25em;
+}
+
+.row-masked .game-rail .poster {
+  filter: grayscale(1) brightness(0.5);
+}
+
+.row-name + .stage-rail-wrap .game-rail {
+  margin-top: -0.7rem;
+}
+
+.library-mode .row-name + .stage-rail-wrap .game-rail {
+  margin-top: 0;
+}
+
+/* Ce qui attend vers le bas : ouvre la Fiche du jeu choisi */
+.details-peek {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.6rem;
+  margin: 1rem 0 -1.05rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.details-peek svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* Dans la bibliothèque, le jeu choisi tient sur une ligne en bas */
+.library-mode .hero {
+  align-items: center;
+  margin-top: 0;
+  padding-top: 1.1rem;
+  gap: 1.5rem;
+}
+
+.library-mode .hero-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+}
+
+.library-mode .hero-title {
+  font-size: 1.5rem;
+  max-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-mode .hero-meta {
+  margin-top: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.library-mode .hero-actions {
+  margin: 0 0 0 auto;
+  flex-shrink: 0;
+}
+
+.library-mode .hero-details {
+  display: none;
+}
+
+.empty-box {
+  grid-column: 1 / -1;
+  padding: 1.5rem;
+  border-radius: 0.75rem;
+  background: rgb(var(--surface-rgb) / 0.85);
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  font-size: 1.05rem;
+}
+
+.tv-stage:not(.library-mode) .game-rail:has(.empty-box) {
+  flex-wrap: wrap;
+  padding-right: 3.25rem;
+  overflow: hidden;
+}
+
+/* Rien à jouer : l'ours dort au milieu de l'écran, et la suite est juste en dessous */
+.empty-box:not(.is-loading) {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.9rem;
+  width: 100%;
+  padding: 0 1.5rem 3rem;
+  background: none;
+  text-align: center;
+}
+
+.empty-bear {
+  --bear-awake: 0;
+  --bear-asleep: 0.9;
+  width: 8.5rem;
+  height: 8.5rem;
+  animation: empty-breathe 4.8s ease-in-out infinite alternate;
+}
+
+@keyframes empty-breathe {
+  from {
+    transform: scale(0.985);
+  }
+  to {
+    transform: scale(1.015) translateY(-0.12rem);
+  }
+}
+
+.empty-box:not(.is-loading) .empty-copy strong {
+  font-size: 2.1rem;
+}
+
+.empty-box:not(.is-loading) .empty-copy p {
+  margin-inline: auto;
+  text-wrap: balance;
+}
+
+.empty-box:not(.is-loading) .empty-actions {
+  justify-content: center;
+}
+
+.tv-stage:not(.library-mode) .stage-rail-wrap:has(.empty-box:not(.is-loading)) .game-rail {
+  flex: 1;
+  align-items: center;
+  margin-bottom: 0;
+  padding-block: 0;
+}
+
+.library-mode .game-rail:has(.empty-box:not(.is-loading)) {
+  align-content: center;
+}
+
+/* Le clavier prend le bas de l'écran : l'ours lui laisse la place */
+.keyboard-open .library-mode .game-rail:has(.empty-box) {
+  align-content: start;
+}
+
+.keyboard-open .empty-bear {
+  display: none;
+}
+
+.empty-box.is-loading {
+  flex: 0 0 100%;
+  gap: 0.9rem;
+}
+
+.empty-copy strong {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.empty-copy p {
+  margin-top: 0.4rem;
+  max-width: 60ch;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.empty-actions button {
+  white-space: nowrap;
+}
+
+.poster-ghost {
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0.04) 24%,
+    rgba(255, 255, 255, 0.11) 48%,
+    rgba(255, 255, 255, 0.04) 72%
+  );
+  background-size: 240% 100%;
+  animation: ghost-shimmer 1.6s linear infinite;
+}
+
+.reduced-motion .poster-ghost {
+  animation: none;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+@keyframes ghost-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+

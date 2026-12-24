@@ -8,6 +8,7 @@ const { CAPTURE_ROTATE_MS, resetCaptureBackdrop, showScreen, renderStage } = awa
 const { applyPlayers } = await js('players');
 const { getHomeRows, getVisibleItems } = await js('games');
 const { getHeaderButtons, renderHeader } = await js('header');
+const { setUsingPad } = await js('feedback');
 const { getMediaApps } = await js('media-apps');
 const { getLayoutRows, HOLD_MS, inOrder, startArrange } = await js('arrange');
 const { prefs } = await js('prefs');
@@ -511,6 +512,9 @@ test('fond d’accueil sur vos captures (prefs.backdrop = captures) : fondu, 10 
 test('noms des icônes de l’en-tête : manette et survol souris, la flèche dit « Rendre au Bureau »', () => {
   const savedTv = state.tvStatus;
   state.tvStatus = { ...savedTv, tv_mode_active: true };
+  // La flèche n’est là qu’à la souris : à la manette, elle est dans le Centre de contrôle
+  setUsingPad(false);
+  renderHeader();
   state.zone = 'header';
   const btns = getHeaderButtons();
   state.headerIndex = btns.findIndex((b: HTMLElement) => b.id === 'btnToggleTvMode');
@@ -535,5 +539,6 @@ test('noms des icônes de l’en-tête : manette et survol souris, la flèche di
   assert.equal(tip.classList.contains('visible'), false);
 
   state.tvStatus = savedTv;
+  setUsingPad(true);
   renderHeader();
 });

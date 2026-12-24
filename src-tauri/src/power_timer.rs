@@ -19,6 +19,8 @@ pub enum Until {
     Minutes(u32),
     GameEnd,
     DownloadsEnd,
+    /// Nobody has touched anything for an hour: the last minutes start at once
+    Idle,
 }
 
 impl Until {
@@ -36,6 +38,7 @@ impl Until {
             Self::Minutes(_) => "minutes",
             Self::GameEnd => "game",
             Self::DownloadsEnd => "downloads",
+            Self::Idle => "idle",
         }
     }
 }
@@ -45,6 +48,14 @@ impl Until {
 struct Around {
     playing: bool,
     downloading: bool,
+    /// A video, music, or a window in front of Vesper. Only looked at for `Until::Idle`
+    in_use: bool,
+}
+
+impl Around {
+    fn calm(self) -> bool {
+        !(self.playing || self.downloading || self.in_use)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +85,7 @@ impl Timer {
             until,
             deadline: match until {
                 Until::Minutes(m) => Some(now + Duration::from_secs(u64::from(m) * 60)),
+                Until::Idle => Some(now + WARNING),
                 _ => None,
             },
             warned: false,
@@ -92,9 +104,12 @@ impl Timer {
             return Step::Forget;
         }
         self.last_tick = now;
+        if self.until == Until::Idle && !around.calm() {
+            return Step::Forget;
+        }
 
         let settle = match self.until {
-            Until::Minutes(_) => None,
+            Until::Minutes(_) | Until::Idle => None,
             Until::GameEnd => Some(GAME_SETTLE),
             Until::DownloadsEnd => Some(DOWNLOADS_SETTLE),
         };
@@ -176,12 +191,29 @@ pub fn cancel(app: &AppHandle) {
     tell(app);
 }
 
-fn around(app: &AppHandle) -> Around {
+fn around(app: &AppHandle, until: Until) -> Around {
+    let state = app.state::<AppState>();
     Around {
-        playing: play::is_playing()
-            || commands::game::active_game_info(&app.state::<AppState>()).is_some(),
-        downloading: updates::any_active(),
+        playing: play::is_playing() || commands::game::active_game_info(&state).is_some(),
+        downloading: updates::any_active() || app_update::current_status().state == "downloading",
+        in_use: until == Until::Idle
+            && (!gamepad::is_vesper_foreground()
+                || state.stream_mode_active.load(Ordering::SeqCst)
+                || power::is_screen_wanted()
+                || media::is_anything_playing()),
     }
+}
+
+/// An hour without anyone: the last two minutes start, unless something is going on or a timer is already set.
+pub fn start_idle(
+    app: &AppHandle,
+    run: fn(&AppHandle, &str) -> Result<(), String>,
+) -> Result<bool, String> {
+    if running().is_some() || !around(app, Until::Idle).calm() {
+        return Ok(false);
+    }
+    set(app, "sleep".into(), Until::Idle, Warning::default(), run)?;
+    Ok(true)
 }
 
 /// Replaces the previous timer. `run` puts the PC to sleep or shuts it down.
@@ -192,7 +224,7 @@ pub fn set(
     warning: Warning,
     run: fn(&AppHandle, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let now = around(app);
+    let now = around(app, until);
     match until {
         Until::GameEnd if !now.playing => return Err(tr!("Aucun jeu n’est en cours.")),
         Until::DownloadsEnd if !now.downloading => {
@@ -211,7 +243,7 @@ pub fn set(
     let app = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(TICK);
-        let around = around(&app);
+        let around = around(&app, until);
         let step = {
             let mut guard = running();
             if GENERATION.load(Ordering::SeqCst) != generation {
@@ -228,6 +260,8 @@ pub fn set(
         };
         match step {
             Step::Wait => continue,
+            // The interface says it itself, on the screen left to rest
+            Step::Warn if until == Until::Idle => tell(&app),
             Step::Warn => {
                 let notif = overlay::OverlayNotification::new("warning", &warning.title)
                     .body(&warning.body)
@@ -242,7 +276,7 @@ pub fn set(
             }
             Step::Hold => tell(&app),
             Step::Forget => {
-                logs::info("Minuterie oubliée : le PC a dormi entre-temps");
+                logs::info("Minuterie oubliée : le PC a dormi ou sert de nouveau");
                 tell(&app);
                 return;
             }
@@ -273,14 +307,17 @@ mod tests {
     const CALM: Around = Around {
         playing: false,
         downloading: false,
+        in_use: false,
     };
     const GAME: Around = Around {
         playing: true,
         downloading: false,
+        in_use: false,
     };
     const DOWNLOAD: Around = Around {
         playing: false,
         downloading: true,
+        in_use: false,
     };
 
     /// Every tick from `from` to `to`: when each step that is not `Wait` happened.
@@ -346,6 +383,20 @@ mod tests {
     }
 
     #[test]
+    fn an_hour_without_anyone_warns_at_once_and_stops_at_the_first_sign_of_life() {
+        let clock = Clock(Instant::now());
+        let mut timer = Timer::new(Until::Idle, clock.at(0));
+        assert_eq!(timer.seconds_left(clock.at(0)), Some(120));
+        assert_eq!(run(&mut timer, &clock, 2, 120, CALM), [(2, Step::Warn), (120, Step::Act)]);
+
+        for busy in [GAME, DOWNLOAD, Around { in_use: true, ..CALM }] {
+            let mut timer = Timer::new(Until::Idle, clock.at(0));
+            assert_eq!(run(&mut timer, &clock, 2, 60, CALM), [(2, Step::Warn)]);
+            assert_eq!(timer.step(clock.at(62), busy), Step::Forget, "{busy:?}");
+        }
+    }
+
+    #[test]
     fn refuses_unknown_requests() {
         assert_eq!(Until::parse("minutes", Some(30)), Ok(Until::Minutes(30)));
         assert_eq!(Until::parse("game", None), Ok(Until::GameEnd));
@@ -354,5 +405,6 @@ mod tests {
         assert!(Until::parse("minutes", Some(0)).is_err());
         assert!(Until::parse("minutes", Some(100_000)).is_err());
         assert!(Until::parse("later", None).is_err());
+        assert!(Until::parse("idle", None).is_err(), "only through `start_idle`");
     }
 }

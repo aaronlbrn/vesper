@@ -3,17 +3,24 @@ import { invokeBackend } from './backend.js';
 import { escapeHtml } from './format.js';
 import { getVisibleGames } from './games.js';
 import { getIntlLocale, t } from './i18n.js';
+import { dropIdleSleep, powerTimerText, startIdleSleep } from './power-timer.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
+import { offerResumeAfterSleep } from './quick-menu.js';
 import { state } from './state.js';
 import { isUpdating, updatesSummary } from './updates.js';
 
 const REST_AFTER_MS = 5 * 60 * 1000;
 const DEEP_AFTER_MS = 35 * 60 * 1000;
+// Le moteur laisse ensuite deux minutes pour l'empêcher : une heure en tout
+const SLEEP_AFTER_MS = 58 * 60 * 1000;
+const PC_ASLEEP_MS = 60 * 1000;
 const MOVE_EVERY_MS = 60 * 1000;
 const SLIDE_MS = 14 * 1000;
 const CLOCK_FADE_MS = 460;
 
 let last = Date.now();
+let quietSince = last;
+let tickedAt = last;
 let movedAt = 0;
 interface RestShow {
   index: number;
@@ -40,7 +47,8 @@ function inUse() {
 /** Quelqu'un est là. Renvoie vrai si l'écran était au repos : ce premier appui ne fait que le réveiller. */
 export function wakeUp() {
   const was = isResting();
-  last = Date.now();
+  last = quietSince = Date.now();
+  dropIdleSleep();
   if (was) {
     clearTimeout(clockFadeTimer!);
     clockFadeTimer = null;
@@ -100,6 +108,14 @@ export function slideList(): Slide[] {
 export function renderRestStatus() {
   const el = document.getElementById('restStatus');
   if (!el) return;
+  const fallingAsleep = isResting() && state.powerTimer?.until === 'idle';
+  el.classList.toggle('falling-asleep', fallingAsleep);
+  if (fallingAsleep) {
+    screen()!.classList.remove('deep');
+    el.hidden = false;
+    el.textContent = `${powerTimerText()}. ${t('idle.stay_awake')}`;
+    return;
+  }
   if (!isResting() || screen()!.classList.contains('deep')) {
     el.hidden = true;
     el.textContent = '';
@@ -170,12 +186,31 @@ function placeClock(clock: HTMLElement) {
   clock.style.top = `${10 + Math.random() * 70}%`;
 }
 
+/** Le PC a dormi entre deux passages : on vient de le réveiller, quelqu'un est là */
+export function tickIdle(now = Date.now()) {
+  const slept = now - tickedAt > PC_ASLEEP_MS;
+  tickedAt = now;
+  if (!slept) checkIdle(now);
+  else {
+    wakeUp();
+    offerResumeAfterSleep();
+  }
+}
+
+/** Une heure pleine repart quand le moteur refuse : la musique ou la vidéo vient peut-être de finir */
+function checkSleep(now: number) {
+  if (!state.globalProfile.idle_sleep || state.powerTimer || now - quietSince < SLEEP_AFTER_MS) return;
+  quietSince = now;
+  startIdleSleep();
+}
+
 export function checkIdle(now = Date.now()) {
   if (inUse()) {
     wakeUp();
     return;
   }
   if (now - last < REST_AFTER_MS) return;
+  checkSleep(now);
   const alreadyResting = isResting();
   if (!alreadyResting) startSlides();
   // Personne depuis longtemps : la dalle se repose pour de bon

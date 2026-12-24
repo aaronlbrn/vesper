@@ -1,5 +1,6 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
 import { dragAmbienceVolume, dragLevel } from './ambience-volume.js';
+import { setTextSize } from './setup-comfort.js';
 import { setTvMargin } from './tv-margin.js';
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
@@ -45,7 +46,7 @@ import {
   showScreen,
   stopBackdropVideo
 } from './home.js';
-import { checkIdle, wakeUp } from './idle.js';
+import { renderRestStatus, tickIdle, wakeUp } from './idle.js';
 import {
   applyLaunchState,
   askTvSound,
@@ -187,6 +188,7 @@ export function bindEvents() {
   });
   document.addEventListener('pointerdown', dragAmbienceVolume);
   document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-tv-margin]', setTvMargin));
+  document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-text-size]', setTextSize));
   window.addEventListener('vesper-device', renderStageHints);
   const quickMenuEl = document.getElementById('quickMenu');
   quickMenuEl!.onclick = handleQuickMenuClick;
@@ -449,7 +451,7 @@ export function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopBackdropVideo();
   });
-  setInterval(checkIdle, 5000);
+  setInterval(tickIdle, 5000);
 
   window.addEventListener('keydown', (e) => {
     state.held = e.repeat;
@@ -765,6 +767,7 @@ export function bindEvents() {
 
     window.__TAURI__!.event.listen('vesper://power-timer', (ev) => {
       applyPowerTimer(ev && ev.payload);
+      renderRestStatus();
       if (state.quickMenu.open) renderQuickMenu();
     });
 

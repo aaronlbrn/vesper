@@ -1,0 +1,1436 @@
+/* Réglages, options d'un jeu et profil */
+.settings-view {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(18rem, 23rem) minmax(0, 1fr);
+  column-gap: clamp(2rem, 4vw, 4rem);
+  /* Sur un écran très large, les valeurs restent près de leur nom */
+  padding: 4rem max(var(--screen-x), calc((100vw - 178vh) / 2 + var(--screen-x))) var(--legend-bottom);
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s var(--ease), visibility 0.2s;
+}
+
+/* Le voile, à part : il s'efface pendant un aperçu en direct */
+.settings-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(var(--bg-rgb) / 0.92);
+  transition: opacity 0.22s var(--ease);
+}
+
+.settings-open .settings-view {
+  visibility: visible;
+  opacity: 1;
+}
+
+.settings-open:not(.settings-live) .tv-stage {
+  visibility: hidden;
+}
+
+/* Aperçu en direct (picker.live) : à côté du panneau, le vrai accueil porte déjà le choix */
+.settings-side,
+.settings-rows {
+  transition: opacity 0.18s var(--ease);
+}
+
+.settings-live :is(.settings-side, .settings-rows),
+.settings-live .settings-view::after {
+  opacity: 0;
+}
+
+.settings-view > .settings-picker {
+  z-index: 1;
+}
+
+.settings-live .settings-view > .settings-picker {
+  background: none;
+}
+
+.settings-live :is(.stage-hints, .details-peek) {
+  visibility: hidden;
+}
+
+/* L'heure et les batteries, exactement où l'accueil les montre */
+.settings-view > .settings-status {
+  position: absolute;
+  z-index: 2;
+  top: 1.9rem;
+  right: var(--screen-x);
+  height: 2.9rem;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+html[data-density='tv'] .settings-view > .settings-status {
+  top: 1.5rem;
+}
+
+html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-status {
+  top: 1.35rem;
+  right: 2.1rem;
+}
+
+@media (max-width: 1120px) {
+  :is(html, html[data-density='tv']) .settings-view > .settings-status {
+    top: 1.3rem;
+  }
+}
+
+/* Panneau à gauche : l'accueil montre déjà son heure à droite */
+.settings-live:has(.settings-picker.from-left) .settings-status {
+  visibility: hidden;
+}
+
+.settings-rows,
+.settings-picker-body {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.settings-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.settings-head {
+  flex: none;
+  min-height: 4rem;
+  margin-bottom: 1.5rem;
+  padding: 0 1.2rem;
+}
+
+.settings-head h2 {
+  font-size: 2.5rem;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.settings-head img {
+  display: block;
+  max-width: 100%;
+  max-height: 8rem;
+}
+
+.settings-head p {
+  margin-top: 0.5rem;
+  font-size: 1.1rem;
+  color: var(--ink-soft);
+}
+
+.settings-avatar {
+  display: grid;
+  place-items: center;
+  width: 8rem;
+  height: 8rem;
+  margin-bottom: 1.5rem;
+  border-radius: 50%;
+  color: var(--profile-ink, #0b0d11);
+  font-size: 3.6rem;
+  font-weight: 700;
+}
+
+/* Initiale blanche sur les couleurs de profil sombres, partout où elle apparaît */
+:is(.avatar-btn, .quick-dock-avatar, .pick-initial, .settings-avatar):is(
+  [style*='#4a63e0' i],
+  [style*='74, 99, 224'],
+  [style*='#d63645' i],
+  [style*='214, 54, 69']
+) {
+  color: #ffffff;
+}
+
+.settings-categories {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  overflow-y: auto;
+  padding: 0.25rem 0.7rem 1.2rem 0.25rem;
+}
+
+.settings-categories::-webkit-scrollbar {
+  width: 0.38rem;
+}
+
+.settings-categories::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.settings-categories::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.38);
+  border-radius: 999px;
+}
+
+.settings-categories::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.set-category {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.2rem;
+  border-radius: 0.9rem;
+  font-size: 1.3rem;
+  text-align: left;
+  color: var(--ink-soft);
+}
+
+.set-category svg {
+  flex-shrink: 0;
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+/* Une longue liste se serre un peu : la dernière ligne n'est pas coupée */
+.settings-categories:has(> :nth-child(8)) .set-category {
+  padding-block: 0.72rem;
+}
+
+.set-category.active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.settings-rows {
+  margin-top: 0.9rem;
+  padding-top: 0.2rem;
+}
+
+/* Il reste des lignes plus bas */
+.settings-rows.has-more {
+  mask-image: linear-gradient(0deg, transparent, #000 5rem);
+}
+
+.settings-categories.has-more {
+  mask-image: linear-gradient(0deg, transparent, #000 3.4rem);
+}
+
+.set-example {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.6rem 2rem;
+  margin: 0 0.4rem 1.2rem;
+  padding: 1.3rem 1.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  background: rgb(var(--surface-rgb));
+  color: var(--ink-soft);
+  font-size: 1.13rem;
+}
+
+.set-example strong {
+  font-size: 1.35rem;
+  color: var(--ink);
+}
+
+.set-example p {
+  grid-row: 2;
+}
+
+.set-example .launch-pulse {
+  justify-self: end;
+}
+
+.set-note {
+  font-size: 1.05rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.settings-rows .set-note {
+  padding: 0 1.4rem 1.2rem;
+}
+
+.set-row,
+.pick-option {
+  width: 100%;
+  min-height: 4.6rem;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.7rem 1.4rem;
+  border-radius: 0.9rem;
+  text-align: left;
+}
+
+/* Le titre d'un petit groupe, au-dessus de sa première ligne */
+.set-row[data-group] {
+  position: relative;
+  margin-top: 4.2rem;
+  scroll-margin-top: 4.2rem;
+}
+
+.set-row[data-group]::before {
+  content: attr(data-group);
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 1.4rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.set-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.set-label small {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.set-value {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.15rem;
+  color: var(--ink-soft);
+}
+
+.set-value > .swatch {
+  display: inline-block;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-right: 0.7rem;
+  vertical-align: -0.2rem;
+}
+
+/* Succès : image du succès ou jaquette du jeu, et avancement */
+.set-thumb {
+  flex-shrink: 0;
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  /* Coupe : visible quand il n'y a pas d'image */
+  background: rgba(255, 255, 255, 0.1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b94a5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4h8v6a4 4 0 0 1-8 0zM8 6H5c0 3 1 4.500 3.500 5M16 6h3c0 3-1 4.500-3.500 5M12 14v4M8.500 20h7'/%3E%3C/svg%3E") center / 60% no-repeat;
+}
+
+.set-thumb.poster {
+  height: 5.1rem;
+}
+
+.set-thumb.cover {
+  width: 4.6rem;
+  height: 4.6rem;
+  background-image: none;
+}
+
+.set-thumb.wide {
+  width: 8.5rem;
+  height: 4.8rem;
+  background-image: none;
+}
+
+.set-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.set-progress {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-row .set-count {
+  min-width: 6.5rem;
+  text-align: right;
+}
+
+.set-row .set-progress {
+  color: var(--ink-soft);
+}
+
+.set-bar {
+  width: 9rem;
+  height: 0.4rem;
+  border-radius: 0.2rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.set-bar > span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+
+.set-row.danger .set-label {
+  color: #f39a9a;
+}
+
+.set-category:hover,
+.set-row:hover,
+.pick-option:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.set-category.focused-row,
+.set-row.focused-row,
+.pick-option.focused-row {
+  background: var(--focus-fill);
+  color: var(--ink);
+}
+
+.focused-row > .set-value,
+.focused-row > .set-label small {
+  color: var(--ink);
+}
+
+.switch {
+  flex-shrink: 0;
+  width: 3.6rem;
+  height: 2rem;
+  padding: 0.25rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.22);
+  transition: background-color 0.24s var(--ease);
+}
+
+.switch::after {
+  content: '';
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0.12rem 0.35rem rgba(0, 0, 0, 0.35);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.set-row[aria-checked='true'] > .switch {
+  background: #1f8a64;
+}
+
+.set-row[aria-checked='true'] > .switch::after {
+  transform: translateX(1.6rem);
+}
+
+.settings-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 2.2rem;
+  padding-top: 1.4rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.settings-foot > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: inherit;
+}
+
+.settings-foot > [hidden] {
+  display: none;
+}
+
+/* Sous les catégories, dans leur alignement : on la trouve quand on la cherche */
+.settings-foot > .settings-version {
+  margin-right: auto;
+  padding-left: 1.45rem;
+  font-size: 0.9em;
+  color: var(--ink-muted);
+}
+
+/* Profil : la bannière derrière tout l'écran, le nom et les jeux préférés devant */
+.profile-banner {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 76%;
+  overflow: hidden;
+  opacity: 0.3;
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+
+/* Le voile des Réglages passe sous la bannière */
+.settings-view:has(.profile-banner)::after {
+  z-index: -2;
+}
+
+.settings-view:has(.profile-overview, .profile-pick) .profile-banner {
+  opacity: 1;
+}
+
+/* À gauche, l'ombre où le texte se lit ; en haut à droite, celle de l'heure */
+.profile-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(var(--bg-rgb) / 0.9), rgb(var(--bg-rgb) / 0.62) 30%, rgb(var(--bg-rgb) / 0.2) 62%),
+    linear-gradient(200deg, rgb(var(--bg-rgb) / 0.7), transparent 26%);
+}
+
+.profile-banner img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  object-position: 50% 30%;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+}
+
+.profile-banner img.on {
+  opacity: 1;
+}
+
+.profile-banner img.is-soft {
+  filter: blur(2.2rem) saturate(1.2);
+  scale: 1.15;
+}
+
+.high-contrast .profile-banner {
+  opacity: 0.2 !important;
+}
+
+.profile-id {
+  display: flex;
+  align-items: center;
+  gap: 1.3rem;
+}
+
+.profile-id > .settings-avatar {
+  flex: none;
+  width: 6rem;
+  height: 6rem;
+  margin: 0;
+  font-size: 2.7rem;
+  box-shadow: 0 0.6rem 1.8rem rgba(0, 0, 0, 0.45);
+}
+
+.settings-head .profile-id img {
+  max-height: none;
+}
+
+.profile-id h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  font-size: 2.4rem;
+}
+
+.profile-showcase {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.3rem;
+}
+
+.profile-showcase > span,
+.game-tile-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.4rem rgba(0, 0, 0, 0.4), var(--rim-light);
+}
+
+.profile-showcase > span {
+  width: 5.6rem;
+}
+
+:is(.profile-showcase > span, .game-tile-art) > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+
+:is(.profile-showcase > span, .game-tile-art) > b {
+  padding: 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Un bouton du profil, et la phrase qui dit pourquoi il n'y a rien d'autre */
+.set-row.action-tile {
+  min-height: 5.4rem;
+  padding: 1rem 1.5rem;
+  background: var(--glass-card);
+  box-shadow: var(--rim-light);
+}
+
+.set-row:is(.action-tile, .overview-tile, .latest-tile).focused-row {
+  background: linear-gradient(var(--focus-fill), var(--focus-fill)), var(--surface);
+}
+
+.profile-empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  padding: 0.4rem 0.4rem 0;
+}
+
+.profile-empty .set-note {
+  max-width: 44rem;
+  font-size: 1.3rem;
+}
+
+.profile-empty .action-tile {
+  width: auto;
+  min-width: 26rem;
+}
+
+/* Résumé : la semaine, ce qui est débloqué, les derniers succès, d'un seul regard */
+.profile-overview {
+  display: grid;
+  gap: 1.1rem;
+  padding: 3.6rem 0.4rem 1rem;
+}
+
+.profile-overview h3 {
+  margin: 0.7rem 0 -0.3rem 0.2rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.overview-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 1.1rem;
+}
+
+.overview-line.is-even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0.5rem;
+}
+
+.set-row.overview-tile {
+  align-items: stretch;
+  min-height: 13.4rem;
+  padding: 1.4rem 1.6rem;
+  border-radius: 1.1rem;
+  background: var(--glass-card);
+  box-shadow: var(--rim-light);
+}
+
+.overview-week {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.overview-title,
+.overview-sub {
+  font-size: 1.13rem;
+  color: var(--ink-soft);
+}
+
+.overview-week > strong {
+  margin-block: auto;
+  font-size: 3.7rem;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+
+.overview-week > strong:last-child {
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.overview-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1.5rem);
+  gap: 0.7rem;
+}
+
+.overview-days > span {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.overview-days > span:last-child {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* À l'échelle du jour le plus long, sans déformer les coins ronds */
+.overview-days i {
+  align-self: end;
+  width: 100%;
+  height: calc(0.5rem + (100% - 0.5rem) * var(--h));
+  border-radius: 0.45rem;
+  background: var(--player);
+}
+
+.overview-days .is-empty i {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.set-row.overview-tile.is-counts {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.7rem;
+  font-size: 1.13rem;
+  color: var(--ink-soft);
+}
+
+.is-counts strong {
+  margin-right: 0.15em;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+/* Un seul nombre : aussi grand que la semaine */
+.is-counts > .is-first:only-child strong {
+  display: block;
+  font-size: 3.7rem;
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+}
+
+.overview-latest {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.set-row.latest-tile {
+  gap: 1.1rem;
+  min-height: 6.6rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--glass-card);
+  box-shadow: var(--rim-light);
+}
+
+/* En cherchant les succès, leur place est déjà prise */
+.overview-latest > i {
+  height: 6.6rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.latest-tile .set-label {
+  overflow: hidden;
+  font-size: 1.2rem;
+  line-height: 1.3;
+}
+
+.latest-tile .set-label > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.latest-tile small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Des jaquettes : le mur des jeux finis, et chaque choix d'un jeu. --grid : GRID dans profile-home.js */
+.profile-pick,
+.profile-wall {
+  padding: 0 0.4rem 1rem;
+}
+
+.profile-pick h3 {
+  max-width: 44rem;
+  padding: 0 0.6rem 1.4rem;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* La bannière choisie se voit au-dessus des jaquettes */
+.settings-view:has(.profile-pick.is-banner) .settings-rows {
+  margin-top: 16rem;
+}
+
+.game-grid {
+  --grid: 6;
+  display: grid;
+  grid-template-columns: repeat(var(--grid), minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.set-row.game-tile {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  padding: 0.6rem;
+  scroll-margin-block: 2.5rem;
+}
+
+.game-tile-art {
+  width: 100%;
+}
+
+.game-tile-name {
+  overflow: hidden;
+  margin-top: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.05rem;
+  font-weight: 500;
+}
+
+.game-tile small {
+  margin-top: 0.1rem;
+  min-height: 1.3em;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.game-tile-badge {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  min-width: 2rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(8, 10, 14, 0.78);
+  color: #ffffff;
+  font-size: 1rem;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.game-tile-badge:empty {
+  display: none;
+}
+
+.game-tile.is-chosen .game-tile-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 0.22rem solid var(--ink);
+  border-radius: inherit;
+}
+
+.game-tile.is-chosen .game-tile-badge {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.profile-wall-head {
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  padding: 0 0.6rem 1.2rem;
+}
+
+.profile-wall-head .set-note {
+  padding: 0;
+}
+
+.profile-wall-head .action-tile {
+  width: auto;
+  min-height: 3.6rem;
+  padding-block: 0.6rem;
+}
+
+/* Choix d'une valeur, d'une image ou saisie */
+.settings-picker {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 10, 14, 0.55);
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s var(--ease), visibility 0.2s;
+}
+
+.settings-picker.open {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.2s var(--ease); /* visible tout de suite : le champ de saisie prend le focus */
+}
+
+.settings-picker-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 36rem;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 4rem 2rem 2rem;
+  background: var(--glass-panel);
+  border-left: 1px solid var(--line-strong);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.5), var(--rim-light);
+  backdrop-filter: blur(26px) saturate(1.3);
+  transform: translateX(2rem);
+  transition: transform 0.22s var(--ease);
+}
+
+.settings-picker.open .settings-picker-panel {
+  transform: none;
+}
+
+.settings-picker h3 {
+  padding: 0 1.4rem 1.4rem;
+  font-size: 1.7rem;
+  font-weight: 600;
+}
+
+.settings-picker-body {
+  flex: 1;
+}
+
+.settings-picker-body > .set-note,
+.settings-picker-body > .btn-play {
+  margin: 1.2rem 1.4rem;
+}
+
+.pick-check {
+  flex-shrink: 0;
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.swatch {
+  flex-shrink: 0;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+}
+
+/* Sur mesure : toutes les teintes autour de celle qu'on a choisie */
+.swatch.wheel {
+  background-image: conic-gradient(in hsl longer hue, hsl(0 90% 70%), hsl(360 90% 70%));
+}
+
+.swatch.wheel::after {
+  content: '';
+  display: block;
+  width: 52%;
+  height: 52%;
+  margin: 24%;
+  border-radius: 50%;
+  background-color: inherit;
+  box-shadow: 0 0 0 0.16em var(--surface);
+}
+
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.pick-grid > .pick-option {
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 0;
+  padding: 1rem 0.2rem 0.8rem;
+  text-align: center;
+}
+
+.pick-grid .swatch {
+  width: 3.6rem;
+  height: 3.6rem;
+}
+
+.pick-grid .set-label {
+  flex: none;
+  width: 100%;
+  font-size: 1.05rem;
+}
+
+.pick-grid .pick-check {
+  position: absolute;
+  top: 2rem;
+  color: #0b0d11;
+}
+
+.settings-picker-body > .hue-slider {
+  margin-top: 1rem;
+}
+
+.hue-slider .level-track {
+  height: 1.1rem;
+  background: linear-gradient(90deg in hsl longer hue, hsl(0 90% 70%), hsl(355 90% 70%));
+}
+
+.hue-slider .level-track i {
+  background: none;
+}
+
+.hue-slider .level-track i::after {
+  width: 2rem;
+  height: 2rem;
+  right: -1rem;
+  border: 0.3rem solid var(--ink);
+  background: var(--accent);
+  box-shadow: 0 0.1rem 0.5rem rgba(0, 0, 0, 0.6);
+}
+
+.hue-slider .swatch {
+  width: 3rem;
+  height: 3rem;
+  margin-left: 0.8rem;
+  background: var(--accent);
+}
+
+/* Le panneau garde l'aide des boutons devant lui, à sa place de toujours */
+.settings-view:has(> .settings-picker.open) > footer.settings-foot {
+  position: relative;
+  z-index: 2;
+}
+
+.settings-view:has(> .settings-picker.open) :is(#settingsBumpers, .settings-version) {
+  visibility: hidden;
+}
+
+.settings-view .settings-picker-panel {
+  padding-bottom: 4.4rem;
+}
+
+/* Quand l'aperçu est à droite de l'écran, le panneau vient de la gauche */
+.from-left .settings-picker-panel {
+  inset: 0 auto 0 0;
+  border-width: 0 1px 0 0;
+  border-right: 1px solid var(--line-strong);
+  box-shadow: 18px 0 48px rgba(0, 0, 0, 0.5), var(--rim-light);
+  transform: translateX(-2rem);
+}
+
+.scene + .set-label small {
+  text-wrap: balance;
+}
+
+/* Un petit accueil dessiné (sceneHtml dans theme.js), aux couleurs et au style de chaque choix */
+.scene {
+  position: relative;
+  flex-shrink: 0;
+  width: 9.6em;
+  height: 5.4em;
+  border-radius: 0.6em;
+  overflow: hidden;
+  background: var(--bg);
+  font-size: 1rem;
+}
+
+.scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.scene i {
+  position: absolute;
+}
+
+.scene-back {
+  inset: 0;
+  background:
+    radial-gradient(95% 110% at 84% 8%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 72%),
+    radial-gradient(70% 90% at 8% 100%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 75%),
+    linear-gradient(160deg, var(--surface), var(--bg));
+}
+
+.scene-tabs {
+  top: 0.5em;
+  left: 0.6em;
+  width: 2.8em;
+  height: 0.26em;
+  border-radius: 1em;
+  background: linear-gradient(90deg, var(--accent) 0 32%, transparent 0 40%, rgba(255, 255, 255, 0.5) 0 66%, transparent 0 74%, rgba(255, 255, 255, 0.5) 0);
+}
+
+.scene-cards {
+  top: 1.15em;
+  left: 0.6em;
+  display: flex;
+  align-items: center;
+  gap: 0.34em;
+}
+
+.scene-cards b {
+  width: 1.3em;
+  height: 1.9em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--surface), white 24%);
+}
+
+.scene-cards b:first-child {
+  margin-right: 0.1em;
+  background: linear-gradient(150deg, var(--accent), color-mix(in srgb, var(--accent) 40%, var(--surface)));
+  box-shadow: 0 0 0 0.1em var(--bg), 0 0 0 0.22em color-mix(in srgb, var(--ink) 74%, var(--accent)), 0 0 0.9em 0.2em color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.scene-play {
+  bottom: 0.6em;
+  left: 0.6em;
+  width: 1.8em;
+  height: 0.7em;
+  border-radius: 1em;
+  background: var(--ink);
+}
+
+.scene-play::after {
+  content: '';
+  position: absolute;
+  left: 2.05em;
+  width: 1.1em;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--surface), white 14%);
+}
+
+.scene-info {
+  right: 0.6em;
+  bottom: 0.6em;
+  width: 2.9em;
+  height: 1em;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.8) 0 0) 0 0 / 70% 0.26em no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.45) 0 0) 0 100% / 100% 0.2em no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.45) 0 0) 0 58% / 100% 0.2em no-repeat;
+}
+
+.scene[data-info='full'] .scene-info {
+  height: 2.1em;
+  background:
+    linear-gradient(var(--accent) 0 0) 0 0 / 30% 0.42em no-repeat,
+    linear-gradient(var(--accent) 0 0) 48% 0 / 28% 0.42em no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.8) 0 0) 0 42% / 70% 0.26em no-repeat,
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.45) 0 0.2em, transparent 0 0.42em) 0 100% / 100% 0.84em no-repeat;
+}
+
+.scene[data-info='none'] .scene-info {
+  display: none;
+}
+
+.scene[data-frame='thin'] b:first-child {
+  box-shadow: 0 0 0 0.1em var(--bg), 0 0 0 0.16em color-mix(in srgb, var(--ink) 74%, var(--accent));
+}
+
+.scene[data-frame='flat'] b:first-child {
+  box-shadow: 0 0 0 0.1em var(--bg), 0 0 0 0.26em color-mix(in srgb, var(--ink) 74%, var(--accent));
+}
+
+.scene[data-frame] .scene-cards {
+  font-size: 1.45em;
+}
+
+.scene[data-frame] :is(.scene-play, .scene-info) {
+  display: none;
+}
+
+.scene[data-look='cinema'] .scene-cards {
+  top: auto;
+  bottom: 0.45em;
+  font-size: 0.62em;
+}
+
+.scene[data-look='cinema'] .scene-play {
+  bottom: 2.3em;
+  left: auto;
+  right: 1.85em;
+}
+
+.scene[data-look='cinema'] .scene-info {
+  display: none;
+}
+
+.scene[data-backdrop] .scene-back {
+  background:
+    linear-gradient(0deg, color-mix(in srgb, var(--bg) 80%, transparent), transparent 60%),
+    var(--shot) center / cover,
+    linear-gradient(160deg, var(--surface), var(--bg));
+}
+
+.scene[data-backdrop='soft'] .scene-back {
+  inset: -0.6em;
+  filter: blur(0.35em) brightness(0.75);
+}
+
+.scene[data-backdrop='color'] .scene-back {
+  background:
+    radial-gradient(90% 80% at 78% 8%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 65%),
+    radial-gradient(70% 70% at 8% 90%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    var(--bg);
+}
+
+.scene[data-backdrop] .scene-info {
+  display: none;
+}
+
+.set-input {
+  display: block;
+  width: calc(100% - 2.8rem);
+  height: 3.6rem;
+  margin: 0.3rem 1.4rem;
+  padding: 0 1.2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.9rem;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.25rem;
+}
+
+.set-input:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.pick-current {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  margin: 0.2rem 1.4rem 1.1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--line-strong);
+}
+
+.pick-current-thumb {
+  flex-shrink: 0;
+  width: 3.4rem;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.45rem;
+  overflow: hidden;
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+}
+
+.pick-current[data-kind='hero'] .pick-current-thumb {
+  width: 8.5rem;
+  aspect-ratio: 16 / 9;
+}
+
+.pick-current[data-kind='logo'] .pick-current-thumb {
+  width: 7.5rem;
+  aspect-ratio: 16 / 9;
+  padding: 0.3rem;
+}
+
+.pick-current[data-kind='logo'] .pick-current-thumb img {
+  object-fit: contain;
+}
+
+.pick-current[data-kind='avatar'] .pick-current-thumb {
+  width: 3.6rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.pick-current-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pick-current-thumb > span {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--bg);
+}
+
+.pick-current-none {
+  font-size: 0.72rem !important;
+  font-weight: 500 !important;
+  color: var(--ink-muted) !important;
+}
+
+.pick-current-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.pick-current-eyebrow {
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+}
+
+.pick-current-meta strong {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-images {
+  display: grid;
+  gap: 1.1rem;
+  padding: 0.4rem 1.4rem 1.4rem;
+}
+
+.pick-images[data-kind='poster'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pick-images[data-kind='logo'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pick-image {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  background: var(--surface-hover);
+  scroll-margin: 0.6rem;
+}
+
+.pick-image.is-current {
+  outline: 0.16rem solid #22c55e;
+  outline-offset: 0.1rem;
+}
+
+.pick-current-badge {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0.18rem 0.5rem rgba(0, 0, 0, 0.55);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pick-current-badge svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  display: block;
+}
+
+.pick-images[data-kind='avatar'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+[data-kind='avatar'] > .pick-image {
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+[data-kind='avatar'] > .pick-image > * {
+  object-position: top;
+}
+
+.pick-image > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--bg);
+  font-size: 2.4rem;
+  font-weight: 700;
+}
+
+/* Importer sa propre image */
+.pick-image > .pick-import {
+  align-content: center;
+  gap: 0.1rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.pick-import b {
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+[data-kind='hero'] > .pick-image {
+  aspect-ratio: 96 / 31;
+}
+
+[data-kind='logo'] > .pick-image {
+  aspect-ratio: 16 / 9;
+  padding: 0.9rem;
+}
+
+.pick-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+[data-kind='logo'] > .pick-image img {
+  object-fit: contain;
+}
+
+.pick-image:hover {
+  outline: var(--focus-width) solid var(--line-strong);
+  outline-offset: var(--focus-gap);
+}
+
+.setting-group-title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-faint);
+  margin: 1rem 0 0.35rem;
+  padding: 0 0.5rem;
+}
+
