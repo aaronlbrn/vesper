@@ -914,7 +914,7 @@ pub(crate) mod foreground {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
-        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE,
+        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_NOMOVE,
         SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
     };
 
@@ -959,9 +959,11 @@ pub(crate) mod foreground {
                 let _ = ShowWindow(target, SW_SHOW);
             }
 
+            // The update screen stays above until Vesper is ready: passing over it would flash
+            let above = if crate::update_screen::is_shown() { HWND_TOP } else { HWND_TOPMOST };
             let _ = SetWindowPos(
                 target,
-                Some(HWND_TOPMOST),
+                Some(above),
                 0,
                 0,
                 0,
