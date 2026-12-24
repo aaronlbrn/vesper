@@ -158,8 +158,8 @@ type Shop = fn(&ureq::Agent, &DetectedGame) -> Result<OfficialArt, ()>;
 
 /// The shop the game comes from is followed first; the other one fills the gaps.
 pub fn fetch_official(agent: &ureq::Agent, game: &DetectedGame) -> OfficialArt {
-    // These shops do not sell console games: a game of the same name would be another one
-    if crate::emulation::is_emulated(&game.store_id) {
+    // A game of the same name would be another one
+    if crate::stores::is_console_game(&game.store_id) {
         return OfficialArt::default();
     }
     let shops: [Shop; 2] = if game.store_id == "steam" {
@@ -471,7 +471,7 @@ static TRAILER_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLoc
 /// Lazily resolves and caches the official Steam trailer video URL for a game (no API key).
 /// A failed request is not cached: it is tried again next time.
 pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
-    if crate::emulation::is_emulated(&game.store_id) {
+    if crate::stores::is_console_game(&game.store_id) {
         return None;
     }
     let cache = TRAILER_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -520,7 +520,7 @@ static MEDIA_CACHE: OnceLock<Mutex<HashMap<String, GameMedia>>> = OnceLock::new(
 /// Lazily resolves and caches the Steam trailer and screenshots, even for games whose details were saved
 /// before screenshots existed. A failed request is not cached: it is tried again next time.
 pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
-    if crate::emulation::is_emulated(&game.store_id) {
+    if crate::stores::is_console_game(&game.store_id) {
         return GameMedia::default();
     }
     let cache = MEDIA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));

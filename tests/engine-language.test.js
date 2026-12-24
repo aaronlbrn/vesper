@@ -10,7 +10,7 @@ const OTHER_LANGUAGES = 8;
 // Détails techniques : ils vont dans les journaux, une phrase simple les remplace à l'écran
 const TECHNICAL = ['clips/audio.rs', 'clips/capture.rs', 'clips/encoder.rs', 'clips/muxer.rs', 'durations_builtin.rs'];
 // Mots cherchés dans les données de Windows ou des boutiques, jamais affichés
-const SEARCHED = [
+const SEARCHED = ['Pokémon Pokopia', 'Pokémon Pokopia Co-op', 
   'téléchargements', '\\\\téléchargements', 'Pokémon FullDex', 'écran partagé', 'écran scindé', 'coopération locale',
   // Nom des autorisations de jeux dans le Planificateur de tâches
   'Jeu ',

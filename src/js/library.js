@@ -650,11 +650,18 @@ export function renderLibraryModal() {
       };
     }
   } else if (lm.tab === 'folders') {
-    const scanFolder = async (folder) => {
+    // Les jeux recompilés des dossiers surveillés entrent seuls dans la bibliothèque
+    const renewLibrary = async () => {
+      const library = await invokeBackend('look_for_games').catch(() => null);
+      if (library) applyLibrarySettingsUpdate({ library });
+    };
+
+    const scanFolder = async (folder, isNew = false) => {
       if (!hasTauri) return;
       lm.scanningFolder = folder;
       renderLibraryModal();
       try {
+        if (isNew) await renewLibrary();
         const result = await invokeBackend('scan_watched_folder', { folder });
         lm.scanResult = result;
         lm.selectedCandidates = {};
@@ -685,7 +692,7 @@ export function renderLibraryModal() {
           if (updatedSettings) {
             state.watchedFolders = updatedSettings.watched_folders || [];
           }
-          await scanFolder(folder);
+          await scanFolder(folder, true);
         } catch (err) {
           showToast(String(err), true);
         }
@@ -714,6 +721,7 @@ export function renderLibraryModal() {
           }
           renderLibraryModal();
           showToast(t('library.toast.folder_removed'), false, { kind: 'success' });
+          await renewLibrary();
         } catch (err) {
           showToast(String(err), true);
         }

@@ -292,6 +292,7 @@ fn scan_depends_on(settings: &PersistedState) -> impl PartialEq + '_ {
         &settings.manual_games,
         &settings.hidden_game_ids,
         &settings.emulation,
+        &settings.watched_folders,
         &settings.local_last_played,
         &settings.global_profile.custom_playnite_path,
     )
@@ -309,6 +310,7 @@ pub(crate) fn renew_library(state: &AppState) -> Result<LibraryPayload, String> 
             &persisted.manual_games,
             &persisted.hidden_game_ids,
             &persisted.emulation,
+            &persisted.watched_folders,
         );
         let now = settings()?;
         if scan_depends_on(&now) != scan_depends_on(&persisted) {

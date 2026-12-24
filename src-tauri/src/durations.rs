@@ -738,7 +738,7 @@ mod tests {
         let account = IgdbAccount { client_id: read("VESPER_IGDB_ID"), client_secret: read("VESPER_IGDB_SECRET") };
         check(&account).unwrap();
         let persisted = crate::settings::load_state().0;
-        let mut library = crate::stores::scan_all_stores(&HashMap::new(), None, &persisted.manual_games, &persisted.hidden_game_ids, &persisted.emulation);
+        let mut library = crate::stores::scan_all_stores(&HashMap::new(), None, &persisted.manual_games, &persisted.hidden_game_ids, &persisted.emulation, &persisted.watched_folders);
         crate::stores::apply_custom_titles(&mut library, &persisted.custom_titles);
         for game in library.games.iter().filter(|g| !g.hidden) {
             println!("{} => {:?}", game.title, ask(&game.title, &account).map(|d| [d.main, d.extra, d.full].map(|s| s as f32 / 3600.0)));

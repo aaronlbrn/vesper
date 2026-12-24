@@ -319,7 +319,7 @@ const LAUNCHERS: &[&str] = &[
     "riotclient", "galaxyclient", "galaxyclient helper", "launcher", "rockstargameslauncher", "socialclubhelper",
     "xboxpcapp", "gamingservicesui", "applicationframehost", "explorer", "easyanticheat", "easyanticheat_eos",
     "start_protected_game", "beservice", "consent", "conhost", "cmd", "prismlauncher", "multimc",
-    "lunar client",
+    "lunar client", "longshotlauncher",
 ];
 
 /// Where launchers ask to sign in

@@ -14,6 +14,7 @@ pub mod manual;
 pub mod minecraft;
 pub mod owned;
 pub mod playnite;
+pub mod recomp;
 pub mod riot;
 pub mod rockstar;
 pub mod steam;
@@ -138,6 +139,8 @@ impl DetectedGame {
 pub fn search_title<'a>(game_id: &str, title: &'a str) -> &'a str {
     if game_id.starts_with("prism:") || game_id.starts_with("lunar:") {
         "Minecraft"
+    } else if game_id == recomp::COOP_ID {
+        recomp::POKOPIA
     } else {
         title
     }
@@ -232,6 +235,11 @@ pub fn sort_games_in_place(games: &mut [DetectedGame]) {
             .cmp(&a.last_played_unix)
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
+}
+
+/// Steam and Microsoft do not sell console games: one of the same name there would be another game.
+pub fn is_console_game(store_id: &str) -> bool {
+    store_id == recomp::STORE_ID || emulation::is_emulated(store_id)
 }
 
 /// Recomputes visible (non-hidden) game counts per store summary.
@@ -356,8 +364,10 @@ pub fn scan_all_stores(
     manual_games: &[ManualGameEntry],
     hidden_game_ids: &[String],
     emulated: &EmulationSettings,
+    watched_folders: &[String],
 ) -> LibraryPayload {
     let mut connectors = registered_connectors();
+    connectors.push(Box::new(recomp::RecompConnector::new(watched_folders)));
     connectors.push(Box::new(manual::ManualConnector::new(manual_games.to_vec())));
 
     let hidden_set: HashSet<&str> = hidden_game_ids.iter().map(|s| s.as_str()).collect();
@@ -373,6 +383,9 @@ pub fn scan_all_stores(
         slowest = slowest.max((since.elapsed(), connector.id()));
         if connector.id() != "manual" {
             drop_resold_games(&mut detected, &all_games);
+        }
+        if connector.id() == recomp::STORE_ID {
+            recomp::drop_added_by_hand(&mut detected, manual_games);
         }
         tell_minecrafts_apart(&mut detected, &all_games);
 
@@ -954,7 +967,7 @@ mod tests {
     #[test]
     #[ignore = "reads the launchers installed on this PC; read-only"]
     fn real_installed_games() {
-        let lib = scan_all_stores(&HashMap::new(), None, &[], &[], &EmulationSettings::default());
+        let lib = scan_all_stores(&HashMap::new(), None, &[], &[], &EmulationSettings::default(), &[]);
         for g in &lib.games {
             println!("{} | {} | {} | {:?}", g.id, g.title, g.install_dir, g.launch_target);
         }

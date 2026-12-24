@@ -2847,6 +2847,7 @@ mod tests {
             &persisted.manual_games,
             &[],
             &persisted.emulation,
+            &persisted.watched_folders,
         );
         let store = global_store();
         let backend = RealArtBackend::new(global_rate_limiter());
