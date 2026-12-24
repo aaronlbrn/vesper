@@ -1,0 +1,326 @@
+/* Messages, sons, vibrations, horloge et icônes de la manette */
+import { isHolding } from './arrange.js';
+import { invokeBackend } from './backend.js';
+import { padLabels } from './controller-help.js';
+import { cursorTarget, nudgeCursor, pulsePress } from './cursor.js';
+import { renderHeader } from './header.js';
+import { formatTime } from './format.js';
+import { t } from './i18n.js';
+import { pushNotification, translated } from './notifications.js';
+import { prefs } from './prefs.js';
+import { hasTauri, state } from './state.js';
+import { areVesperSoundsMuted } from './theme.js';
+import type { NotificationLike, SoundHow, ToastExtra } from './types.js';
+
+// Accessibilité : des messages qui restent plus longtemps
+const linger = (ms: number) => (ms * (state.globalProfile.message_scale || 100)) / 100;
+
+function computeToastDuration(msg: string | null | undefined, isError: boolean | undefined) {
+  return Math.min(10000, Math.max(isError ? 6200 : 3800, 2200 + String(msg || '').length * 55));
+}
+
+export function showNotification(message: NotificationLike | null) {
+  const notif = translated(message);
+  if (!notif || !notif.title) return;
+  const isError = notif.kind === 'error';
+  const live = document.getElementById('toast');
+  if (live) {
+    live.textContent = notif.body ? `${notif.title} — ${notif.body}` : notif.title;
+    live.classList.toggle('error', isError);
+  }
+  if (isError) feedback('error');
+  else if (notif.kind === 'trophy') feedback('trophy');
+  else if (notif.sound && window.VesperSounds && window.VesperSounds.names.includes(notif.sound)) playSound(notif.sound);
+  else playSound('notify');
+  const stack = document.getElementById('notifStack');
+  pushNotification(stack, {
+    ...notif,
+    duration_ms: linger(notif.duration_ms || computeToastDuration(notif.body || notif.title, isError))
+  });
+}
+
+/** Ce qu'on vient de faire se voit déjà à l'écran : seul un lecteur d'écran l'entend, rien ne s'affiche */
+export function sayDone(text: string) {
+  const live = document.getElementById('toast');
+  live!.textContent = text;
+  live!.classList.remove('error');
+}
+
+/** `extra.kind` choisit l'icône : sans lui, une erreur ou une simple information */
+export function showToast(msg: string | null | undefined, isError?: boolean, extra?: ToastExtra) {
+  const text = String(msg == null ? '' : msg);
+  const el = document.getElementById('toast');
+  if (el) {
+    el.textContent = text;
+    el.classList.toggle('error', Boolean(isError));
+    el.classList.add('visible');
+  }
+  if (isError) feedback('error');
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  const shown = linger(computeToastDuration(text, isError));
+  state.toastTimer = setTimeout(() => el && el.classList.remove('visible'), shown);
+  if (state.toastTimer && typeof state.toastTimer.unref === 'function') state.toastTimer.unref();
+
+  if (extra && typeof extra.onAction === 'function') {
+    const undoDuration = Math.max(shown, 6500);
+    state.pendingUndo = {
+      run: () => {
+        const cur = state.pendingUndo;
+        state.pendingUndo = null;
+        if (cur && cur.card && cur.card.isConnected) cur.card.remove();
+        return extra.onAction!();
+      },
+      expires: Date.now() + undoDuration,
+      card: null
+    };
+  }
+  const stack = document.getElementById('notifStack');
+  if (stack) {
+    const kind = (extra && extra.kind) || (isError ? 'error' : 'info');
+    let title = (extra && extra.title) || text;
+    let body = (extra && extra.body) || '';
+    if (!extra || !extra.title) {
+      const sep = text.indexOf(' : ');
+      if (sep > 0 && sep < 42 && text.length > 48) {
+        title = text.slice(0, sep);
+        body = text.slice(sep + 3);
+      }
+    }
+    const card = pushNotification(stack, {
+      kind,
+      title,
+      body: body || null,
+      thumb: (extra && extra.thumb) || null,
+      actionLabel: extra && extra.actionLabel,
+      actionGlyph: extra && extra.onAction ? 'view' : null,
+      onAction: extra && extra.onAction,
+      duration_ms: extra && extra.onAction ? Math.max(shown, 6500) : shown
+    });
+    if (extra && typeof extra.onAction === 'function' && state.pendingUndo) {
+      state.pendingUndo.card = card;
+      refreshGlyphs();
+    }
+  }
+}
+
+const HAPTIC_OF: Record<string, string> = {
+  tab: 'move',
+  open: 'confirm',
+  close: 'back',
+  launch: 'launch',
+  trophy: 'trophy',
+  limit: 'limit',
+  favoriteOn: 'success',
+  favoriteOff: 'back',
+  press: 'move',
+  tick: 'move',
+  key: 'move',
+  backspace: 'back'
+};
+
+/** Hauteur du cran de curseur (volume, luminosité, ambiance) : monte doucement de 0 % à 100 % */
+export function sliderPitch(percent: number) {
+  const ratio = Math.max(0, Math.min(100, Number(percent) || 0)) / 100;
+  return 0.78 + ratio * 0.54;
+}
+
+let lastTickAt = 0;
+
+/** Petit cran sonore et haptique sur les curseurs, légèrement espacé pendant un glissé à la souris */
+export function sliderFeedback(percent: number, { throttleMs = 55 } = {}) {
+  const now = Date.now();
+  if (throttleMs > 0 && now - lastTickAt < throttleMs) return;
+  lastTickAt = now;
+  feedback('tick', { pitch: sliderPitch(percent) });
+}
+
+// Son et petite vibration des menus
+export function feedback(kind: string, how?: SoundHow) {
+  const { menu_vibrations: vibrations } = state.globalProfile;
+  if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind, how);
+  if (hasTauri && state.usingPad && vibrations !== false && !state.night) {
+    invokeBackend('pad_haptic', { kind: HAPTIC_OF[kind] || kind }).catch(() => {});
+  }
+}
+
+// Ce qui est choisi à l'écran : si rien ne change, rien ne sonne
+function focusSignature() {
+  const { settings: st, quickMenu: qm, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
+  return JSON.stringify([
+    [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
+    state.arrange && state.arrange.moves,
+    [state.layout.hidden_media.length, state.mediaApps.showHidden, state.mediaApps.editing],
+    [qm.open, qm.page, qm.zone, qm.index, Boolean(qm.edit), state.layout.orders.dock, state.layout.hidden_dock],
+    [st.mode, st.page, st.category, st.row, st.zone, st.playerFocus, st.picker && [st.picker.kind, st.picker.index]],
+    [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
+    [library.open, library.tab, library.focusIndex],
+    [state.setupOpen, state.setupStep, state.setupFocusIndex],
+    [state.year && state.year.index, state.who],
+    [state.gameHub.open, state.gameHub.gameId, state.gameHub.focusIndex, state.gameHub.picker && state.gameHub.picker.index],
+    [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
+    state.launching && state.launching.focus,
+    state.tvCheck && state.tvCheck.focus,
+    Boolean(state.goodNight),
+    state.emptyFocus
+  ]);
+}
+
+const FEEDBACK_OF: Record<string, string> = {
+  confirm: 'confirm',
+  menu: 'confirm',
+  guide: 'confirm',
+  north: 'confirm',
+  west: 'confirm',
+  cancel: 'back',
+  lb: 'tab',
+  rb: 'tab',
+  lt: 'tab',
+  rt: 'tab',
+  l3: 'confirm',
+  r3: 'confirm'
+};
+
+// D'où vient le son : il suit le sens du déplacement
+const HOW: Record<string, SoundHow> = {
+  left: { pan: -0.3 },
+  right: { pan: 0.3 },
+  up: { pitch: 1.06 },
+  down: { pitch: 0.944 },
+  lb: { pan: -0.4, pitch: 0.944 },
+  lt: { pan: -0.4, pitch: 0.944 },
+  rb: { pan: 0.4, pitch: 1.06 },
+  rt: { pan: 0.4, pitch: 1.06 }
+};
+
+/** Panoramique stéréo calé sur la position horizontale réelle de l'élément choisi à l'écran */
+export function spatialPan(fallback = 0, el = cursorTarget().el) {
+  if (el && typeof el.getBoundingClientRect === 'function' && typeof window !== 'undefined' && window.innerWidth > 0) {
+    const rect = el.getBoundingClientRect();
+    if (rect && rect.width > 0) {
+      const norm = (rect.left + rect.width / 2) / window.innerWidth - 0.5;
+      return Math.max(-0.38, Math.min(0.38, Math.round(norm * 0.72 * 1000) / 1000));
+    }
+  }
+  return fallback;
+}
+
+function spatialHow(action: string) {
+  const base = HOW[action];
+  const pan = spatialPan(base && typeof base.pan === 'number' ? base.pan : 0);
+  if (!base && !pan) return undefined;
+  return { ...(base || {}), pan };
+}
+
+/** Sons qui ne viennent pas d'un bouton : arrivée sur la télé, notification */
+export function playSound(kind: string) {
+  if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind);
+}
+
+// Ailleurs, gauche et droite règlent aussi des valeurs : ce n'est pas un bord
+const onGames = () =>
+  !['settings-open', 'hub-open'].some((c) => document.body.classList.contains(c)) &&
+  ![state.quickMenu, state.launchModeModal, state.confirmModal, state.libraryModal].some((m) => m.open) &&
+  !state.setupOpen &&
+  !state.year &&
+  !state.who &&
+  !state.goodNight &&
+  !state.launching;
+
+let feedbackClaimed = false;
+
+/** Une action déclenche son propre son / retour haptique (ex. favori) : éviter le double son de `withFeedback` */
+export function claimFeedback() {
+  feedbackClaimed = true;
+}
+
+export function withFeedback(action: string | null | undefined, run: () => unknown) {
+  const before = focusSignature();
+  const typing = window.VesperKeyboard.isOpen();
+  const menu = state.quickMenu.open;
+  const launching = state.launching;
+  feedbackClaimed = false;
+  if (typing) window.VesperKeyboard.lastSound = null;
+  run();
+  if (isHolding() || feedbackClaimed) return; // rien n'a encore été fait, ou l'action joue déjà son propre son
+  if (state.launching && !launching) {
+    pulsePress();
+    feedback('launch');
+  } else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
+  else if (typing) {
+    const kbSound = window.VesperKeyboard.lastSound || FEEDBACK_OF[action!] || 'move';
+    if (kbSound === 'key' || kbSound === 'backspace' || kbSound === 'confirm') pulsePress();
+    feedback(kbSound, spatialHow(action!));
+  } else if (action === 'confirm' || focusSignature() !== before) {
+    if (action === 'confirm') pulsePress();
+    feedback(FEEDBACK_OF[action!] || 'move', spatialHow(action!));
+  } else if (['left', 'right', 'up', 'down'].includes(action!) && onGames()) {
+    feedback('limit', HOW[action!]);
+    nudgeCursor(action!);
+  }
+}
+
+export function setBusy(message: string | null) {
+  state.busyMessage = message || null;
+  const overlay = document.getElementById('busyOverlay');
+  const msgEl = document.getElementById('busyMessage');
+  if (overlay && msgEl) {
+    if (state.busyMessage) {
+      msgEl.textContent = state.busyMessage;
+      overlay.classList.add('visible');
+      overlay.setAttribute('aria-hidden', 'false');
+    } else {
+      overlay.classList.remove('visible');
+      overlay.setAttribute('aria-hidden', 'true');
+    }
+  }
+  renderHeader();
+  const recBtn = (document.getElementById('btnRecoverDesktop') as HTMLButtonElement | null);
+  if (recBtn) recBtn.disabled = Boolean(state.busyMessage);
+  const playBtn = (document.getElementById('btnPlay') as HTMLButtonElement | null);
+  if (playBtn) playBtn.disabled = Boolean(state.busyMessage);
+}
+
+export function updateClock() {
+  const time = formatTime(new Date());
+  document.getElementById('clock')!.textContent = time;
+  document.getElementById('restClock')!.textContent = time;
+}
+
+// À la manette, le pointeur de la souris n'a rien à faire sur la télé : il revient dès qu'elle bouge
+export function hidePointer(hidden: boolean) {
+  document.documentElement.classList.toggle('no-pointer', hidden);
+}
+
+// Une console ne raconte pas ce qui se passe comme prévu : le moteur le garde pour ses journaux, et n'envoie que le reste
+export function tellUnexpected(actions: string[] | null | undefined) {
+  if (actions?.length) showToast(actions.join(' · '), false, { kind: 'tv' });
+}
+
+export function refreshGlyphs() {
+  document.documentElement.classList.toggle('with-pad', state.usingPad);
+  window.VesperGlyphs.swapped = prefs.swap_confirm;
+  window.VesperGlyphs.applyAll(state.globalProfile.button_style, state.detectedPadBrand, state.usingPad, {
+    enter: t('padhelp.key.enter'),
+    escape: t('padhelp.key.escape'),
+    del: t('padhelp.key.delete'),
+    arrows: t('padhelp.key.arrows'),
+    pgup: t('padhelp.key.pgup'),
+    pgdn: t('padhelp.key.pgdn')
+  });
+  const quickBtn = (document.getElementById('btnQuickMenu') as HTMLButtonElement | null);
+  if (quickBtn) {
+    quickBtn.title = state.usingPad
+      ? `${t('header.quick_menu_title')} (${padLabels().guide})`
+      : t('header.quick_menu_title');
+  }
+}
+
+export function setUsingPad(next: boolean) {
+  const value = Boolean(next);
+  if (state.usingPad === value) return;
+  state.usingPad = value;
+  refreshGlyphs();
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new window.Event('vesper-device'));
+  }
+}

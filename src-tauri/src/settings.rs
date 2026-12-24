@@ -172,7 +172,7 @@ pub struct GlobalTvProfile {
     /// After an update, say its biggest additions once
     #[serde(default = "default_true")]
     pub show_whats_new: bool,
-    /// Last version whose additions were seen, see `whats-new.js`
+    /// Last version whose additions were seen, see `whats-new.ts`
     #[serde(default)]
     pub last_seen_version: Option<String>,
     /// Format of this profile, see `migrate_profile`

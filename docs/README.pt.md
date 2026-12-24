@@ -154,7 +154,7 @@ No Vesper, **Configurações → Avançado → Relatar um problema** prepara um 
 
 ## Desenvolvimento
 
-O Vesper é feito com [Tauri 2](https://tauri.app), em Rust e em JavaScript sem framework. Você precisa do **Node.js 22** ou mais recente, do **Rust stable** e do **WebView2**, que já vem no Windows 11.
+O Vesper é feito com [Tauri 2](https://tauri.app), em Rust e em TypeScript sem framework. Você precisa do **Node.js 22** ou mais recente, do **Rust stable** e do **WebView2**, que já vem no Windows 11.
 
 ```powershell
 npm install      # instalar as dependências

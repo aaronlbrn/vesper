@@ -154,7 +154,7 @@ In Vesper erstellt **Einstellungen → Erweitert → Problem melden** einen Beri
 
 ## Entwicklung
 
-Vesper ist mit [Tauri 2](https://tauri.app) gebaut, in Rust und JavaScript ohne Framework. Du brauchst **Node.js 22** oder neuer, **Rust stable** und **WebView2**, das in Windows 11 schon enthalten ist.
+Vesper ist mit [Tauri 2](https://tauri.app) gebaut, in Rust und TypeScript ohne Framework. Du brauchst **Node.js 22** oder neuer, **Rust stable** und **WebView2**, das in Windows 11 schon enthalten ist.
 
 ```powershell
 npm install      # Abhängigkeiten installieren

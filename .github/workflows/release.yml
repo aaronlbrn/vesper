@@ -30,7 +30,7 @@ jobs:
         id: notes
         shell: bash
         run: |
-          notes="$(node .github/release-notes.mjs)"
+          notes="$(npx tsx .github/release-notes.ts)"
           { echo "body<<FIN_DES_NOTES"; echo "$notes"; echo "FIN_DES_NOTES"; } >> "$GITHUB_OUTPUT"
 
       - name: Configure updater overlay for signed release
@@ -75,4 +75,4 @@ jobs:
         continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: node .github/discord-release.mjs
+        run: npx tsx .github/discord-release.ts

@@ -1,4 +1,4 @@
-//! Script added to the YouTube TV page before it loads (`youtube_tv.js`): without it YouTube takes Chrome
+//! Script added to the YouTube TV page before it loads (`youtube_tv.ts`): without it YouTube takes Chrome
 //! for a small TV and stops at 720p. Chrome no longer loads extensions from its command line, so this goes
 //! through its DevTools pipe: private to both processes, no port is opened. Chrome closes with Vesper.
 
@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, PipeReader, PipeWriter, Write};
 use std::process::{Child, Command};
 
-const SCRIPT: &str = include_str!("youtube_tv.js");
+const SCRIPT: &str = include_str!("../generated/youtube_tv.js");
 
 /// Starts the browser with the script in every page of `site`.
 pub fn spawn(cmd: &mut Command, site: String) -> io::Result<Child> {

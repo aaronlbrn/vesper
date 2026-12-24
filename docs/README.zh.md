@@ -154,7 +154,7 @@ Steam、Epic Games、Xbox 与 Game Pass、GOG、EA、Ubisoft、Battle.net、Riot
 
 ## 开发
 
-Vesper 使用 [Tauri 2](https://tauri.app)，以 Rust 和不依赖框架的 JavaScript 编写。你需要 **Node.js 22** 或更高版本、**Rust stable** 和 **WebView2**（Windows 11 已自带）。
+Vesper 使用 [Tauri 2](https://tauri.app)，以 Rust 和不依赖框架的 TypeScript 编写。你需要 **Node.js 22** 或更高版本、**Rust stable** 和 **WebView2**（Windows 11 已自带）。
 
 ```powershell
 npm install      # 安装依赖

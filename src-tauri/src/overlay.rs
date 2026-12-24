@@ -176,7 +176,7 @@ pub fn notify_overlay_now(app: &AppHandle, notif: OverlayNotification) {
     show_on_overlay(app, notif);
 }
 
-/// Called by `overlay.js` once its listener is registered; returns any notifications queued during startup.
+/// Called by `overlay.ts` once its listener is registered; returns any notifications queued during startup.
 pub fn mark_ready_and_drain() -> Vec<OverlayNotification> {
     OVERLAY_READY.store(true, Ordering::SeqCst);
     let mut guard = PENDING.lock().unwrap_or_else(|e| e.into_inner());

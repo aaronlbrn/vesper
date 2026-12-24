@@ -154,7 +154,7 @@ PlayStation или Xbox, без клавиатуры и мыши. Когда н�
 
 ## Разработка
 
-Vesper создан на [Tauri 2](https://tauri.app), на Rust и JavaScript без фреймворков. Нужны **Node.js 22** или новее, **Rust stable** и **WebView2**, который уже есть в Windows 11.
+Vesper создан на [Tauri 2](https://tauri.app), на Rust и TypeScript без фреймворков. Нужны **Node.js 22** или новее, **Rust stable** и **WebView2**, который уже есть в Windows 11.
 
 ```powershell
 npm install      # установить зависимости

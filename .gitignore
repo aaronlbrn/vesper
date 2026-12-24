@@ -18,3 +18,7 @@ data/
 
 # Recréé par Tauri à chaque compilation
 /src-tauri/gen/schemas/
+
+# Interface traduite en JavaScript par scripts/build-ui.ts
+/dist/
+/src-tauri/generated/

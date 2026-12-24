@@ -605,7 +605,7 @@ impl KeyboardTaps {
         self.ready = false;
     }
 
-    /// Actions of keyboard.js, or "open".
+    /// Actions of keyboard.ts, or "open".
     fn update(&mut self, pad: &PadButtons, now: Instant, open: bool) -> Vec<&'static str> {
         let buttons = [
             (crate::gamepad::stick_click(pad.r3, pad.rx, pad.ry), "cancel"),

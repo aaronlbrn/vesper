@@ -4,7 +4,9 @@
   "version": "0.15.0",
   "identifier": "com.vesper.tv",
   "build": {
-    "frontendDist": "../src"
+    "frontendDist": "../dist",
+    "beforeDevCommand": "npm run watch:ui",
+    "beforeBuildCommand": "npm run build:ui"
   },
   "app": {
     "withGlobalTauri": true,

@@ -154,7 +154,7 @@ Vesper の**設定 → 詳細設定 → 問題を報告**で、名前もメー�
 
 ## 開発
 
-Vesper は [Tauri 2](https://tauri.app) を使い、Rust とフレームワークなしの JavaScript で作られています。**Node.js 22** 以降、**Rust stable**、**WebView2**（Windows 11 には標準搭載）が必要です。
+Vesper は [Tauri 2](https://tauri.app) を使い、Rust とフレームワークなしの TypeScript で作られています。**Node.js 22** 以降、**Rust stable**、**WebView2**（Windows 11 には標準搭載）が必要です。
 
 ```powershell
 npm install      # 依存関係をインストール

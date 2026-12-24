@@ -124,7 +124,7 @@
   outline-offset: 0.05rem;
 }
 
-/* Dans Vesper, le cadre commun (cursor.js) s'en charge */
+/* Dans Vesper, le cadre commun (cursor.ts) s'en charge */
 html.has-cursor .vk-key.focused-row {
   outline-color: transparent;
 }

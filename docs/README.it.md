@@ -154,7 +154,7 @@ In Vesper, **Impostazioni → Avanzate → Segnala un problema** prepara un rapp
 
 ## Sviluppo
 
-Vesper è fatto con [Tauri 2](https://tauri.app), in Rust e in JavaScript senza framework. Servono **Node.js 22** o più recente, **Rust stable** e **WebView2**, già presente in Windows 11.
+Vesper è fatto con [Tauri 2](https://tauri.app), in Rust e in TypeScript senza framework. Servono **Node.js 22** o più recente, **Rust stable** e **WebView2**, già presente in Windows 11.
 
 ```powershell
 npm install      # installare le dipendenze

@@ -6,14 +6,22 @@
   "description": "Lightweight Desktop-to-TV switcher and 10-foot game launcher for Windows",
   "scripts": {
     "tauri": "tauri",
-    "dev": "tauri dev",
+    "dev": "npm run build:ui && tauri dev",
     "build": "tauri build",
-    "test": "npm run test:ui && npm run test:rust",
-    "test:ui": "node --test",
+    "build:ui": "tsx scripts/build-ui.ts",
+    "watch:ui": "tsx scripts/build-ui.ts --watch",
+    "types": "tsx scripts/rust-types.ts",
+    "typecheck": "tsc",
+    "test": "npm run typecheck && npm run test:ui && npm run test:rust",
+    "test:ui": "npm run build:ui && tsx scripts/test-ui.ts",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
-    "jsdom": "^26.1.0"
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^22.20.8",
+    "jsdom": "^26.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }

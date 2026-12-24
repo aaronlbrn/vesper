@@ -494,7 +494,7 @@ pub(crate) fn open_store_downloads(store: String) -> Result<(), String> {
 /// Impatient presses on the button must not start the game twice.
 pub(crate) const SAME_LAUNCH_DELAY: Duration = Duration::from_secs(8);
 
-/// Marks a refusal that is not a failure: the game is on its way (read by launch.js)
+/// Marks a refusal that is not a failure: the game is on its way (read by launch.ts)
 const BUSY: &str = "busy:";
 
 pub(crate) struct LaunchGuard<'a>(&'a AtomicBool);

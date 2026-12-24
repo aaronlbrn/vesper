@@ -283,7 +283,7 @@ html[data-brand='logo'] .brand-name {
   flex-shrink: 0;
 }
 
-/* Trop de boutons ou des mots trop longs : l'en-tête se resserre par étapes (header.js) */
+/* Trop de boutons ou des mots trop longs : l'en-tête se resserre par étapes (header.ts) */
 .tv-header:is([data-tight='1'], [data-tight='2'], [data-tight='3']) .brand-name {
   display: none;
 }
@@ -497,7 +497,7 @@ html[data-brand='logo'] .brand-name {
 }
 
 /* Focus manette / clavier dans l'en-tête */
-/* Sans cursor.js, chaque élément dessine lui-même le cadre */
+/* Sans cursor.ts, chaque élément dessine lui-même le cadre */
 .nav-focus,
 .focused-row {
   outline: var(--focus-width) solid var(--focus-line);
@@ -1692,7 +1692,7 @@ html:not(.with-pad) .pad-only {
 }
 
 /* Jaquettes 2:3. Accueil : une ligne, agrandissement GPU sans reflow (transform: scale) + reflet console.
-   --card et --card-gap servent aussi au défilement (home.js). */
+   --card et --card-gap servent aussi au défilement (home.ts). */
 .game-rail {
   --card: 11.2rem;
   --card-gap: 1.8rem;
@@ -5293,7 +5293,7 @@ button.hub-tile.focused-row {
   padding: 0 1.2rem 1rem;
 }
 
-/* Animations réduites : choisies dans Accessibilité, ou par Windows (theme.js) */
+/* Animations réduites : choisies dans Accessibilité, ou par Windows (theme.ts) */
 .reduced-motion :is(*, *::before, *::after) {
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
@@ -5477,7 +5477,7 @@ button.hub-tile.focused-row {
   }
 }
 
-/* Puis le noir, comme une télé qu'on éteint doucement (FADE_MS dans good-night.js) */
+/* Puis le noir, comme une télé qu'on éteint doucement (FADE_MS dans good-night.ts) */
 .good-night::after {
   content: '';
   position: absolute;
@@ -7853,7 +7853,7 @@ html.reduced-motion .backdrop.cinema:not(.from-cover) .backdrop-img.active {
   display: none;
 }
 
-/* Les tailles servent aussi au défilement (home.js) */
+/* Les tailles servent aussi au défilement (home.ts) */
 html .tv-stage.cinema:not(.library-mode) .game-rail {
   order: 3;
   --card: 5.4rem;
