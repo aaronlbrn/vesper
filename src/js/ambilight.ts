@@ -235,24 +235,41 @@ function paintGlow(color: string | null) {
   } else delete backdrop.dataset.glow;
 }
 
-function applyAccentColor(color: AccentColor | null) {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  paintGlow(color ? color.hex : null);
-  if (!color) {
-    root.style.removeProperty('--game-accent');
-    root.classList.remove('has-game-accent');
-    syncThemeLightbar();
+const PAGE_WAIT_MS = 320;
+let pageTimer: ReturnType<typeof setTimeout> | null = null;
+let pageDue = 0; // quand le geste en cours sera fini
+
+/** La poser sur la page recalcule chaque élément : elle attend que le cadre et la jaquette soient arrivés.
+    Un jeu passé au vol ne la pose jamais */
+function paintPage(color: string | null) {
+  clearTimeout(pageTimer!);
+  const paint = () => {
+    const root = document.documentElement;
+    if (color) root.style.setProperty('--game-accent', color);
+    else root.style.removeProperty('--game-accent');
+    root.classList.toggle('has-game-accent', Boolean(color));
+  };
+  const wait = pageDue - performance.now();
+  if (wait <= 0) {
+    paint();
     return;
   }
-  root.style.setProperty('--game-accent', color.hex);
-  root.classList.add('has-game-accent');
-  syncDualSenseLightbar(color.ledR ?? color.r, color.ledG ?? color.g, color.ledB ?? color.b);
+  pageTimer = setTimeout(paint, wait);
+  if (typeof pageTimer.unref === 'function') pageTimer.unref();
+}
+
+function applyAccentColor(color: AccentColor | null) {
+  if (typeof document === 'undefined') return;
+  paintGlow(color ? color.hex : null);
+  paintPage(color ? color.hex : null);
+  if (color) syncDualSenseLightbar(color.ledR ?? color.r, color.ledG ?? color.g, color.ledB ?? color.b);
+  else syncThemeLightbar();
 }
 
 export function clearGameAmbilight() {
   activeGameId = null;
   warmRun++;
+  pageDue = 0;
   applyAccentColor(null);
 }
 
@@ -335,6 +352,10 @@ export function applyGameAmbilight(game: AmbilightGame | null | undefined) {
   if (!src || !game) {
     clearGameAmbilight();
     return;
+  }
+  if (activeGameId !== game.id) {
+    clearTimeout(pageTimer!); // la couleur du jeu quitté n'arrive pas pendant ce geste
+    pageDue = performance.now() + PAGE_WAIT_MS;
   }
   activeGameId = game.id;
   if (cache.has(src)) applyAccentColor(cache.get(src) ?? null);

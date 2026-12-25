@@ -680,6 +680,8 @@ export function slideIn(delta: number, selectors: string[]) {
 const HIDDEN_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c5.5 0 9 6.5 9 6.5a16 16 0 0 1-2.6 3.3M6.4 7.2A15.4 15.4 0 0 0 3 12s3.5 6.5 9 6.5a9 9 0 0 0 4.4-1.2M10 10a2.8 2.8 0 0 0 4 4M4 4l16 16"/></svg>';
 
+let rowTabsPlace = ''; // ce pour quoi les onglets des rangées sont centrés
+
 function renderRowNames(items: VisibleItem[] = []) {
   const rows = state.screen === 'home' ? getHomeRows() : [];
   const index = homeRowIndex(rows);
@@ -700,11 +702,6 @@ function renderRowNames(items: VisibleItem[] = []) {
     tabs!.dataset.shown = html;
     tabs!.innerHTML = html;
   }
-  const active = tabs!.querySelector<HTMLElement>('.active');
-  if (active) tabs!.scrollLeft = active.offsetLeft - tabs!.offsetLeft - (tabs!.clientWidth - active.offsetWidth) / 2;
-  tabs!.onscroll = showMoreTabs;
-  showMoreTabs({ currentTarget: tabs });
-
   const counter = document.getElementById('rowCounter');
   if (counter) {
     const gamesCount = items.filter((it) => it.kind === 'game').length;
@@ -712,6 +709,16 @@ function renderRowNames(items: VisibleItem[] = []) {
     counter.hidden = !showCount;
     if (showCount) counter.textContent = `${state.selectedIndex + 1} / ${gamesCount}`;
   }
+
+  // D'un jeu à l'autre, rien n'a bougé ici : les mesurer recalculerait la page à chaque appui
+  tabs!.onscroll = showMoreTabs;
+  const root = document.documentElement;
+  const place = [html, window.innerWidth, root.className, root.dataset.density, document.fonts?.status, counter?.hidden, counter?.textContent.length].join('|');
+  if (place === rowTabsPlace) return;
+  const active = tabs!.querySelector<HTMLElement>('.active');
+  if (active) tabs!.scrollLeft = active.offsetLeft - tabs!.offsetLeft - (tabs!.clientWidth - active.offsetWidth) / 2;
+  showMoreTabs({ currentTarget: tabs });
+  rowTabsPlace = tabs!.clientWidth ? place : ''; // cachés, ils n'ont pas encore de place
 }
 
 export function chooseHomeRow(id: string | null) {
@@ -818,7 +825,7 @@ export function renderStage() {
   if (library) {
     const selectedEl = rail!.querySelector<HTMLElement>('.poster.selected');
     if (selectedEl) scrollGrid(rail, selectedEl, behavior);
-  } else {
+  } else if (railPlaced !== items.length) {
     scrollRail(rail!, state.selectedIndex, behavior);
   }
 
@@ -832,6 +839,8 @@ export function railFirst(first: number, index: number, count: number, fits: num
   const highest = index - peek;
   return Math.max(0, Math.min(Math.max(lowest, Math.min(first, highest)), count - fits));
 }
+
+let railPlaced = -1; // nombre de jaquettes pour lequel la rangée s'est placée avant le dessin (moveSelection)
 
 /** Calculé et non mesuré : les jaquettes changent de largeur pendant l'animation */
 export function scrollRail(rail: HTMLElement, index: number, behavior: ScrollBehavior = isMovingFast() || prefersReducedMotion() ? 'instant' : 'smooth') {
@@ -1122,6 +1131,13 @@ export function isChosenOpen() {
   return Boolean(current && current.kind === 'game' && isRunning(current.game));
 }
 
+/** Relance une animation. Retirer puis remettre sa classe demanderait un calcul de toute la page :
+    deux animations jumelles se relaient (.replay) */
+function replay(el: HTMLElement, name: string) {
+  el.classList.add(name);
+  el.classList.toggle('replay');
+}
+
 function renderHero(current: VisibleItem | undefined) {
   document.getElementById('btnCloseGame')!.hidden = !isChosenOpen();
   renderHeroNote(current!);
@@ -1207,17 +1223,11 @@ function renderHero(current: VisibleItem | undefined) {
   if (heroMain && lastHeroGameId !== current!.game.id) {
     lastHeroGameId = current!.game.id;
     // Les détails attendent qu'on s'arrête sur un jeu (voir .details-enter)
-    const details = document.getElementById('heroDetails');
-    details!.classList.remove('details-enter');
-    details!.classList.toggle('is-single', performance.now() - heroSince > 700);
+    const details = document.getElementById('heroDetails')!;
+    details.classList.toggle('is-single', performance.now() - heroSince > 700);
     heroSince = performance.now();
-    void details!.offsetWidth;
-    details!.classList.add('details-enter');
-    if (!isMovingFast() && !prefersReducedMotion()) {
-      heroMain.classList.remove('hero-enter');
-      void heroMain.offsetWidth;
-      heroMain.classList.add('hero-enter');
-    }
+    replay(details, 'details-enter');
+    if (!isMovingFast() && !prefersReducedMotion()) replay(heroMain, 'hero-enter');
   }
   renderHeroDetails();
   renderHeroUpdate();
@@ -2214,7 +2224,16 @@ export function moveSelection(direction: string) {
   // Un bouton maintenu s'arrête au bout au lieu de repartir de l'autre côté
   if (isMovingFast() && Math.abs(next - state.selectedIndex) > columns) return;
   state.selectedIndex = next;
-  renderStage();
+  // La rangée se place d'abord : une fois la page modifiée, la mesurer la recalculerait en entier
+  if (!library) {
+    scrollRail(document.getElementById('gameRail')!, next);
+    railPlaced = count;
+  }
+  try {
+    renderStage();
+  } finally {
+    railPlaced = -1;
+  }
 }
 
 // A / ✕ / Entrée : bouton de l'en-tête, sélection par lot, ou jeu choisi

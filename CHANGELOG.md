@@ -35,6 +35,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Every press answers**: launching a game has its own sound and vibration again, a game's page opens and closes with its own sounds, a switch goes up when you turn it on and down when you turn it off, and a button with nothing to do here gives a small bump instead of silence.
 - **Quieter covers**: the full badge now shows only on the game you are on. The others keep a small sign, a check when finished and a cup at 100%, so the artwork stays visible.
 - **A steady home screen**: from one game to the next, the logo, the playtime line and the buttons keep the exact same place. "You left off here" now sits above the logo, right under the covers, and the genre and description come twice as fast when you stop on a game.
+- **A smoother home screen on handhelds and modest PCs**: moving from game to game asks far less of the processor, most of all when you hold a direction. The game's color now settles once you stop on it.
 - **Settings move like the rest of Vesper**: they fade in over the home screen with no empty picture in between, and categories and pages slide in the direction you press.
 - **Honest estimates**: time left reads "~8 h", no longer "~8 h 07".
 

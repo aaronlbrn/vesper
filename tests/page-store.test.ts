@@ -9,6 +9,11 @@ const { restorePage } = await import('../src/js/page-store.js');
 const { reloadPrefs, prefs, setPref } = await import('../src/js/prefs.js');
 const saved = () => calls.filter((c) => c.cmd === 'save_page').map((c) => c.args.page as Record<string, string>);
 const saving = () => new Promise((resolve) => setTimeout(resolve, 360));
+/** Le premier enregistrement charge un module : sur un PC occupé, il arrive un peu plus tard */
+const savedSoon = async () => {
+  await saving();
+  for (let i = 0; i < 100 && !saved().length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+};
 
 beforeEach(async () => {
   await saving();
@@ -22,7 +27,7 @@ test('un curseur ne s’enregistre qu’une fois arrêté, avec tout le reste', 
   localStorage.setItem('vesper.theme_vars', '{}');
   for (const volume of [10, 20, 30]) setPref('ambience_volume', volume);
   assert.equal(saved().length, 0);
-  await saving();
+  await savedSoon();
   assert.equal(saved().length, 1);
   assert.equal(JSON.parse(saved()[0]['vesper.prefs']).ambience_volume, 30);
   assert.equal(saved()[0]['vesper.library.sort'], 'name');

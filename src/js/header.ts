@@ -105,7 +105,7 @@ export function renderHeader() {
     .getElementById('recoveryBanner')!
     .classList.toggle('visible', Boolean(state.tvStatus && state.tvStatus.pending_crash_recovery));
   fitHeader();
-  positionTabIndicator();
+  if (markedTab !== tabMark()) positionTabIndicator();
   renderHeaderTip();
 }
 
@@ -250,7 +250,15 @@ export function renderHeaderTip() {
   }
 }
 
-/** Barre lumineuse glissante sous l'onglet actif (Jeux / Bibliothèque / Multimédia) */
+let markedTab = ''; // l'onglet sous lequel la barre est posée
+
+function tabMark() {
+  const active = document.querySelector<HTMLElement>('.screen-tabs .screen-tab.active');
+  return active ? `${active.dataset.screen}|${active.textContent}` : '';
+}
+
+/** Barre lumineuse glissante sous l'onglet actif (Jeux / Bibliothèque / Multimédia). La mesurer à chaque appui
+    recalculerait la page : renderHeader ne la replace que si l'onglet change, fitHeader si la place change */
 export function positionTabIndicator() {
   const indicator = document.getElementById('screenTabIndicator');
   const active = document.querySelector<HTMLElement>('.screen-tabs .screen-tab.active');
@@ -263,6 +271,7 @@ export function positionTabIndicator() {
   indicator.style.width = `${width}px`;
   indicator.style.transform = `translate3d(${left}px, 0, 0)`;
   indicator.classList.add('ready');
+  markedTab = tabMark();
 }
 
 /** Ce qui change la place sans passer par renderHeader : fenêtre, polices, batterie, minuteur */

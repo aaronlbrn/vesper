@@ -48,7 +48,22 @@ html.has-game-accent .btn-play {
   animation: hero-fade 0.22s var(--ease) both;
 }
 
+/* Deux animations jumelles se relaient d'un jeu à l'autre : changer de nom suffit à la relancer (replay, dans home.ts) */
+.hero-enter.replay > :is(.hero-note, .hero-title) {
+  animation-name: hero-fade-slide-again;
+}
+
+.hero-enter.replay > .hero-meta {
+  animation-name: hero-fade-again;
+}
+
 @keyframes hero-fade {
+  from {
+    opacity: 0.45;
+  }
+}
+
+@keyframes hero-fade-again {
   from {
     opacity: 0.45;
   }
@@ -64,7 +79,17 @@ html.has-game-accent .btn-play {
   animation-delay: 0.3s;
 }
 
+.hero-details.details-enter.replay {
+  animation-name: details-enter-again;
+}
+
 @keyframes details-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes details-enter-again {
   from {
     opacity: 0;
   }
@@ -76,6 +101,17 @@ html.has-game-accent .btn-play {
 }
 
 @keyframes hero-fade-slide {
+  from {
+    opacity: 0.45;
+    transform: translateY(0.55rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-fade-slide-again {
   from {
     opacity: 0.45;
     transform: translateY(0.55rem);

@@ -6,7 +6,7 @@ import { errors, state, type Loose } from './helpers.js';
 import { css as styles } from './css.js';
 
 const { applyGameAmbilight, clearGameAmbilight, imagesAhead } = await import('../src/js/ambilight.js');
-const { showScreen } = await import('../src/js/home.js');
+const { moveSelection, renderStage, showScreen } = await import('../src/js/home.js');
 const css = styles.replace(/\/\*[\s\S]*?\*\//g, '');
 const $ = (sel: string) => window.document.querySelector<HTMLElement>(sel);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -113,21 +113,33 @@ test('un jeu voisin déjà préparé donne sa couleur dans l’instant ; un jeu 
     applyGameAmbilight(a);
     for (let i = 0; i < 30 && !read.length; i++) await wait(15);
     assert.deepEqual(read, ['/a.jpg'], 'l’image du jeu survolé n’est pas décodée pour rien');
-    const red = accent();
+    const red = glow();
     assert.match(red, /^#[0-9a-f]{6}$/);
-    assert.equal(glow(), red);
     const first = $('.backdrop')!.dataset.glow;
 
     await wait(900);
     assert.deepEqual([...read].sort(), Object.keys(colors), 'toute la rangée est prête');
+    assert.equal(accent(), red, 'le reste de la page a suivi');
     loaded.length = 0;
     applyGameAmbilight(b);
-    assert.notEqual(accent(), red, 'au prochain appui, la couleur est déjà là');
-    assert.equal(glow(), accent());
+    const green = glow();
+    assert.notEqual(green, red, 'au prochain appui, la couleur est déjà là');
     assert.notEqual($('.backdrop')!.dataset.glow, first, 'l’autre calque prend le relais');
     applyGameAmbilight(c);
     assert.equal($('.backdrop')!.dataset.glow, first);
-    await wait(500);
+
+    // Poser la couleur sur toute la page recalcule chaque élément : jamais pendant le geste, ni pour un jeu passé au vol
+    assert.equal(accent(), red);
+    const seen = new Set<string>();
+    const watch = new window.MutationObserver(() => seen.add(accent()));
+    watch.observe(window.document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    await wait(200);
+    assert.equal(accent(), red, 'le cadre et la jaquette bougent encore');
+    applyGameAmbilight(c);
+    await wait(300);
+    watch.disconnect();
+    assert.equal(accent(), glow(), 'redessiner le même jeu ne la retarde pas');
+    assert.deepEqual([...seen], [glow()]);
     assert.deepEqual(loaded, [], 'aucune image relue');
 
     clearGameAmbilight();
@@ -144,6 +156,167 @@ test('un jeu voisin déjà préparé donne sa couleur dans l’instant ; un jeu 
     showScreen('home', { fresh: true });
   }
   assert.deepEqual(errors, []);
+});
+
+/** Ce qu'un geste mesure après avoir déjà modifié la page : chaque mesure force alors un calcul de toute la page */
+function measuredLate(run: () => void) {
+  const late: string[] = [];
+  const undo: (() => void)[] = [];
+  const watch = new window.MutationObserver(() => {});
+  watch.observe(window.document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  let touched = false;
+  const note = (what: string, el: Element) => {
+    touched ||= watch.takeRecords().length > 0;
+    // Le fond ne mesure que sa propre image, une fois décodée
+    if (touched && !el.classList.contains('backdrop-img')) late.push(`${what} de ${el.id || el.className}`);
+  };
+  const swap = (owner: object, name: string, next: PropertyDescriptor) => {
+    const real = Object.getOwnPropertyDescriptor(owner, name)!;
+    Object.defineProperty(owner, name, { configurable: true, ...next });
+    undo.push(() => Object.defineProperty(owner, name, real));
+  };
+  const sizes: [object, string[]][] = [
+    [window.HTMLElement.prototype, ['offsetWidth', 'offsetHeight', 'offsetLeft', 'offsetTop']],
+    [window.Element.prototype, ['clientWidth', 'clientHeight', 'scrollWidth', 'scrollHeight', 'scrollLeft', 'scrollTop']]
+  ];
+  for (const [owner, names] of sizes) {
+    for (const name of names) {
+      swap(owner, name, {
+        get(this: Element) {
+          note(name, this);
+          return 100;
+        },
+        set(this: Element) {
+          note(name, this);
+        }
+      });
+    }
+  }
+  const { getBoundingClientRect, scrollTo } = window.Element.prototype;
+  const style = globalThis.getComputedStyle;
+  swap(window.Element.prototype, 'getBoundingClientRect', {
+    writable: true,
+    value(this: Element) {
+      note('getBoundingClientRect', this);
+      return getBoundingClientRect.call(this);
+    }
+  });
+  swap(window.Element.prototype, 'scrollTo', {
+    writable: true,
+    value(this: Element) {
+      note('scrollTo', this);
+      return (scrollTo as () => void).call(this);
+    }
+  });
+  globalThis.getComputedStyle = ((el: Element) => {
+    note('getComputedStyle', el);
+    return style(el);
+  }) as typeof style;
+  try {
+    run();
+  } finally {
+    globalThis.getComputedStyle = style;
+    undo.forEach((back) => back());
+    watch.disconnect();
+  }
+  return late;
+}
+
+test('un appui à l’accueil ne mesure jamais la page après l’avoir modifiée', async () => {
+  showScreen('home', { fresh: true });
+  await wait(220);
+  measuredLate(() => moveSelection('right')); // le premier place les onglets
+  for (const way of ['right', 'left']) {
+    await wait(220);
+    const { selectedIndex } = state;
+    const late = measuredLate(() => moveSelection(way));
+    assert.notEqual(state.selectedIndex, selectedIndex);
+    assert.ok($('#gameRail .poster.selected')!.matches(`[data-idx="${state.selectedIndex}"]`));
+    assert.deepEqual(late, [], way);
+  }
+});
+
+test('la rangée se place avant le dessin, une seule fois, et après lui quand elle a changé', async () => {
+  const rail = $('#gameRail')!;
+  const order: string[] = [];
+  const { scrollTo } = window.Element.prototype;
+  window.Element.prototype.scrollTo = function (this: Element) {
+    if (this === rail) order.push(rail.querySelector('.poster.selected')!.getAttribute('data-idx')!);
+  } as never;
+  try {
+    showScreen('home', { fresh: true });
+    await wait(220);
+    order.length = 0;
+    moveSelection('right');
+    assert.deepEqual(order, ['0'], 'encore sur l’ancien choix : rien n’est redessiné');
+    order.length = 0;
+    renderStage();
+    assert.deepEqual(order, ['1'], 'un dessin venu d’ailleurs la place aussi');
+
+    // Un dessin qui échoue en route ne doit pas laisser croire que la rangée est placée
+    const { games } = state;
+    await wait(220);
+    const hero = $('#heroStore')!;
+    hero.id = 'absent';
+    assert.throws(() => moveSelection('right'));
+    hero.id = 'heroStore';
+    state.games = [...games];
+    order.length = 0;
+    renderStage();
+    assert.equal(order.length, 1);
+  } finally {
+    window.Element.prototype.scrollTo = scrollTo;
+  }
+});
+
+test('d’un jeu à l’autre, deux animations jumelles se relaient : rien à mesurer pour les relancer', async () => {
+  const parts = ['.hero-main', '#heroDetails'].map((sel) => $(sel)!);
+  const turns: boolean[][] = [];
+  for (const way of ['right', 'right', 'left']) {
+    await wait(220);
+    moveSelection(way);
+    assert.ok(parts[0].classList.contains('hero-enter') && parts[1].classList.contains('details-enter'));
+    turns.push(parts.map((el) => el.classList.contains('replay')));
+  }
+  for (const i of [0, 1]) assert.ok(turns[0][i] !== turns[1][i] && turns[1][i] !== turns[2][i], 'relancée à chaque jeu');
+  await wait(220);
+  renderStage();
+  assert.deepEqual(parts.map((el) => el.classList.contains('replay')), turns[2], 'pas quand on redessine le même');
+  // Les jumelles font exactement la même chose
+  const frames = (name: string) => css.replace(/\r/g, '').match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`))?.[1];
+  for (const name of ['hero-fade', 'hero-fade-slide', 'details-enter']) {
+    assert.ok(frames(name), name);
+    assert.equal(frames(`${name}-again`), frames(name), name);
+  }
+  assert.match(rule('.hero-enter.replay > :is(.hero-note, .hero-title)'), /animation-name: hero-fade-slide-again/);
+  assert.match(rule('.hero-enter.replay > .hero-meta'), /animation-name: hero-fade-again/);
+  assert.match(rule('.hero-details.details-enter.replay'), /animation-name: details-enter-again/);
+});
+
+test('la barre sous l’onglet et la rangée choisie se replacent quand l’écran, la langue ou la fenêtre change', async () => {
+  const bar = $('#screenTabIndicator')!;
+  const { renderHeader } = await import('../src/js/header.js');
+  const width = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'offsetWidth')!;
+  let wide = 100;
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => wide });
+  try {
+    showScreen('library', { fresh: true });
+    showScreen('home', { fresh: true });
+    assert.equal(bar.style.width, '76px');
+    wide = 200;
+    const tab = $('.screen-tab.active')!;
+    const label = tab.textContent;
+    tab.textContent = 'Un nom bien plus long';
+    renderHeader();
+    assert.equal(bar.style.width, '176px', 'son nom a changé');
+    tab.textContent = label;
+    wide = 120;
+    window.dispatchEvent(new window.Event('resize'));
+    renderHeader();
+    assert.equal(bar.style.width, '96px');
+  } finally {
+    Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', width);
+  }
 });
 
 test('la sortie audio est prête avant le premier son, et un vieux son en attente ne part pas en rafale', async () => {
