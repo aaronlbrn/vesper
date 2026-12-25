@@ -614,11 +614,10 @@ function getPadItems(): QuickItem[] {
       sub: t('quick.pad.mouse_sub'),
       run: () => setPointer(!state.pointer)
     },
-    {
-      label: t('quick.pad.turn_off'),
-      sub: t('quick.pad.turn_off_sub', { guide: padLabels(true).guide }),
-      run: turnPadOff
-    },
+    // Une manette Xbox, intégrée ou branchée en USB ne s'éteint pas d'ici
+    ...(state.pads.some((pad) => pad.can_turn_off)
+      ? [{ label: t('quick.pad.turn_off'), sub: t('quick.pad.turn_off_sub', { guide: padLabels(true).guide }), run: turnPadOff }]
+      : []),
     { label: t('quick.pad.settings'), sub: t('quick.pad.settings_sub'), run: () => openSettings('global', 'buttons') },
     // Une seule manette : son niveau est déjà sous le titre
     ...(state.pads.length > 1 ? state.pads : []).map((pad) => ({
@@ -1560,19 +1559,20 @@ export function handleQuickMenuPointerDown(e: PointerEvent) {
     const liveSlider = document.querySelector<HTMLElement>(`#quickMenu [data-quick-slider="${sliderDrag.idx}"]`) || sliderDrag.slider;
     applySliderAtClientX(liveSlider, sliderDrag.idx, ev.clientX);
   };
-  const onUp = (ev: PointerEvent) => {
-    if (sliderDrag) {
+  // Interrompu (`pointercancel`), le geste n'a plus de position : elle vaut 0, et le curseur tomberait au minimum
+  const onEnd = (ev: PointerEvent) => {
+    if (sliderDrag && ev.type === 'pointerup') {
       const liveSlider = document.querySelector<HTMLElement>(`#quickMenu [data-quick-slider="${sliderDrag.idx}"]`) || sliderDrag.slider;
       applySliderAtClientX(liveSlider, sliderDrag.idx, ev.clientX);
-      sliderDrag = null;
     }
+    sliderDrag = null;
     window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onUp);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
   };
   window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerup', onUp);
-  window.addEventListener('pointercancel', onUp);
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
 }
 
 export function handleQuickMenuClick(e: MouseEvent) {
@@ -1629,15 +1629,6 @@ export function handleQuickMenuClick(e: MouseEvent) {
       state.quickMenu.index = idx;
     }
     runAndClose(item);
-    return;
-  }
-
-  // L'aide des boutons se clique aussi : sans manette, c'est le chemin vers Ranger et Tout afficher
-  const hint = (e.target as HTMLElement).closest<HTMLElement>('#quickMenuHints .pad-hints > span');
-  if (hint) {
-    const [action] = hint.querySelector<HTMLElement>('[data-pad-btn]')!.dataset.padBtn!.split(' ');
-    if (action === 'confirm') runQuickItem(state.quickMenu.index);
-    else if (action !== 'dpad') withFeedback(action, () => quickMenuAction(action));
     return;
   }
 

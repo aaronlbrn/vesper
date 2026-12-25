@@ -350,6 +350,14 @@ export function applyLibraryModalFocus() {
   }
 }
 
+/** Un champ touché : la manette reprendra à partir de lui */
+export function focusModalField(input: HTMLInputElement) {
+  const index = getLibraryModalActionElements().indexOf(input);
+  if (index < 0) return;
+  state.libraryModal.focusIndex = index;
+  applyLibraryModalFocus();
+}
+
 const MODAL_TABS = ['form', 'folders', 'hidden'];
 
 // Manette et clavier

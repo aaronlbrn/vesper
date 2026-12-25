@@ -146,6 +146,71 @@ body.handheld-mode .store-tab {
   padding-inline: 0.95rem;
 }
 
+/* Un doigt demande 3.2rem (44 px sur un écran de 7"). La zone touchée grandit, le dessin et le cadre du choix ne bougent pas */
+body.handheld-mode :is(
+  .screen-tab,
+  .header-btn,
+  .avatar-btn,
+  .row-tab,
+  .store-tab,
+  .details-peek,
+  .modal-tab,
+  .lib-chip,
+  .row-tabs .arrange-arrow,
+  .settings-foot > button,
+  .filter-drawer-foot > button,
+  [data-press],
+  [data-press*=' '] > .pad-glyph
+) {
+  position: relative;
+  isolation: isolate;
+}
+
+body.handheld-mode :is(
+  .screen-tab,
+  .header-btn,
+  .avatar-btn,
+  .row-tab,
+  .store-tab,
+  .details-peek,
+  .modal-tab,
+  .lib-chip,
+  .row-tabs .arrange-arrow,
+  .settings-foot > button,
+  .filter-drawer-foot > button,
+  [data-press],
+  [data-press*=' '] > .pad-glyph
+)::after {
+  content: '';
+  position: absolute;
+  z-index: -1; /* derrière les boutons dessinés : « LB RB » sait lequel est touché */
+  top: 50%;
+  left: 50%;
+  width: max(100%, 3.2rem);
+  height: max(100%, 3.2rem);
+  transform: translate(-50%, -50%);
+}
+
+/* Ces rangées défilent, donc coupent ce qui dépasse : un peu de marge pour la zone de leurs onglets */
+body.handheld-mode :is(.row-tabs, .store-tab-list) {
+  padding-block: 0.25rem;
+  margin-block: -0.25rem;
+}
+
+body.handheld-mode :is(.library-search, .form-input) {
+  height: 3.2rem;
+}
+
+body.handheld-mode .apple-volume {
+  min-height: 3.2rem;
+}
+
+/* La barre se touche jusqu'au bas de sa ligne */
+body.handheld-mode .quick-slider {
+  padding-block: 1.42rem;
+  margin-bottom: -0.85rem;
+}
+
 body.handheld-mode .btn-play,
 body.handheld-mode .btn-secondary {
   min-height: 3.15rem;
@@ -160,6 +225,11 @@ body.handheld-mode .game-rail {
 body.handheld-mode .library-mode .game-rail {
   grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
   touch-action: pan-y;
+}
+
+/* Bibliothèque : une seule barre. L'aide ne revient que si les boutons du dessus ne disent plus vrai ; leur place reste */
+body.handheld-mode .library-mode:has(.stage-hints [data-pad-btn]) .hero-actions:not(.arrange-actions) {
+  visibility: hidden;
 }
 
 body.handheld-mode .quick-dock-btn {

@@ -643,6 +643,7 @@ export interface PadLevel {
   id: string;
   name: string;
   battery: PadBattery | null;
+  can_turn_off: boolean;
 }
 
 /** transfer.rs */

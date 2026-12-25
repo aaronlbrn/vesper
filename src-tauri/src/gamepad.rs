@@ -706,31 +706,46 @@ pub struct PadLevel {
     pub name: String,
     /// `None` when it is wired or says nothing
     pub battery: Option<PadBattery>,
+    /// Whether `pad_turn_off` works on it
+    pub can_turn_off: bool,
 }
 
 /// Every connected controller, each with its own battery.
 pub(crate) fn pad_levels() -> Vec<PadLevel> {
-    let playstation = crate::playstation::known_pads()
-        .into_iter()
-        .map(|p| (p.id, p.model.name().to_string(), p.battery));
+    let playstation = crate::playstation::known_pads().into_iter().map(playstation_level);
     let mask = XINPUT_CONNECTED_MASK.load(Ordering::Relaxed);
-    let xbox = (0..4u32)
-        .filter(|slot| mask & (1 << slot) != 0)
-        .map(|slot| (format!("xinput:{slot}"), tr!("Manette Xbox"), xbox_battery_of(slot)));
+    let xbox = (0..4u32).filter(|slot| mask & (1 << slot) != 0).map(xbox_level);
     numbered(playstation.chain(xbox).collect())
 }
 
+fn playstation_level(pad: crate::playstation::KnownPad) -> PadLevel {
+    PadLevel {
+        id: pad.id,
+        name: pad.model.name().to_string(),
+        battery: pad.battery,
+        can_turn_off: pad.transport == crate::playstation::Transport::Bluetooth,
+    }
+}
+
+fn xbox_level(slot: u32) -> PadLevel {
+    PadLevel {
+        id: format!("xinput:{slot}"),
+        name: tr!("Manette Xbox"),
+        battery: xbox_battery_of(slot),
+        can_turn_off: false,
+    }
+}
+
 /// Two controllers of the same kind are told apart by a number.
-fn numbered(pads: Vec<(String, String, Option<PadBattery>)>) -> Vec<PadLevel> {
-    let names: Vec<String> = pads.iter().map(|(_, name, _)| name.clone()).collect();
-    pads.into_iter()
-        .enumerate()
-        .map(|(i, (id, name, battery))| {
-            let same = |list: &[String]| list.iter().filter(|n| **n == names[i]).count();
-            let name = if same(&names) > 1 { format!("{name} {}", same(&names[..=i])) } else { name };
-            PadLevel { id, name, battery }
-        })
-        .collect()
+fn numbered(mut pads: Vec<PadLevel>) -> Vec<PadLevel> {
+    let names: Vec<String> = pads.iter().map(|pad| pad.name.clone()).collect();
+    for (i, pad) in pads.iter_mut().enumerate() {
+        let same = |list: &[String]| list.iter().filter(|n| **n == names[i]).count();
+        if same(&names) > 1 {
+            pad.name = format!("{} {}", names[i], same(&names[..=i]));
+        }
+    }
+    pads
 }
 
 /// Windows gives four levels, and nothing at all for a wired controller.
@@ -1639,7 +1654,7 @@ mod tests {
     use super::*;
     #[test]
     fn two_controllers_of_the_same_kind_get_a_number() {
-        let pad = |id: &str, name: &str| (id.to_string(), name.to_string(), None);
+        let pad = |id: &str, name: &str| PadLevel { id: id.into(), name: name.into(), battery: None, can_turn_off: false };
         let named = |pads| numbered(pads).into_iter().map(|p| p.name).collect::<Vec<_>>();
         assert_eq!(named(vec![pad("a", "DualSense"), pad("b", "Manette Xbox")]), ["DualSense", "Manette Xbox"]);
         assert_eq!(
@@ -1648,6 +1663,15 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn only_a_wireless_playstation_controller_can_be_turned_off() {
+        use crate::playstation::{KnownPad, Model, Transport};
+        let pad = |transport| playstation_level(KnownPad { id: "a".into(), model: Model::DualSense, transport, battery: None });
+        assert!(pad(Transport::Bluetooth).can_turn_off);
+        assert!(!pad(Transport::Usb).can_turn_off, "it is powered by the cable");
+        assert!(!xbox_level(0).can_turn_off, "nor the built-in one of a handheld");
+    }
 
     #[test]
     fn an_xbox_controller_gives_a_rough_level_unless_it_is_wired() {

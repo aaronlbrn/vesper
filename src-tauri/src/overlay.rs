@@ -564,6 +564,7 @@ mod tests {
             id: id.into(),
             name: id.into(),
             battery: Some(PadBattery { percent, charging: false, rough: false }),
+            can_turn_off: false,
         };
         let mut alerts = PadAlerts::default();
         let mut told = |pads| alerts.update(pads).into_iter().map(|(p, _)| p.id).collect::<Vec<_>>();

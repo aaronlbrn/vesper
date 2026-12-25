@@ -258,6 +258,11 @@ function showApp(index: number) {
   renderStageHints();
 }
 
+/** Celle que le doigt a trouvée. La case Ajouter compte aussi */
+export function chooseMediaApp(index: number) {
+  if (index !== state.mediaApps.index && index >= 0 && index < railItems().length) showApp(index);
+}
+
 /** Une seule rangée. Renvoie false vers le haut : le choix passe à l'en-tête */
 export function moveMediaSelection(direction: string) {
   if (direction === 'up') return false;
@@ -272,7 +277,7 @@ export function mediaHints() {
   const current = chosenApp();
   return [
     // Ouvrir, masquer et modifier montrent déjà leur bouton, juste à côté
-    ...(current !== ADD && !isHidden(current) ? [['confirm', t('arrange.hold')]] : []),
+    ...(current !== ADD && !isHidden(current) ? [['confirm', t('arrange.hold'), 'hold']] : []),
     ['cancel', t('nav.games')],
     ['menu', t('header.settings')]
   ];
@@ -400,6 +405,12 @@ function startEditing() {
 function askAddress() {
   const name = (document.getElementById('mediaName') as HTMLInputElement | null);
   typeIn(((document.getElementById('mediaUrl') as HTMLInputElement)), name ? () => typeIn(name, askPicture) : save);
+}
+
+/** Un champ touché du doigt : la suite est la même que s'il s'était ouvert seul */
+export function typeMediaField(input: HTMLInputElement) {
+  if (input.id === 'mediaName') typeIn(input, askPicture);
+  else askAddress();
 }
 
 async function save() {

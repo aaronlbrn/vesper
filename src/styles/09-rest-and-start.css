@@ -60,6 +60,8 @@
 
 .rest-screen.visible {
   opacity: 1;
+  pointer-events: auto; /* le premier toucher ne fait défiler ni ne choisit rien dessous */
+  touch-action: none;
   transition-duration: 2s;
 }
 

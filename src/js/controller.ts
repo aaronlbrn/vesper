@@ -1,5 +1,5 @@
 /* Actions de la manette, envoyées à l’écran affiché */
-import { arrangeAction, cancelHold, finishArrange, releaseHold, startHold } from './arrange.js';
+import { arrangeAction, arrangeNow, cancelHold, finishArrange, releaseHold, startHold } from './arrange.js';
 import { endBoot, isBooting } from './boot.js';
 import { viewerAction } from './clips.js';
 import { askToClose } from './close-game.js';
@@ -42,6 +42,7 @@ import { setupAction } from './setup.js';
 import { setupPadSeen } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
 import { leaveTab } from './tab-focus.js';
+import { dropTouchHold } from './touch.js';
 import { tourAction } from './tour.js';
 import { tvCheckAction } from './tv-check.js';
 import { whoAction } from './players.js';
@@ -74,6 +75,7 @@ export function dispatchControllerAction(pressed: string, brand?: PadBrand | nul
     return;
   }
   cancelHold();
+  dropTouchHold();
   if (isBooting()) {
     endBoot();
     return;
@@ -86,6 +88,20 @@ export function dispatchControllerAction(pressed: string, brand?: PadBrand | nul
   hidePointer(true);
   (document.getElementById('librarySearch') as HTMLInputElement).blur();
   withFeedback(action, () => runPadAction(action));
+}
+
+/** Une aide touchée ou cliquée fait ce que ferait son bouton, sans prétendre qu'une manette sert */
+export function pressHint(action: string) {
+  if (state.busyMessage) return;
+  if (action === 'hold') {
+    arrangeNow();
+    return;
+  }
+  state.held = false;
+  withFeedback(action, () => runPadAction(action));
+  // Un toucher est un appui court : ce qui attend de savoir se décide tout de suite
+  releaseHold();
+  releaseRowHold();
 }
 
 function runPadAction(action: string) {

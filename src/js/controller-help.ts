@@ -146,12 +146,25 @@ function labelsOf(forcePad: boolean) {
   };
 }
 
-// Aide des boutons en bas d'une fenêtre, avec les icônes de la manette utilisée
+/** Ce que fait une aide touchée, bouton par bouton. La croix et les sticks n'y sont pas : ils n'ont pas un seul sens */
+const PRESSES: Record<string, string> = {
+  ...Object.fromEntries(['confirm', 'cancel', 'west', 'north', 'lb', 'rb', 'lt', 'rt', 'l3', 'r3', 'menu'].map((name) => [name, name])),
+  view: 'create',
+  dpad_down: 'down'
+};
+
+function pressAttr(buttons: string, press?: string) {
+  const actions = press || buttons.split(' ').map((b) => PRESSES[b]).join(' ');
+  return buttons.split(' ').every((b) => PRESSES[b]) ? ` data-press="${actions}"` : '';
+}
+
+/** Aide des boutons en bas d'une fenêtre, avec les icônes de la manette utilisée. Chacune se touche ou se clique (touch.ts).
+    `press`, le troisième mot : ce qu'elle fait, quand ce n'est pas un simple appui sur son bouton */
 export function padHintsHtml(hints: PadHint[]) {
   return `<span class="pad-hints">${hints
     .map(
-      ([buttons, label]) =>
-        `<span>${buttons
+      ([buttons, label, press]) =>
+        `<span${pressAttr(buttons, press)}>${buttons
           .split(' ')
           .map((b) => `<span class="pad-glyph" data-pad-btn="${b}"></span>`)
           .join('')}${label}</span>`
@@ -165,6 +178,7 @@ export function openKeyboardFor(
   { onConfirm, onClose, ...options }: Omit<KeyboardOptions, 'onConfirm' | 'onClose'> & { onConfirm?: () => unknown; onClose?: () => unknown } = {}
 ) {
   document.body.classList.add('keyboard-open');
+  document.querySelectorAll('.typing').forEach((other) => other.classList.remove('typing')); // un autre champ, touché avant de fermer
   input.classList.add('typing');
   const done = (next: (() => unknown) | undefined) => () => {
     document.body.classList.remove('keyboard-open');

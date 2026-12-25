@@ -634,13 +634,14 @@ function renderSettingsPicker() {
   focusSettingsPicker();
   const input = document.getElementById('settingsInput') as HTMLInputElement | null;
   if (input) {
-    input.focus();
-    input.select();
     if (state.usingPad) {
       openKeyboardFor(input, {
         onConfirm: () => confirmSettingsPicker(0),
         onClose: closeSettingsPicker
       });
+    } else {
+      input.focus();
+      input.select();
     }
   }
 }

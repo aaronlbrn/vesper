@@ -91,6 +91,11 @@ export function startHold() {
   return true;
 }
 
+/** Sans attendre : l'aide « Maintenir » touchée, ou un doigt resté posé */
+export function arrangeNow() {
+  if (canHold()) withFeedback('menu', startArrange);
+}
+
 export function releaseHold() {
   if (!hold) return;
   cancelHold();

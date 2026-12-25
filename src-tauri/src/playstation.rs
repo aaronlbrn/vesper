@@ -236,6 +236,7 @@ impl Model {
 pub(crate) struct KnownPad {
     pub(crate) id: String,
     pub(crate) model: Model,
+    pub(crate) transport: Transport,
     pub(crate) battery: Option<PadBattery>,
 }
 
@@ -361,7 +362,7 @@ mod reader {
         let mut all: Vec<KnownPad> = pads()
             .iter()
             .filter(|(_, p)| p.buttons.connected)
-            .map(|(path, p)| KnownPad { id: path.clone(), model: p.model, battery: p.battery })
+            .map(|(path, p)| KnownPad { id: path.clone(), model: p.model, transport: p.transport, battery: p.battery })
             .collect();
         all.sort_by(|a, b| a.id.cmp(&b.id));
         all

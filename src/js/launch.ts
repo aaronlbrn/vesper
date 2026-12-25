@@ -1,5 +1,6 @@
 /* Lancement : du bouton Jouer jusqu’au jeu affiché */
 import { isDirect, setAdminAccess, willAskWindows } from './admin-access.js';
+import { arrangeNow } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { padHintsHtml, padLabels } from './controller-help.js';
@@ -19,6 +20,7 @@ import { lastPlayed, playedSeconds } from './play-time.js';
 import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
+import { openSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
 import type { AppToLaunch, Game, LaunchModal, LaunchingState, MissingGame } from './types.js';
@@ -432,6 +434,9 @@ function openLaunchModeModal(kind: string, game: Game | null | undefined, output
   document.getElementById('launchModeModal')!.classList.add('open');
 }
 
+/** Le menu d'un jeu, en gardant le doigt dessus */
+export const openGameMenu = (game: Game) => openLaunchModeModal('menu', game);
+
 export function closeLaunchModeModal() {
   state.launchModeModal.open = false;
   state.launchModeModal.kind = null;
@@ -464,8 +469,16 @@ async function keepTvSound({ id, name }: { id: string; name: string }) {
   }
 }
 
-// Où lancer le jeu, quelle boutique l'installe, quelle version de Minecraft, ou par où sort le son
+// Où lancer le jeu, quelle boutique l'installe, quelle version de Minecraft, par où sort le son, ou que faire de ce jeu
 function launchChoices({ kind, game, always, outputs }: LaunchModal): LaunchChoice[] {
+  if (kind === 'menu') {
+    return [
+      { title: t('hero.hub'), run: () => openGameHub(game!.id) },
+      { title: t('hero.options'), run: () => openSettings('game') },
+      // La Bibliothèque se classe toute seule
+      ...(state.screen === 'home' ? [{ title: t('arrange.open_home'), run: arrangeNow }] : [])
+    ];
+  }
   if (kind === 'tv-sound') return outputs.map((output) => ({ title: output.name, run: () => keepTvSound(output) }));
   if (kind === 'store') return storeCopies(game as MissingGame).map((copy) => ({ title: copy.store_name, run: () => installOwnedGame(copy) }));
   if (kind === 'version') {
@@ -553,6 +566,8 @@ export async function confirmLaunchModeChoice(index = state.launchModeModal.focu
 // Titre et phrase de la fenêtre, selon ce qu'elle demande
 function launchQuestion({ kind, game }: Pick<LaunchModal, 'kind' | 'game'>) {
   switch (kind) {
+    case 'menu':
+      return [game!.title, ''];
     case 'tv-sound':
       return [t('sound.tv_title'), t('sound.tv_sub')];
     case 'version':
@@ -569,14 +584,14 @@ function launchQuestion({ kind, game }: Pick<LaunchModal, 'kind' | 'game'>) {
 export function renderLaunchModeModal() {
   const body = document.getElementById('launchModeModalBody');
   const lm = state.launchModeModal;
-  const install = lm.kind === 'store';
+  const verb = { store: 'owned.install', menu: 'settings.choose' }[lm.kind!] || 'launch.mode.validate';
   const [title, sub] = launchQuestion(lm);
   document.getElementById('launchModeModal')!.setAttribute('aria-label', title);
 
   body!.innerHTML = `
     <div>
       <h2 class="setup-title" style="margin-top: 0;">${escapeHtml(title)}</h2>
-      <p class="setup-sub">${escapeHtml(sub)}</p>
+      ${sub ? `<p class="setup-sub">${escapeHtml(sub)}</p>` : ''}
     </div>
     <div class="setup-options">
       ${launchChoices(lm)
@@ -594,7 +609,7 @@ export function renderLaunchModeModal() {
     </div>
     <div class="modal-footer" style="margin-top: 1rem;">
       <div class="modal-footer-actions">
-        ${padHintsHtml([['confirm', t(install ? 'owned.install' : 'launch.mode.validate')]])}
+        ${padHintsHtml([['confirm', t(verb)]])}
         <span class="pad-only">${padHintsHtml([['cancel', t('common.cancel')]])}</span>
       </div>
       <div class="modal-footer-actions pointer-only">

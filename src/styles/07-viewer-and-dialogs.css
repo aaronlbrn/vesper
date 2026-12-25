@@ -1153,6 +1153,7 @@ button:disabled {
 }
 
 .apple-volume {
+  touch-action: none;
   display: flex;
   align-items: center;
   gap: 0.9rem;

@@ -150,10 +150,6 @@
   bottom: var(--legend-bottom);
 }
 
-.galaxy-hints .pad-hints > span {
-  cursor: pointer;
-}
-
 @keyframes galaxy-about {
   from {
     opacity: 0;

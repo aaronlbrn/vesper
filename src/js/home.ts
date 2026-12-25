@@ -46,7 +46,7 @@ import {
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
 import { momentHtml, momentOf, openMoment } from './moments.js';
 import { loopStep, nextCardIndex } from './navigation.js';
-import { launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
+import { chooseMediaApp, launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
 import { lastPlayed, playedByStore, playedSeconds } from './play-time.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
@@ -889,6 +889,40 @@ export function forgetRailGoal() {
   railGoal = null;
 }
 
+/** Le doigt a fait défiler les jaquettes : le choix suit, sinon Jouer lancerait un jeu sorti de l'écran.
+    Dans une rangée, la deuxième visible : la rangée garde toujours une jaquette avant celle choisie (railFirst) */
+export function chooseInView(rail: HTMLElement) {
+  const view = rail.getBoundingClientRect();
+  const boxes = [...rail.querySelectorAll<HTMLElement>('.poster')].map((el) => ({
+    index: Number(el.dataset.idx ?? el.dataset.mediaIdx),
+    chosen: el.classList.contains('selected'),
+    box: el.getBoundingClientRect()
+  }));
+  const isIn = (x: number, y: number) => x >= view.left - 1 && x <= view.right + 1 && y >= view.top - 1 && y <= view.bottom + 1;
+  const chosen = boxes.find((b) => b.chosen)?.box;
+  if (chosen && isIn(chosen.left + chosen.width / 2, chosen.top + chosen.height / 2)) return;
+  const seen = boxes.filter(({ box }) => isIn(box.left, box.top) && isIn(box.right, box.bottom));
+  if (!seen.length) return;
+  const media = state.screen === 'media';
+  const from = media ? state.mediaApps.index : state.selectedIndex;
+  const before = from < seen[0].index;
+  let index: number;
+  if (state.screen === 'library') {
+    const columns = gridColumns(rail);
+    const row = Math.floor((before ? seen[0] : seen.at(-1)!).index / columns);
+    index = Math.min(row * columns + (from % columns), getVisibleItems().length - 1);
+  } else {
+    const peek = seen.length >= 3 ? 1 : 0;
+    index = (before ? seen[peek] : seen.at(-1 - peek)!).index;
+  }
+  state.zone = 'cards';
+  if (media) chooseMediaApp(index);
+  else {
+    state.selectedIndex = index;
+    renderStage();
+  }
+}
+
 /** Ce qu'il reste à défiler : le curseur attend la jaquette là où elle s'arrêtera, au lieu de courir après */
 export function railOffset(el: HTMLElement) {
   const rail = el.parentElement;
@@ -1258,11 +1292,13 @@ export function renderStageHints() {
       ...(library ? filters : []),
       ['menu', t('header.settings')]
     ];
+  } else if (library && state.globalProfile.handheld_mode && !state.batchMode) {
+    hints = []; // les grands boutons restent, avec les leurs : cette barre se dessinerait par-dessus
   } else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
     const owned = Boolean(current && current.kind !== 'game');
     // À la manette, les boutons du jeu ne sont écrits qu'ici ; ailleurs, ils sont juste au-dessus
-    const alone = state.usingPad && !state.globalProfile.handheld_mode && !state.batchMode;
+    const alone = state.usingPad && !state.batchMode;
     const play = state.batchMode ? t('home.hint.select') : escapeHtml(document.getElementById('btnPlayLabel')!.textContent);
     hints = [
       ['confirm', play],
@@ -1277,7 +1313,7 @@ export function renderStageHints() {
   } else {
     hints = [
       // Rangées, écrans et Fiche montrent déjà leur bouton là où ils sont
-      ...(state.selectedIndex < getVisibleItems().filter((item) => item.game).length ? [['confirm', t('arrange.hold')]] : []),
+      ...(state.selectedIndex < getVisibleItems().filter((item) => item.game).length ? [['confirm', t('arrange.hold'), 'hold']] : []),
       search,
       ['menu', t('header.settings')]
     ];

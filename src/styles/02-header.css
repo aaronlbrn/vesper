@@ -611,10 +611,15 @@ body:has(#tvCheck.open) .cursor {
 .header-btn[hidden] {
   display: none;
 }
-.avatar-btn,
 .settings-avatar {
   overflow: hidden;
 }
+
+/* Rien n'est coupé ici : au doigt, la zone touchée dépasse le rond */
+.avatar-btn img {
+  border-radius: inherit;
+}
+
 .avatar-btn img,
 .settings-avatar img {
   display: block;

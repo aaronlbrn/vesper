@@ -272,6 +272,7 @@
   function createHint(btnName: string, label: string, isButton: boolean) {
     const el = document.createElement(isButton ? 'button' : 'span');
     el.className = isButton ? 'vk-hint vk-hint-btn' : 'vk-hint';
+    el.setAttribute('data-press', btnName); // touch.ts
     if (isButton) {
       (el as HTMLButtonElement).type = 'button';
       el.setAttribute('tabindex', '-1');

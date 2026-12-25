@@ -107,6 +107,7 @@ import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
 import { handleStorageClick } from './storage.js';
 import { leaveTab, moveTab, pressTabbed, tabbedButton } from './tab-focus.js';
+import { bindTouch } from './touch.js';
 import { tourAction } from './tour.js';
 import { applyTvCheck, tvCheckAction } from './tv-check.js';
 import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
@@ -119,6 +120,7 @@ import { closeSessionEnd, renderSessionEnd, sessionEndAction, showSessionEnd } f
 import { yearAction } from './year.js';
 
 export function bindEvents() {
+  bindTouch();
   document.querySelectorAll<HTMLElement>('[data-screen]').forEach((btn) => {
     btn.onclick = () => showScreen(btn.getAttribute('data-screen'));
   });
@@ -189,7 +191,8 @@ export function bindEvents() {
     if (choice) runLaunchChoice(Number(choice.getAttribute('data-launch')));
   };
   document.addEventListener('pointerdown', (e) => {
-    if (!(e.target as HTMLElement).closest<HTMLElement>('#sessionCard')) closeSessionEnd();
+    // La note s'écrit avec le clavier de Vesper, posé à côté de la carte
+    if (!(e.target as HTMLElement).closest<HTMLElement>('#sessionCard, #vesperKeyboard')) closeSessionEnd();
   });
   document.addEventListener('pointerdown', dragAmbienceVolume);
   document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-tv-margin]', setTvMargin));
@@ -229,15 +232,16 @@ export function bindEvents() {
       lastSent = now;
       applyAt(ev.clientX);
     };
-    const onUp = (ev: PointerEvent) => {
-      applyAt(ev.clientX);
+    // Interrompu (`pointercancel`), le geste n'a plus de position : elle vaut 0, et la musique se couperait
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.type === 'pointerup') applyAt(ev.clientX);
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
     };
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
   });
   document.getElementById('settingsView')!.onclick = (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');

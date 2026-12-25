@@ -355,10 +355,8 @@ export function handleGalaxyClick(e: MouseEvent) {
   const target = e.target as HTMLElement;
   const go = target.closest<HTMLElement>('[data-go]');
   const year = target.closest<HTMLElement>('[data-year]');
-  const hint = target.closest<HTMLElement>('.pad-hints > span')?.querySelector<HTMLElement>('[data-pad-btn]');
   if (go) choose(state.galaxy.index + Number(go.dataset.go));
   else if (year) chooseYear(Number(year.dataset.year));
-  else if (hint) galaxyAction(hint.dataset.padBtn!);
   else {
     // Une télé qui coupe les bords resserre l'image, voir tv-margin.ts
     const box = el().getBoundingClientRect();

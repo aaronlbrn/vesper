@@ -20,6 +20,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Nightlight**: in Control Center → Power, your games' pictures play with soft music for 30 minutes to 2 hours. The picture and the music then fade out over the last minute and the PC goes to sleep. Any button stops it.
 - **Nightfall** (off by default): from the hour you choose, Vesper's screen slowly gets warmer, its sounds quieter and the DualSense light bar dimmer, over one hour and until 8 AM. Your games are never touched. In Settings → Appearance.
 - **Your galaxy**: every game you complete becomes a planet of its own. Its world comes from the genre, its color from the cover, its size from your hours, and a 100% game gets rings. Your five latest planets float around the bear when Vesper starts, and the newest one is born before your eyes. Visit them all from your profile: left and right to travel, L1 / R1 to change year, one press to open the game. Uninstalled games keep their planet, and everything is drawn on your PC.
+- **Vesper by touch, on a handheld**: every button hint at the bottom of the screen can now be touched, so a finger is always enough to go back, close or open the options. Hold a finger on a game for its menu: its page, its options, or arranging the home screen. Touching a text field opens Vesper's own keyboard.
 
 ### Improved
 - **Calmer light**: the rest screen now melts into the home screen when you pick up the controller, with no black flash, and switching screens with L1 / R1 or L2 / R2 no longer dips to black.
@@ -38,6 +39,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **A smoother home screen on handhelds and modest PCs**: moving from game to game asks far less of the processor, most of all when you hold a direction. The game's color now settles once you stop on it.
 - **Settings move like the rest of Vesper**: they fade in over the home screen with no empty picture in between, and categories and pages slide in the direction you press.
 - **Honest estimates**: time left reads "~8 h", no longer "~8 h 07".
+- **Easier to touch**: on a handheld, small buttons, tabs, hints and sliders answer over a larger area without being drawn any bigger. When you swipe through your games, the selection follows, so Play always starts a game you can see.
+- **One bar in the handheld Library**: the button hints no longer run underneath Play, Favorite and Options.
 
 ### Fixed
 - **An expired Spotify session** is now recognized in every language, not only in French, and asks you to connect again.
@@ -55,6 +58,10 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **End-of-session card**: Cross (A on Xbox) now only closes the card, it no longer starts the game you just left. While the card is there, its buttons are the only ones shown.
 - **Arranging your games**: "Arrange…" no longer overlaps the badge while you hold the button, and the buttons fit on one line.
 - **100% games** are counted the same way everywhere in your profile.
+- **Brightness and volume by touch** stay where your finger leaves them. They used to drop to the minimum.
+- **The rest screen by touch**: the first touch wakes the screen and does nothing else. It used to go straight through to the game underneath, and a second one could start it.
+- **Writing a note at the end of a game** by touch or with the mouse: pressing a key of the on-screen keyboard no longer closes the card.
+- **"Turn off the controller"** is only offered when a connected controller can be turned off. It always failed with the built-in one of a handheld.
 
 ## [0.16.0] — All your playtime, deeper personalization, and a smoother TV experience
 

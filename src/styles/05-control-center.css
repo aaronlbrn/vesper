@@ -463,6 +463,7 @@
 /* Curseur horizontal style PS5 (Son / Mixeur / Spotify) */
 .quick-slider {
   padding: 0.55rem 0 0.15rem;
+  touch-action: none; /* sinon le navigateur prend le geste pour un défilement et lâche le curseur */
 }
 
 .quick-slider-track {
@@ -769,7 +770,10 @@
   color: var(--ink-soft);
 }
 
-.quick-hints .pad-hints > span {
+/* Chaque aide fait ce que ferait son bouton (touch.ts), même dans une barre qui laisse passer les clics */
+[data-press] {
+  position: relative;
+  pointer-events: auto;
   cursor: pointer;
 }
 
