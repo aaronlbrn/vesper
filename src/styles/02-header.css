@@ -162,6 +162,28 @@ html[data-brand='logo'] .brand-name {
   mask: var(--icon) center / contain no-repeat;
 }
 
+/* Jeu ouvert : son nom se raccourcit avant de pousser les autres boutons, puis laisse la croix seule */
+.close-game-btn svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.close-game-btn span {
+  max-width: 19rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-header[data-tight='1'] .close-game-btn span {
+  max-width: 11rem;
+}
+
+.tv-header:is([data-tight='2'], [data-tight='3']) .close-game-btn span {
+  display: none;
+}
+
 .tv-switch-btn {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='5' width='19' height='12.5' rx='2'/%3E%3Cpath d='M7 21h10'/%3E%3C/svg%3E");
 }

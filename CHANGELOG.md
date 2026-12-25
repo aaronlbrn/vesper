@@ -14,6 +14,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Disney+, Prime Video and Canal+** in Multimedia.
 - **Sleep after an hour without you** (off by default): Vesper warns you two minutes before, and any button cancels. Never during a game, a video, music or a download.
 - **"Resume" first on wake**: if a game was left open when the PC went to sleep, one press takes you back to it.
+- **Close a game right from Vesper**: a Close button sits next to Resume (Square / X on a controller), and the top bar of every screen names the open game and closes it. Vesper always asks first.
 - **Screen edges and text size at first start**: two short steps, each skipped with one press.
 
 ### Improved

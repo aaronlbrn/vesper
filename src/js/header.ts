@@ -1,4 +1,5 @@
 /* En-tête et image du profil */
+import { openTitle } from './close-game.js';
 import { AVATARS } from './constants.js';
 import { escapeHtml, safeColor } from './format.js';
 import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
@@ -78,6 +79,8 @@ export function renderHeader() {
     appUpdateBtn.disabled = Boolean(state.busyMessage);
   }
 
+  renderCloseRunning();
+
   const isTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
   const isStream = Boolean(state.tvStatus && state.tvStatus.stream_mode_active);
   const noTvMode = isNoTvMode();
@@ -104,6 +107,18 @@ export function renderHeader() {
   fitHeader();
   positionTabIndicator();
   renderHeaderTip();
+}
+
+/** Un jeu est ouvert derrière Vesper : le fermer est à portée depuis tous les écrans, et son nom dit lequel */
+function renderCloseRunning() {
+  const btn = document.getElementById('btnCloseRunning') as HTMLButtonElement;
+  const title = openTitle();
+  btn.hidden = !title;
+  if (!title) return;
+  const label = t('header.close_running', { title });
+  btn.querySelector('span')!.textContent = label;
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
 }
 
 /** Des boutons ont pu apparaître ou partir : le même reste choisi, ou le plus proche */
@@ -158,6 +173,7 @@ function isHeaderIcon(btn: HTMLElement | null | undefined, header: HTMLElement) 
   const disabled = (btn as HTMLButtonElement).disabled;
   if (btn.id === 'btnToggleTvMode') return !disabled && (btn.classList.contains('active-tv') || tight);
   if (btn.id === 'btnAppUpdate') return !disabled && tight;
+  if (btn.id === 'btnCloseRunning') return tight;
   return false;
 }
 

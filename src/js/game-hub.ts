@@ -3,6 +3,7 @@ import { patchHtml } from './patch-html.js';
 import { syncAmbienceVeil } from './ambience.js';
 import { invokeBackend } from './backend.js';
 import { openMediaViewer, openViewer } from './clips.js';
+import { askToClose } from './close-game.js';
 import { GAME_STATUSES } from './constants.js';
 import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { DURATION_KINDS, durationsOf } from './durations.js';
@@ -549,6 +550,8 @@ export function renderGameHub() {
   const update = gameUpdateFor(game);
   const rating = getGameRating(game.id);
   const starting = Boolean(state.launching && state.launching.id === game.id);
+  const running = isRunning(game);
+  const playLabel = starting ? t('hub.starting') : running ? t('hub.resume') : t('hero.play');
   const moment = momentOf(game);
   const image = game.hero_data_url || '';
   loadNextUp(progress);
@@ -601,10 +604,13 @@ export function renderGameHub() {
           ? `<img class="hub-sticky-logo" src="${escapeHtml(game.logo_data_url)}" alt="" decoding="async" />`
           : escapeHtml(game.title)
       }</div>
-      <button type="button" class="btn-play" tabindex="-1" data-hub-action="play">
-        <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-        <span>${escapeHtml(starting ? t('hub.starting') : isRunning(game) ? t('hub.resume') : t('hero.play'))}</span>
-      </button>
+      <div class="hub-sticky-actions">
+        <button type="button" class="btn-play" tabindex="-1" data-hub-action="play">
+          <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
+          <span>${escapeHtml(playLabel)}</span>
+        </button>
+        ${running ? closeButtonHtml('tabindex="-1"') : ''}
+      </div>
     </div>
     <span class="hub-clock clock mono">${escapeHtml(document.getElementById('clock')?.textContent || '')}</span>
     <div class="hub-shell">
@@ -621,10 +627,11 @@ export function renderGameHub() {
         <div class="hub-actions" data-hub-row>
           <button type="button" class="btn-play" data-hub-focus data-hub-action="play">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
-            <span>${escapeHtml(starting ? t('hub.starting') : isRunning(game) ? t('hub.resume') : t('hero.play'))}</span>
+            <span>${escapeHtml(playLabel)}</span>
           </button>
+          ${running ? closeButtonHtml('data-hub-focus') : ''}
           <button type="button" class="btn-secondary btn-fav ${fav ? 'is-fav' : ''}" data-hub-focus data-hub-action="favorite" aria-pressed="${fav}">
-            <span class="pad-glyph" data-pad-btn="west"></span>
+            <span class="pad-glyph ${running ? 'key-only' : ''}" data-pad-btn="west"></span>
             <svg class="btn-fav-star" viewBox="0 0 24 24" fill="${fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>
             <span>${escapeHtml(fav ? t('hero.favorite_on') : t('hero.favorite_add'))}</span>
           </button>
@@ -688,6 +695,7 @@ export function renderGameHub() {
     const like = hubFocusElements().map((b) => b.dataset).map((d) => d.hubAction === hubAction && d.shotIdx === shotIdx && (d.clipId === clipId ? 2 : 1));
     const same = like.includes(2) ? like.indexOf(2) : like.indexOf(1);
     if (same >= 0) state.gameHub.focusIndex = same;
+    else if (hubAction === 'close-game') state.gameHub.focusIndex = 0; // fermé : Reprendre redevient Jouer
   }
   if (!fresh) applyGameHubFocus({ scroll: false });
 }
@@ -723,6 +731,9 @@ function choosePicked(gameId: string, index: number) {
   renderGameHub();
 }
 
+const closeButtonHtml = (attrs: string) =>
+  `<button type="button" class="btn-secondary is-closing" ${attrs} data-hub-action="close-game"><span class="pad-glyph pad-only" data-pad-btn="west"></span><span>${escapeHtml(t('common.close'))}</span></button>`;
+
 export function handleGameHubClick(e: MouseEvent) {
   const game = state.games.find((g) => g.id === state.gameHub.gameId);
   if (!game) return;
@@ -739,6 +750,8 @@ export function handleGameHubClick(e: MouseEvent) {
   const action = btn.getAttribute('data-hub-action');
   if (action === 'play' || action === 'first-play') {
     launchGame(game); // l'écran de lancement la referme, une fois devant elle
+  } else if (action === 'close-game') {
+    askToClose();
   } else if (action === 'favorite') {
     toggleSelectedFavorite(game);
   } else if (action === 'status' || action === 'rating') {
@@ -809,7 +822,8 @@ export function gameHubAction(action: string) {
     return;
   }
   if (action === 'west') {
-    toggleSelectedFavorite(game);
+    if (isRunning(game) && state.usingPad) askToClose(); // au clavier, F reste le favori
+    else toggleSelectedFavorite(game);
     return;
   }
   if (action === 'north') {

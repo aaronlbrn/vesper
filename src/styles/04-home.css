@@ -216,6 +216,12 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
   background: rgba(40, 47, 61, 0.94);
 }
 
+/* À la manette, carré ferme le jeu ouvert : le favori n'a plus de touche ici */
+.btn-secondary[hidden],
+.with-pad #btnCloseGame:not([hidden]) ~ #btnGameFavorite {
+  display: none;
+}
+
 .hero-details {
   /* Aussi large que son texte : une seule ligne vient se ranger contre la marge, pas au milieu de l'écran */
   flex: 0 1 auto;
@@ -319,7 +325,8 @@ html .hero-details[data-info='short'] .pegi {
 
 /* Une aide pour chacun : boutons de la manette, ou boutons à cliquer */
 .with-pad .pointer-only,
-html:not(.with-pad) .pad-only {
+html:not(.with-pad) .pad-only,
+.with-pad .key-only {
   display: none;
 }
 

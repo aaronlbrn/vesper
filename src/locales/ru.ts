@@ -257,6 +257,7 @@ export default {
   "gameopt.view_achievements": "Показать достижения",
   "header.add": "Добавить",
   "header.avatar_initial": "Инициал имени",
+  "header.close_running": "Закрыть {title}",
   "header.filters": "Фильтры",
   "header.filters_count": "Фильтры ({count})",
   "header.filters_title": "Фильтры, сортировка и массовый выбор",

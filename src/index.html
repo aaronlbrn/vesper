@@ -81,6 +81,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 14.5h10M7.5 10h2.5M12 10h2.5"/></svg>
         </button>
         <button type="button" class="avatar-btn" data-nav id="btnProfile"></button>
+        <button type="button" class="header-btn close-game-btn is-closing" data-nav id="btnCloseRunning" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+          <span></span>
+        </button>
       </div>
       <div class="tv-header-status">
         <button type="button" id="headerEqualizer" class="header-eq" tabindex="-1" title="Musique" aria-label="Musique" data-i18n-aria="header.music" data-i18n-title="header.music" hidden>
@@ -154,6 +158,10 @@
           <button type="button" class="btn-play" id="btnPlay">
             <span class="pad-glyph" data-pad-btn="confirm" data-pad-theme="on-light"></span>
             <span id="btnPlayLabel" data-i18n="hero.play">Jouer</span>
+          </button>
+          <button type="button" class="btn-secondary is-closing" id="btnCloseGame" hidden>
+            <span class="pad-glyph pad-only" data-pad-btn="west"></span>
+            <span data-i18n="common.close">Fermer</span>
           </button>
           <button type="button" class="btn-secondary btn-fav" id="btnGameFavorite" aria-pressed="false" title="Ajouter ou retirer des favoris (F)" data-i18n-title="hero.favorite_title">
             <span class="pad-glyph" data-pad-btn="west"></span>
