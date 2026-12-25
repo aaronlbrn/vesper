@@ -90,6 +90,26 @@
   pointer-events: auto;
 }
 
+/* Le logo voyage entre l'accueil et la Fiche : l'image reste, rien ne se croise (hub-flight.ts) */
+body.hub-flight .tv-stage,
+body.hub-flight .game-hub {
+  transition: none;
+}
+
+body.hub-flight .game-hub {
+  opacity: 1;
+  transform: none;
+  background: transparent;
+}
+
+body.hub-flight:not(.hub-open) .game-hub {
+  pointer-events: none;
+}
+
+.logo-in-flight {
+  visibility: hidden !important;
+}
+
 /* On renonce au lancement : l'écran redevient la jaquette (from-poster.ts) */
 .poster-flight {
   position: fixed;

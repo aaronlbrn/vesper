@@ -12,6 +12,7 @@ import { capitalize, escapeHtml, formatAbout, formatBytes, formatClipLength, for
 import { getGameRating, renderStarsText, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { durationGaugeHtml, durationGoal, fallbackHue, refreshGameFacts, renderStage, selectGame } from './home.js';
+import { flyCloseHub, prepareOpenFlight, runOpenFlight, stopHubFlight } from './hub-flight.js';
 import { getIntlLocale, t } from './i18n.js';
 import { isRunning, launchGame } from './launch.js';
 import { setGameFavorite } from './library.js';
@@ -103,6 +104,7 @@ export function openGameHub(gameId?: string | null) {
   const game = state.games.find((g) => g.id === id);
   if (!game) return;
 
+  const flight = prepareOpenFlight(game);
   reachedTopAt = 0;
   // Sur « Jouer », juste sous la dernière image de la partie
   state.gameHub = { open: true, gameId: game.id, focusIndex: momentOf(game) ? 1 : 0, editingNote: false, picker: null };
@@ -111,6 +113,7 @@ export function openGameHub(gameId?: string | null) {
   renderGameHub();
   const shell = document.querySelector<HTMLElement>('#gameHub .hub-shell');
   if (shell) shell.scrollTop = 0;
+  if (flight) runOpenFlight(flight);
 
   const refresh = () => {
     if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
@@ -156,13 +159,17 @@ export function closeGameHub({ covered = false } = {}) {
   if (!state.gameHub.open) return;
   closeKeyboard();
   const el = document.getElementById('gameHub');
+  const gameId = state.gameHub.gameId;
   state.gameHub.open = false;
   state.gameHub.editingNote = false;
   state.gameHub.picker = null;
-  document.body.classList.remove('hub-open');
   syncAmbienceVeil();
   refreshGameFacts();
-  if (!el) return;
+  if (!el) {
+    stopHubFlight();
+    document.body.classList.remove('hub-open');
+    return;
+  }
   el.setAttribute('aria-hidden', 'true');
   // Elle garde ses textes et sa place dans la page le temps de s'effacer
   const clear = () => {
@@ -171,6 +178,9 @@ export function closeGameHub({ covered = false } = {}) {
     for (const name of ['--hub-scroll', '--hub-veil']) el.style.removeProperty(name);
     el.innerHTML = '';
   };
+  if (!covered && !prefersReducedMotion() && gameId && flyCloseHub(el, gameId, clear)) return;
+  stopHubFlight();
+  document.body.classList.remove('hub-open');
   // La transition de sa classe part de ce qui est à l'écran : se raviser en route ne fait rien sauter
   if (covered || prefersReducedMotion()) clear();
   else Promise.allSettled(el.getAnimations().map((move) => move.finished)).then(clear);

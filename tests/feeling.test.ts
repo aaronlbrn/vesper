@@ -478,6 +478,171 @@ test('G1 : le badge entier sur le jeu choisi, un petit signe sur les autres', ()
   assert.match(css, /\.poster:not\(\.selected\) \.poster-badge:not\(:has\(svg\), \.is-kept\)\s*\{[^}]*opacity:\s*0/);
 });
 
+/* G2 : le logo voyage entre l’accueil et la Fiche */
+
+/** Contrôle la fin des animations pour vérifier ce qui se passe en plein vol puis une fois posé */
+function mockFlight(rects: Record<string, [number, number, number, number]>) {
+  const { getBoundingClientRect, animate } = proto;
+  const seen: Move[] = [];
+  const pending: (() => void)[] = [];
+  const rect = ([left, top, width, height]: [number, number, number, number]) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) as never;
+  proto.getBoundingClientRect = function (this: Element) {
+    for (const [sel, box] of Object.entries(rects)) if (this.matches(sel)) return rect(box);
+    return getBoundingClientRect.call(this);
+  };
+  proto.animate = function (this: HTMLElement, frames: Loose, timing: Loose) {
+    seen.push({ el: this, frames, timing });
+    let done = () => {};
+    const finished = new Promise<void>((ok) => (done = ok));
+    pending.push(done);
+    return { cancel() {}, finished } as never;
+  } as never;
+  return {
+    seen,
+    finish: () => {
+      for (const done of pending.splice(0)) done();
+    },
+    restore: () => {
+      proto.getBoundingClientRect = getBoundingClientRect;
+      proto.animate = animate;
+    }
+  };
+}
+
+test('G2 : ouvrir la Fiche fait voyager le logo sans double logo ni textes superposés', async () => {
+  const game = state.games.find((g) => g.id === 'steam:1')!;
+  const prevLogo = game.logo_data_url;
+  game.logo_data_url = 'data:image/png;base64,iVBORw0KGgo=';
+  renderStage();
+  const f = mockFlight({ '#heroLogo': [96, 560, 240, 80], '.hub-logo': [96, 300, 300, 100] });
+  try {
+    openGameHub('steam:1');
+    assert.ok(document.body.classList.contains('hub-flight'), 'vol en cours');
+    assert.ok($('#heroLogo')!.classList.contains('logo-in-flight'), 'le logo de l’accueil s’efface : jamais deux logos');
+    const logoMove = f.seen.find((m) => m.el.classList.contains('hub-logo'));
+    assert.ok(logoMove, 'le logo de la Fiche voyage');
+    assert.match(String(logoMove!.frames[0].transform), /translate\(0px, 240px\) scale\(0\.8\)/);
+    assert.equal(logoMove!.frames.at(-1)!.transform, 'none');
+
+    const stageMove = f.seen.find((m) => m.el.classList.contains('tv-stage'));
+    const actionsMove = f.seen.find((m) => m.el.classList.contains('hub-actions'));
+    assert.ok(stageMove && actionsMove, 'accueil et Fiche s’enchaînent');
+    assert.ok(Number(stageMove!.timing.duration) <= Number(actionsMove!.timing.delay) + 20, 'l’accueil part avant que la Fiche n’arrive');
+
+    const backdropMove = f.seen.find((m) => m.el.classList.contains('hub-backdrop'));
+    assert.ok(backdropMove, 'le voile de la Fiche se fond par-dessus l’image qui reste');
+
+    f.finish();
+    await settle();
+    assert.equal(document.body.classList.contains('hub-flight'), false, 'vol posé');
+    assert.equal($('#heroLogo')!.classList.contains('logo-in-flight'), false);
+  } finally {
+    f.restore();
+    game.logo_data_url = prevLogo;
+    closeGameHub({ covered: true });
+  }
+});
+
+test('G2 : fermer la Fiche ramène le logo à l’accueil, et un demi-tour en plein vol reste propre', async () => {
+  const game = state.games.find((g) => g.id === 'steam:1')!;
+  const prevLogo = game.logo_data_url;
+  game.logo_data_url = 'data:image/png;base64,iVBORw0KGgo=';
+  renderStage();
+  const f = mockFlight({ '#heroLogo': [96, 560, 240, 80], '.hub-logo': [96, 300, 300, 100] });
+  try {
+    openGameHub('steam:1');
+    f.finish();
+    await settle();
+    f.seen.length = 0;
+
+    closeGameHub();
+    assert.ok(!f.seen.some((m) => m.el.id === 'gameHub'), 'M1 respecté : #gameHub n’est pas animé');
+    assert.ok(document.body.classList.contains('hub-flight'));
+    assert.ok($('#heroLogo')!.classList.contains('logo-in-flight'), 'jamais deux logos au retour');
+    const logoMove = f.seen.find((m) => m.el.classList.contains('hub-logo'));
+    assert.ok(logoMove, 'le logo repart vers l’accueil');
+    assert.match(String(logoMove!.frames.at(-1)!.transform), /translate\(0px, 240px\) scale\(0\.8\)/);
+    assert.ok($('#gameHub .hub-hero'), 'les textes restent le temps du retour');
+
+    // Demi-tour en plein vol : la Fiche se rouvre sans effacer ses textes
+    openGameHub('steam:1');
+    f.finish();
+    await settle();
+    assert.ok($('#gameHub .hub-hero'), 'rouverte en route : rien n’a disparu');
+
+    // Fermeture complète cette fois
+    closeGameHub();
+    f.finish();
+    await settle();
+    assert.equal(document.body.classList.contains('hub-flight'), false);
+    assert.equal($('#heroLogo')!.classList.contains('logo-in-flight'), false);
+    assert.equal($('#gameHub .hub-hero'), null, 'une fois posé, la Fiche est libérée');
+  } finally {
+    f.restore();
+    game.logo_data_url = prevLogo;
+    closeGameHub({ covered: true });
+  }
+});
+
+test('G2 : pas de vol en animations réduites, depuis la Bibliothèque, en défilement ou entre deux jeux', async () => {
+  const game = state.games.find((g) => g.id === 'steam:1')!;
+  const prevLogo = game.logo_data_url;
+  game.logo_data_url = 'data:image/png;base64,iVBORw0KGgo=';
+  renderStage();
+  const f = mockFlight({ '#heroLogo': [96, 560, 240, 80], '.hub-logo': [96, 300, 300, 100] });
+  try {
+    setPref('motion', 'reduced');
+    openGameHub('steam:1');
+    assert.equal(f.seen.length, 0, 'animations réduites : rien ne bouge');
+    closeGameHub({ covered: true });
+
+    setPref('motion', 'full');
+    showScreen('library', { fresh: true });
+    f.seen.length = 0;
+    openGameHub('steam:1');
+    assert.equal(f.seen.length, 0, 'depuis la Bibliothèque : fondu simple');
+    closeGameHub({ covered: true });
+
+    showScreen('home', { fresh: true });
+    openGameHub('steam:1');
+    f.finish();
+    await settle();
+    f.seen.length = 0;
+
+    openGameHub('steam:2');
+    assert.equal(f.seen.length, 0, 'L1 / R1 dans la Fiche : pas de vol');
+    const shell = $('#gameHub .hub-shell')!;
+    shell.scrollTop = 400;
+    closeGameHub();
+    assert.equal(f.seen.length, 0, 'Fiche descendue : pas de vol au retour');
+  } finally {
+    f.restore();
+    game.logo_data_url = prevLogo;
+    closeGameHub({ covered: true });
+  }
+});
+
+test('G2 : sans logo, c’est le titre écrit qui voyage', async () => {
+  const game = state.games.find((g) => g.id === 'steam:1')!;
+  const prevLogo = game.logo_data_url;
+  game.logo_data_url = '';
+  renderStage();
+  const f = mockFlight({ '#heroTitle': [96, 560, 300, 60], '.hub-title': [96, 300, 300, 60] });
+  try {
+    openGameHub('steam:1');
+    assert.ok($('#heroTitle')!.classList.contains('logo-in-flight'));
+    assert.ok(f.seen.some((m) => m.el.classList.contains('hub-title')));
+    f.finish();
+    await settle();
+    assert.equal($('#heroTitle')!.classList.contains('logo-in-flight'), false);
+  } finally {
+    f.restore();
+    game.logo_data_url = prevLogo;
+    closeGameHub({ covered: true });
+  }
+});
+
 test('rien n’a échoué en silence', () => {
   assert.deepEqual(errors, []);
 });
