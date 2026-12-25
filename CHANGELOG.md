@@ -14,6 +14,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Disney+, Prime Video and Canal+** in Multimedia.
 - **Sleep after an hour without you** (off by default): Vesper warns you two minutes before, and any button cancels. Never during a game, a video, music or a download.
 - **"Resume" first on wake**: if a game was left open when the PC went to sleep, one press takes you back to it.
+- **Wake without a keyboard**: Settings → Advanced → Startup and end of game can turn off the Windows password on wake, so a controller is enough to get back to Vesper. Vesper states the risk first, Windows asks for permission once, and the same switch brings the password back.
 - **Close a game right from Vesper**: a Close button sits next to Resume (Square / X on a controller), and the top bar of every screen names the open game and closes it. Vesper always asks first.
 - **Screen edges and text size at first start**: two short steps, each skipped with one press.
 - **"See this game" on the rest screen**: when a picture makes you want to play, press Triangle (Y on Xbox and on the keyboard) to open that game's page. Any other button still brings you back where you were.
@@ -21,6 +22,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Nightfall** (off by default): from the hour you choose, Vesper's screen slowly gets warmer, its sounds quieter and the DualSense light bar dimmer, over one hour and until 8 AM. Your games are never touched. In Settings → Appearance.
 - **Your galaxy**: every game you complete becomes a planet of its own. Its world comes from the genre, its color from the cover, its size from your hours, and a 100% game gets rings. Your five latest planets float around the bear when Vesper starts, and the newest one is born before your eyes. Visit them all from your profile: left and right to travel, L1 / R1 to change year, one press to open the game. Uninstalled games keep their planet, and everything is drawn on your PC.
 - **Vesper by touch, on a handheld**: every button hint at the bottom of the screen can now be touched, so a finger is always enough to go back, close or open the options. Hold a finger on a game for its menu: its page, its options, or arranging the home screen. Touching a text field opens Vesper's own keyboard.
+- **About page in Settings**: Settings → Advanced → About shows Vesper's version, privacy summary, artwork and data credits, bundled font licenses, and third-party libraries.
 
 ### Improved
 - **Calmer light**: the rest screen now melts into the home screen when you pick up the controller, with no black flash, and switching screens with L1 / R1 or L2 / R2 no longer dips to black.

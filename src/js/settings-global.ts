@@ -373,7 +373,8 @@ function advancedRows(): SettingsRow[] {
         hint: t('settings.open_logs_hint'),
         run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
       },
-      { id: 'report', label: t('settings.report'), hint: t('settings.report_hint'), run: askReport }
+      { id: 'report', label: t('settings.report'), hint: t('settings.report_hint'), run: askReport },
+      pageRow('about', t('settings.about_hint'))
     ])
   ];
 }
@@ -596,6 +597,36 @@ function servicePages(): SettingsCategory[] {
   ];
 }
 
+function aboutRows(): SettingsRow[] {
+  return [
+    { id: 'about-version', label: t('settings.about.version'), text: `Vesper ${state.appUpdate.current_version}` },
+    {
+      id: 'about-privacy',
+      label: t('settings.about.privacy'),
+      hint: t('settings.about.privacy_hint'),
+      text: t('settings.about.privacy_value')
+    },
+    {
+      id: 'about-sources',
+      label: t('settings.about.sources'),
+      hint: t('settings.about.sources_hint'),
+      text: 'Steam · Xbox · SteamGridDB · IGDB · LRCLIB'
+    },
+    {
+      id: 'about-fonts',
+      label: t('settings.about.fonts'),
+      hint: t('settings.about.fonts_hint'),
+      text: 'Sora · IBM Plex Mono'
+    },
+    {
+      id: 'about-tech',
+      label: t('settings.about.tech'),
+      hint: t('settings.about.tech_hint'),
+      text: 'Tauri 2 · Rust'
+    }
+  ];
+}
+
 export function getSettingsPages(): SettingsCategory[] {
   return [
     { id: 'storage', label: t('settings.cat.storage'), storage: true, rows: [] },
@@ -612,6 +643,7 @@ export function getSettingsPages(): SettingsCategory[] {
     { id: 'stream', label: t('settings.cat.stream'), note: t('settings.stream.note'), rows: streamRows() },
     { id: 'emulation', label: t('settings.cat.emulation'), note: t('settings.emulation_note'), rows: getEmulationRows() },
     { id: 'services', label: t('settings.cat.services'), note: t('services.note'), rows: serviceRows() },
+    { id: 'about', label: t('settings.cat.about'), note: t('settings.about_note'), rows: aboutRows() },
     ...servicePages()
   ];
 }
