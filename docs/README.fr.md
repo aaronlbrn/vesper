@@ -172,6 +172,13 @@ npm run build    # créer l'installateur
 
 L'historique complet est dans le [CHANGELOG](../CHANGELOG.md) (en anglais).
 
+## Gratuit & Vesper Pro
+
+- **Gratuit pour toujours :** modes Bureau, Télé et Console portable (tactile inclus), toutes les boutiques PC, émulation, Centre de contrôle, Votre Galaxie, temps de jeu, succès et toute l'accessibilité.
+- **Vesper Pro (achat unique, vérifié hors ligne) :** accueil Cinéma, thèmes et accents sur mesure, « Le soir tombe » et Veilleuse, collections illimitées, Bilan de l'année, Clips Pro (longs/4K/découpe), mode Streaming, options de lancement par jeu et export/import complet.
+
+[Confidentialité](../PRIVACY.md) · [Sécurité](../SECURITY.md) · [Licence](../LICENSE)
+
 <br>
 
 <div align="center">

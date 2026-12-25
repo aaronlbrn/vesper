@@ -172,6 +172,13 @@ npm run build    # crear el instalador
 
 El historial completo está en el [CHANGELOG](../CHANGELOG.md) (en inglés).
 
+## Gratis y Vesper Pro
+
+- **Gratis para siempre:** modos Escritorio, TV y portátil (táctil incluido), todas las tiendas de PC, emulación, Centro de control, Tu Galaxia, tiempo de juego, logros y toda la accesibilidad.
+- **Vesper Pro (compra única, verificada sin conexión):** inicio Cine, temas y colores personalizados, Anochecer y Luz de noche, colecciones ilimitadas, Resumen del año, Clips Pro (largos/4K/recorte), modo Streaming, opciones de lanzamiento por juego y exportar/importar todo.
+
+[Privacidad](../PRIVACY.md) · [Seguridad](../SECURITY.md) · [Licencia](../LICENSE)
+
 <br>
 
 <div align="center">
