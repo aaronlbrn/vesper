@@ -8,7 +8,7 @@ const STEP = 5;
 
 let scale = 1;
 
-export const tvMarginText = () => `${new Intl.NumberFormat(getIntlLocale()).format((state.globalProfile.tv_margin || 0) / 10)} %`;
+export const tvMarginText = () => `${new Intl.NumberFormat(getIntlLocale()).format((state.globalProfile.tv_margin || 0) / 10)}\u00a0%`;
 const filled = () => ((state.globalProfile.tv_margin || 0) * 100) / MAX;
 
 /** Au Bureau, rien n'est coupé : seule la télé est concernée */

@@ -123,8 +123,8 @@ test('le téléchargement se suit sur la jaquette, puis le jeu rejoint la biblio
   emit('vesper://updates', [
     { game_id: 'steam:400', title: 'Portal', store: 'steam', state: 'downloading', progress: 0.42, new_install: true }
   ]);
-  assert.match(chosen()!.querySelector<HTMLElement>('.poster-update')!.textContent, /42 %/);
-  assert.match(text('heroUpdate'), /42 %/);
+  assert.match(chosen()!.querySelector<HTMLElement>('.poster-update')!.textContent, /42\u00a0%/);
+  assert.match(text('heroUpdate'), /42\u00a0%/);
   replies.rescan_library = {
     library: {
       games: [...state.games, { ...LIST[2], last_played_unix: 0 }],
@@ -219,7 +219,7 @@ test('annuler le choix de la boutique n’installe rien ; la souris choisit auss
 
 test('le téléchargement d’une boutique se suit sur la jaquette commune', async () => {
   emit('vesper://updates', [{ game_id: 'gog:400', title: 'Portal', store: 'gog', state: 'downloading', progress: 0.1, new_install: true }]);
-  assert.match(portal()!.querySelector<HTMLElement>('.poster-update')!.textContent, /10 %/);
+  assert.match(portal()!.querySelector<HTMLElement>('.poster-update')!.textContent, /10\u00a0%/);
   emit('vesper://updates', []);
   await settle();
 });

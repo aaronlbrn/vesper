@@ -66,7 +66,7 @@ test('C5 : l’égaliseur discret n’apparaît dans l’en-tête qu’en mode T
   assert.equal(eq.hidden, true, 'caché en pause');
 });
 
-test('M5 : la Fiche du jeu met à jour --hub-scroll et la barre collante au défilement', () => {
+test('M5 : la Fiche du jeu met à jour --hub-scroll et la barre collante au défilement', async () => {
   openGameHub(state.games[0].id);
   const hub = $('#gameHub');
   const shell = hub!.querySelector<HTMLElement>('.hub-shell');
@@ -79,6 +79,7 @@ test('M5 : la Fiche du jeu met à jour --hub-scroll et la barre collante au déf
   assert.equal(hub!.classList.contains('is-scrolled'), true);
 
   closeGameHub();
+  await settle(); // elle s'efface telle quelle, puis repart de zéro
   assert.equal(hub!.classList.contains('is-scrolled'), false);
   assert.equal(hub!.style.getPropertyValue('--hub-scroll'), '');
 });

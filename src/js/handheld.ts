@@ -23,7 +23,7 @@ export function isNoTvMode() {
 export function systemBatteryText(bat: SystemBattery | null) {
   if (!bat || !bat.present) return '';
   const suffix = bat.charging ? ` · ${t('handheld.charging')}` : bat.plugged_in ? ` · ${t('handheld.plugged_in')}` : '';
-  return `${bat.percent} %${suffix}`;
+  return `${bat.percent}\u00a0%${suffix}`;
 }
 
 export async function refreshSystemBattery() {
@@ -49,7 +49,7 @@ export function renderSystemBatteryHeader() {
   const fill = el.querySelector<HTMLElement>('i');
   if (fill) fill.style.width = `${bat!.percent}%`;
   const text = el.querySelector<HTMLElement>('span');
-  if (text) text.textContent = `${bat!.percent} %${bat!.charging ? ' ⚡' : ''}`;
+  if (text) text.textContent = `${bat!.percent}\u00a0%${bat!.charging ? ' ⚡' : ''}`;
 }
 
 export async function refreshBrightness() {
@@ -96,14 +96,14 @@ export function getBrightnessItems(): QuickItem[] {
   const pct = br.percent;
   const preset = (value: number, label: string) => ({
     label,
-    sub: pct === value ? t('handheld.current') : `${value} %`,
+    sub: pct === value ? t('handheld.current') : `${value}\u00a0%`,
     keepOpen: true,
     run: () => setScreenBrightness(value)
   });
   return [
     {
       label: t('handheld.brightness'),
-      sub: `${pct} %`,
+      sub: `${pct}\u00a0%`,
       level: pct,
       setPercent: (p) => setScreenBrightness(p),
       adjust: (dir) => adjustScreenBrightness(dir),

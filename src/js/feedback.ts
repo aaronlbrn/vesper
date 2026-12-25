@@ -197,6 +197,8 @@ const HAPTIC_OF: Record<string, string> = {
   limit: 'limit',
   favoriteOn: 'success',
   favoriteOff: 'back',
+  switchOn: 'confirm',
+  switchOff: 'back',
   press: 'move',
   tick: 'move',
   key: 'move',
@@ -318,6 +320,18 @@ const onGames = () =>
   !state.goodNight &&
   !state.launching;
 
+let bumpedAt = -1000;
+
+/** Au bout, ou un bouton sans effet ici : un petit choc, et le cadre bute. Bouton maintenu : une seule fois */
+export function bump(action: string) {
+  claimFeedback();
+  const again = state.held && performance.now() - bumpedAt < 400;
+  bumpedAt = performance.now();
+  if (again) return;
+  feedback('limit', HOW[action]);
+  nudgeCursor(action);
+}
+
 let feedbackClaimed = false;
 
 /** Une action déclenche son propre son / retour haptique (ex. favori) : éviter le double son de `withFeedback` */
@@ -329,16 +343,16 @@ export function withFeedback(action: string | null | undefined, run: () => unkno
   const before = focusSignature();
   const typing = window.VesperKeyboard.isOpen();
   const menu = state.quickMenu.open;
-  const launching = state.launching;
+  const hub = state.gameHub.open;
   feedbackClaimed = false;
   if (typing) window.VesperKeyboard.lastSound = null;
   run();
   settleNotifications();
   if (isHolding() || feedbackClaimed) return; // rien n'a encore été fait, ou l'action joue déjà son propre son
-  if (state.launching && !launching) {
-    pulsePress();
-    feedback('launch');
-  } else if (state.quickMenu.open !== menu && action !== 'confirm') feedback(menu ? 'close' : 'open');
+  if (state.quickMenu.open !== menu) {
+    if (action === 'confirm') pulsePress();
+    feedback(action === 'confirm' ? 'confirm' : menu ? 'close' : 'open');
+  } else if (state.gameHub.open !== hub) feedback(hub ? 'close' : 'open');
   else if (typing) {
     const kbSound = window.VesperKeyboard.lastSound || FEEDBACK_OF[action!] || 'move';
     if (kbSound === 'key' || kbSound === 'backspace' || kbSound === 'confirm') pulsePress();
@@ -346,10 +360,7 @@ export function withFeedback(action: string | null | undefined, run: () => unkno
   } else if (action === 'confirm' || focusSignature() !== before) {
     if (action === 'confirm') pulsePress();
     feedback(FEEDBACK_OF[action!] || 'move', spatialHow(action!));
-  } else if (['left', 'right', 'up', 'down'].includes(action!) && onGames()) {
-    feedback('limit', HOW[action!]);
-    nudgeCursor(action!);
-  }
+  } else if (['left', 'right', 'up', 'down'].includes(action!) && onGames()) bump(action!);
 }
 
 export function setBusy(message: string | null) {

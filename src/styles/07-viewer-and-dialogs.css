@@ -252,6 +252,16 @@ html.over-game .session-card {
   animation: none;
 }
 
+/* Sa légende remplace celle de l'accueil : un bouton n'a jamais deux sens à la fois */
+.details-peek {
+  transition: opacity 0.18s ease;
+}
+
+.with-pad .session-open :is(.details-peek, .hero-actions) {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .session-image {
   display: block;
   width: 100%;

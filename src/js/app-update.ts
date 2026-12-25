@@ -68,7 +68,7 @@ export function appUpdateSettingsRow() {
       id: 'app_update',
       label: t('appupdate.downloading_label', { version: up.version || '' }).trim(),
       hint: t('appupdate.downloading_hint'),
-      text: up.progress != null ? `${up.progress} %` : t('appupdate.in_progress'),
+      text: up.progress != null ? `${up.progress}\u00a0%` : t('appupdate.in_progress'),
       run: () => {}
     };
   }

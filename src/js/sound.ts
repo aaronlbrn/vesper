@@ -19,7 +19,7 @@ export function getSoundItems(): QuickItem[] {
   return [
     {
       label: t('sound.master'),
-      sub: !volume ? t('sound.unavailable') : volume.muted ? t('sound.muted') : `${volume.percent} %`,
+      sub: !volume ? t('sound.unavailable') : volume.muted ? t('sound.muted') : `${volume.percent}\u00a0%`,
       ...(volume && {
         level: volume.muted ? 0 : volume.percent,
         adjust: (delta: number) => changeVolume('change_volume', { delta: delta * VOLUME_STEP }),
@@ -49,7 +49,7 @@ export function getSoundItems(): QuickItem[] {
     },
     ...((sound && sound.sessions) || []).map((app) => ({
       label: app.name,
-      sub: app.muted ? t('sound.muted') : `${app.volume} %`,
+      sub: app.muted ? t('sound.muted') : `${app.volume}\u00a0%`,
       level: app.muted ? 0 : app.volume,
       adjust: (delta: number) => changeAppSound('sound_app_volume', { id: app.id, delta: delta * VOLUME_STEP }),
       setPercent: (pct: number) => {

@@ -3,8 +3,9 @@ import { syncAmbienceVeil } from './ambience.js';
 import { invokeBackend } from './backend.js';
 import { closeViewer, getClipSettings, refreshClipStatus } from './clips.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
+import { pulsePress } from './cursor.js';
 import { refreshHardware } from './displays.js';
-import { refreshGlyphs, showToast } from './feedback.js';
+import { bump, claimFeedback, feedback, refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor, safeCssUrl } from './format.js';
 import { t } from './i18n.js';
 import { loopStep } from './navigation.js';
@@ -31,6 +32,7 @@ import {
   profileHeadHtml,
   progressHtml
 } from './profile.js';
+import { prefersReducedMotion } from './prefs.js';
 import { categoryIcon } from './setting-icons.js';
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
 import { getGlobalSettings, getSettingsPages } from './settings-global.js';
@@ -115,6 +117,7 @@ export function openSettingsPage(page: string) {
   state.settings = { ...state.settings, page, category: 0, row: 0, zone: 'rows', picker: null, back: state.settings };
   renderSettings();
   document.getElementById('settingsRows')!.scrollTop = 0;
+  slideRows(1, 'X');
 }
 
 /** Le panneau se ferme sans valider : ce qu'il montrait en direct redevient comme avant */
@@ -152,6 +155,7 @@ export function leaveSettings() {
   }
   state.settings = back;
   renderSettings();
+  slideRows(-1, 'X');
 }
 
 export function settingsHeadHtml() {
@@ -187,7 +191,7 @@ function settingsRowParts(row: SettingsRow) {
   } else if (row.progress) {
     end = progressHtml(row.progress);
   } else if (row.share != null) {
-    end = progressHtml({ unlocked: row.share * 100, total: 100, text: `${Math.floor(row.share * 100)} %` });
+    end = progressHtml({ unlocked: row.share * 100, total: 100, text: `${Math.floor(row.share * 100)}\u00a0%` });
   } else {
     const option = row.options && row.options.find((o) => o.value === row.value);
     const text = row.options ? (option ? option.label : t('settings.unset')) : row.text;
@@ -401,11 +405,27 @@ function focusSettings() {
   if (category && category.onFocus) category.onFocus(st.row);
 }
 
+let slidAt = -1000;
+
+/** Ce qui arrive vient du côté du geste. Bouton maintenu, ou appuis qui s'enchaînent : tout droit */
+function slideRows(delta: number, axis = 'Y') {
+  const now = performance.now();
+  const rushed = state.held || now - slidAt < 180;
+  slidAt = now;
+  if (!delta || rushed || prefersReducedMotion()) return;
+  document.getElementById('settingsRows')!.animate(
+    [{ opacity: 0.4, transform: `translate${axis}(${Math.sign(delta) * 1.2}rem)` }, { opacity: 1, transform: 'none' }],
+    { duration: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+  );
+}
+
 export function showSettingsCategory(index: number, zone: string) {
   const count = getSettingsCategories().length;
+  const delta = index - state.settings.category;
   Object.assign(state.settings, { category: (index + count) % count, row: 0, zone });
   renderSettings();
   document.getElementById('settingsRows')!.scrollTop = 0;
+  slideRows(delta);
 }
 
 // Applique un réglage et l'enregistre ; en cas d'échec, l'affichage revient à ce qui est enregistré
@@ -432,6 +452,13 @@ export async function changeSetting(apply: () => unknown) {
   if (state.settings.mode) renderSettings();
 }
 
+/** Un interrupteur monte en marche, descend en arrêt */
+function switchFeedback(on: boolean) {
+  pulsePress();
+  claimFeedback();
+  feedback(on ? 'switchOn' : 'switchOff');
+}
+
 export async function activateSettingsRow(index: number) {
   const st = state.settings;
   const row = getSettingsRows()[index];
@@ -445,7 +472,14 @@ export async function activateSettingsRow(index: number) {
     } catch (err) {
       showToast(String(err), true);
     }
-  } else if (row.toggle) await changeSetting(() => row.set!(!row.value));
+  } else if (row.toggle) {
+    const on = !row.value;
+    // Couper les sons s'entend encore ; les remettre s'entend déjà
+    if (!on) switchFeedback(false);
+    const changed = changeSetting(() => row.set!(on));
+    if (on) switchFeedback(true);
+    await changed;
+  }
   else if (row.options || row.artwork || row.input || row.level) openSettingsPicker(row);
 }
 
@@ -690,13 +724,20 @@ function moveSettingsPicker(action: string) {
   const last = document.querySelectorAll<HTMLElement>('#settingsPickerBody [data-pick]').length - 1;
   if (action === 'left' && index % cols === 0) {
     if (picker!.kind === 'list') closeSettingsPicker();
+    else bump(action);
     return;
   }
-  if (action === 'right' && index % cols === cols - 1) return;
+  if (action === 'right' && index % cols === cols - 1) {
+    bump(action);
+    return;
+  }
   let next = index + { left: -1, right: 1, up: -cols, down: cols }[action]!;
   // Dernière ligne incomplète : aller à la dernière image
   if (action === 'down' && next > last && Math.floor(index / cols) < Math.floor(last / cols)) next = last;
-  if (next < 0 || next > last) return;
+  if (next < 0 || next > last) {
+    bump(action);
+    return;
+  }
   picker!.index = next;
   focusSettingsPicker();
   previewSettingsPickerOption();
@@ -751,12 +792,17 @@ export function settingsAction(action: string) {
     handleStorageNav(action);
     return;
   }
-  if (action === 'lb' || action === 'rb') {
-    if (hasCategories) showSettingsCategory(st.category + (action === 'rb' ? 1 : -1), st.zone);
-  } else if (st.zone === 'categories') {
+  // Sans rôle ici : ils répondent quand même
+  if (['west', 'north', 'create', 'l3', 'r3'].includes(action) || (!hasCategories && (action === 'lb' || action === 'rb'))) {
+    bump(action);
+    return;
+  }
+  if (action === 'lb' || action === 'rb') showSettingsCategory(st.category + (action === 'rb' ? 1 : -1), st.zone);
+  else if (st.zone === 'categories') {
     if (action === 'up') showSettingsCategory(st.category - 1, 'categories');
     else if (action === 'down') showSettingsCategory(st.category + 1, 'categories');
     else if (action === 'cancel') leaveSettings();
+    else if (action === 'left') bump(action);
     else if (action === 'right' || action === 'confirm') {
       if (isMusicPlayerCategory()) {
         st.zone = 'rows';
@@ -783,7 +829,7 @@ export function settingsAction(action: string) {
     } else if (action === 'left' && hasCategories) {
       st.zone = 'categories';
       focusSettings();
-    }
+    } else bump(action);
   } else if (action === 'up' || action === 'down') {
     const count = getSettingsRows().length;
     if (!count) return;
@@ -794,7 +840,6 @@ export function settingsAction(action: string) {
   } else if (hasCategories && (action === 'left' || (action === 'cancel' && !st.back))) {
     st.zone = 'categories';
     focusSettings();
-  } else if (action === 'cancel') {
-    leaveSettings();
-  }
+  } else if (action === 'cancel') leaveSettings();
+  else if (isArrow) bump(action);
 }

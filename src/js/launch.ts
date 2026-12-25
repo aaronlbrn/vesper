@@ -4,9 +4,9 @@ import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { padHintsHtml, padLabels } from './controller-help.js';
 import { effectivePresetForGame, findDisplay } from './displays.js';
-import { playSound, refreshGlyphs, showToast } from './feedback.js';
+import { claimFeedback, feedback, playSound, refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatPlayed, formatWhen } from './format.js';
-import { posterFrom, posterOf, shrinkTo } from './from-poster.js';
+import { catchFlight, posterFrom, posterOf, shrinkTo } from './from-poster.js';
 import { closeGameHub, openGameHub } from './game-hub.js';
 import { forgetHomeRows, getVisibleItems, minecraftVersion } from './games.js';
 import { fallbackHue, forgetPlaces, renderStage, selectGame } from './home.js';
@@ -31,15 +31,14 @@ export function isRunning(game: Game) {
 }
 
 // Un seul jeu à la fois, sauf au Bureau : deux jeux en plein écran se disputent l'image et la manette
-async function otherRunningGame(g: Game) {
+function otherMayRun(g: Game) {
   const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
-  const alone = tv || state.globalProfile.handheld_mode;
-  if (!hasTauri || !alone || !title || title === g.title) return null;
-  return invokeBackend('resumable_game').catch(() => null);
+  return Boolean(hasTauri && (tv || state.globalProfile.handheld_mode) && title && title !== g.title);
 }
 
 async function executeLaunchGame(g: Game, targetMode: string | null) {
-  const running = g && (await otherRunningGame(g));
+  // Sans autre jeu ouvert, rien à demander : l'écran de lancement s'ouvre dans l'appui
+  const running = otherMayRun(g) ? await invokeBackend('resumable_game').catch(() => null) : null;
   if (!running || running === g.title) return startGame(g, targetMode);
   openConfirmModal({
     title: t('launch.close_other_title', { title: running }),
@@ -54,6 +53,14 @@ export function replaceRunningGame(g: Game) {
   const { desktop_only: desktopOnly, handheld_mode: handheld, desktop_launch_mode: mode } = state.globalProfile;
   const onTv = state.tvStatus && state.tvStatus.tv_mode_active;
   return startGame(g, onTv ? null : mode === 'tv' && !desktopOnly && !handheld ? 'tv' : 'desktop', true);
+}
+
+/** L'écran de lancement répond lui-même à l'appui : le son part avec lui, même après une attente */
+function beginLaunch(launching: LaunchingState) {
+  state.launching = launching;
+  renderLaunchScreen();
+  claimFeedback();
+  feedback('launch');
 }
 
 async function startGame(g: Game, targetMode: string | null | undefined, closeRunning?: boolean) {
@@ -71,8 +78,7 @@ async function startGame(g: Game, targetMode: string | null | undefined, closeRu
   const before = state.launching;
   if (before && !before.failed && (before.pending || before.id === g.id)) return;
   const launching: LaunchingState = { id: g.id, pending: true, message: null, focus: 0, failed: false, targetMode };
-  state.launching = launching;
-  renderLaunchScreen();
+  beginLaunch(launching);
   renderStage();
 
   try {
@@ -110,8 +116,7 @@ const APP_SETTLE_MS = 600; // sa fenêtre a encore à se dessiner : l'accueil ne
 export async function launchApp(app: AppToLaunch, open: () => unknown) {
   if (state.launching && !state.launching.failed) return;
   const launching: LaunchingState = { id: `media:${app.id}`, app, pending: true, message: null, focus: 0, failed: false, again: () => launchApp(app, open) };
-  state.launching = launching;
-  renderLaunchScreen();
+  beginLaunch(launching);
   try {
     await open();
   } catch (err) {
@@ -226,6 +231,8 @@ function renderLaunchScreen() {
   if (opening || !drawn || drawn.game !== game.id) drawLaunch(screen, game, launching.app);
   drawLaunchBody(screen, game);
   if (!opening) return;
+  const caught = catchFlight();
+  if (caught !== null) screen.animate([{ opacity: caught }, { opacity: 1 }], 220);
   screen.classList.toggle('from-hub', state.gameHub.open);
   screen.classList.add('open');
   screen.setAttribute('aria-hidden', 'false');

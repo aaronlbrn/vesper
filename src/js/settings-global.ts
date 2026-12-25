@@ -154,7 +154,7 @@ function imageRows(): SettingsRow[] {
     },
     setting('dpi_scale', {
       label: t('settings.dpi_scale'),
-      options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v} %` : t('settings.keep_unchanged') }))
+      options: DPI_OPTIONS.map((v) => ({ value: v, label: v ? `${v}\u00a0%` : t('settings.keep_unchanged') }))
     })
   ];
 }

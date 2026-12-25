@@ -688,7 +688,7 @@ test('hub d’un jeu : l’étiquette de mise à jour dit l’avancement réel',
 
   state.updates = [update as never];
   await pad('create');
-  assert.match(pill(), /Téléchargement · 42 %/);
+  assert.match(pill(), /Téléchargement · 42\u00a0%/);
   await pad('cancel');
 
   // Epic ne donne pas d'avancement : pas de « 0 % » inventé
@@ -855,7 +855,7 @@ test('sons : déplacement, bord de rangée, menu et lancement', async () => {
   state.homeRowId = null;
   state.screen = 'home';
   await pad('right', 'left', 'left', 'guide', 'cancel', 'down', 'cancel');
-  assert.deepEqual(played, ['move', 'move', 'limit', 'open', 'close', 'move', 'back']);
+  assert.deepEqual(played, ['move', 'move', 'limit', 'open', 'close', 'open', 'close']);
   state.night = { from: null, to: null };
   await pad('right');
   assert.equal(played.length, 7, 'muets en mode nuit');

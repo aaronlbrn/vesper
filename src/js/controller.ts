@@ -5,7 +5,7 @@ import { viewerAction } from './clips.js';
 import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
-import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
+import { bump, hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
 import { galaxyAction } from './galaxy.js';
 import { gameHubAction, toggleSelectedFavorite } from './game-hub.js';
 import { goodNightAction } from './good-night.js';
@@ -210,8 +210,9 @@ function runPadAction(action: string) {
   else if (['left', 'right', 'up', 'down'].includes(action)) moveSelection(action);
   else if (action === 'confirm') {
     if (!startHold()) confirmFocus();
-  } else if (action === 'cancel') goBack();
-  else if (action === 'lb' || action === 'rb') changeScreen(action === 'rb' ? 1 : -1);
+  } else if (action === 'cancel') {
+    if (!goBack()) bump(action);
+  } else if (action === 'lb' || action === 'rb') changeScreen(action === 'rb' ? 1 : -1);
   else if (action === 'lt' || action === 'rt') changeTab(action === 'rt' ? 1 : -1);
   else if (action === 'north') {
     if (state.screen === 'library' && state.batchMode) runBatchAction('hide');

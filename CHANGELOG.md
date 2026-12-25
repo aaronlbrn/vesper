@@ -32,6 +32,10 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Step into your game**: on launch, Vesper now moves into the game's large picture instead of stretching its cover. It works the same from the home screen, the Library, a game's page and your media apps.
 - **Out of the way while you play**: once a game has filled the screen for half a minute, Vesper stops drawing and gives most of its memory (RAM) back. The PS button answers just as fast.
 - **Your playtime moves with you**: exported settings now include the sessions Vesper counted. On the other PC, they are added to those already there.
+- **Every press answers**: launching a game has its own sound and vibration again, a game's page opens and closes with its own sounds, a switch goes up when you turn it on and down when you turn it off, and a button with nothing to do here gives a small bump instead of silence.
+- **Quieter covers**: the full badge now shows only on the game you are on. The others keep a small sign, a check when finished and a cup at 100%, so the artwork stays visible.
+- **Settings move like the rest of Vesper**: they fade in over the home screen with no empty picture in between, and categories and pages slide in the direction you press.
+- **Honest estimates**: time left reads "~8 h", no longer "~8 h 07".
 
 ### Fixed
 - **An expired Spotify session** is now recognized in every language, not only in French, and asks you to connect again.
@@ -44,6 +48,10 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **The date of your latest achievements** is no longer cut off in your profile.
 - **Captures of games with ":" in their name**, such as Armored Core VI: Fires of Rubicon, now show up on the game's page and when you finish playing.
 - **Tidier details**: both drives look the same in Storage, the main button of the Add games window is as large as the others, "View All" keeps its margins in the Cinema home screen, and the Metacritic score is written in full.
+- **A game's page**: the clock no longer slides off the top when you change game or open a list, the text at the bottom stays readable over every picture, with reduced motion too, and opening then closing it quickly no longer flickers.
+- **End-of-session card**: Cross (A on Xbox) now only closes the card, it no longer starts the game you just left. While the card is there, its buttons are the only ones shown.
+- **Arranging your games**: "Arrange…" no longer overlaps the badge while you hold the button, and the buttons fit on one line.
+- **100% games** are counted the same way everywhere in your profile.
 
 ## [0.16.0] — All your playtime, deeper personalization, and a smoother TV experience
 

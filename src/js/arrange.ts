@@ -357,7 +357,7 @@ export function arrangeButtonsHtml() {
     button('confirm', 'btn-play', t('home.drawer.hint_validate')) +
     button('cancel', 'btn-secondary', t('common.cancel')) +
     (row ? button('west', 'btn-secondary', t(isRowHidden(row) ? 'arrange.show_row' : 'arrange.hide_row')) : '') +
-    button('north', 'btn-secondary', t('arrange.reset'))
+    button('north', 'btn-secondary pointer-only', t('arrange.reset'))
   );
 }
 
@@ -369,7 +369,9 @@ export function arrangeHints() {
   return [
     ...(canMove(-1) || canMove(1) ? [['dpad', t(state.screen === 'media' ? 'arrange.move_app' : 'arrange.move_game')]] : []),
     ...(movableRow() && shownIds().length > 2 ? [['lb rb', t(state.screen === 'media' ? 'arrange.pick_app' : 'arrange.pick')]] : []),
-    ...(state.screen === 'home' && getHomeRows().length > 1 ? [['dpad_down', t('arrange.pick_row')], ['lt rt', t('arrange.move_row')]] : [])
+    ...(state.screen === 'home' && getHomeRows().length > 1 ? [['dpad_down', t('arrange.pick_row')], ['lt rt', t('arrange.move_row')]] : []),
+    // Quatre boutons ne tiennent pas sur une ligne : à la manette, celui-ci n'est écrit qu'ici
+    ...(state.usingPad ? [['north', t('arrange.reset')]] : [])
   ];
 }
 

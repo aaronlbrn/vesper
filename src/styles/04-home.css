@@ -121,7 +121,7 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
   margin-top: 0.7rem;
 }
 
-:is(html[data-density='tv'] body, body.handheld-mode) .hero-note img {
+:is(html[data-density='tv'] body, body.handheld-mode) .hero-note .moment-picture {
   width: 8.5rem;
 }
 
@@ -753,6 +753,14 @@ html.size-large .library-mode:has(.library-search.typing) .game-rail {
   gap: 0.4rem;
   padding: 0.5rem;
   pointer-events: none;
+  transition: opacity 0.12s var(--ease);
+}
+
+/* Croix maintenue : la place est à « Ranger… », qui paraît après 0,3 s. Un appui court ne fait rien clignoter */
+.poster.is-holding .poster-version,
+.poster.is-holding .poster-marks {
+  opacity: 0;
+  transition-delay: 0.18s;
 }
 
 /* Le bas est déjà pris par la version, la mise à jour ou le nom écrit */

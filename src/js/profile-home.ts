@@ -402,12 +402,15 @@ const shortDate = (unix: number) => new Date(unix * 1000).toLocaleDateString(get
 
 /** Ce que le joueur a débloqué et fini, quatre lignes au plus */
 function countsHtml() {
-  const finished = finishedGames().length;
+  const done = finishedGames();
   const data = state.achievements;
   if (!data) return hasTauri ? `<span class="overview-sub">${escapeHtml(t('profile.ach_loading'))}</span>` : '';
   const unlocked = data.games.reduce((sum, g) => sum + g.unlocked, 0);
   const played = data.games.filter((g) => g.unlocked).length;
-  const complete = data.games.filter((g) => g.total && g.unlocked >= g.total).length;
+  // Comme au Mur, plus ce qui est fini sur les comptes sans être sur ce PC
+  const away = data.games.filter((g) => !g.library_id && g.total && g.unlocked >= g.total).length;
+  const complete = done.filter((g) => g.platinum).length + away;
+  const finished = done.length + away;
   return [
     unlocked &&
       countHtml(unlocked, tCount(played, 'profile.head_ach_one', 'profile.head_ach_other', { unlocked: unlocked.toLocaleString(getIntlLocale()), games: played })),

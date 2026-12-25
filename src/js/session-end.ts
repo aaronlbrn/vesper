@@ -1,11 +1,11 @@
 /* Fin d'une partie : une grande carte, au retour à l'accueil. Elle s'efface dès qu'on fait autre chose */
 import { openViewer } from './clips.js';
 import { closeKeyboard, openKeyboardFor } from './controller-help.js';
-import { playSound, refreshGlyphs, sayDone } from './feedback.js';
+import { claimFeedback, feedback, playSound, refreshGlyphs, sayDone } from './feedback.js';
 import { escapeHtml, formatPlayed, nameKey } from './format.js';
 import { getGameMeta, getGameStatus } from './game-hub.js';
 import { saveGameMeta } from './game-meta.js';
-import { durationGaugeHtml, durationGoal, renderStage } from './home.js';
+import { durationGaugeHtml, durationGoal, renderStage, renderStageHints } from './home.js';
 import { t, tCount } from './i18n.js';
 import { momentOf } from './moments.js';
 import { allSessions, playedSeconds } from './play-time.js';
@@ -111,7 +111,11 @@ export function renderSessionEnd() {
   if (ended && !ended.shown && Date.now() - ended.at > WAIT_MS) ended = null;
   const open = Boolean(ended && (ended.shown || homeIsClear()));
   el!.classList.toggle('open', open);
-  document.body.classList.toggle('session-open', open); // la colonne de droite lui laisse la place
+  // La colonne de droite lui laisse la place, et la légende du bas devient la sienne
+  if (document.body.classList.contains('session-open') !== open) {
+    document.body.classList.toggle('session-open', open);
+    renderStageHints();
+  }
   if (open) document.getElementById('heroDetails')?.classList.remove('details-enter');
   el!.setAttribute('aria-hidden', String(!open));
   if (!open || (ended!.noting && (document.getElementById('sessionNote') as HTMLInputElement | null))) return; // une saisie en cours ne s'efface pas
@@ -210,17 +214,33 @@ function startNote() {
   else input!.focus();
 }
 
-/** Un bouton de la manette. Create et □ font ce que propose la carte ; tout autre l'efface et agit comme d'habitude */
+const CLOSES = ['confirm', 'cancel', 'Enter', 'Escape'];
+
+function answer(kind: string) {
+  claimFeedback();
+  feedback(kind);
+}
+
+/** Un bouton de la manette. Create et □ font ce que propose la carte, ✕ et ○ la ferment ; tout autre l'efface et agit comme d'habitude */
 export function sessionEndAction(action: string) {
   if (!ended || !ended.shown) return false;
   if (ended.noting) return false; // c'est le clavier qui répond
   if (action === 'create' && ended.step) {
+    answer('confirm');
     runSessionStep();
     return true;
   }
   const held = Date.now() - ended.at <= HOLD_MS;
-  if ((action === 'west' || action === 'f') && gameOf(ended)) {
-    if (!held) startNote();
+  const note = (action === 'west' || action === 'f') && gameOf(ended);
+  if (note || CLOSES.includes(action)) {
+    if (held) claimFeedback(); // il vient du jeu qu'on quitte : ni geste, ni son
+    else if (note) {
+      answer('confirm');
+      startNote();
+    } else {
+      closeSessionEnd(); // ✕ ne relance pas le jeu qu'on vient de quitter
+      answer('back');
+    }
     return true;
   }
   if (!held) closeSessionEnd();

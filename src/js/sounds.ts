@@ -112,6 +112,16 @@
     src.stop(at + dur + 0.05);
   }
 
+  /** Le déclic d'un interrupteur, puis ses deux notes */
+  function flip(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number, p: number, k: SoundPack, [first, second]: number[]) {
+    const amp = k.wave === 'square' ? 0.065 : 0.17;
+    air(ctx, noise, bus, t, 0.001, 0.004, 0.026, 2600 * p, 3300 * p, 1.7, 0.12);
+    tone(ctx, bus, 'sine', 210 * p, 150 * p, t, 0.0015, 0.007, 0.03, 0.18, 700 * k.lp);
+    tone(ctx, bus, k.wave, first * p, first * p, t + 0.002, 0.003, 0.026, 0.1, amp, 2200 * k.lp);
+    tone(ctx, bus, k.wave, second * p, second * p, t + 0.05, 0.004, 0.05, 0.2, amp * 0.9, 2300 * k.lp);
+    return { wet: 0.18, seconds: 0.38 };
+  }
+
   /* Chaque recette renvoie sa durée en secondes pour débrancher proprement la réverb. */
   const RECIPES: Record<string, Recipe> = {
     // Mix A+C : micro-clic tactile précis (8 ms) + très légère brillance soyeuse PS5
@@ -275,6 +285,13 @@
       tone(ctx, bus, k.wave, 587.33 * p, 587.33 * p, t + 0.055, 0.004, 0.058, 0.22, bodyAmp * 0.9, 1650 * k.lp);
       air(ctx, noise, bus, t, 0.008, 0.025, 0.1, 1800, 850, 1.2, 0.04);
       return { wet: 0.2, seconds: 0.32 };
+    },
+    // Interrupteur : deux notes proches, qui montent en marche et descendent en arrêt
+    switchOn(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number, p: number, k: SoundPack) {
+      return flip(ctx, noise, bus, t, p, k, [523.25, 783.99]);
+    },
+    switchOff(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number, p: number, k: SoundPack) {
+      return flip(ctx, noise, bus, t, p, k, [587.33, 392]);
     },
     // Enfoncement immédiat (0 ms) d'un bouton maintenu : micro-choc feutré très discret
     press(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number, p: number, k: SoundPack) {

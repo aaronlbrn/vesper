@@ -94,6 +94,12 @@ export function formatPlayed(seconds: number) {
     : t('format.hours', { hours: hours.toLocaleString(getIntlLocale()) });
 }
 
+/** Une durée estimée, sans fausse précision : aux 5 minutes, à la demi-heure sous 5 h, puis à l'heure */
+export function formatAbout(seconds: number) {
+  const step = seconds < 57.5 * 60 ? 300 : seconds < 5 * 3600 ? 1800 : 3600;
+  return formatPlayed(Math.max(1, Math.round(seconds / step)) * step);
+}
+
 /** Le même seuil partout : l'en-tête, le Centre de contrôle, la lumière de la manette, et en jeu (overlay.rs) */
 /** Celle d'une manette ou du PC */
 interface BatteryLike {

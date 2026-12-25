@@ -188,7 +188,7 @@ test('l’écran s’ouvre depuis le profil, sur la dernière planète, et se pa
   assert.equal(text('.galaxy-about h2'), 'Portal 2', 'rien après la dernière');
   await press('left');
   assert.equal(text('.galaxy-about h2'), 'Hadès');
-  assert.match(text('.galaxy-about p'), /· 100 %$/);
+  assert.match(text('.galaxy-about p'), /· 100\u00a0%$/);
   await press('lb');
   assert.equal(text('.galaxy-about h2'), 'Celeste');
   await press('rb');

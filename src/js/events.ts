@@ -217,7 +217,7 @@ export function bindEvents() {
       const fill = vol.querySelector<HTMLElement>('.apple-bar i');
       const val = vol.querySelector<HTMLElement>('.apple-vol-val');
       if (fill) fill.style.width = `${pct}%`;
-      if (val) val.textContent = `${pct} %`;
+      if (val) val.textContent = `${pct}\u00a0%`;
       const delta = pct - cur;
       if (delta !== 0) musicCommand('music_volume', { delta });
     };

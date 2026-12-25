@@ -39,17 +39,17 @@ test('la fin d’une session se raconte dans la langue choisie', async () => {
 });
 
 test('le mode console portable suit la langue choisie', () => {
-  assert.equal(systemBatteryText({ present: true, percent: 80, charging: true } as never), '80 % · Charging');
-  assert.equal(systemBatteryText({ present: true, percent: 80, plugged_in: true } as never), '80 % · Plugged in');
+  assert.equal(systemBatteryText({ present: true, percent: 80, charging: true } as never), '80\u00a0% · Charging');
+  assert.equal(systemBatteryText({ present: true, percent: 80, plugged_in: true } as never), '80\u00a0% · Plugged in');
   state.systemBattery = { present: true, percent: 80 } as never;
   renderSystemBatteryHeader();
-  assert.equal($('#pcBattery')!.title, 'PC battery: 80 %');
+  assert.equal($('#pcBattery')!.title, 'PC battery: 80\u00a0%');
   state.brightness = { supported: false } as never;
   assert.equal(getBrightnessItems()[0].label, 'Brightness not available');
   state.brightness = { supported: true, percent: 50 };
   const items = getBrightnessItems();
   assert.equal(items[0].label, 'Screen brightness');
-  assert.deepEqual([items[2].label, items[2].sub], ['Indoor (50 %)', 'Current']);
+  assert.deepEqual([items[2].label, items[2].sub], ['Indoor (50\u00a0%)', 'Current']);
 });
 
 test('au clavier, T ouvre les filtres de la bibliothèque', async () => {

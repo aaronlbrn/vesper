@@ -234,6 +234,35 @@ html.has-game-accent .btn-play {
   color: #9bf0cf;
 }
 
+/* Le badge entier est pour le jeu choisi. Les autres ne gardent qu'un petit signe : ✓ terminé, coupe à 100 % */
+.poster.selected .poster-badge svg,
+.poster:not(.selected) .poster-badge-text {
+  display: none;
+}
+
+.poster:not(.selected) .poster-badge:has(svg) {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.poster-badge svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* En cours, ou le temps qu'il reste : seulement sur le jeu choisi. Une date de départ du Game Pass (is-kept) reste partout */
+.poster-badge {
+  transition: opacity 0.16s var(--ease);
+}
+
+.poster:not(.selected) .poster-badge:not(:has(svg), .is-kept) {
+  opacity: 0;
+}
+
 /* Rappel discret des raccourcis en bas de l'accueil / Bibliothèque */
 .stage-hints {
   position: absolute;

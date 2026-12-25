@@ -28,8 +28,11 @@
   opacity: 1;
 }
 
+/* L'accueil s'efface pendant que les Réglages arrivent : jamais d'image vide entre les deux */
 .settings-open:not(.settings-live) .tv-stage {
   visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.12s var(--ease), visibility 0s linear 0.12s;
 }
 
 /* Aperçu en direct (picker.live) : à côté du panneau, le vrai accueil porte déjà le choix */

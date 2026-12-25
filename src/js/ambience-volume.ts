@@ -5,7 +5,7 @@ import { t } from './i18n.js';
 import { prefs, setPref } from './prefs.js';
 import { VOLUME_STEP } from './sound.js';
 
-export const ambienceVolumeText = () => `${prefs.ambience_volume} %`;
+export const ambienceVolumeText = () => `${prefs.ambience_volume}\u00a0%`;
 
 export function ambienceVolumeHtml() {
   return `<div class="level-slider" data-ambience-volume role="slider" aria-label="${escapeHtml(t('settings.ambience_volume'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${prefs.ambience_volume}">

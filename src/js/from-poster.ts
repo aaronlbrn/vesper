@@ -83,6 +83,14 @@ export function shrinkTo(screen: HTMLElement, poster: PosterBox, parts: Iterable
   Promise.all(moves.map((move) => move.finished)).then(landed, landed);
 }
 
+/** Relancé pendant ce retour : l'écran repart de ce qu'il montre encore. Null : rien n'était en vol */
+export function catchFlight() {
+  if (!flight) return null;
+  const { opacity } = window.getComputedStyle(flight.screen);
+  land(flight, true);
+  return opacity;
+}
+
 function land(landing: Flight | null, cut = false) {
   if (!landing || flight !== landing) return;
   flight = null;

@@ -49,7 +49,7 @@ test('premier démarrage : après le son, gauche et droite règlent la musique, 
   await pad('left', 'left', 'left');
   assert.equal(prefs.ambience_volume, 35);
   assert.equal(slider('setupBody')!.getAttribute('aria-valuenow'), '35');
-  assert.match($('setupBody')!.textContent, /35 %/);
+  assert.match($('setupBody')!.textContent, /35\u00a0%/);
   await pad('right');
   assert.equal(prefs.ambience_volume, 40);
   assert.equal(JSON.parse(localStorage.getItem('vesper.prefs')!).ambience_volume, 40, 'gardé pour la prochaine fois');
@@ -82,7 +82,7 @@ test('réglages : la barre s’ouvre, se règle en direct, et la ligne suit', as
   state.globalProfile.setup_completed = true;
   openSettings('global', 'ambience_volume');
   const row = () => document.querySelector<HTMLElement>('.set-row.focused-row')!.textContent;
-  assert.match(row(), /50 %/);
+  assert.match(row(), /50\u00a0%/);
   await pad('confirm');
   await pad('right', 'right');
   assert.equal(prefs.ambience_volume, 60);
@@ -90,11 +90,11 @@ test('réglages : la barre s’ouvre, se règle en direct, et la ligne suit', as
   await pad('cancel');
   assert.equal(state.settings.picker, null);
   assert.equal(state.settings.mode, 'global');
-  assert.match(row(), /60 %/);
+  assert.match(row(), /60\u00a0%/);
 
   await pad('confirm', 'left', 'confirm');
   assert.equal(state.settings.picker, null, '« Terminé » ferme aussi');
-  assert.match(row(), /55 %/);
+  assert.match(row(), /55\u00a0%/);
 
   closeSettings();
   prefs.ambience = false;

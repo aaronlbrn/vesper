@@ -163,7 +163,7 @@ function allDockItems(): DockItem[] {
       id: 'sound',
       pageId: 'sound',
       label: t('quick.sound'),
-      sub: !volume ? t('quick.sound_sub') : volume.muted ? t('sound.muted') : `${volume.percent} %`,
+      sub: !volume ? t('quick.sound_sub') : volume.muted ? t('sound.muted') : `${volume.percent}\u00a0%`,
       icon: volume && volume.muted ? PS_ICONS.muted : PS_ICONS.sound,
       keepOpen: true,
       run: () => showQuickPage('sound')
@@ -175,7 +175,7 @@ function allDockItems(): DockItem[] {
       id: 'brightness',
       pageId: 'brightness',
       label: t('quick.brightness'),
-      sub: state.brightness && state.brightness.supported ? `${state.brightness.percent} %` : t('quick.screen'),
+      sub: state.brightness && state.brightness.supported ? `${state.brightness.percent}\u00a0%` : t('quick.screen'),
       icon: PS_ICONS.brightness,
       useful: handheldMode,
       keepOpen: true,
@@ -376,7 +376,7 @@ function getActivityCards(): QuickCard[] {
         nextList && nextList.length
           ? nextList
               .slice(0, 3)
-              .map((a) => (a.rarity ? `${a.title} (${Math.round(a.rarity)} %)` : a.title))
+              .map((a) => (a.rarity ? `${a.title} (${Math.round(a.rarity)}\u00a0%)` : a.title))
               .join(' · ')
           : t('quick.card.achievements_remaining', { remaining: progress.total - progress.unlocked, total: progress.total });
       cards.push({

@@ -135,14 +135,13 @@
   height: 100%;
   object-fit: cover;
   transform: translateY(calc(var(--hub-scroll, 0) * -3.2rem)) scale(calc(1 + var(--hub-scroll, 0) * 0.05));
-  filter: brightness(calc(1 - var(--hub-scroll, 0) * 0.28));
   will-change: transform;
 }
 
 /* Rien qu'une jaquette : agrandie, elle ne sert que de couleur */
 .hub-backdrop.is-soft img {
   opacity: 0.4;
-  filter: blur(18px) saturate(1.15) brightness(calc(1 - var(--hub-scroll, 0) * 0.24));
+  filter: blur(18px) saturate(1.15);
   transform: translateY(calc(var(--hub-scroll, 0) * -2rem)) scale(1.08);
 }
 
@@ -218,6 +217,15 @@
   background:
     linear-gradient(90deg, rgb(var(--bg-rgb) / 0.86) 0%, rgb(var(--bg-rgb) / 0.5) 38%, transparent 72%),
     linear-gradient(0deg, rgb(var(--bg-rgb) / 0.98) 0%, rgb(var(--bg-rgb) / 0.88) 34%, rgb(var(--bg-rgb) / 0.12) 74%);
+}
+
+/* En descendant, un voile couvre l'image : « À propos » se lit sur tous les jeux */
+.hub-scrim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  opacity: calc(var(--hub-veil, 0) * 0.6);
 }
 
 .hub-shell {

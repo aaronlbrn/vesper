@@ -328,7 +328,7 @@ export function applePlayerHtml() {
         <span class="apple-vol-icon">${MUSIC_ICONS.volLow}</span>
         <div class="apple-bar"><i style="width:${volume}%"></i></div>
         <span class="apple-vol-icon">${MUSIC_ICONS.volHigh}</span>
-        <span class="apple-vol-val mono">${volume} %</span>
+        <span class="apple-vol-val mono">${volume}\u00a0%</span>
       </div>`;
   const showLyrics = Boolean(state.music.showLyrics);
   return `
@@ -488,7 +488,7 @@ export function getMusicItems(): QuickItem[] {
       : [
           {
             label: t('music.volume_source', { source: sourceName }),
-            sub: `${volume} %`,
+            sub: `${volume}\u00a0%`,
             icon: MUSIC_ICONS.volHigh,
             level: volume,
             adjust: (delta: number) => musicCommand('music_volume', { delta: delta * VOLUME_STEP }),

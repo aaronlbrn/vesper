@@ -7,8 +7,8 @@ import { askToClose } from './close-game.js';
 import { GAME_STATUSES } from './constants.js';
 import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { DURATION_KINDS, durationsOf } from './durations.js';
-import { refreshGlyphs, sayDone } from './feedback.js';
-import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, nameKey, normalizeText, pegiHtml } from './format.js';
+import { bump, refreshGlyphs, sayDone } from './feedback.js';
+import { capitalize, escapeHtml, formatAbout, formatBytes, formatClipLength, formatPlayed, formatWhen, nameKey, normalizeText, pegiHtml } from './format.js';
 import { getGameRating, renderStarsText, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { durationGaugeHtml, durationGoal, fallbackHue, refreshGameFacts, renderStage, selectGame } from './home.js';
@@ -104,8 +104,6 @@ export function openGameHub(gameId?: string | null) {
   if (!game) return;
 
   reachedTopAt = 0;
-  const hubEl = document.getElementById('gameHub');
-  if (hubEl && typeof hubEl.getAnimations === 'function') hubEl.getAnimations().forEach((a) => a.cancel());
   // Sur « Jouer », juste sous la dernière image de la partie
   state.gameHub = { open: true, gameId: game.id, focusIndex: momentOf(game) ? 1 : 0, editingNote: false, picker: null };
   document.body.classList.add('hub-open');
@@ -166,15 +164,16 @@ export function closeGameHub({ covered = false } = {}) {
   refreshGameFacts();
   if (!el) return;
   el.setAttribute('aria-hidden', 'true');
-  el.classList.remove('is-scrolled');
-  el.style.removeProperty('--hub-scroll');
   // Elle garde ses textes et sa place dans la page le temps de s'effacer
   const clear = () => {
     if (state.gameHub.open) return;
+    el.classList.remove('is-scrolled');
+    for (const name of ['--hub-scroll', '--hub-veil']) el.style.removeProperty(name);
     el.innerHTML = '';
   };
+  // La transition de sa classe part de ce qui est à l'écran : se raviser en route ne fait rien sauter
   if (covered || prefersReducedMotion()) clear();
-  else el.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(2.8rem)' }], { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }).finished.then(clear, clear);
+  else Promise.allSettled(el.getAnimations().map((move) => move.finished)).then(clear);
 }
 
 const hubFocusElements = () => Array.from(document.querySelectorAll<HTMLElement>('#gameHub [data-hub-focus]'));
@@ -232,7 +231,10 @@ function stepGame(delta: number) {
   const games = getVisibleItems().filter((item) => item.kind === 'game');
   const at = games.findIndex(({ game }) => game.id === state.gameHub.gameId || (game.versions || []).some((v) => v.id === state.gameHub.gameId));
   const next = at < 0 ? null : games[at + delta];
-  if (!next) return;
+  if (!next) {
+    bump(delta > 0 ? 'rb' : 'lb');
+    return;
+  }
   openGameHub(next.game.id);
   selectGame(next.game.id);
   renderStage();
@@ -275,7 +277,7 @@ function firstPlayCardHtml(game: Game) {
   const sub = times && times.main
     ? t('hub.first_play_time', { time: formatPlayed(times.main) })
     : goal
-      ? t('home.duration.estimated', { goal: formatPlayed(goal) })
+      ? t('home.duration.estimated', { goal: formatAbout(goal) })
       : t('hub.first_play_ready');
   return `<button type="button" class="hub-tile hub-first-play" data-hub-focus data-hub-action="first-play">
       <span class="hub-first-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.9.9 0 0 0 1.4.75l10.2-6.8a.9.9 0 0 0 0-1.5L9.4 4.45A.9.9 0 0 0 8 5.2z"/></svg></span>
@@ -292,7 +294,7 @@ function timeCardHtml(game: Game, played: number) {
   const subs = [storeTimesText(game.id), habit].filter((s): s is string => Boolean(s));
   return tileHtml(
     t('hub.playtime'),
-    `${valueHtml(formatPlayed(played))}${(subs.length ? subs : [game.store_name || '']).map(subHtml).join('')}${durationGaugeHtml(game, played)}`
+    `${valueHtml(formatPlayed(played))}${(subs.length ? subs : [game.store_name || '']).map(subHtml).join('')}${durationGaugeHtml(game, played, { told: true })}`
   );
 }
 
@@ -429,7 +431,7 @@ function factsHtml(game: Game) {
     [t('hub.fact_know'), list(d.online_interactions && t('hub.notice_online'), d.in_game_purchases && t('hub.notice_purchases'))],
     [
       t('hub.fact_reviews'),
-      list(Boolean(d.metacritic) && `Metacritic ${d.metacritic}`, d.steam_review_score != null && d.steam_review_desc && `${d.steam_review_desc} · ${d.steam_review_score} %`)
+      list(Boolean(d.metacritic) && `Metacritic ${d.metacritic}`, d.steam_review_score != null && d.steam_review_desc && `${d.steam_review_desc} · ${d.steam_review_score}\u00a0%`)
     ],
     [t('hub.fact_installed'), list(game.store_name, disk > 0 && formatBytes(disk))],
     [t('settings.cat.collections'), list(...state.collections.filter((c) => c.game_ids.includes(game.id)).map((c) => c.name))]
@@ -521,8 +523,11 @@ function pickerHtml(gameId: string) {
 /** L'heure, à la place exacte de celle de l'accueil : elle dépend de la taille du texte et de l'en-tête */
 function placeHubClock() {
   const clock = document.getElementById('clock');
-  if (!state.gameHub.open || !clock) return;
-  const { left, top, right, height } = boxOf(clock);
+  const stage = document.querySelector<HTMLElement>('.tv-stage');
+  if (!state.gameHub.open || !clock || !stage) return;
+  const { left, top: seen, right, height } = boxOf(clock);
+  // Sous la Fiche, l'accueil a glissé vers le haut : son heure se mesure comme s'il n'avait pas bougé
+  const top = seen - (boxOf(stage).top - stage.offsetTop);
   const { style } = document.getElementById('gameHub')!;
   style.setProperty('--clock-top', `${top}px`);
   style.setProperty('--clock-right', `${window.innerWidth - right}px`);
@@ -680,6 +685,9 @@ export function renderGameHub() {
       const span = Math.max(180, window.innerHeight * 0.42);
       const ratio = prefersReducedMotion() ? 0 : Math.max(0, Math.min(1, y / span));
       el.style.setProperty('--hub-scroll', ratio.toFixed(3));
+      // Le voile n'est pas un mouvement : il vient aussi en animations réduites, et il est entier en bas de page
+      const end = shell.scrollHeight - shell.clientHeight;
+      el.style.setProperty('--hub-veil', Math.max(0, Math.min(1, y / Math.min(span, end > 0 ? end : span))).toFixed(3));
       const hero = shell.querySelector<HTMLElement>('.hub-hero');
       const threshold = hero && hero.offsetHeight ? hero.offsetHeight * 0.65 : 220;
       el.classList.toggle('is-scrolled', y > threshold);
@@ -842,14 +850,21 @@ export function gameHubAction(action: string) {
     current.click();
     return;
   }
-  if (!['left', 'right', 'up', 'down'].includes(action)) return;
+  if (!['left', 'right', 'up', 'down'].includes(action)) {
+    bump(action);
+    return;
+  }
   const next = hubNeighbour(current, action);
   if (next) {
     if (action === 'up' && !hubNeighbour(next, 'up')) reachedTopAt = performance.now();
     state.gameHub.focusIndex = els.indexOf(next);
     applyGameHubFocus();
+  } else if (action === 'left' || action === 'right') {
+    bump(action);
   } else if (action === 'down') {
-    toBottom();
+    const shell = document.querySelector<HTMLElement>('#gameHub .hub-shell');
+    if (shell && shell.scrollHeight - shell.clientHeight - shell.scrollTop > 4) toBottom();
+    else bump(action);
   } else if (action === 'up') {
     const shell = document.querySelector<HTMLElement>('#gameHub .hub-shell');
     if (shell && shell.scrollTop > 4) {

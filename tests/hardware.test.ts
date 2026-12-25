@@ -35,8 +35,8 @@ test('une manette Xbox ne donne que quatre niveaux : on lit un mot, jamais un fa
   }
   replies.pad_battery = { percent: 80, charging: false, rough: false };
   await refreshBattery();
-  assert.equal(batteryText(state.padBattery as never), '80 %');
-  assert.equal($('padBattery')!.querySelector<HTMLElement>('span')!.textContent, '80 %');
+  assert.equal(batteryText(state.padBattery as never), '80\u00a0%');
+  assert.equal($('padBattery')!.querySelector<HTMLElement>('span')!.textContent, '80\u00a0%');
 });
 
 test('la batterie faible d’une manette Xbox est annoncée sans pourcentage', async () => {
@@ -44,7 +44,7 @@ test('la batterie faible d’une manette Xbox est annoncée sans pourcentage', a
   await refreshBattery();
   const told = document.querySelector<HTMLElement>('.toast, .notif')?.textContent || document.body.textContent;
   assert.match(told, /Rechargez-la ou changez ses piles/);
-  assert.doesNotMatch(told, /20 %/);
+  assert.doesNotMatch(told, /20\s%/);
 });
 
 test('le son de la télé est introuvable : Vesper demande où il doit sortir, et le garde', async () => {

@@ -345,10 +345,10 @@ function getStorageViewModel() {
 }
 
 function formatShare(bytes: number, total: number) {
-  if (!total || bytes <= 0) return '0 %';
+  if (!total || bytes <= 0) return '0\u00a0%';
   const pct = (bytes * 100) / total;
-  if (pct < 1) return '< 1 %';
-  return `${pct.toLocaleString(getIntlLocale(), { maximumFractionDigits: pct < 10 ? 1 : 0 })} %`;
+  if (pct < 1) return '< 1\u00a0%';
+  return `${pct.toLocaleString(getIntlLocale(), { maximumFractionDigits: pct < 10 ? 1 : 0 })}\u00a0%`;
 }
 
 function centerCopy(vm: StorageView) {

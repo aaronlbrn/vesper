@@ -53,7 +53,7 @@ export async function refreshBattery() {
 /** Une manette Xbox ne donne que quatre niveaux : un mot plutôt qu'un faux pourcentage */
 export function batteryText({ percent, charging, rough }: Pick<PadBattery, 'percent' | 'charging' | 'rough'>) {
   if (rough) return t(`padhelp.battery_${percent > 80 ? 'full' : percent > 30 ? 'medium' : percent > 10 ? 'low' : 'empty'}`);
-  return charging ? t('padhelp.battery_charging', { percent }) : `${percent} %`;
+  return charging ? t('padhelp.battery_charging', { percent }) : `${percent}\u00a0%`;
 }
 
 export async function checkPadConflicts(announce = false) {

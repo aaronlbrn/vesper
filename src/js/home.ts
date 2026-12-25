@@ -9,8 +9,8 @@ import { GAME_STATUSES, LIBRARY_SORTS } from './constants.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { effectivePresetForGame } from './displays.js';
 import { durationsOf } from './durations.js';
-import { refreshGlyphs, sayDone, showToast } from './feedback.js';
-import { capitalize, escapeHtml, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
+import { bump, refreshGlyphs, sayDone, showToast } from './feedback.js';
+import { capitalize, escapeHtml, formatAbout, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
 import { closeGameHub, gameClipsFor, getGameMeta, getGameStatus, openGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
 import {
@@ -1228,7 +1228,8 @@ export function renderStageHints() {
   const search: PadHint = ['l3', t('header.search')];
   const filters: PadHint[] = onOwnedTab() && ownedStores().length < 2 ? [] : [['r3', t('header.filters')]];
   let hints: PadHint[];
-  if (state.arrange) hints = arrangeHints();
+  if (document.body.classList.contains('session-open')) hints = [['cancel', t('common.close')]];
+  else if (state.arrange) hints = arrangeHints();
   else if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
   else if (state.zone === 'moment') {
     const cur = getVisibleItems()[state.selectedIndex];
@@ -1316,20 +1317,17 @@ export function durationGoal(game: Game) {
   return (times && (times.main || times.extra || times.full)) || 0;
 }
 
-export function durationGaugeHtml(game: Game, played: number) {
+/** `told` : le temps de jeu est déjà écrit juste au-dessus */
+export function durationGaugeHtml(game: Game, played: number, { told = false } = {}) {
   const goal = durationGoal(game);
   if (!goal) return '';
   const pct = Math.min(100, Math.round((played * 100) / goal));
   const left = goal - played;
   const done = played >= goal;
-  const label =
-    played >= 60
-      ? done
-        ? t('home.duration.done', { played: formatPlayed(played), goal: formatPlayed(goal) })
-        : t('home.duration.remaining', { played: formatPlayed(played), goal: formatPlayed(goal), left: formatPlayed(left) })
-      : t('home.duration.estimated', { goal: formatPlayed(goal) });
+  const about = { played: formatPlayed(played), goal: formatAbout(goal), left: formatAbout(left) };
+  const label = t(`home.duration.${played < 60 || (done && told) ? 'estimated' : done ? 'done' : told ? 'left' : 'remaining'}`, about);
   return `<div class="hero-duration-gauge ${done ? 'is-done' : ''}">
-    <div class="hero-duration-head"><span>${escapeHtml(label)}</span>${played >= 60 && !done ? `<span class="mono">${pct} %</span>` : ''}</div>
+    <div class="hero-duration-head"><span>${escapeHtml(label)}</span>${played >= 60 && !done ? `<span class="mono">${pct}\u00a0%</span>` : ''}</div>
     <span class="hero-duration-track"><i style="width:${pct}%"></i></span>
   </div>`;
 }
@@ -1354,7 +1352,7 @@ function gamePills(game: Game) {
     steam:
       d.steam_review_score != null &&
       d.steam_review_desc &&
-      `<span class="hero-meta-pill">${escapeHtml(d.steam_review_desc)} · ${d.steam_review_score} %</span>`
+      `<span class="hero-meta-pill">${escapeHtml(d.steam_review_desc)} · ${d.steam_review_score}\u00a0%</span>`
   };
 }
 
@@ -1533,6 +1531,15 @@ function renderCards(rail: HTMLElement, items: VisibleItem[]) {
   drawCards(rail, items);
 }
 
+const badgeSign = (path: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const CHECK_SIGN = badgeSign('m5 12.5 4.5 4.5L19 7.5');
+const CUP_SIGN = badgeSign('M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8.5 20h7');
+
+/** Entier sur le jeu choisi ; ailleurs, son signe seul, ou rien : les jaquettes se voient */
+const badgeHtml = (look: string, label: string, sign = '', attrs = '') =>
+  `<span class="poster-badge ${look}"${attrs}>${sign}<span class="poster-badge-text">${escapeHtml(label)}</span></span>`;
+
 function posterBadgesHtml(game: Game) {
   if (prefs.poster_badges === false || state.batchMode) return '';
   const status = getGameStatus(game.id);
@@ -1540,19 +1547,16 @@ function posterBadgesHtml(game: Game) {
   const is100 = status.id === 'platinum' || Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
   let badge = '';
   if (is100) {
-    badge = `<span class="poster-badge is-gold mono" aria-label="${escapeHtml(t('home.badge.completed_100_aria'))}">100 %</span>`;
-  } else if (status.id === 'playing') {
-    badge = `<span class="poster-badge is-playing">${escapeHtml(t('home.badge.playing'))}</span>`;
-  } else if (status.id === 'completed') {
-    badge = `<span class="poster-badge is-done">${escapeHtml(t('home.badge.completed'))}</span>`;
-  }
+    badge = badgeHtml('is-gold mono', '100\u00a0%', CUP_SIGN, ` aria-label="${escapeHtml(t('home.badge.completed_100_aria'))}"`);
+  } else if (status.id === 'playing') badge = badgeHtml('is-playing', t('home.badge.playing'));
+  else if (status.id === 'completed') badge = badgeHtml('is-done', t('home.badge.completed'), CHECK_SIGN);
   const played = playedSeconds(game.id);
   const times = durationsOf(game);
   const goal = times ? times.main || times.extra || 0 : 0;
   const left = goal - played;
   // Le temps qu'il reste dit déjà que le jeu est en cours : une seule étiquette par jaquette
   if ((!badge || status.id === 'playing') && !is100 && played >= 300 && left >= 1800 && !minecraftVersion(game)) {
-    badge = `<span class="poster-badge mono">~${escapeHtml(formatPlayed(left))}</span>`;
+    badge = badgeHtml('mono', `~${formatAbout(left)}`);
   }
   return badge;
 }
@@ -1576,7 +1580,7 @@ function cardHtml(item: VisibleItem, idx: number) {
   if (item.kind === 'pass') {
     const until = passBadge(item.game);
     const mark = until || (onPassTab() || state.screen === 'home' ? '' : 'Game Pass');
-    return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('pass.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge">${escapeHtml(mark)}</span></span>`}</button>`;
+    return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('pass.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge is-kept">${escapeHtml(mark)}</span></span>`}</button>`;
   }
   const star = isFavorite(item.game.id)
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
@@ -2136,8 +2140,9 @@ export function changeScreen(delta: number) {
 
 /** L2 / R2 : l'onglet voisin dans l'écran, rangée de l'accueil ou boutique */
 export function changeTab(delta: number) {
-  if (state.screen === 'home') changeHomeRow(delta);
-  else if (state.screen === 'library') {
+  if (state.screen === 'home') {
+    if (!changeHomeRow(delta)) bump(delta > 0 ? 'rt' : 'lt');
+  } else if (state.screen === 'library') {
     state.zone = 'cards';
     switchStoreFilter(delta);
   }

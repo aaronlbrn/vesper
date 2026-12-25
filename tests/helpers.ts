@@ -40,6 +40,7 @@ window.getComputedStyle = (el) =>
     : realStyle(el)) as never;
 const proto = window.Element.prototype;
 proto.animate = () => ({ cancel() {}, finished: Promise.resolve() as never }) as never;
+proto.getAnimations = () => [];
 proto.scrollTo = () => {};
 proto.scrollIntoView = () => {};
 

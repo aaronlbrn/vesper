@@ -96,7 +96,7 @@ test('deux manettes : une ligne chacune, avec sa batterie', async () => {
   showQuickPage('pad');
   const text = window.document.getElementById('quickMenu')!.textContent!;
   assert.match(text, /DualSense/);
-  assert.match(text, /Batterie 80 %/);
+  assert.match(text, /Batterie 80\u00a0%/);
   assert.match(text, /batterie faible/i);
   assert.match(text, /Niveau inconnu/);
 });

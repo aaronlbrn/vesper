@@ -43,7 +43,7 @@ function updateOfGame(game: Game | undefined) {
 }
 
 export function updateText(update: GameUpdate) {
-  const percent = update.progress == null ? '' : `${Math.floor(update.progress * 100)} %`;
+  const percent = update.progress == null ? '' : `${Math.floor(update.progress * 100)}\u00a0%`;
   const speed = update.state === 'downloading' && update.speed ? `${formatBytes(update.speed)}/s` : '';
   const left = update.state === 'downloading' ? remainingTime(update) : '';
   return [updateStateLabel(update.state), percent, speed, left && t('updates.remaining', { time: left })].filter(Boolean).join(' · ');
@@ -53,7 +53,7 @@ export function updatesSummary() {
   const active = state.updates.filter(isUpdating);
   if (!active.length) return tCount(state.updates.length, 'updates.game_one', 'storage.games_count');
   const [first] = active;
-  const percent = first.progress == null ? updateStateLabel(first.state) : `${Math.floor(first.progress * 100)} %`;
+  const percent = first.progress == null ? updateStateLabel(first.state) : `${Math.floor(first.progress * 100)}\u00a0%`;
   return `${first.title} : ${percent}`;
 }
 
@@ -69,7 +69,7 @@ export function decorateUpdates() {
     const card = index < 0 ? null : cardAt(index);
     if (!card) return;
     const share = update.progress == null ? null : Math.floor(update.progress * 100);
-    const word = share != null && update.state !== 'available' ? `${share} %` : update.state === 'available' ? t('updates.badge_available') : updateStateLabel(update.state);
+    const word = share != null && update.state !== 'available' ? `${share}\u00a0%` : update.state === 'available' ? t('updates.badge_available') : updateStateLabel(update.state);
     card.insertAdjacentHTML(
       'beforeend',
       `<span class="poster-update">${escapeHtml(word)}${
