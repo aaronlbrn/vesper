@@ -1,4 +1,4 @@
-/* Notifications légères style PlayStation 5 (menu normal + overlay en jeu) */
+/* Notifications : dans les menus (index.html) et par-dessus un jeu (overlay.html, qui ne charge que cette feuille) */
 
 .notif-stack {
   position: fixed;
@@ -22,42 +22,43 @@
   right: 0;
   left: 0;
   width: 100%;
-  padding: 6px 8px;
+  padding: 1rem; /* la place de l'ombre : la fenêtre s'arrête là */
 }
 
+/* La matière des cartes du Centre de contrôle, mais opaque : par-dessus un jeu, rien ne peut flouter l'image derrière */
 .ps-notif {
+  --notif-surface: rgb(var(--surface-rgb, 20 24 32));
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+  gap: 0.95rem;
   width: fit-content;
   max-width: 100%;
-  padding: 0.7rem 1.25rem 0.7rem 0.85rem;
-  border-radius: 1.05rem;
-  background: linear-gradient(135deg, rgb(var(--surface-rgb, 22 28 42) / 0.94), rgb(var(--bg-rgb, 13 17 26) / 0.92));
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0.8rem 1.35rem 0.8rem 0.85rem;
+  border-radius: 1.25rem;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--notif-surface), white 8%), var(--notif-surface));
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgb(var(--accent-rgb, 125 180 255) / 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(22px) saturate(1.35);
-  color: #f5f7fb;
+    0 0.9rem 2.2rem rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  color: #f5f6f8;
   overflow: hidden;
   opacity: 0;
-  transform: translateX(1.6rem) scale(0.97);
-  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateX(1.4rem);
+  transition: opacity 0.22s ease-out, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.ps-notif::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 18%;
-  bottom: 18%;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--notif-accent, var(--accent, #7db4ff));
-  box-shadow: 0 0 10px var(--notif-accent, var(--accent, #7db4ff));
+.overlay-mode .ps-notif {
+  box-shadow:
+    0 0.25rem 0.75rem rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+}
+
+/* Une seule ligne : une pastille, comme la barre d'état. Un titre qui passe à la ligne garde des coins nets */
+.ps-notif.is-line {
+  gap: 0.75rem;
+  padding: 0.5rem 1.3rem 0.5rem 0.55rem;
+  border-radius: 1.75rem;
 }
 
 .ps-notif.show {
@@ -67,7 +68,8 @@
 
 .ps-notif.leave {
   opacity: 0;
-  transform: translateX(1.2rem) scale(0.98);
+  transform: translateX(0.7rem);
+  transition-duration: 0.16s;
 }
 
 .ps-notif-icon {
@@ -75,27 +77,43 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.55rem;
-  height: 2.55rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--notif-accent, var(--accent, #7db4ff)) 18%, transparent);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: var(--notif-accent, var(--accent, #7db4ff));
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--notif-accent, #f5f6f8);
 }
 
 .ps-notif-icon svg {
-  width: 1.32rem;
-  height: 1.32rem;
+  width: 1.4rem;
+  height: 1.4rem;
 }
 
+.is-line .ps-notif-icon {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+/* À la forme de l'image : une capture, l'icône carrée d'un succès, une jaquette */
 .ps-notif-thumb {
   flex: none;
-  width: 3.4rem;
-  height: 2.4rem;
-  border-radius: 0.55rem;
+  width: 5.2rem;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.6rem;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0.2rem 0.6rem rgba(0, 0, 0, 0.4);
+}
+
+.ps-notif-trophy .ps-notif-thumb {
+  width: 3.1rem;
+  aspect-ratio: 1;
+}
+
+.ps-notif-update .ps-notif-thumb {
+  width: 2.4rem;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.45rem;
 }
 
 .ps-notif-thumb img {
@@ -110,57 +128,26 @@
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 0.14rem;
+  gap: 0.15rem;
 }
 
 .ps-notif-title {
-  font-size: 1.05rem;
+  font-size: 1.12rem;
   font-weight: 600;
   line-height: 1.25;
-  color: #f7f9fc;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .ps-notif-body {
-  font-size: 0.96rem;
+  font-size: 0.98rem;
   line-height: 1.3;
-  color: rgba(214, 222, 236, 0.82);
-  word-break: break-word;
+  color: #c9cfda;
+  overflow-wrap: anywhere;
 }
 
-/* Accents subtils par type de notification */
-.ps-notif-info,
-.ps-notif-tv,
-.ps-notif-pad,
-.ps-notif-audio,
-.ps-notif-update {
-  --notif-accent: var(--accent, #7db4ff);
-}
-
-.ps-notif-success,
-.ps-notif-clip {
-  --notif-accent: #38c996;
-}
-
-.ps-notif-success .ps-notif-icon,
-.ps-notif-clip .ps-notif-icon {
-  background: rgba(56, 201, 150, 0.18);
-}
-
-.ps-notif-music {
-  --notif-accent: #6ee7b7;
-}
-
-.ps-notif-music .ps-notif-icon {
-  background: rgba(110, 231, 183, 0.16);
-}
-
+/* Une couleur seulement quand elle dit quelque chose. L'historique du Centre de contrôle prend les mêmes */
 .ps-notif-trophy {
   --notif-accent: #f2c14e;
-}
-
-.ps-notif-trophy .ps-notif-icon {
-  background: rgba(242, 193, 78, 0.18);
 }
 
 .ps-notif-battery,
@@ -168,23 +155,106 @@
   --notif-accent: #f59e0b;
 }
 
-.ps-notif-battery .ps-notif-icon,
-.ps-notif-warning .ps-notif-icon {
-  background: rgba(245, 158, 11, 0.18);
-}
-
 .ps-notif-error {
-  --notif-accent: #f05a5a;
+  --notif-accent: #f58a8a;
 }
 
-.ps-notif-error .ps-notif-icon {
-  background: rgba(240, 90, 90, 0.18);
+/* Un succès se fête : médaille pleine, et le reflet des jaquettes, une fois */
+.ps-notif-trophy .ps-notif-icon {
+  background: var(--notif-accent);
+  color: #0b0d11;
 }
 
-/* Quand l'overlay tourne dans sa propre fenêtre transparente */
+.ps-notif.ps-notif-trophy::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(120deg, transparent 38%, rgba(255, 255, 255, 0.2) 50%, transparent 62%);
+  transform: translateX(-115%);
+  pointer-events: none;
+}
+
+.ps-notif.ps-notif-trophy.show::after {
+  animation: notif-sheen 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s;
+}
+
+@keyframes notif-sheen {
+  to {
+    transform: translateX(115%);
+  }
+}
+
+.ps-notif.has-action {
+  pointer-events: auto;
+}
+
+/* Le bouton secondaire de Vesper, en petit */
+.ps-notif-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 -0.65rem 0 0.4rem;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: none;
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.ps-notif-action:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ps-notif-action .pad-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ps-notif-action .pad-glyph:empty {
+  display: none;
+}
+
+.ps-notif-action .pad-glyph svg {
+  width: auto;
+  height: 1.25rem;
+}
+
+/* Accessibilité */
+.reduced-motion .ps-notif {
+  transform: none;
+  transition: none;
+}
+
+.reduced-motion .ps-notif::after {
+  content: none;
+}
+
+.high-contrast .ps-notif {
+  background: var(--notif-surface);
+  border-color: rgba(255, 255, 255, 0.65);
+  color: #ffffff;
+}
+
+.high-contrast .ps-notif-body {
+  color: #eef1f6;
+}
+
+/* La fenêtre par-dessus un jeu fait 28 % de l'écran (overlay.rs) : 1 rem = 1 % de l'écran, comme dans l'app.
+   Sur la télé ou en 4K, elle est plus large et tout grandit avec elle */
 html.is-overlay {
-  font-size: clamp(13px, 3.6vw, 17px);
+  font-size: calc(100vw / 28);
   background: transparent !important;
+}
+
+html.is-overlay *,
+html.is-overlay *::after {
+  box-sizing: border-box;
 }
 
 html.is-overlay body {
@@ -208,37 +278,4 @@ html.is-overlay body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.ps-notif.has-action {
-  pointer-events: auto;
-}
-
-.ps-notif-action {
-  flex: none;
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.7rem;
-  border-radius: 0.45rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #0b0d11;
-  background: var(--accent, #7db4ff);
-  cursor: pointer;
-}
-
-.ps-notif-action .pad-glyph {
-  display: inline-flex;
-  align-items: center;
-}
-
-.ps-notif-action .pad-glyph svg {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-.ps-notif-action:hover {
-  filter: brightness(1.08);
 }

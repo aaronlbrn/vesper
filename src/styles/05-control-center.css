@@ -405,7 +405,7 @@
 }
 
 .quick-row-icon[class*='ps-notif-'] {
-  color: var(--notif-accent);
+  color: var(--notif-accent, rgba(228, 236, 248, 0.9));
 }
 
 .quick-row-section {

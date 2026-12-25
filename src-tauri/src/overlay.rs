@@ -225,9 +225,10 @@ fn show_on_overlay_attempt(app: &AppHandle, notif: OverlayNotification, attempt:
         #[cfg(windows)]
         if let Ok(hwnd) = win.hwnd() {
             let cut = tv_margin(&app_for_ui);
+            let on_tv = app_for_ui.state::<AppState>().tv_mode_active.load(Ordering::SeqCst);
             show_over_front_app(hwnd.0 as isize, |screen, _| {
                 let (left, top, right, bottom) = inside_margin(screen, cut);
-                overlay_rect_for_monitor(left, top, right, bottom)
+                overlay_rect_for_monitor(left, top, right, bottom, seen_from_afar(screen, on_tv))
             });
         }
 
@@ -343,13 +344,26 @@ fn inside_margin((left, top, right, bottom): (i32, i32, i32, i32), margin: u32) 
     (left + x, top + y, right - x, bottom - y)
 }
 
+/// Share of the screen the window takes. `notifications.css` divides it by as many `rem`: 1 rem is 1 % of the screen, as in the app
+const WIDTH_SHARE: f64 = 0.28;
+/// Messages grow by as much on a screen seen from afar
+const AFAR_SCALE: f64 = 1.25;
+
+/// The TV, or a 4K screen: usually a large one, away from the player.
+fn seen_from_afar((_, top, _, bottom): (i32, i32, i32, i32), on_tv: bool) -> bool {
+    on_tv || bottom - top >= 2160
+}
+
 /// Computes the top-right physical rectangle `(x, y, width, height)` for the overlay on a given monitor.
-pub fn overlay_rect_for_monitor(left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
+/// Everything follows the screen, whatever its resolution. An ultrawide one counts as 16:9.
+pub fn overlay_rect_for_monitor(left: i32, top: i32, right: i32, bottom: i32, afar: bool) -> (i32, i32, i32, i32) {
     let mon_w = (right - left).max(640);
     let mon_h = (bottom - top).max(480);
-    let width = ((mon_w as f64) * 0.24).round().clamp(380.0, 560.0) as i32;
-    let height = ((mon_h as f64) * 0.36).round().clamp(280.0, 440.0) as i32;
-    let margin = ((mon_w as f64) * 0.018).round().clamp(16.0, 42.0) as i32;
+    let base = f64::from(mon_w).min(f64::from(mon_h) * 16.0 / 9.0);
+    let width = (base * WIDTH_SHARE * if afar { AFAR_SCALE } else { 1.0 }).round().max(380.0) as i32;
+    let height = (f64::from(width) * 0.85).round() as i32;
+    // The window already keeps room for the shadow of its messages
+    let margin = (base * 0.013).round() as i32;
     let x = (right - width - margin).max(left);
     let y = top + margin;
     (x, y, width.min(mon_w), height.min(mon_h))
@@ -589,19 +603,29 @@ mod tests {
 
     #[test]
     fn overlay_rect_places_top_right_for_1080p_4k_and_negative_monitor() {
-        let (x, y, w, h) = overlay_rect_for_monitor(0, 0, 1920, 1080);
-        assert_eq!((w, h), (461, 389));
-        assert_eq!(x, 1920 - w - 35);
-        assert_eq!(y, 35);
+        let (x, y, w, h) = overlay_rect_for_monitor(0, 0, 1920, 1080, false);
+        assert_eq!((w, h), (538, 457));
+        assert_eq!(x, 1920 - w - 25);
+        assert_eq!(y, 25);
 
-        let (x4, y4, w4, h4) = overlay_rect_for_monitor(0, 0, 3840, 2160);
-        assert_eq!((w4, h4), (560, 440));
-        assert_eq!(x4, 3840 - 560 - 42);
-        assert_eq!(y4, 42);
+        let (x4, y4, w4, h4) = overlay_rect_for_monitor(0, 0, 3840, 2160, true);
+        assert_eq!((w4, h4), (1344, 1142), "a quarter larger than on a 1080p desk");
+        assert_eq!(x4, 3840 - 1344 - 50);
+        assert_eq!(y4, 50);
 
-        let (xn, yn, wn, _hn) = overlay_rect_for_monitor(-1920, 0, 0, 1080);
+        let (_, _, wide, _) = overlay_rect_for_monitor(0, 0, 3440, 1440, false);
+        assert_eq!(wide, 717, "as on a 2560 x 1440 screen");
+
+        let (xn, yn, wn, _hn) = overlay_rect_for_monitor(-1920, 0, 0, 1080, false);
         assert!(xn < 0 && xn + wn < 0);
-        assert_eq!(yn, 35);
+        assert_eq!(yn, 25);
+    }
+
+    #[test]
+    fn messages_are_larger_on_the_tv_and_in_4k() {
+        assert!(seen_from_afar((0, 0, 3840, 2160), false));
+        assert!(seen_from_afar((0, 0, 1920, 1080), true));
+        assert!(!seen_from_afar((0, 0, 2560, 1440), false));
     }
 
     #[test]

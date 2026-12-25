@@ -2,21 +2,21 @@
 import { isAllowed, keepNotification } from './notif-log.js';
 import { closeNotification, pushNotification, translated } from './notifications.js';
 import { plainError } from './plain-error.js';
-import { reloadPrefs } from './prefs.js';
+import { prefersReducedMotion, prefs, reloadPrefs } from './prefs.js';
 import type { NotificationLike } from './types.js';
 
 const stack = document.getElementById('overlayStack');
 
-function syncThemeVars() {
+/** Les réglages d'apparence se changent dans l'autre fenêtre */
+function syncLook() {
+  const root = document.documentElement;
+  root.classList.toggle('high-contrast', prefs.contrast);
+  root.classList.toggle('reduced-motion', prefersReducedMotion());
   try {
     const raw = localStorage.getItem('vesper.theme_vars');
     if (!raw) return;
-    const { accent, accentRgb, surfaceRgb, bgRgb } = JSON.parse(raw);
-    const root = document.documentElement;
-    if (accent) root.style.setProperty('--accent', accent);
-    if (accentRgb) root.style.setProperty('--accent-rgb', accentRgb);
+    const { surfaceRgb } = JSON.parse(raw);
     if (surfaceRgb) root.style.setProperty('--surface-rgb', surfaceRgb);
-    if (bgRgb) root.style.setProperty('--bg-rgb', bgRgb);
   } catch (_) {}
 }
 
@@ -34,7 +34,7 @@ function readable(raw: unknown) {
 // Par-dessus un jeu, seuls les succès sonnent : le reste se lit d'un coup d'œil
 function show(message: NotificationLike) {
   reloadPrefs(); // la langue se change dans l'autre fenêtre
-  syncThemeVars();
+  syncLook();
   const notif = { ...translated(message) };
   if (notif.kind === 'error') {
     notif.title = readable(notif.title);

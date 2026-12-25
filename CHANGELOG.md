@@ -45,6 +45,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Settings move like the rest of Vesper**: they fade in over the home screen with no empty picture in between, and categories and pages slide in the direction you press.
 - **Honest estimates**: time left reads "~8 h", no longer "~8 h 07".
 - **Easier to touch**: on a handheld, small buttons, tabs, hints and sliders answer over a larger area without being drawn any bigger. When you swipe through your games, the selection follows, so Play always starts a game you can see.
+- **Messages that belong to Vesper**: notifications now share the look of the Control Center, in the menus and over your games. They are fully opaque, so the game never shows through the text, and they are much larger over games on a TV or a 4K screen, so you can read them from the couch. Color is kept for what matters: gold for an achievement, amber for a low battery, red for a problem. Reduced motion and high contrast now apply over games too.
 - **One bar in the handheld Library**: the button hints no longer run underneath Play, Favorite and Options.
 
 ### Fixed

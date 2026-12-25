@@ -1,6 +1,7 @@
-/* Notifications style PlayStation 5 (partagées entre le menu principal et l’overlay en jeu) */
+/* Notifications (partagées entre le menu principal et l’overlay en jeu) */
 import { captureWords } from './clip-gesture.js';
 import { t } from './i18n.js';
+import { prefersReducedMotion } from './prefs.js';
 import type { NotificationLike } from './types.js';
 
 export const NOTIF_ICONS: Record<string, string> = {
@@ -19,6 +20,7 @@ export const NOTIF_ICONS: Record<string, string> = {
 };
 
 const MAX_VISIBLE = 3;
+const LEAVE_MS = 180; // la sortie de notifications.css, et une image de plus
 
 function escapeText(value: unknown) {
   return String(value == null ? '' : value)
@@ -43,6 +45,18 @@ export function translated<T extends NotificationLike | null>(notif: T) {
   return { ...notif, title: t(title, names), body: body ? t(body, names) : notif.body, text: null };
 }
 
+/** `change` ajoute ou retire des messages : ceux qui restent glissent vers leur nouvelle place */
+function glide(stackEl: HTMLElement, change: () => void) {
+  const before = new Map(([...stackEl.children] as HTMLElement[]).map((card) => [card, card.offsetTop]));
+  change();
+  if (prefersReducedMotion()) return;
+  before.forEach((top, card) => {
+    const moved = card.isConnected ? top - card.offsetTop : 0;
+    // « add » : un glissement en cours continue sans sauter
+    if (moved) card.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' });
+  });
+}
+
 export function pushNotification(stackEl: HTMLElement | null, notif: NotificationLike | null) {
   if (!stackEl || !notif || !notif.title) return null;
   const kind = NOTIF_ICONS[notif.kind!] ? notif.kind : 'info';
@@ -51,13 +65,16 @@ export function pushNotification(stackEl: HTMLElement | null, notif: Notificatio
   // Un message ordinaire laisse la place au suivant. Restent : une erreur, un succès, une action proposée
   const waits = notif.until_closed || null;
   if (waits) closeNotification(stackEl, waits);
-  stackEl.querySelectorAll<HTMLElement>('.ps-notif:not(.has-action, .ps-notif-error, .ps-notif-trophy, [data-waits])').forEach((old) => old.remove());
-  while (stackEl.children.length >= MAX_VISIBLE) {
-    (stackEl.querySelector<HTMLElement>('.ps-notif:not([data-waits])') || stackEl.firstElementChild)!.remove();
-  }
+  glide(stackEl, () => {
+    stackEl.querySelectorAll<HTMLElement>('.ps-notif:not(.has-action, .ps-notif-error, .ps-notif-trophy, [data-waits])').forEach((old) => old.remove());
+    while (stackEl.children.length >= MAX_VISIBLE) {
+      (stackEl.querySelector<HTMLElement>('.ps-notif:not([data-waits])') || stackEl.firstElementChild)!.remove();
+    }
+  });
 
   const card = document.createElement('div');
   card.className = `ps-notif ps-notif-${kind}`;
+  if (!notif.body && !notif.thumb) card.classList.add('is-line');
   if (waits) card.dataset.waits = waits;
   const media = notif.thumb
     ? `<span class="ps-notif-thumb"><img src="${escapeText(notif.thumb)}" alt="" /></span>`
@@ -92,6 +109,7 @@ export function pushNotification(stackEl: HTMLElement | null, notif: Notificatio
       if (wrap) {
         wrap.className = 'ps-notif-icon';
         wrap.innerHTML = NOTIF_ICONS[kind!];
+        card.classList.toggle('is-line', !notif.body);
       }
     });
   }
@@ -114,7 +132,10 @@ export function pushNotification(stackEl: HTMLElement | null, notif: Notificatio
 function leave(card: HTMLElement) {
   card.classList.remove('show');
   card.classList.add('leave');
-  setTimeout(() => card.remove(), 340);
+  setTimeout(() => {
+    const stackEl = card.parentElement;
+    if (stackEl) glide(stackEl, () => card.remove());
+  }, LEAVE_MS);
 }
 
 /** Ce que ce message attendait est arrivé (la manette est revenue) */
