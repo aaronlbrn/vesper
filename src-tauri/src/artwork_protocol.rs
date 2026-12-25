@@ -169,9 +169,13 @@ fn handle_request_with(
     };
 
     let asked = request.uri().path();
-    let found = match asked.strip_prefix("/mine/") {
-        Some(name) => crate::pictures::file_of(name).map(|path| Registered { path, kind: None }),
-        None => extract_valid_id(asked).and_then(|id| registry.read().ok()?.lookup(id)),
+    let mine = |path| Registered { path, kind: None };
+    let found = if let Some(name) = asked.strip_prefix("/mine/") {
+        crate::pictures::file_of(name).map(mine)
+    } else if let Some(name) = asked.strip_prefix("/planet/") {
+        crate::planets::file_of(name).map(mine)
+    } else {
+        extract_valid_id(asked).and_then(|id| registry.read().ok()?.lookup(id))
     };
     let Some(Registered { mut path, kind }) = found else {
         return empty_response(StatusCode::NOT_FOUND);
@@ -459,6 +463,9 @@ mod tests {
             "http://vesper-art.localhost/mine/",
             "http://vesper-art.localhost/mine/../secret.jpg",
             "http://vesper-art.localhost/mine/..%2Fsecret",
+            "http://vesper-art.localhost/planet/",
+            "http://vesper-art.localhost/planet/moon-20-30-7",
+            "http://vesper-art.localhost/planet/..%2Fsecret-color",
             &format!("http://vesper-art.localhost{valid_path}/../secret.jpg"),
             &format!("http://vesper-art.localhost{valid_path}/extra"),
         ];

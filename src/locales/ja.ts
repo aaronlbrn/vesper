@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "画面の余白",
   "settings.tv_margin_hint": "テレビで映像の端が切れる場合",
   "settings.tv_margin_note": "四隅がすべて見えるまで大きくしてください。余白はテレビでのみ適用されます。",
+  "galaxy.title": "あなたの銀河",
+  "galaxy.hint": "クリアしたゲームが惑星に",
+  "galaxy.finished_on": "{date}にクリア",
+  "galaxy.earlier": "それ以前",
+  "galaxy.empty": "ゲームをクリアすると、その惑星がここと Vesper の起動画面に生まれます。",
+  "galaxy.before": "前の惑星",
+  "galaxy.after": "次の惑星",
 };

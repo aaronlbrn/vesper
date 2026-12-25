@@ -1,7 +1,9 @@
 /* Démarrage : les étoiles paraissent, l'ours s'éveille, le nom apparaît, puis l'accueil */
+import { openBootSky } from './boot-planets.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
 import { state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
+import type { BootSky } from './boot-planets.js';
 
 const SHOWS = {
   full: { ms: 3000, leave: 700, sound: 'boot' },
@@ -16,10 +18,13 @@ let replay = false; // rejouée depuis les Réglages
 let show = SHOWS.full;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let node: HTMLElement | null = null; // gardé : retiré de la page après le démarrage, il y revient pour être rejoué
+let sky: BootSky | null = null;
 const atEnd: (() => unknown)[] = [];
 
 const el = () => (node = node || document.getElementById('boot'));
 export const isBooting = () => booting;
+/** Les mêmes étoiles, pour un autre écran */
+export const bootStars = () => el()?.querySelector('.boot-stars')?.cloneNode(true) as SVGElement | undefined;
 
 export function afterBoot(run: () => unknown) {
   if (booting) atEnd.push(run);
@@ -39,6 +44,18 @@ function arrive() {
   if (clear && typeof clear.unref === 'function') clear.unref();
 }
 
+/** Vos derniers jeux terminés, en planètes. La version courte n'a pas le temps de les montrer */
+function openSky() {
+  sky?.close();
+  sky = show === SHOWS.full && el() ? openBootSky(el()!) : null;
+}
+
+function remove() {
+  sky?.close();
+  sky = null;
+  el()?.remove();
+}
+
 export function endBoot(now = false) {
   if (!booting) return;
   booting = false;
@@ -46,11 +63,11 @@ export function endBoot(now = false) {
   if (replay && step === 'playing') window.VesperSounds.hush();
   const target = el();
   if (target) {
-    if (now) target.remove();
+    if (now) remove();
     else {
       target.classList.add('leaving');
       if (!replay && !prefersReducedMotion()) arrive();
-      timer = setTimeout(() => target.remove(), show.leave);
+      timer = setTimeout(remove, show.leave);
     }
   }
   atEnd.splice(0).forEach((run) => run());
@@ -67,6 +84,7 @@ function play(withSound = true) {
   if (step !== 'waiting' || !booting) return;
   step = 'playing';
   el()!.classList.add('playing');
+  sky?.play();
   if (withSound && prefs.boot_sound && !areSoundsOff()) window.VesperSounds.play(show.sound);
   timer = setTimeout(() => {
     step = 'played';
@@ -125,6 +143,7 @@ export function startBoot() {
     warmSounds();
     return;
   }
+  openSky();
   // Lancé avec Windows, Vesper attend près de l'horloge : l'animation attend avec lui
   let unfocused: ReturnType<typeof setTimeout> | null = null;
   const look = () => {
@@ -153,6 +172,7 @@ export function previewBoot() {
   dress();
   node!.classList.remove('playing', 'leaving');
   document.body.prepend(node!);
+  openSky();
   void node!.offsetWidth;
   booting = true;
   replay = true;

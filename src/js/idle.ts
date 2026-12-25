@@ -5,6 +5,7 @@ import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
 import { hidePointer, refreshGlyphs, showToast, withFeedback } from './feedback.js';
 import { escapeHtml, nameKey } from './format.js';
+import { closeGalaxy } from './galaxy.js';
 import { openGameHub } from './game-hub.js';
 import { getVisibleGames } from './games.js';
 import { closeFilterDrawer, stopBackdropVideo } from './home.js';
@@ -108,6 +109,7 @@ export function wakeBy(action: string | null) {
   if (id) {
     withFeedback('north', () => {
       closeQuickMenu();
+      closeGalaxy();
       if (state.settings.mode) closeSettings();
       closeFilterDrawer();
       openGameHub(id);

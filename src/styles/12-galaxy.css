@@ -1,0 +1,162 @@
+/* « Votre galaxie » : les planètes sont dessinées par planet-painter.ts, le reste est ici */
+@property --tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #7f9bea;
+}
+
+.galaxy {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: radial-gradient(80% 70% at 50% 25%, rgba(36, 62, 148, 0.2), transparent 68%), #070d26;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s var(--ease), visibility 0.3s, --tint 0.6s ease-out;
+}
+
+.galaxy.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.galaxy canvas,
+.galaxy-halo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Jamais une étoile derrière un texte */
+.galaxy .boot-stars {
+  mask: radial-gradient(34% 17% at 50% 82%, transparent 72%, #000), radial-gradient(26% 9% at 50% 7%, transparent 72%, #000),
+    radial-gradient(22% 8% at 90% 97%, transparent 72%, #000);
+  mask-composite: intersect;
+}
+
+.galaxy .boot-stars > g {
+  opacity: 0.6;
+}
+
+.galaxy .boot-stars g g {
+  opacity: 1;
+}
+
+.galaxy-halo {
+  background: radial-gradient(
+    94vh at 50% 42%,
+    color-mix(in srgb, var(--tint) 17%, transparent) 7%,
+    color-mix(in srgb, var(--tint) 5%, transparent) 48%,
+    transparent
+  );
+}
+
+.galaxy-years {
+  position: absolute;
+  top: 2.6rem;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.galaxy button {
+  border: 0;
+  background: none;
+  color: rgba(206, 214, 232, 0.72);
+  cursor: pointer;
+}
+
+.galaxy button:hover {
+  color: var(--ink);
+}
+
+.galaxy-years button {
+  padding: 0.4rem 0.8rem;
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+
+.galaxy-years [aria-current] {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.galaxy-arrow {
+  position: absolute;
+  top: 78%;
+  width: 5rem;
+  height: 5rem;
+  font-size: 3rem;
+  line-height: 1;
+}
+
+.galaxy-arrow[data-go='-1'] {
+  left: 17%;
+}
+
+.galaxy-arrow[data-go='1'] {
+  right: 17%;
+}
+
+.galaxy-about {
+  position: absolute;
+  top: 76%;
+  left: 24%;
+  right: 24%;
+  text-align: center;
+  text-shadow: 0 0.1em 0.8em rgba(4, 8, 26, 0.9);
+}
+
+.galaxy.is-empty .galaxy-about {
+  top: 42%;
+}
+
+.galaxy.is-empty .boot-stars {
+  mask-position: 0 -34vh, 0 0, 0 0;
+}
+
+.galaxy-about > div {
+  animation: galaxy-about 0.32s ease-out;
+}
+
+.galaxy-about h2 {
+  font-size: 3rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.galaxy-about p {
+  margin-top: 0.7rem;
+  font-size: 1.35rem;
+  color: rgba(220, 226, 240, 0.86);
+}
+
+.galaxy-hints {
+  position: absolute;
+  right: var(--screen-x);
+  bottom: var(--legend-bottom);
+}
+
+.galaxy-hints .pad-hints > span {
+  cursor: pointer;
+}
+
+@keyframes galaxy-about {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+}

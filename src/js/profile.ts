@@ -3,11 +3,13 @@ import { invokeBackend } from './backend.js';
 import { PROFILE_COLORS, inkOn } from './constants.js';
 import { showToast } from './feedback.js';
 import { escapeHtml, formatUnlockDate, safeColor } from './format.js';
+import { refreshGalaxy } from './galaxy.js';
 import { openGameHub, renderGameHub } from './game-hub.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { refreshGameFacts } from './home.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
 import { importAvatar } from './picture.js';
+import { refreshSky } from './planets.js';
 import { getPlayTimeRows } from './play-time.js';
 import { getPlayerRows } from './players.js';
 import {
@@ -40,10 +42,12 @@ export async function loadAchievements() {
       refreshGameFacts();
       if (state.gameHub.open) renderGameHub();
       if (state.settings.mode === 'profile') refreshSettings();
+      refreshGalaxy();
     }
   } catch (err) {
     if (state.settings.mode === 'profile') showToast(String(err), true);
   }
+  refreshSky();
 }
 
 /** Les trois succès les plus faciles qui restent à débloquer. Les secrets le restent */

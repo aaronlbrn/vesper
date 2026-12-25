@@ -15,6 +15,7 @@ import { arrangedDock, dockEditHtml, dockEditNote, isDockHidden, moveDockIcon, r
 import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } from './controller-help.js';
 import { claimFeedback, feedback, refreshGlyphs, sayDone, setBusy, setUsingPad, showToast, withFeedback } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
+import { closeGalaxy } from './galaxy.js';
 import { sayGoodNight } from './good-night.js';
 import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
@@ -1665,6 +1666,7 @@ export function toggleQuickMenu(title: string | null = null) {
   }
   // Ces écrans passent devant le menu et prendraient ses boutons
   closeYear();
+  closeGalaxy();
   closeWho();
   closeKeyboard();
   closeSettings();

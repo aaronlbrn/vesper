@@ -6,6 +6,7 @@ import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
+import { galaxyAction } from './galaxy.js';
 import { gameHubAction, toggleSelectedFavorite } from './game-hub.js';
 import { goodNightAction } from './good-night.js';
 import {
@@ -118,6 +119,10 @@ function runPadAction(action: string) {
   }
   if (state.year) {
     yearAction(action);
+    return;
+  }
+  if (state.galaxy) {
+    galaxyAction(action);
     return;
   }
   if (window.VesperKeyboard.handle(action)) {

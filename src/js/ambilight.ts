@@ -280,6 +280,19 @@ function readColor(src: string, wanted: () => boolean, done: () => void, timeout
   img.src = src;
 }
 
+/** Teinte (degrés) et force (0 à 1) de la couleur d'une image, null si elle n'en a pas */
+export function colorOf(src: string | null): Promise<[number, number] | null> {
+  if (!src || !isCanvasSupported()) return Promise.resolve(null);
+  return new Promise((done) => {
+    const tell = () => {
+      const color = cache.get(src);
+      done(color ? (rgbToHsl(color.r, color.g, color.b).slice(0, 2) as [number, number]) : null);
+    };
+    if (cache.has(src)) tell();
+    else readColor(src, () => true, tell, 500);
+  });
+}
+
 /** Images dont la couleur servira bientôt : autour du choix d'abord, puis le début des rangées voisines (L2 / R2) */
 export function imagesAhead(
   games: (Pick<Game, 'hero_data_url' | 'cover_data_url'> | null | undefined)[],

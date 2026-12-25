@@ -9,7 +9,7 @@ import type { Brought } from './backend-types.js';
 import type { SettingsInput } from './types.js';
 
 // Ce que la page garde elle-même. Le reste ne vaut que pour ce PC ou pour la soirée
-const PAGE_KEYS = ['vesper.prefs', 'vesper.library.sort', 'vesper.music.lyrics'];
+const PAGE_KEYS = ['vesper.prefs', 'vesper.library.sort', 'vesper.music.lyrics', 'vesper.planets'];
 const IMPORTED_KEY = 'vesper.imported';
 
 const readPage = () =>

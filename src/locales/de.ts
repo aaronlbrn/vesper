@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "Bildschirmränder",
   "settings.tv_margin_hint": "Falls dein Fernseher die Bildränder abschneidet",
   "settings.tv_margin_note": "Erhöhe den Wert, bis alle vier Ecken ganz zu sehen sind. Die Ränder gelten nur auf dem Fernseher.",
+  "galaxy.title": "Deine Galaxie",
+  "galaxy.hint": "Ein Planet für jedes durchgespielte Spiel",
+  "galaxy.finished_on": "Durchgespielt am {date}",
+  "galaxy.earlier": "Früher",
+  "galaxy.empty": "Spiel ein Spiel durch: Sein Planet entsteht hier und am Himmel, wenn Vesper startet.",
+  "galaxy.before": "Vorheriger Planet",
+  "galaxy.after": "Nächster Planet",
 };

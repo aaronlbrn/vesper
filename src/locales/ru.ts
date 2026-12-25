@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "Поля экрана",
   "settings.tv_margin_hint": "Если телевизор обрезает края изображения",
   "settings.tv_margin_note": "Увеличивайте, пока не увидите все четыре угла целиком. Поля действуют только на телевизоре.",
+  "galaxy.title": "Ваша галактика",
+  "galaxy.hint": "По планете за каждую пройденную игру",
+  "galaxy.finished_on": "Пройдено {date}",
+  "galaxy.earlier": "Раньше",
+  "galaxy.empty": "Пройдите игру, и её планета появится здесь и в небе при запуске Vesper.",
+  "galaxy.before": "Предыдущая планета",
+  "galaxy.after": "Следующая планета",
 };

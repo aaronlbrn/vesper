@@ -176,6 +176,7 @@ export const state: AppState = {
   players: [], // { id, name, color, avatar, theme }, celui qui joue compris
   who: null, // écran « Qui joue ? » : { index }
   year: null, // bilan de l'année affiché : { index, pages }
+  galaxy: null, // « Votre galaxie » : { index }, la planète choisie
   emulation: {
     settings: { emulators: {}, folders: [] } as unknown as EmulationSettings,
     found: { emulators: [], folders: [] },

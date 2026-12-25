@@ -2,6 +2,7 @@
 import { saveLayout } from './arrange.js';
 import { showToast } from './feedback.js';
 import { capitalize, escapeHtml, formatPlayed, formatWhen, safeColor } from './format.js';
+import { openGalaxy } from './galaxy.js';
 import { openGameHub } from './game-hub.js';
 import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
 import { compareText, getVisibleGames } from './games.js';
@@ -479,6 +480,7 @@ export function overviewCategory(): SettingsCategory {
       ? { label: t('profile.achievements_by_game'), run: () => goTo('achievements') }
       : { label: t('profile.add_account'), hint: t('profile.add_account_hint'), run: () => goTo('accounts') },
     ...last,
+    { id: 'galaxy', label: t('galaxy.title'), hint: t('galaxy.hint'), run: () => openGalaxy() },
     { id: 'year', label: t('profile.year_open', { year }), hint: t('profile.year_open_hint'), run: () => openYear(year) },
     { id: 'customize', label: t('profile.customize'), hint: t('profile.customize_hint'), run: () => goTo('identity') }
   ];
@@ -494,9 +496,9 @@ export function overviewCategory(): SettingsCategory {
           ${counts ? tile(1, 'overview-tile is-counts', counts) : actionTile(rows[1], 1)}
         </div>
         ${last.length || waiting ? `<h3>${escapeHtml(title)}</h3><div class="overview-latest">${waiting ? '<i></i><i></i><i></i>' : last.map((row, i) => latestTile(row, 2 + i)).join('')}</div>` : ''}
-        <div class="overview-line is-even">${[rows[after], rows[after + 1]].map((row, i) => actionTile(row, after + i)).join('')}</div>
+        <div class="overview-line is-even">${rows.slice(after).map((row, i) => actionTile(row, after + i)).join('')}</div>
       </div>`;
     },
-    next: between([2, last.length, 2].filter(Boolean))
+    next: between([2, last.length, rows.length - after].filter(Boolean))
   };
 }

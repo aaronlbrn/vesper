@@ -40,6 +40,7 @@ pub(crate) mod pad_arrival;
 pub mod password_lock;
 pub mod play;
 pub mod pictures;
+mod planets;
 pub mod playtime_sources;
 pub mod playstation;
 pub mod pointer;

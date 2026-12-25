@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "Márgenes de la pantalla",
   "settings.tv_margin_hint": "Si tu tele recorta los bordes de la imagen",
   "settings.tv_margin_note": "Auméntalos hasta ver las cuatro esquinas enteras. Los márgenes solo se aplican en la tele.",
+  "galaxy.title": "Tu galaxia",
+  "galaxy.hint": "Un planeta por cada juego terminado",
+  "galaxy.finished_on": "Terminado el {date}",
+  "galaxy.earlier": "Antes",
+  "galaxy.empty": "Termina un juego y su planeta nacerá aquí y en el cielo al iniciar Vesper.",
+  "galaxy.before": "Planeta anterior",
+  "galaxy.after": "Planeta siguiente",
 };
