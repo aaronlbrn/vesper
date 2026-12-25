@@ -39,14 +39,29 @@ html.has-game-accent .btn-play {
   transition: background 0.18s ease, transform 0.12s var(--ease), box-shadow 0.4s var(--ease);
 }
 
-/* Chorégraphie d'entrée du Hero à chaque changement de jeu */
-.hero-main.hero-enter {
+/* D'un jeu à l'autre, le logo et la vignette glissent ; la ligne change sur place, les boutons ne bougent pas */
+.hero-enter > :is(.hero-note, .hero-title) {
   animation: hero-fade-slide 0.22s var(--ease) both;
+}
+
+.hero-enter > .hero-meta {
+  animation: hero-fade 0.22s var(--ease) both;
+}
+
+@keyframes hero-fade {
+  from {
+    opacity: 0.45;
+  }
 }
 
 /* On passe devant dix jeux sans en lire un : leurs détails n'arrivent que si l'on s'arrête */
 .hero-details.details-enter {
   animation: details-enter 0.4s var(--ease) 0.6s both;
+}
+
+/* Un appui seul : on s'est déjà arrêté */
+.hero-details.details-enter.is-single {
+  animation-delay: 0.3s;
 }
 
 @keyframes details-enter {
@@ -778,7 +793,7 @@ html.input-pad .storage-row-actions {
 .reduced-motion :is(
   .poster,
   .poster.selected,
-  .hero-main.hero-enter,
+  .hero-enter > *,
   .hero-details.details-enter,
   .session-card,
   .empty-bear,

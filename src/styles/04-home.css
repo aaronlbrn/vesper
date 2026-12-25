@@ -88,10 +88,31 @@
   border-radius: inherit;
 }
 
+/* Au-dessus du logo : le logo, la ligne et les boutons gardent leur place, avec ou sans elle */
 .hero-note {
-  margin-top: 1rem;
+  margin-bottom: 1.1rem;
   font-size: 1.05rem;
   color: var(--ink-soft);
+}
+
+/* L'ombre du fond est faite pour le bas : ce texte, plus haut, emporte la sienne, sans bord */
+.hero-note > span {
+  position: relative;
+  isolation: isolate;
+}
+
+.hero-note > span::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -2.4rem -4.5rem;
+  background: radial-gradient(closest-side, rgb(var(--bg-rgb) / 0.55) 35%, transparent);
+  pointer-events: none;
+}
+
+.hero-note .moment-picture {
+  position: relative;
+  z-index: 1; /* l'ombre du texte passe derrière l'image */
 }
 
 .hero-note[hidden],
@@ -100,25 +121,25 @@
 }
 
 /* La vignette prend sa place sur le titre : les boutons restent à l'écran */
-.tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+.tv-stage:not(.library-mode) .hero-note:not([hidden]) ~ .hero-title .hero-logo {
   max-height: 7.5rem;
 }
 
-:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) {
+:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-note:not([hidden]) ~ .hero-title {
   -webkit-line-clamp: 1;
   max-width: 40rem;
 }
 
-:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+:is(html[data-density='tv'] body, body.handheld-mode) .tv-stage:not(.library-mode) .hero-note:not([hidden]) ~ .hero-title .hero-logo {
   max-height: 4.4rem;
 }
 
-html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:not([hidden])) .hero-logo {
+html.size-large body .tv-stage:not(.library-mode) .hero-note:not([hidden]) ~ .hero-title .hero-logo {
   max-height: 3.7rem;
 }
 
-:is(html[data-density='tv'] body, body.handheld-mode) .hero-note {
-  margin-top: 0.7rem;
+html.size-large .hero-note {
+  margin-bottom: 0.7rem;
 }
 
 :is(html[data-density='tv'] body, body.handheld-mode) .hero-note .moment-picture {
@@ -138,6 +159,7 @@ html.size-large body .tv-stage:not(.library-mode) .hero-title:has(~ .hero-note:n
 .override-indicator {
   font-size: 0.96rem;
   padding: 0.16rem 0.55rem;
+  margin-block: -0.16rem; /* sa hauteur en plus ne pousse ni la ligne, ni le logo */
   border-radius: 0.35rem;
   background: rgb(var(--bg-rgb) / 0.6);
   color: var(--ok);
@@ -1031,6 +1053,21 @@ html[data-density='tv'] .library-mode .game-rail {
   width: min(34rem, 100%);
 }
 
+/* La note s'écrit au-dessus du clavier, qui couvre tout le bas */
+.keyboard-open .hero-note:has(.hero-note-input) {
+  position: fixed;
+  z-index: 5; /* devant la jaquette choisie */
+  left: var(--stage-x);
+  bottom: 25rem;
+  width: 34rem;
+  margin: 0;
+}
+
+.keyboard-open .hero-note-input {
+  background: var(--surface);
+  box-shadow: 0 0.6rem 2rem rgba(0, 0, 0, 0.55);
+}
+
 .row-tab {
   flex: none;
   padding: 0.3rem 0.8rem;
@@ -1081,6 +1118,10 @@ html[data-density='tv'] .library-mode .game-rail {
   margin: 1rem 0 -1.05rem;
   font-size: 1.05rem;
   color: var(--ink-soft);
+}
+
+.details-peek.is-idle {
+  visibility: hidden;
 }
 
 .details-peek svg {

@@ -70,6 +70,9 @@ test('« Revoir le démarrage » rejoue le style choisi, et n’importe quel bou
   assert.ok(window.document.body.classList.contains('settings-open'));
   assert.deepEqual([state.settings.category, state.settings.row, state.settings.zone], [category, row, zone]);
   closeSettings();
+  // Son effacement attend encore, sur la vraie horloge : l'horloge simulée des tests suivants ne saurait pas l'annuler
+  previewBoot();
+  endBoot(true);
 });
 
 test('rejoué jusqu’au bout, il s’efface seul et ne relance pas ce qui attendait le premier démarrage', () => {

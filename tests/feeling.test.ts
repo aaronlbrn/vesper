@@ -390,6 +390,78 @@ test('U2 : le Profil compte les jeux à 100 % de la même façon au Résumé et 
   assert.match(counts(), / 4 jeux terminés à 100/);
 });
 
+/* L'accueil posé */
+
+test('F5 : entre le logo, la ligne et « Jouer », rien ne s’intercale : la vignette est au-dessus', () => {
+  const after = (sel: string) => $(sel)!.nextElementSibling;
+  assert.equal(after('#heroNote'), $('main.hero .hero-title'));
+  assert.equal(after('main.hero .hero-title'), $('main.hero .hero-meta'));
+  assert.equal(after('main.hero .hero-meta'), $('#btnPlay')!.parentElement, 'la ligne reste juste au-dessus des boutons, avec ou sans vignette');
+  // Le logo laisse la place à la vignette : la règle suit l'ordre de la page
+  assert.match(css, /\.hero-note:not\(\[hidden\]\) ~ \.hero-title \.hero-logo\s*\{[^}]*max-height/);
+  assert.doesNotMatch(css, /:has\(~ \.hero-note/);
+});
+
+test('F5 : plus haut sur l’image, « Vous en étiez là » garde une ombre douce derrière lui', () => {
+  const rule = css.match(/\.hero-note > span::before\s*\{([^}]*)\}/)![1];
+  assert.match(rule, /radial-gradient\(closest-side, rgb\(var\(--bg-rgb\) \/ 0\.55\)/, 'sans bord visible');
+  assert.match(css, /\.hero-note > span\s*\{[^}]*isolation:\s*isolate/, 'derrière le texte, jamais dessus');
+});
+
+test('F5 : d’un jeu à l’autre, « Jouer » ne bouge pas : seuls le logo et la vignette glissent', async () => {
+  $('.hero-main')!.classList.remove('hero-enter');
+  await heard('right');
+  assert.ok($('.hero-main')!.classList.contains('hero-enter'));
+  assert.doesNotMatch(css, /\.hero-main\.hero-enter\s*\{/, 'jamais le bloc entier');
+  assert.match(css, /\.hero-enter > :is\(\.hero-note, \.hero-title\)\s*\{[^}]*animation:\s*hero-fade-slide/);
+  assert.match(css, /\.hero-enter > \.hero-meta\s*\{[^}]*animation:\s*hero-fade /, 'la ligne change en fondu, sur place');
+  assert.match(css, /\.reduced-motion :is\([^)]*\.hero-enter > \*/, 'rien en animations réduites');
+});
+
+test('F5 : « Voir tout » en bout de rangée garde la place de la ligne « Fiche » : les boutons ne descendent pas', async () => {
+  const { forgetHomeRows, getVisibleItems } = await js('games');
+  const peek = $('#detailsPeek')!;
+  assert.equal(peek.classList.contains('is-idle'), false);
+  const { games } = state;
+  const fill = (list: typeof games) => {
+    state.games = list;
+    forgetHomeRows();
+  };
+  fill([...games, ...Array.from({ length: 30 }, (_, i) => ({ ...games[0], id: `steam:9${i}`, title: `Autre ${i}`, last_played_unix: 100 + i }))]);
+  try {
+    state.selectedIndex = getVisibleItems().findIndex((item: Loose) => item.kind === 'see-all');
+    assert.ok(state.selectedIndex > 0, 'la rangée finit par « Voir tout »');
+    renderStage();
+    assert.equal(peek.hidden, false, 'sa place reste');
+    assert.ok(peek.classList.contains('is-idle'));
+  } finally {
+    fill(games);
+  }
+  assert.match(css, /\.details-peek\.is-idle\s*\{[^}]*visibility:\s*hidden/);
+  showScreen('library', { fresh: true });
+  assert.equal(peek.hidden, true, 'ailleurs, elle n’existe pas');
+});
+
+test('F5 : l’étiquette « Réglages télé personnalisés » ne pousse pas la ligne', () => {
+  const rule = css.match(/\.override-indicator\s*\{([^}]*)\}/)![1];
+  const [, padding] = rule.match(/padding:\s*([\d.]+rem)/)!;
+  assert.match(rule, new RegExp(`margin-block:\\s*-${padding.replace('.', '\\.')}`), 'sa hauteur en trop est reprise');
+});
+
+test('la note écrite depuis l’accueil reste au-dessus du clavier', () => {
+  assert.match(css, /\.keyboard-open \.hero-note:has\(\.hero-note-input\)\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*25rem/);
+});
+
+test('G3 : un appui seul montre vite le genre et la description, un défilement attend l’arrêt', async () => {
+  const details = $('#heroDetails')!;
+  await new Promise((ok) => setTimeout(ok, 720));
+  await heard('right');
+  assert.ok(details.classList.contains('details-enter') && details.classList.contains('is-single'), 'appui seul');
+  await heard('right');
+  assert.ok(details.classList.contains('details-enter') && !details.classList.contains('is-single'), 'appuis qui s’enchaînent');
+  assert.match(css, /\.hero-details\.details-enter\.is-single\s*\{[^}]*animation-delay:\s*0\.3s/);
+});
+
 /* Badges discrets */
 
 test('G1 : le badge entier sur le jeu choisi, un petit signe sur les autres', () => {

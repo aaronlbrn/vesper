@@ -74,6 +74,7 @@ let videoAudioFadeTimer: ReturnType<typeof setTimeout> | null = null;
 let videoPreviewGameId: string | null = null;
 let videoPreviewToken = 0;
 let lastHeroGameId: string | null = null;
+let heroSince = -1000; // depuis quand ce jeu est montré
 const themeAudioCache = new Map();
 
 function canPlayGameAudio() {
@@ -1208,6 +1209,8 @@ function renderHero(current: VisibleItem | undefined) {
     // Les détails attendent qu'on s'arrête sur un jeu (voir .details-enter)
     const details = document.getElementById('heroDetails');
     details!.classList.remove('details-enter');
+    details!.classList.toggle('is-single', performance.now() - heroSince > 700);
+    heroSince = performance.now();
     void details!.offsetWidth;
     details!.classList.add('details-enter');
     if (!isMovingFast() && !prefersReducedMotion()) {
@@ -1282,9 +1285,10 @@ function renderDetailsPeek() {
   const peek = (document.getElementById('detailsPeek') as HTMLButtonElement | null);
   if (!peek) return;
   const cur = state.screen === 'home' ? getVisibleItems()[state.selectedIndex] : null;
-  const game = cur && cur.kind === 'game' ? cur.game : null;
-  peek.hidden = !game;
-  if (!game) return;
+  peek.hidden = !cur;
+  if (!cur) return;
+  // Pas de Fiche ici (« Voir tout », jeu à installer) : sa place reste, sinon les boutons descendraient
+  peek.classList.toggle('is-idle', cur.kind !== 'game');
   const html = `<span class="pad-glyph" data-pad-btn="dpad_down"></span><span>${escapeHtml(t('hero.hub'))}</span>`;
   if (peek.dataset.shown !== html) {
     peek.dataset.shown = html;

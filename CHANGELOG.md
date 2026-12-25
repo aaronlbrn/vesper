@@ -34,6 +34,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Your playtime moves with you**: exported settings now include the sessions Vesper counted. On the other PC, they are added to those already there.
 - **Every press answers**: launching a game has its own sound and vibration again, a game's page opens and closes with its own sounds, a switch goes up when you turn it on and down when you turn it off, and a button with nothing to do here gives a small bump instead of silence.
 - **Quieter covers**: the full badge now shows only on the game you are on. The others keep a small sign, a check when finished and a cup at 100%, so the artwork stays visible.
+- **A steady home screen**: from one game to the next, the logo, the playtime line and the buttons keep the exact same place. "You left off here" now sits above the logo, right under the covers, and the genre and description come twice as fast when you stop on a game.
 - **Settings move like the rest of Vesper**: they fade in over the home screen with no empty picture in between, and categories and pages slide in the direction you press.
 - **Honest estimates**: time left reads "~8 h", no longer "~8 h 07".
 
@@ -49,6 +50,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Captures of games with ":" in their name**, such as Armored Core VI: Fires of Rubicon, now show up on the game's page and when you finish playing.
 - **Tidier details**: both drives look the same in Storage, the main button of the Add games window is as large as the others, "View All" keeps its margins in the Cinema home screen, and the Metacritic score is written in full.
 - **A game's page**: the clock no longer slides off the top when you change game or open a list, the text at the bottom stays readable over every picture, with reduced motion too, and opening then closing it quickly no longer flickers.
+- **Writing a note from the home screen** with a controller: the text now shows above the on-screen keyboard instead of behind it.
 - **End-of-session card**: Cross (A on Xbox) now only closes the card, it no longer starts the game you just left. While the card is there, its buttons are the only ones shown.
 - **Arranging your games**: "Arrange…" no longer overlaps the badge while you hold the button, and the buttons fit on one line.
 - **100% games** are counted the same way everywhere in your profile.
