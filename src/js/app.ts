@@ -98,6 +98,7 @@ function initModalA11y() {
     { id: 'launchModeModal', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'clipViewer', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'yearReview', open: (el: HTMLElement) => el.classList.contains('open') },
+    { id: 'galaxy', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'whoScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'goodNight', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'tvCheck', open: (el: HTMLElement) => el.classList.contains('open') }

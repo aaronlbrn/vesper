@@ -204,6 +204,11 @@ impl Copies {
     }
 }
 
+/// Writes a picture, rows of blue, green and red.
+pub(crate) fn write_jpeg(pixels: &[u8], size: (u32, u32), to: &Path) -> Result<(), String> {
+    native::write_jpeg(pixels, size, to)
+}
+
 #[cfg(windows)]
 mod native {
     use super::ArtKind;
@@ -287,6 +292,35 @@ mod native {
         Ok(Some(ext))
     }
 
+    pub fn write_jpeg(pixels: &[u8], size: (u32, u32), to: &Path) -> std::result::Result<(), String> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            try_write_jpeg(pixels, size, to).map_err(|e| e.to_string())
+        }
+    }
+
+    unsafe fn try_write_jpeg(pixels: &[u8], (width, height): (u32, u32), to: &Path) -> Result<()> {
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let output = factory.CreateStream()?;
+        output.InitializeFromFilename(&HSTRING::from(to.as_os_str()), GENERIC_WRITE.0)?;
+        let encoder = factory.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
+        encoder.Initialize(&output, WICBitmapEncoderNoCache)?;
+        let (mut frame, mut options) = (None, None);
+        encoder.CreateNewFrame(&mut frame, &mut options)?;
+        let frame: IWICBitmapFrameEncode = frame.ok_or_else(windows::core::Error::empty)?;
+        if let Some(options) = options.as_ref() {
+            set_quality(options)?;
+            // Otherwise colours are kept at half the size, and these pixels are not a photograph
+            set(options, "JpegYCrCbSubsampling", (WICJpegYCrCbSubsampling444.0 as u8).into())?;
+        }
+        frame.Initialize(options.as_ref())?;
+        frame.SetSize(width, height)?;
+        frame.SetPixelFormat(&mut GUID_WICPixelFormat24bppBGR.clone())?;
+        frame.WritePixels(height, width * 3, pixels)?;
+        frame.Commit()?;
+        encoder.Commit()
+    }
+
     unsafe fn converted(
         factory: &IWICImagingFactory,
         source: &IWICBitmapSource,
@@ -324,9 +358,13 @@ mod native {
     }
 
     unsafe fn set_quality(options: &IPropertyBag2) -> Result<()> {
-        let mut name: Vec<u16> = "ImageQuality\0".encode_utf16().collect();
+        set(options, "ImageQuality", JPEG_QUALITY.into())
+    }
+
+    unsafe fn set(options: &IPropertyBag2, name: &str, value: VARIANT) -> Result<()> {
+        let mut name: Vec<u16> = name.encode_utf16().chain([0]).collect();
         let option = PROPBAG2 { pstrName: PWSTR(name.as_mut_ptr()), ..Default::default() };
-        options.Write(1, &option, &VARIANT::from(JPEG_QUALITY))
+        options.Write(1, &option, &value)
     }
 }
 
@@ -338,6 +376,10 @@ mod native {
     pub fn prepare_thread() {}
 
     pub fn shrink(_bytes: &[u8], _size: (u32, u32), _kind: ArtKind, _to: &Path) -> Result<&'static str, String> {
+        Err("Windows".into())
+    }
+
+    pub fn write_jpeg(_pixels: &[u8], _size: (u32, u32), _to: &Path) -> Result<(), String> {
         Err("Windows".into())
     }
 }

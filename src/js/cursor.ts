@@ -13,7 +13,7 @@ const STILL_FRAMES = 8;
 /** L'élément choisi, sur l'écran qui répond à la manette. `layer` change quand un autre écran passe devant */
 export function cursorTarget() {
   const root = document.documentElement;
-  if (document.querySelector<HTMLElement>('#boot, #restScreen.visible, #busyOverlay.visible, #yearReview.open')) return { el: null, layer: null };
+  if (document.querySelector<HTMLElement>('#boot, #restScreen.visible, #busyOverlay.visible, #yearReview.open, #galaxy.open')) return { el: null, layer: null };
   const keys = document.querySelector<HTMLElement>('.vesper-keyboard.open');
   if (keys) return { el: keys.querySelector<HTMLElement>('.vk-key.focused-row'), layer: keys };
   const layer = openLayer();

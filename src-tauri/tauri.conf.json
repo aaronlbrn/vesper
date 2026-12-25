@@ -35,7 +35,7 @@
         "font-src": "'self'",
         "media-src": "'self' http://vesper-art.localhost http://vesper-clip.localhost https://*.steamstatic.com https://video.akamai.steamstatic.com https://video.fastly.steamstatic.com https://cdn.akamai.steamstatic.com https://shared.fastly.steamstatic.com https://shared.akamai.steamstatic.com",
         "img-src": "'self' data: blob: http://vesper-art.localhost http://vesper-clip.localhost https://cdn2.steamgriddb.com https://*.steamstatic.com https://steamcdn-a.akamaihd.net https://*.s-microsoft.com https://cdn.steamstatic.com https://shared.fastly.steamstatic.com https://media.retroachievements.org https://*.scdn.co https://*.spotifycdn.com https://*.gog.com https://*.gog-statics.com https://*.xboxlive.com https://*.epicgames.com https://cdn1.epicgames.com",
-        "connect-src": "ipc: http://ipc.localhost"
+        "connect-src": "'self' ipc: http://ipc.localhost http://vesper-art.localhost"
       }
     }
   },

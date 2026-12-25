@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "Margens da tela",
   "settings.tv_margin_hint": "Se a sua TV corta as bordas da imagem",
   "settings.tv_margin_note": "Aumente até ver os quatro cantos por inteiro. As margens só valem na TV.",
+  "galaxy.title": "Sua galáxia",
+  "galaxy.hint": "Um planeta para cada jogo zerado",
+  "galaxy.finished_on": "Zerado em {date}",
+  "galaxy.earlier": "Antes",
+  "galaxy.empty": "Zere um jogo e o planeta dele vai nascer aqui e no céu ao iniciar o Vesper.",
+  "galaxy.before": "Planeta anterior",
+  "galaxy.after": "Próximo planeta",
 };

@@ -19,6 +19,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **"See this game" on the rest screen**: when a picture makes you want to play, press Triangle (Y on Xbox and on the keyboard) to open that game's page. Any other button still brings you back where you were.
 - **Nightlight**: in Control Center → Power, your games' pictures play with soft music for 30 minutes to 2 hours. The picture and the music then fade out over the last minute and the PC goes to sleep. Any button stops it.
 - **Nightfall** (off by default): from the hour you choose, Vesper's screen slowly gets warmer, its sounds quieter and the DualSense light bar dimmer, over one hour and until 8 AM. Your games are never touched. In Settings → Appearance.
+- **Your galaxy**: every game you complete becomes a planet of its own. Its world comes from the genre, its color from the cover, its size from your hours, and a 100% game gets rings. Your five latest planets float around the bear when Vesper starts, and the newest one is born before your eyes. Visit them all from your profile: left and right to travel, L1 / R1 to change year, one press to open the game. Uninstalled games keep their planet, and everything is drawn on your PC.
 
 ### Improved
 - **Calmer light**: the rest screen now melts into the home screen when you pick up the controller, with no black flash, and switching screens with L1 / R1 or L2 / R2 no longer dips to black.

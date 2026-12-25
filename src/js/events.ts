@@ -11,6 +11,7 @@ import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
 import { hidePointer, playSound, setBusy, setUsingPad, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
+import { galaxyAction, handleGalaxyClick, turnGalaxy } from './galaxy.js';
 import {
   closeGameHub,
   gameHubAction,
@@ -162,6 +163,9 @@ export function bindEvents() {
   document.getElementById('yearReview')!.onclick = (e) => {
     if (state.year) yearAction(e.clientX < window.innerWidth / 4 ? 'left' : 'confirm');
   };
+  const galaxy = document.getElementById('galaxy')!;
+  galaxy.onclick = handleGalaxyClick;
+  galaxy.addEventListener('wheel', turnGalaxy, { passive: true });
   (document.getElementById('btnOpenSettings') as HTMLButtonElement).onclick = () => openSettings('global');
   const quickBtn = (document.getElementById('btnQuickMenu') as HTMLButtonElement | null);
   if (quickBtn) quickBtn.onclick = () => toggleQuickMenu();
@@ -553,6 +557,13 @@ export function bindEvents() {
       e.preventDefault();
       const action = SETTINGS_KEYS[e.key];
       if (action) withFeedback(action, () => yearAction(action));
+      return;
+    }
+
+    if (state.galaxy) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if (action) withFeedback(action, () => galaxyAction(action));
       return;
     }
 

@@ -6,6 +6,7 @@ const LAYERS = [
   '#goodNight.open',
   '#tourOverlay.open',
   '#yearReview.open',
+  '#galaxy.open',
   '#whoScreen.open',
   '#confirmModal.open',
   '#launchScreen.open',

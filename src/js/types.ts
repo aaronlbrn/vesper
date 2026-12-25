@@ -627,6 +627,7 @@ export interface AppState {
   players: PlayerLooks[];
   who: { index: number } | null;
   year: YearState | null;
+  galaxy: { index: number } | null;
   emulation: { settings: EmulationSettings; found: Found; systems: EmulationSystem[]; searching: boolean };
   music: MusicPlayer;
   play: PlayTime;

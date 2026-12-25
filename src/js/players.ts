@@ -12,6 +12,7 @@ import { avatarHtml } from './header.js';
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
 import { loadMoments } from './moments.js';
+import { refreshSky } from './planets.js';
 import { prefersReducedMotion } from './prefs.js';
 import { openSettings, renderSettings } from './settings.js';
 import { OWNER, hasTauri, rememberProfile, state } from './state.js';
@@ -47,6 +48,7 @@ export function applyPlayers(settings: PersistedState | null) {
     state.homeRowId = null;
     state.rowIndexes = {};
     state.selectedIndex = 0;
+    refreshSky();
   }
   applyTheme();
   if (typeof document !== 'undefined') {

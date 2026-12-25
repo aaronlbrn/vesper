@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "Screen margins",
   "settings.tv_margin_hint": "If your TV cuts off the edges of the picture",
   "settings.tv_margin_note": "Increase until you can see all four corners in full. Margins only apply on the TV.",
+  "galaxy.title": "Your galaxy",
+  "galaxy.hint": "One planet for each game you complete",
+  "galaxy.finished_on": "Completed on {date}",
+  "galaxy.earlier": "Earlier",
+  "galaxy.empty": "Complete a game and its planet will be born here, and in the sky when Vesper starts.",
+  "galaxy.before": "Previous planet",
+  "galaxy.after": "Next planet",
 };

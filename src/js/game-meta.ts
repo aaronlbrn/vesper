@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { GAME_HUB_META_KEY, GAME_STATUSES } from './constants.js';
 import { showToast } from './feedback.js';
+import { refreshSky } from './planets.js';
 import { t } from './i18n.js';
 import { OWNER, hasTauri, state } from './state.js';
 import type { GameMeta, PersistedState } from './backend-types.js';
@@ -102,6 +103,7 @@ export async function saveGameMeta(gameId: string, changes: GameMeta) {
   const entry = cleanEntry(next);
   if (Object.keys(entry).length) state.gameMeta[gameId] = entry;
   else delete state.gameMeta[gameId];
+  if ('status' in changes) refreshSky();
   try {
     if (hasTauri) await invokeBackend('save_game_meta', { playerId: state.profile.id, gameId, meta: entry });
     else localStorage.setItem(localKey(state.profile.id), JSON.stringify(state.gameMeta));

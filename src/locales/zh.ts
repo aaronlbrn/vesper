@@ -1775,4 +1775,11 @@ export default {
   "settings.tv_margin": "屏幕边距",
   "settings.tv_margin_hint": "如果电视裁掉了画面边缘",
   "settings.tv_margin_note": "调大边距，直到能完整看到四个角。边距仅在电视上生效。",
+  "galaxy.title": "你的银河",
+  "galaxy.hint": "每通关一款游戏，就多一颗星球",
+  "galaxy.finished_on": "{date}通关",
+  "galaxy.earlier": "更早",
+  "galaxy.empty": "通关一款游戏，它的星球就会诞生在这里，也会出现在 Vesper 的启动画面中。",
+  "galaxy.before": "上一颗星球",
+  "galaxy.after": "下一颗星球",
 };
