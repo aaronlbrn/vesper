@@ -7,6 +7,7 @@ import { css } from './css.js';
 
 const js = (name: string) => import(`../src/js/${name}.js`);
 const { renderStage, showScreen } = await js('home');
+const { showNotification } = await js('feedback');
 const { closeGameHub, openGameHub } = await js('game-hub');
 const { closeLaunchScreen } = await js('launch');
 const { closeSessionEnd } = await js('session-end');
@@ -641,6 +642,62 @@ test('G2 : sans logo, c’est le titre écrit qui voyage', async () => {
     game.logo_data_url = prevLogo;
     closeGameHub({ covered: true });
   }
+});
+
+/* G4 : une notification vibre doucement, sauf la nuit */
+
+test('G4 : une notification joue son son et une vibration très légère, coupée la nuit ou si désactivée', () => {
+  showNotification({ kind: 'info', title: 'Mise à jour', body: 'Prête' });
+  assert.deepEqual(played, ['notify']);
+  assert.deepEqual(haptics(), ['move']);
+
+  played = [];
+  calls.length = 0;
+  showNotification({ kind: 'pad', title: 'Manette connectée', sound: 'padConnect' });
+  assert.deepEqual(played, ['padConnect']);
+  assert.deepEqual(haptics(), ['move']);
+
+  played = [];
+  calls.length = 0;
+  state.night = { active: true } as never;
+  showNotification({ kind: 'info', title: 'La nuit' });
+  assert.deepEqual(played, []);
+  assert.deepEqual(haptics(), [], 'coupée la nuit');
+
+  state.night = null as never;
+  state.nightLight = { active: true } as never;
+  showNotification({ kind: 'info', title: 'Veilleuse' });
+  assert.deepEqual(haptics(), [], 'coupée pendant la Veilleuse');
+
+  state.nightLight = null as never;
+  state.globalProfile.menu_vibrations = false;
+  showNotification({ kind: 'info', title: 'Sans vibration' });
+  assert.deepEqual(played, ['notify']);
+  assert.deepEqual(haptics(), [], 'respecte le réglage des vibrations');
+});
+
+/* G5 : un fondu à la place du trait sous la barre haute de la Fiche */
+
+test('G5 : la barre haute de la Fiche se fond sans trait et efface doucement les tuiles dessous', () => {
+  const bar = css.match(/\.hub-sticky-bar\s*\{([^}]*)\}/)![1];
+  assert.doesNotMatch(bar, /border-bottom:/, 'plus de trait net');
+  const fade = css.match(/\.hub-sticky-bar(?:::before)?\s*\{[^}]*linear-gradient\(180deg,[^;]*transparent\s*100%\)/);
+  assert.ok(fade, 'un fondu vers transparent');
+  assert.match(css, /\.game-hub\.is-scrolled \.hub-shell\s*\{[^}]*mask-image:\s*linear-gradient\(180deg,\s*transparent/);
+
+  openGameHub('steam:1');
+  const hub = $('#gameHub')!;
+  const shell = hub.querySelector<HTMLElement>('.hub-shell')!;
+  const actions = hub.querySelector<HTMLElement>('.hub-actions')!;
+  Object.defineProperty(actions, 'offsetTop', { value: 520, configurable: true });
+  Object.defineProperty(actions, 'offsetHeight', { value: 60, configurable: true });
+  shell.scrollTop = 450;
+  shell.dispatchEvent(new window.Event('scroll'));
+  assert.equal(hub.classList.contains('is-scrolled'), false, 'tant que « Jouer » est encore visible, la barre haute reste cachée');
+  shell.scrollTop = 570;
+  shell.dispatchEvent(new window.Event('scroll'));
+  assert.equal(hub.classList.contains('is-scrolled'), true, 'dès que « Jouer » sort de l’écran, la barre haute prend le relais');
+  closeGameHub({ covered: true });
 });
 
 test('rien n’a échoué en silence', () => {

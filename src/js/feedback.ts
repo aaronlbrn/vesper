@@ -110,8 +110,11 @@ export function showNotification(message: NotificationLike | null) {
   }
   if (isError) feedback('error');
   else if (notif.kind === 'trophy') feedback('trophy');
-  else if (notif.sound && window.VesperSounds && window.VesperSounds.names.includes(notif.sound)) playSound(notif.sound);
-  else playSound('notify');
+  else {
+    const sound = notif.sound && window.VesperSounds && window.VesperSounds.names.includes(notif.sound) ? notif.sound : 'notify';
+    playSound(sound);
+    haptic('notify');
+  }
   display({
     ...notif,
     duration_ms: linger(notif.duration_ms || computeToastDuration(notif.body || notif.title, isError))
@@ -194,6 +197,7 @@ const HAPTIC_OF: Record<string, string> = {
   close: 'back',
   launch: 'launch',
   trophy: 'trophy',
+  notify: 'move',
   limit: 'limit',
   favoriteOn: 'success',
   favoriteOff: 'back',
@@ -224,13 +228,16 @@ export function sliderFeedback(percent: number, { throttleMs = 55 } = {}) {
 // La nuit, et pendant que la Veilleuse endort quelqu'un
 const isQuiet = () => areVesperSoundsMuted() || Boolean(state.night || state.nightLight);
 
-// Son et petite vibration des menus
-export function feedback(kind: string, how?: SoundHow) {
-  const { menu_vibrations: vibrations } = state.globalProfile;
-  if (!isQuiet()) window.VesperSounds.play(kind, how);
-  if (hasTauri && state.usingPad && vibrations !== false && !state.night) {
+function haptic(kind: string) {
+  if (hasTauri && state.usingPad && state.globalProfile.menu_vibrations !== false && !state.night && !state.nightLight) {
     invokeBackend('pad_haptic', { kind: HAPTIC_OF[kind] || kind }).catch(() => {});
   }
+}
+
+// Son et petite vibration des menus
+export function feedback(kind: string, how?: SoundHow) {
+  if (!isQuiet()) window.VesperSounds.play(kind, how);
+  haptic(kind);
 }
 
 // Ce qui est choisi à l'écran : si rien ne change, rien ne sonne

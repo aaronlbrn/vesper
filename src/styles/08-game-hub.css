@@ -185,20 +185,31 @@ body.hub-flight:not(.hub-open) .game-hub {
   gap: 1.2rem;
   height: max(4.2rem, var(--clock-line, 0px));
   padding: 0 calc(var(--clock-room, var(--screen-x)) + 1.4rem) 0 var(--screen-x);
-  background: var(--glass-panel);
-  border-bottom: 1px solid var(--line);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(24px) saturate(1.35);
   opacity: 0;
   transform: translateY(-100%);
   pointer-events: none;
   transition: opacity 0.22s var(--ease), transform 0.26s var(--ease);
 }
 
+/* Un fondu à la place d'un trait net : les titres et l'heure restent lisibles sans couper l'image */
+.hub-sticky-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -2.4rem;
+  z-index: -1;
+  background: linear-gradient(180deg, rgb(var(--bg-rgb) / 0.92) 0%, rgb(var(--bg-rgb) / 0.72) 58%, transparent 100%);
+  pointer-events: none;
+}
+
 .game-hub.is-scrolled .hub-sticky-bar {
   opacity: 1;
   transform: none;
   pointer-events: auto;
+}
+
+/* Les tuiles qui remontent s'effacent doucement sous la barre au lieu d'être tranchées */
+.game-hub.is-scrolled .hub-shell {
+  mask-image: linear-gradient(180deg, transparent max(2.6rem, calc(var(--clock-line, 4.2rem) - 1rem)), #000 calc(max(4.2rem, var(--clock-line, 4.2rem)) + 2.2rem));
 }
 
 .hub-sticky-title {

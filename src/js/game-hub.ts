@@ -698,8 +698,9 @@ export function renderGameHub() {
       // Le voile n'est pas un mouvement : il vient aussi en animations réduites, et il est entier en bas de page
       const end = shell.scrollHeight - shell.clientHeight;
       el.style.setProperty('--hub-veil', Math.max(0, Math.min(1, y / Math.min(span, end > 0 ? end : span))).toFixed(3));
-      const hero = shell.querySelector<HTMLElement>('.hub-hero');
-      const threshold = hero && hero.offsetHeight ? hero.offsetHeight * 0.65 : 220;
+      // La barre haute n'apparaît qu'une fois le bouton « Jouer » sorti de l'écran : jamais deux « Jouer » ensemble
+      const actions = shell.querySelector<HTMLElement>('.hub-actions');
+      const threshold = actions && actions.offsetHeight ? actions.offsetTop + actions.offsetHeight - 24 : 220;
       el.classList.toggle('is-scrolled', y > threshold);
     };
     shell.onscroll = syncHubScroll; // la page reste la même d'un dessin à l'autre
