@@ -2,7 +2,7 @@
 import { openViewer } from './clips.js';
 import { closeKeyboard, openKeyboardFor } from './controller-help.js';
 import { playSound, refreshGlyphs, sayDone } from './feedback.js';
-import { escapeHtml, formatPlayed, normalizeText } from './format.js';
+import { escapeHtml, formatPlayed, nameKey } from './format.js';
 import { getGameMeta, getGameStatus } from './game-hub.js';
 import { saveGameMeta } from './game-meta.js';
 import { durationGaugeHtml, durationGoal, renderStage } from './home.js';
@@ -33,7 +33,7 @@ let watcher: MutationObserver | null = null;
 const during = (title: string, at: number) =>
   at >= ended!.info.start_unix &&
   at <= ended!.info.start_unix + ended!.info.seconds + 30 &&
-  normalizeText(title || '') === normalizeText(ended!.info.title || '');
+  nameKey(title) === nameKey(ended!.info.title);
 
 export function showSessionEnd(info: SessionEndedEvent | null) {
   if (!info || !info.seconds || info.seconds < MIN_SECONDS) return;
@@ -77,6 +77,7 @@ function nextStep(game: Game | null | undefined, clip: Clip | null | undefined) 
 
 const HOUR_MILESTONES = [10, 25, 50, 100, 200];
 const SESSION_COUNT_MILESTONES = [10, 25, 50, 100];
+const KNOWN_SHARE = 0.8;
 
 /** Jalon local discret franchi pendant cette partie (cap d'heures, record de session ou nombre de parties) */
 export function detectSessionMilestone(info: SessionEndedEvent, game: Game | null | undefined) {
@@ -96,7 +97,9 @@ export function detectSessionMilestone(info: SessionEndedEvent, game: Game | nul
     if (info.seconds > bestPrior) return t('session.milestone_record');
   }
   const sessionCount = prior.length + 1;
-  if (SESSION_COUNT_MILESTONES.includes(sessionCount)) {
+  // Un jeu commencé avant Vesper : ses premières parties n'ont pas été comptées, leur nombre serait faux
+  const known = prior.reduce((sum, s) => sum + (s.seconds || 0), info.seconds || 0);
+  if (known >= total * KNOWN_SHARE && SESSION_COUNT_MILESTONES.includes(sessionCount)) {
     return t('session.milestone_sessions', { count: sessionCount });
   }
   return null;

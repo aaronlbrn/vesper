@@ -8,7 +8,7 @@ import { GAME_STATUSES } from './constants.js';
 import { closeKeyboard, openKeyboardFor, padHintsHtml } from './controller-help.js';
 import { DURATION_KINDS, durationsOf } from './durations.js';
 import { refreshGlyphs, sayDone } from './feedback.js';
-import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, normalizeText, pegiHtml } from './format.js';
+import { capitalize, escapeHtml, formatBytes, formatClipLength, formatPlayed, formatWhen, nameKey, normalizeText, pegiHtml } from './format.js';
 import { getGameRating, renderStarsText, saveGameMeta, setGameRating } from './game-meta.js';
 import { getVisibleItems, isFavorite } from './games.js';
 import { durationGaugeHtml, durationGoal, fallbackHue, refreshGameFacts, renderStage, selectGame } from './home.js';
@@ -70,9 +70,9 @@ export async function toggleSelectedFavorite(explicitGame?: Game | null) {
 
 export function gameClipsFor(game: Game) {
   if (!game || !Array.isArray(state.clips)) return [];
-  const target = normalizeText(game.title);
+  const target = nameKey(game.title);
   if (!target) return [];
-  return state.clips.filter((c) => normalizeText(c.game || '') === target);
+  return state.clips.filter((c) => nameKey(c.game) === target);
 }
 
 function gameUpdateFor(game: Game) {

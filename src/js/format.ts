@@ -12,6 +12,9 @@ export function normalizeText(text: unknown) {
     .toLowerCase();
 }
 
+/** Un dossier de captures ne garde ni les « : » ni les « ? » du nom de son jeu : seuls les lettres et les chiffres comptent */
+export const nameKey = (title: unknown) => normalizeText(title || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 export function formatRes(res: string | null | undefined) {
   if (!res || res === 'native') return t('format.res_native');
   return res.replace('x', '×');

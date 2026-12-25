@@ -428,7 +428,8 @@ function latest(): { title: string; rows: SettingsRow[] } {
       title: t('profile.recent_achievements'),
       rows: data.recent.slice(0, 3).map((a) => ({
         label: a.title,
-        hint: [a.game_title, a.unlocked_at && shortDate(a.unlocked_at)].filter(Boolean).join(' · '),
+        hint: a.game_title,
+        note: a.unlocked_at ? shortDate(a.unlocked_at) : null,
         icon: a.icon || '',
         run: () => {
           const progress = data.games.find((g) => g.key === a.game_key);
@@ -463,7 +464,7 @@ const latestTile = (row: SettingsRow, index: number) =>
     index,
     'latest-tile',
     `<span class="set-thumb ${row.poster != null ? 'poster' : 'icon'}">${row.poster || row.icon ? `<img src="${escapeHtml(row.poster || row.icon)}" alt="" />` : ''}</span>
-      <span class="set-label"><span>${escapeHtml(row.label)}</span><small>${escapeHtml(row.hint)}</small></span>`
+      <span class="set-label"><span>${escapeHtml(row.label)}</span><small><span>${escapeHtml(row.hint)}</span>${row.note ? `<span>· ${escapeHtml(row.note)}</span>` : ''}</small></span>`
   );
 
 /** Ce que le profil montre en s'ouvrant */

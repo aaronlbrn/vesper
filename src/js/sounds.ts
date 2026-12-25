@@ -386,6 +386,7 @@
   window.VesperSounds = {
     names: Object.keys(RECIPES),
     pack: 'verre',
+    volume: 1, // baissé le soir, voir dusk.ts
     makeRoom,
     play(name, how = {}) {
       if (!RECIPES[name] || (document.hidden && !how.always)) return;
@@ -409,7 +410,7 @@
         const alive = {
           pan: how.pan || 0,
           pitch: (how.pitch || 1) * streakPitch * (0.994 + Math.random() * 0.012),
-          volume: held ? 0.55 : 1,
+          volume: (held ? 0.55 : 1) * this.volume,
           pack: this.pack
         };
         // Sans geste, la sortie peut rester suspendue longtemps : à son réveil, les vieux sons ne partent pas en rafale

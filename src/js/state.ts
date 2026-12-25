@@ -149,6 +149,7 @@ export const state: AppState = {
   held: false, // la direction reçue vient d'une touche maintenue
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran
   tvCheck: null, // « Garder cette image ? » : { end, focus }, voir tv-check.ts
+  nightLight: null, // la Veilleuse, allumée depuis le Centre de contrôle : { startedAt, endsAt, dimming }, voir idle.ts
   goodNight: null, // mise en veille qu'on peut encore annuler : { sleep, end, asleepAt }, voir good-night.ts
   loading: 'loading', // jeux : 'loading' | 'ready' | 'error'
   loadError: null,

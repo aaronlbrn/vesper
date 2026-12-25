@@ -440,7 +440,7 @@ export function renderLibraryModal() {
         ${padHintsHtml([['lb rb', t('library.hint.tabs')], ['confirm', t('settings.choose')], ['cancel', t('common.close')]])}
         <div class="modal-footer-actions">
           <button type="button" class="btn-secondary btn-compact" id="btnCancelManualForm" data-modal-action="cancel">${escapeHtml(t('common.cancel'))}</button>
-          <button type="button" class="btn-play" style="height: 2.45rem; padding: 0 1.2rem; font-size: 0.86rem;" id="btnSubmitManualForm" data-modal-action="submit">
+          <button type="button" class="btn-play btn-compact" id="btnSubmitManualForm" data-modal-action="submit">
             ${escapeHtml(isEditing ? t('common.save') : t('library.form.add_btn'))}
           </button>
         </div>

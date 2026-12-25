@@ -438,3 +438,7 @@ body:has(.settings-picker.open [data-tv-margin], .setup-body [data-tv-margin]) .
   font-size: inherit;
 }
 
+.setup-footer .pad-hints {
+  gap: 1.6rem;
+}
+

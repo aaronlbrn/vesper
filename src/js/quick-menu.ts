@@ -36,7 +36,7 @@ import { hasTauri, state } from './state.js';
 import { minimizeToDesktop, toggleTvModeHardware } from './tv.js';
 import { toggleNight } from './night.js';
 import { closeWho, openWho } from './players.js';
-import { getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
+import { getNightLightItems, getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
 import { closeYear } from './year.js';
 import { boxOf } from './tv-margin.js';
@@ -81,11 +81,12 @@ const POPOVER_META: Record<string, { titleKey: string; icon: string }> = {
   bluetooth: { titleKey: 'quick.bluetooth', icon: PS_ICONS.bluetooth },
   power: { titleKey: 'quick.power', icon: PS_ICONS.power },
   timer: { titleKey: 'timer.title', icon: PS_ICONS.power },
+  night_light: { titleKey: 'timer.night_light', icon: PS_ICONS.night },
   notifs: { titleKey: 'quick.notifs', icon: PS_ICONS.notifs }
 };
 
 // Pages ouvertes depuis une autre, et non depuis le dock
-const PARENT_PAGE: Record<string, string> = { output: 'sound', timer: 'power' };
+const PARENT_PAGE: Record<string, string> = { output: 'sound', timer: 'power', night_light: 'power' };
 const dockPage = (page: string | undefined) => PARENT_PAGE[page!] || page;
 const redrawMenu = () => state.quickMenu.open && renderQuickMenu();
 
@@ -587,6 +588,7 @@ function getPopoverItems(page: string): QuickItem[] {
   if (page === 'game') return getGameSwitcherItems();
   if (page === 'power') return getPowerItems(isTv);
   if (page === 'timer') return getTimerItems(redrawMenu);
+  if (page === 'night_light') return getNightLightItems();
   if (page === 'music') return getMusicItems();
   if (page === 'sound') return getSoundItems();
   if (page === 'output') return getOutputItems();
@@ -688,6 +690,10 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     ...(state.players.length > 1
       ? [{ label: t('quick.power.switch_player'), sub: t('quick.power.playing_now', { name: state.profile.name }), run: openWho }]
       : []),
+    // Pas par-dessus un jeu ni le Bureau : elle prend tout l'écran
+    ...(game || state.quickMenu.fromDesktopOverlay
+      ? []
+      : [{ label: t('timer.night_light'), sub: t('timer.night_light_sub'), keepOpen: true, run: () => showQuickPage('night_light') }]),
     ...(state.powerTimer ? [] : [timerRow]),
     {
       label: t('quick.power.minimize'),

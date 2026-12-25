@@ -16,8 +16,14 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **"Resume" first on wake**: if a game was left open when the PC went to sleep, one press takes you back to it.
 - **Close a game right from Vesper**: a Close button sits next to Resume (Square / X on a controller), and the top bar of every screen names the open game and closes it. Vesper always asks first.
 - **Screen edges and text size at first start**: two short steps, each skipped with one press.
+- **"See this game" on the rest screen**: when a picture makes you want to play, press Triangle (Y on Xbox and on the keyboard) to open that game's page. Any other button still brings you back where you were.
+- **Nightlight**: in Control Center → Power, your games' pictures play with soft music for 30 minutes to 2 hours. The picture and the music then fade out over the last minute and the PC goes to sleep. Any button stops it.
+- **Nightfall** (off by default): from the hour you choose, Vesper's screen slowly gets warmer, its sounds quieter and the DualSense light bar dimmer, over one hour and until 8 AM. Your games are never touched. In Settings → Appearance.
 
 ### Improved
+- **Calmer light**: the rest screen now melts into the home screen when you pick up the controller, with no black flash, and switching screens with L1 / R1 or L2 / R2 no longer dips to black.
+- **Night mode covers everything**: the selection frame, the rest screen and the good night screen are softened too.
+- **The keyboard sounds like the controller** in the Control Center, dialogs, the tour and every shortcut.
 - **Lighter header on the TV**: with a controller, only Search, your profile, the battery and the clock remain.
 - **Nothing to set up first**: the services that need a key now sit under "To go further", one page each.
 - **Your tastes are kept with your settings**: theme, sounds, sorting, Night mode and recent searches are saved in Vesper's settings file, no longer only in its page.
@@ -31,6 +37,12 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Imported settings no longer bring programs without asking**: Vesper shows each program, launch argument or network folder the file would add, and you decide. Windows' own tools and programs on another computer are always left out.
 - **Playtime survives a power cut**: it is written more safely and has a backup copy, used if the file is ever damaged.
 - **The 7-day chart** no longer sticks out of its card in German, Japanese and Chinese, and long lists in a message scroll instead of pushing the buttons off the screen.
+- **An empty Library** no longer offers Play, Favorite and Options when there is no game to use them on.
+- **Year in Review**: a month never shows more hours than the year's total.
+- **"Session #10 on this game"** only appears when Vesper has seen nearly all of your time on that game.
+- **The date of your latest achievements** is no longer cut off in your profile.
+- **Captures of games with ":" in their name**, such as Armored Core VI: Fires of Rubicon, now show up on the game's page and when you finish playing.
+- **Tidier details**: both drives look the same in Storage, the main button of the Add games window is as large as the others, "View All" keeps its margins in the Cinema home screen, and the Metacritic score is written in full.
 
 ## [0.16.0] — All your playtime, deeper personalization, and a smoother TV experience
 

@@ -21,12 +21,15 @@ pub enum Until {
     DownloadsEnd,
     /// Nobody has touched anything for an hour: the last minutes start at once
     Idle,
+    /// Pictures on the screen while someone falls asleep: it stays lit, and nothing is said before the end
+    NightLight(u32),
 }
 
 impl Until {
     pub fn parse(kind: &str, minutes: Option<u32>) -> Result<Self, String> {
         match (kind, minutes) {
             ("minutes", Some(m)) if (1..=MAX_MINUTES).contains(&m) => Ok(Self::Minutes(m)),
+            ("night_light", Some(m)) if (1..=MAX_MINUTES).contains(&m) => Ok(Self::NightLight(m)),
             ("game", _) => Ok(Self::GameEnd),
             ("downloads", _) => Ok(Self::DownloadsEnd),
             _ => Err(crate::lang::technical("Minuterie inconnue")),
@@ -39,6 +42,7 @@ impl Until {
             Self::GameEnd => "game",
             Self::DownloadsEnd => "downloads",
             Self::Idle => "idle",
+            Self::NightLight(_) => "night_light",
         }
     }
 }
@@ -84,11 +88,11 @@ impl Timer {
         Self {
             until,
             deadline: match until {
-                Until::Minutes(m) => Some(now + Duration::from_secs(u64::from(m) * 60)),
+                Until::Minutes(m) | Until::NightLight(m) => Some(now + Duration::from_secs(u64::from(m) * 60)),
                 Until::Idle => Some(now + WARNING),
                 _ => None,
             },
-            warned: false,
+            warned: matches!(until, Until::NightLight(_)),
             calm_since: None,
             last_tick: now,
         }
@@ -104,12 +108,17 @@ impl Timer {
             return Step::Forget;
         }
         self.last_tick = now;
-        if self.until == Until::Idle && !around.calm() {
+        let used_again = match self.until {
+            Until::Idle => !around.calm(),
+            Until::NightLight(_) => around.playing,
+            _ => false,
+        };
+        if used_again {
             return Step::Forget;
         }
 
         let settle = match self.until {
-            Until::Minutes(_) | Until::Idle => None,
+            Until::Minutes(_) | Until::NightLight(_) | Until::Idle => None,
             Until::GameEnd => Some(GAME_SETTLE),
             Until::DownloadsEnd => Some(DOWNLOADS_SETTLE),
         };
@@ -241,53 +250,57 @@ pub fn set(
     logs::info(format!("Minuterie : {action}, {until:?}"));
 
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(TICK);
-        let around = around(&app, until);
-        let step = {
-            let mut guard = running();
-            if GENERATION.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            let Some(current) = guard.as_mut() else {
-                return;
+    std::thread::spawn(move || {
+        // Given back when this thread ends, whatever the reason
+        let _screen = matches!(until, Until::NightLight(_)).then(power::ScreenOn::keep);
+        loop {
+            std::thread::sleep(TICK);
+            let around = around(&app, until);
+            let step = {
+                let mut guard = running();
+                if GENERATION.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let Some(current) = guard.as_mut() else {
+                    return;
+                };
+                let step = current.timer.step(Instant::now(), around);
+                if matches!(step, Step::Act | Step::Forget) {
+                    *guard = None;
+                }
+                step
             };
-            let step = current.timer.step(Instant::now(), around);
-            if matches!(step, Step::Act | Step::Forget) {
-                *guard = None;
-            }
-            step
-        };
-        match step {
-            Step::Wait => continue,
-            // The interface says it itself, on the screen left to rest
-            Step::Warn if until == Until::Idle => tell(&app),
-            Step::Warn => {
-                let notif = overlay::OverlayNotification::new("warning", &warning.title)
-                    .body(&warning.body)
-                    .duration_ms(10_000);
-                // Shown over the game even when the other notifications are turned off
-                if gamepad::is_vesper_foreground() {
-                    overlay::notify(&app, notif);
-                } else {
-                    overlay::notify_overlay_now(&app, notif);
+            match step {
+                Step::Wait => continue,
+                // The interface says it itself, on the screen left to rest
+                Step::Warn if until == Until::Idle => tell(&app),
+                Step::Warn => {
+                    let notif = overlay::OverlayNotification::new("warning", &warning.title)
+                        .body(&warning.body)
+                        .duration_ms(10_000);
+                    // Shown over the game even when the other notifications are turned off
+                    if gamepad::is_vesper_foreground() {
+                        overlay::notify(&app, notif);
+                    } else {
+                        overlay::notify_overlay_now(&app, notif);
+                    }
+                    tell(&app);
                 }
-                tell(&app);
-            }
-            Step::Hold => tell(&app),
-            Step::Forget => {
-                logs::info("Minuterie oubliée : le PC a dormi ou sert de nouveau");
-                tell(&app);
-                return;
-            }
-            Step::Act => {
-                tell(&app);
-                logs::info(format!("Minuterie écoulée : {action}"));
-                if let Err(err) = run(&app, &action) {
-                    logs::error(format!("Minuterie : {err}"));
-                    let _ = app.emit("vesper://tv-error", serde_json::json!({ "message": err }));
+                Step::Hold => tell(&app),
+                Step::Forget => {
+                    logs::info("Minuterie oubliée : le PC a dormi ou sert de nouveau");
+                    tell(&app);
+                    return;
                 }
-                return;
+                Step::Act => {
+                    tell(&app);
+                    logs::info(format!("Minuterie écoulée : {action}"));
+                    if let Err(err) = run(&app, &action) {
+                        logs::error(format!("Minuterie : {err}"));
+                        let _ = app.emit("vesper://tv-error", serde_json::json!({ "message": err }));
+                    }
+                    return;
+                }
             }
         }
     });
@@ -397,8 +410,23 @@ mod tests {
     }
 
     #[test]
+    fn a_night_light_says_nothing_before_the_end_and_stops_for_a_game() {
+        let clock = Clock(Instant::now());
+        let mut timer = Timer::new(Until::NightLight(30), clock.at(0));
+        assert_eq!(timer.seconds_left(clock.at(600)), Some(1200));
+        // Something else may ask for the screen, Vesper itself does
+        let watched = Around { in_use: true, ..DOWNLOAD };
+        assert_eq!(run(&mut timer, &clock, 2, 1800, watched), [(1800, Step::Act)]);
+
+        let mut timer = Timer::new(Until::NightLight(30), clock.at(0));
+        assert_eq!(timer.step(clock.at(2), GAME), Step::Forget);
+    }
+
+    #[test]
     fn refuses_unknown_requests() {
         assert_eq!(Until::parse("minutes", Some(30)), Ok(Until::Minutes(30)));
+        assert_eq!(Until::parse("night_light", Some(30)), Ok(Until::NightLight(30)));
+        assert!(Until::parse("night_light", None).is_err());
         assert_eq!(Until::parse("game", None), Ok(Until::GameEnd));
         assert_eq!(Until::parse("downloads", None), Ok(Until::DownloadsEnd));
         assert!(Until::parse("minutes", None).is_err());

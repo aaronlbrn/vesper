@@ -1,5 +1,6 @@
 /* Ambilight dynamique : couleur d'accent tirée de l'image du jeu et barre lumineuse DualSense */
 import { invokeBackend } from './backend.js';
+import { shownDusk } from './dusk.js';
 import { isLowBattery } from './format.js';
 import { getHomeRows, getVisibleItems, homeRowIndex } from './games.js';
 import { prefs } from './prefs.js';
@@ -151,9 +152,10 @@ export function syncDualSenseLightbar(r: number, g: number, b: number) {
   lastLedRgb = [rawR, rawG, rawB];
   if (!hasTauri || state.globalProfile.dualsense_effects === false) return;
   const night = Boolean(state.night);
-  const rr = night ? Math.round(rawR * 0.16) : rawR;
-  const gg = night ? Math.round(rawG * 0.14) : rawG;
-  const bb = night ? Math.round(rawB * 0.10) : rawB;
+  const dusk = shownDusk(); // le soir : moins forte et plus chaude
+  const rr = Math.round(rawR * (night ? 0.16 : 1 - 0.5 * dusk));
+  const gg = Math.round(rawG * (night ? 0.14 : 1 - 0.58 * dusk));
+  const bb = Math.round(rawB * (night ? 0.1 : 1 - 0.68 * dusk));
   const lowBattery = night ? false : isLowBattery(state.padBattery);
   const playerSlot = activePlayerSlot();
   const muteLed = activeMuteLed();

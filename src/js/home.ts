@@ -661,6 +661,9 @@ let slideStart = -1000;
 
 export const isSliding = () => sliding.length > 0 && performance.now() - slideStart < SLIDE_MS;
 
+// À zéro, l'écran entier passerait par le noir à chaque changement. À 0,75, il garde la moitié de sa lumière
+const SLIDE_FROM = 0.75;
+
 /** Ce qui arrive vient du côté du bouton. Des appuis qui s'enchaînent passent tout droit : rien ne se fait attendre */
 export function slideIn(delta: number, selectors: string[]) {
   const now = performance.now();
@@ -669,7 +672,7 @@ export function slideIn(delta: number, selectors: string[]) {
   sliding.forEach((move) => move.cancel());
   sliding = [];
   if (!delta || rushed || isMovingFast() || prefersReducedMotion()) return;
-  const frames = [{ transform: `translateX(${Math.sign(delta) * 6}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }];
+  const frames = [{ transform: `translateX(${Math.sign(delta) * 6}rem)`, opacity: SLIDE_FROM }, { transform: 'none', opacity: 1 }];
   sliding = selectors.map((sel) => document.querySelector<HTMLElement>(sel)!.animate(frames, { duration: SLIDE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
 }
 
@@ -1223,6 +1226,7 @@ export function renderStageHints() {
   if (!el) return;
   const library = state.screen === 'library';
   const search: PadHint = ['l3', t('header.search')];
+  const filters: PadHint[] = onOwnedTab() && ownedStores().length < 2 ? [] : [['r3', t('header.filters')]];
   let hints: PadHint[];
   if (state.arrange) hints = arrangeHints();
   else if (state.zone === 'header') hints = [['confirm', escapeHtml(focusedHeaderLabel()) || t('settings.choose')], ['cancel', t('settings.back')], search];
@@ -1232,7 +1236,15 @@ export function renderStageHints() {
     hints = [['confirm', t('moment.open')], ['west', t(hasNote ? 'session.edit_note' : 'session.leave_note')], ['cancel', t('settings.back')], ['view', t('hero.hub')]];
   }
   else if (state.screen === 'media') hints = mediaHints();
-  else if (library) {
+  // Aucun jeu : seuls les boutons du message servent
+  else if (!getVisibleItems().length) {
+    hints = [
+      ...(emptyState().actions.length ? [['confirm', t('settings.choose')] as PadHint] : []),
+      search,
+      ...(library ? filters : []),
+      ['menu', t('header.settings')]
+    ];
+  } else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
     const owned = Boolean(current && current.kind !== 'game');
     // À la manette, les boutons du jeu ne sont écrits qu'ici ; ailleurs, ils sont juste au-dessus
@@ -1245,7 +1257,7 @@ export function renderStageHints() {
       ...(alone && !owned ? [['north', t('hero.options')]] : []),
       ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),
       search,
-      ...(onOwnedTab() && ownedStores().length < 2 ? [] : [['r3', t('header.filters')]]),
+      ...filters,
       ['menu', t('header.settings')]
     ];
   } else {
@@ -1338,7 +1350,7 @@ function gamePills(game: Game) {
         ? `<span class="hero-meta-pill is-pad">${escapeHtml(t('home.controller_full'))}</span>`
         : d.controller_support === 'partial' && `<span class="hero-meta-pill">${escapeHtml(t('home.controller_partial'))}</span>`,
     coop: d.local_coop && `<span class="hero-meta-pill is-coop">${escapeHtml(t('home.local_coop'))}</span>`,
-    metacritic: d.metacritic && `<span class="hero-meta-pill is-mc ${mcClass} mono">MC ${d.metacritic}</span>`,
+    metacritic: d.metacritic && `<span class="hero-meta-pill is-mc ${mcClass} mono">Metacritic ${d.metacritic}</span>`,
     steam:
       d.steam_review_score != null &&
       d.steam_review_desc &&
@@ -2195,8 +2207,6 @@ export function moveSelection(direction: string) {
   state.selectedIndex = next;
   renderStage();
 }
-
-// L2 / R2 : saut alphabétique A–Z en Bibliothèque triée par nom (avec lettre géante), ou page de jaquettes ; rangée à l'accueil
 
 // A / ✕ / Entrée : bouton de l'en-tête, sélection par lot, ou jeu choisi
 export function confirmFocus() {

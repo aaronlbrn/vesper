@@ -1397,7 +1397,7 @@ test('Fiche : une saisie en cours survit aux succès et durées qui arrivent en 
   closeGameHub();
 });
 
-test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée Canapé et bilan de sortie', async () => {
+test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée canapé et bilan de sortie', async () => {
   const { openSettings, closeSettings } = await import('../src/js/settings.js');
   const { getGlobalSettings } = await import('../src/js/settings-global.js');
   const { getProfileSettings } = await import('../src/js/profile.js');
@@ -1436,7 +1436,7 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
   assert.ok(wallCat, 'catégorie Mur des jeux finis présente');
   assert.ok(wallCat.rows.some((r) => r.label === state.games[0].title && (r.hint || '').includes('★')), 'jeu fini + étoiles dans le Mur');
 
-  // 3. Badges riches (Manette, Coop locale -> rangée Soirée Canapé, Metacritic, Avis Steam) + jauge durée
+  // 3. Badges riches (Manette, Coop locale -> rangée Soirée canapé, Metacritic, Avis Steam) + jauge durée
   const { prefs, setPref } = await import('../src/js/prefs.js');
   const prevInfo = prefs.home_info;
   const prevDetails = state.games[0].details;
@@ -1450,11 +1450,11 @@ test('Stockage (camembert SVG), Notation 1–5★ + Mur des jeux finis, Soirée 
     steam_review_desc: 'Extrêmement positif'
   };
   renderStage();
-  assert.ok(getHomeRows().some((r) => r.id === 'local_coop' && r.label === 'Soirée Canapé'), 'rangée Soirée Canapé générée');
+  assert.ok(getHomeRows().some((r) => r.id === 'local_coop' && r.label === 'Soirée canapé'), 'rangée Soirée canapé générée');
   const heroText = $('heroDetails')!.textContent;
   assert.ok(heroText.includes('Manette complète'));
   assert.ok(heroText.includes('Coop locale'));
-  assert.ok(heroText.includes('MC 94'));
+  assert.ok(heroText.includes('Metacritic 94'));
   assert.ok(heroText.includes('Extrêmement positif'));
   state.games[0].details = prevDetails;
   setPref('home_info', prevInfo);

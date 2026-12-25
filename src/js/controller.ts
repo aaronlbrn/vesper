@@ -23,7 +23,7 @@ import {
   runBatchAction,
   scrollGames
 } from './home.js';
-import { wakeUp } from './idle.js';
+import { wakeBy } from './idle.js';
 import {
   closeLaunchModeModal,
   confirmLaunchModeChoice,
@@ -78,7 +78,7 @@ export function dispatchControllerAction(pressed: string, brand?: PadBrand | nul
     return;
   }
   if (wasAwaited) return;
-  if (wakeUp() && action !== 'guide' && action !== 'guide_hold') return;
+  if (wakeBy(held ? null : action) && action !== 'guide' && action !== 'guide_hold') return;
   if (state.busyMessage) return;
 
   leaveTab();

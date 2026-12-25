@@ -600,6 +600,7 @@ export interface AppState {
   held: boolean;
   usingPad: boolean;
   tvCheck: { end: number; focus: number } | null;
+  nightLight: { startedAt: number; endsAt: number; dimming: boolean } | null;
   goodNight: { sleep: () => unknown; end: number; asleepAt: number } | null;
   loading: string;
   loadError: string | null;

@@ -231,6 +231,7 @@
       return custom || null;
     }
     if (el.closest<HTMLElement>('#tvHeader')) return null;
+    if (el.closest<HTMLElement>('#restScreen')) return btn === 'north' ? 'Y' : null;
     if (el.closest<HTMLElement>('#clipViewer')) {
       return { confirm: keys.enter, cancel: keys.escape, lb: 'Q', rb: 'E', west: keys.del }[btn] || null;
     }

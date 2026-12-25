@@ -442,13 +442,13 @@ test('colonne de droite (prefs.home_info) : short par défaut, full et none', ()
   assert.equal(details.querySelectorAll('.hero-meta-pill').length, 2, '2 étiquettes au plus en mode court');
   assert.match(details.textContent, /Coop|locale/i);
   assert.match(details.textContent, /Manette/i);
-  assert.doesNotMatch(details.textContent, /MC 88|Studio Secret|Achats intégrés/);
+  assert.doesNotMatch(details.textContent, /Metacritic|Studio Secret|Achats intégrés/);
   assert.match(details.querySelector<HTMLElement>('.details-top')!.textContent, /Action · Aventure/);
 
   prefs.home_info = 'full';
   renderStage();
   assert.equal(details.dataset.info, 'full');
-  assert.match(details.textContent, /MC 88/);
+  assert.match(details.textContent, /Metacritic 88/);
   assert.match(details.textContent, /Studio Secret/);
 
   prefs.home_info = 'none';

@@ -2,9 +2,10 @@
 import { ACCENTS, accentOfHue, HUE_STEP, hueOf, isAccent, readableAccent, rgbOf } from './accent.js';
 import { checkAmbience } from './ambience.js';
 import { ambienceVolumeHtml, ambienceVolumeText, dragLevel, nudgeAmbienceVolume } from './ambience-volume.js';
-import { clearGameAmbilight, syncThemeLightbar } from './ambilight.js';
+import { clearGameAmbilight, refreshDualSenseLightbar, syncThemeLightbar } from './ambilight.js';
 import { previewBoot } from './boot.js';
-import { escapeHtml, safeCssUrl } from './format.js';
+import { DUSK_HOURS, duskLevel, showDusk } from './dusk.js';
+import { escapeHtml, formatTime, safeCssUrl } from './format.js';
 import { getVisibleItems } from './games.js';
 import { renderStage } from './home.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
@@ -97,6 +98,12 @@ function applyThemeSurface(theme: Theme) {
   }
 }
 
+/** « Le soir tombe ». Pendant un jeu, la barre lumineuse est à lui */
+function applyDusk(level = duskLevel()) {
+  showDusk(level);
+  if (!document.hidden && !state.overGame && !state.tvStatus.active_game_title) refreshDualSenseLightbar();
+}
+
 let shown: string | null = null; // le thème affiché
 let clock: ReturnType<typeof setInterval> | null = null;
 
@@ -115,10 +122,12 @@ export function applyTheme() {
   root.classList.toggle('reduced-motion', prefersReducedMotion());
   applyDensity();
   syncSoundsMuted();
+  applyDusk();
 }
 
 /** L'heure du thème du soir, ou du retour au jour : un fondu de tout l'écran, jamais pendant qu'on choisit autre chose */
 export function checkEvening() {
+  if (!state.settings.picker) applyDusk();
   if (currentTheme().id === shown || state.settings.picker) return;
   const fades = typeof document.startViewTransition === 'function' && !document.hidden && !state.overGame && !prefersReducedMotion();
   if (fades) document.startViewTransition(applyTheme);
@@ -352,6 +361,16 @@ export function getThemeRows(): SettingsRow[] {
       live: 'right',
       preview: previewTheme,
       cancelPreview: applyTheme
+    }),
+    prefRow('dusk', {
+      id: 'dusk',
+      label: t('settings.dusk'),
+      hint: t('settings.dusk_hint'),
+      options: [{ value: 'off', label: t('theme.dusk.off') }, ...DUSK_HOURS.map((hour) => ({ value: hour, label: formatTime(new Date(2026, 0, 1, Number(hour))) }))],
+      // Une heure choisie se montre comme en pleine soirée
+      live: 'right',
+      preview: (value: SettingValue) => applyDusk(value === 'off' ? 0 : 1),
+      cancelPreview: () => applyDusk()
     }),
     accentRow(),
     prefRow('ambilight', {
