@@ -47,6 +47,7 @@ declare global {
     VesperSounds: {
       names: string[];
       pack: string;
+      volume: number;
       makeRoom(ctx: BaseAudioContext, seconds: number): AudioNode;
       play(name: string, how?: SoundHow): void;
       warm(): void;

@@ -45,7 +45,7 @@ pub(crate) fn power_timer() -> Option<power_timer::PowerTimer> {
     power_timer::current()
 }
 
-/// `until`: "minutes" (with `minutes`), "game" or "downloads".
+/// `until`: "minutes" or "night_light" (with `minutes`), "game" or "downloads".
 #[tauri::command(async)]
 pub(crate) fn set_power_timer(
     action: String,

@@ -146,7 +146,7 @@ function pagesOf(r: YearReview): YearPage[] {
         <div class="year-months">${r.months
           .map(
             (s, i) =>
-              `<div class="${s === month ? 'is-best' : ''}"><strong>${s >= 3600 ? escapeHtml(t('year.hours_short', { hours: Math.round(s / 3600) })) : ''}</strong><i style="height:${(s * 100) / month}%"></i><span>${escapeHtml(monthLabel(i))}</span></div>`
+              `<div class="${s === month ? 'is-best' : ''}"><strong>${s >= 3600 ? escapeHtml(t('format.hours', { hours: Math.floor(s / 3600).toLocaleString(intl) })) : ''}</strong><i style="height:${(s * 100) / month}%"></i><span>${escapeHtml(monthLabel(i))}</span></div>`
           )
           .join('')}</div>`
     },

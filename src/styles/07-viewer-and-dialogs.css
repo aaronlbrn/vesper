@@ -712,6 +712,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+  margin-left: auto; /* à droite, même quand l'aide des boutons prend toute la ligne */
 }
 
 /* =========================================================

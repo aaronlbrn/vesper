@@ -81,6 +81,26 @@ fn leave_windows(flags: EXIT_WINDOWS_FLAGS) -> windows::core::Result<()> {
     unsafe { ExitWindowsEx(flags, reason) }
 }
 
+/// Windows leaves the screen on as long as this is kept, on the thread that made it.
+pub struct ScreenOn(());
+
+impl ScreenOn {
+    pub fn keep() -> Self {
+        use windows::Win32::System::Power::{
+            SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+        };
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) };
+        Self(())
+    }
+}
+
+impl Drop for ScreenOn {
+    fn drop(&mut self) {
+        use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS};
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+    }
+}
+
 /// Whether a program asks Windows to keep the screen on: every video player does.
 pub fn is_screen_wanted() -> bool {
     use windows::Win32::System::Power::{CallNtPowerInformation, SystemExecutionState, ES_DISPLAY_REQUIRED};
@@ -100,13 +120,12 @@ pub fn is_screen_wanted() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED};
 
     #[test]
     fn a_program_that_keeps_the_screen_on_is_seen() {
-        unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED) };
+        let screen = ScreenOn::keep();
         let seen = is_screen_wanted();
-        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        drop(screen);
         assert!(seen);
     }
 }

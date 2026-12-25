@@ -5,6 +5,7 @@ import { padLabels } from './controller-help.js';
 import { sayDone, showToast } from './feedback.js';
 import { formatPlayed } from './format.js';
 import { t } from './i18n.js';
+import { startNightLight } from './idle.js';
 import { hasTauri, state } from './state.js';
 import { isUpdating } from './updates.js';
 import type { PowerTimerState, QuickItem } from './types.js';
@@ -84,9 +85,9 @@ export async function startIdleSleep() {
   }
 }
 
-/** Quelqu'un est là : rien à dire, l'écran se rallume */
+/** Quelqu'un est là : rien à dire, l'écran se rallume. La Veilleuse s'arrête aussi */
 export function dropIdleSleep() {
-  if (state.powerTimer?.until !== 'idle') return;
+  if (!['idle', 'night_light'].includes(state.powerTimer?.until || '')) return;
   applyPowerTimer(null);
   invokeBackend('cancel_power_timer').catch((err) => showToast(String(err), true));
 }
@@ -118,6 +119,9 @@ export function powerTimerRow(openPage: (page: string) => unknown, redraw: () =>
     ? { label: t('timer.cancel'), sub: powerTimerText(), keepOpen: true, run: () => cancelPowerTimer().then(redraw) }
     : { label: t('timer.title'), sub: t('timer.sub'), keepOpen: true, run: () => openPage('timer') };
 }
+
+export const getNightLightItems = (): QuickItem[] =>
+  DELAYS.map((minutes) => ({ label: formatPlayed(minutes * 60), run: () => startNightLight(minutes) }));
 
 export function getTimerItems(redraw: () => unknown): QuickItem[] {
   const switchAction = () => {

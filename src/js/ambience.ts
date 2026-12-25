@@ -10,6 +10,7 @@ const FADE_S = 3;
 const CROSS_S = 6;
 const EVENING_HOUR = 20;
 const MORNING_HOUR = 8;
+const NIGHT_LIGHT_SHARE = 0.6; // la Veilleuse, plus bas que l'accueil
 const THEME_VOLUME = 0.38;
 const THEME_FADE_IN_MS = 800;
 const THEME_FADE_OUT_MS = 350;
@@ -203,7 +204,10 @@ function fade({ ctx, master }: Pick<AmbienceEngine, 'ctx' | 'master'>, level: nu
   master.gain.linearRampToValueAtTime(level, now + seconds);
 }
 
-const wantedLevel = (mood: Mood) => ((ducked ? mood.duck : mood.level) * prefs.ambience_volume) / 50;
+function wantedLevel(mood: Mood) {
+  const share = !state.nightLight ? 1 : state.nightLight.dimming ? 0 : NIGHT_LIGHT_SHARE;
+  return (share * (ducked ? mood.duck : mood.level) * prefs.ambience_volume) / 50;
+}
 
 export function setAmbienceDucked(on: boolean) {
   ducked = Boolean(on);
@@ -242,12 +246,12 @@ export function syncAmbienceVeil(instant = false) {
   } catch (_) {}
 }
 
-/** Le volume vient de changer : sans clic, et sans attendre la prochaine vérification */
-export function applyAmbienceVolume() {
+/** Le volume vient de changer : sans clic, et sans attendre la prochaine vérification. Plus lentement pour la Veilleuse */
+export function applyAmbienceVolume(seconds = 0.15) {
   checkAmbience();
   if (!engine) return;
   try {
-    fade(engine, wantedLevel(engine.mood), 0.15);
+    fade(engine, wantedLevel(engine.mood), seconds);
   } catch (_) {}
 }
 
@@ -304,7 +308,7 @@ function gameThemeBlocked() {
   return (
     (typeof document !== 'undefined' && document.hidden) ||
     areVesperSoundsMuted() ||
-    Boolean(state.night) ||
+    Boolean(state.night || state.nightLight) ||
     Boolean(state.launching || state.goodNight) ||
     Boolean(state.overGame) ||
     Boolean(state.viewer) ||
@@ -403,7 +407,8 @@ export function ambienceFits() {
     prefs.ambience &&
     prefs.ambience_volume > 0 &&
     !areVesperSoundsMuted() &&
-    !state.night &&
+    // La Veilleuse la demande, même en mode nuit
+    (!state.night || Boolean(state.nightLight)) &&
     !isBooting() &&
     !document.hidden &&
     document.hasFocus() &&

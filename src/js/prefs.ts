@@ -16,6 +16,7 @@ const DEFAULTS = {
   accent: 'theme', // 'theme' | '#rrggbb'
   frame: 'glow', // 'glow' | 'thin' | 'flat' : le cadre autour de ce qui est choisi
   theme_evening: 'none', // 'none' | le thème qui prend la place de l'autre le soir
+  dusk: 'off', // 'off' | '18'…'23' : l'heure où « Le soir tombe », voir dusk.ts
   home_info: 'short', // 'full' | 'short' | 'none' : ce qui est dit du jeu à droite de l'accueil
   notify: 'all', // 'all' | 'important' | 'none'
   home_look: 'covers', // 'covers' | 'cinema' (l'image du jeu en grand)

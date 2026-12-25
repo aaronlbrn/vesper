@@ -4,7 +4,7 @@ import { invokeBackend, logError } from './backend.js';
 import { padLabels } from './controller-help.js';
 import { cursorTarget, nudgeCursor, pulsePress } from './cursor.js';
 import { renderHeader } from './header.js';
-import { formatTime } from './format.js';
+import { capitalize, formatTime } from './format.js';
 import { t } from './i18n.js';
 import { isAllowed, keepNotification } from './notif-log.js';
 import { pushNotification, translated } from './notifications.js';
@@ -139,7 +139,7 @@ export function showToast(msg: string | null | undefined, isError?: boolean, ext
     const sep = text.indexOf(' : ');
     if (sep > 0 && sep < 42 && text.length > 48) {
       title = text.slice(0, sep);
-      body = text.slice(sep + 3);
+      body = capitalize(text.slice(sep + 3));
     }
   }
   const news = isNews(kind, extra);
@@ -219,10 +219,13 @@ export function sliderFeedback(percent: number, { throttleMs = 55 } = {}) {
   feedback('tick', { pitch: sliderPitch(percent) });
 }
 
+// La nuit, et pendant que la Veilleuse endort quelqu'un
+const isQuiet = () => areVesperSoundsMuted() || Boolean(state.night || state.nightLight);
+
 // Son et petite vibration des menus
 export function feedback(kind: string, how?: SoundHow) {
   const { menu_vibrations: vibrations } = state.globalProfile;
-  if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind, how);
+  if (!isQuiet()) window.VesperSounds.play(kind, how);
   if (hasTauri && state.usingPad && vibrations !== false && !state.night) {
     invokeBackend('pad_haptic', { kind: HAPTIC_OF[kind] || kind }).catch(() => {});
   }
@@ -241,6 +244,7 @@ function focusSignature() {
     [launch.open, launch.focusIndex, confirm.open, confirm.focusIndex],
     [library.open, library.tab, library.focusIndex],
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
+    [state.tour.open, state.tour.step],
     [state.year && state.year.index, state.who],
     [state.gameHub.open, state.gameHub.gameId, state.gameHub.focusIndex, state.gameHub.picker && state.gameHub.picker.index],
     [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
@@ -300,7 +304,7 @@ function spatialHow(action: string) {
 
 /** Sons qui ne viennent pas d'un bouton : arrivée sur la télé, notification */
 export function playSound(kind: string) {
-  if (!areVesperSoundsMuted() && !state.night) window.VesperSounds.play(kind);
+  if (!isQuiet()) window.VesperSounds.play(kind);
 }
 
 // Ailleurs, gauche et droite règlent aussi des valeurs : ce n'est pas un bord
@@ -308,6 +312,7 @@ const onGames = () =>
   !['settings-open', 'hub-open'].some((c) => document.body.classList.contains(c)) &&
   ![state.quickMenu, state.launchModeModal, state.confirmModal, state.libraryModal].some((m) => m.open) &&
   !state.setupOpen &&
+  !state.tour.open &&
   !state.year &&
   !state.who &&
   !state.goodNight &&

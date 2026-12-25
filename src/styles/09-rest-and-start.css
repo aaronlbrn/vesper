@@ -63,7 +63,7 @@
   transition-duration: 2s;
 }
 
-.rest-screen span {
+.rest-screen #restClock {
   position: absolute;
   font-size: 3rem;
   color: rgba(255, 255, 255, 0.5);
@@ -227,6 +227,16 @@
 
 .rest-screen.deep span {
   color: rgba(255, 255, 255, 0.28);
+}
+
+.rest-screen.deep .rest-slides {
+  opacity: 0;
+}
+
+/* La dernière minute de la Veilleuse : tout s'éteint sans qu'on le voie. Un fondu, pas un mouvement : il garde sa durée */
+.rest-screen.dimming > * {
+  opacity: 0 !important;
+  transition: opacity 60s linear !important;
 }
 
 html.no-pointer,
@@ -585,12 +595,12 @@ html.no-pointer * {
   justify-content: flex-end;
 }
 
-/* Mode nuit : tout l'écran s'assombrit d'un voile chaud en fondu doux */
+/* Mode nuit : tout l'écran s'assombrit d'un voile chaud en fondu doux, curseur, repos et « Bonne nuit » compris */
 html::after {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 98;
   background: rgba(12, 7, 0, 0.44);
   opacity: 0;
   pointer-events: none;
@@ -599,6 +609,30 @@ html::after {
 
 html.night::after {
   opacity: 1;
+}
+
+/* « Le soir tombe » : la lumière d'une lampe, qui garde les noirs noirs. --dusk va de 0 à 1 en une heure, voir dusk.ts */
+html.dusk::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 98;
+  background: rgb(236 204 162);
+  mix-blend-mode: multiply;
+  opacity: var(--dusk);
+  pointer-events: none;
+  transition: opacity 1.2s ease;
+}
+
+@starting-style {
+  html.dusk::before {
+    opacity: 0;
+  }
+}
+
+/* Jamais sur le jeu */
+html.dusk.over-game::before {
+  display: none;
 }
 
 html.night.over-game::after {
@@ -982,6 +1016,7 @@ html.over-game .boot {
   inset: 0;
   overflow: hidden;
   opacity: 0.6;
+  transition: opacity 1.6s ease;
 }
 
 .rest-slide {
@@ -1039,6 +1074,16 @@ html.over-game .boot {
 .rest-sub {
   font-size: 0.92rem;
   color: rgba(255, 255, 255, 0.42);
+}
+
+.rest-title .pad-hints {
+  margin-top: 0.35rem;
+  font-size: 0.98rem;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.rest-title .pad-glyph {
+  opacity: 0.7;
 }
 
 .rest-status {

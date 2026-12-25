@@ -436,7 +436,7 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   grid-column: 1 / -1;
   display: flex;
   justify-content: flex-end;
-  gap: 2.2rem;
+  gap: 1.4rem;
   padding-top: 1.4rem;
   font-size: 1.05rem;
   color: var(--ink-soft);
@@ -768,10 +768,21 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   overflow: hidden;
 }
 
+/* Le nom du jeu se coupe, jamais la date */
 .latest-tile small {
+  display: flex;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+
+.latest-tile small > span {
+  flex: none;
+}
+
+.latest-tile small > span:first-child {
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Des jaquettes : le mur des jeux finis, et chaque choix d'un jeu. --grid : GRID dans profile-home.js */

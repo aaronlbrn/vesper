@@ -47,7 +47,7 @@ import {
   showScreen,
   stopBackdropVideo
 } from './home.js';
-import { renderRestStatus, tickIdle, wakeUp } from './idle.js';
+import { isSettling, renderRestStatus, tickIdle, wakeBy, wakeUp } from './idle.js';
 import {
   applyLaunchState,
   askTvSound,
@@ -399,7 +399,7 @@ export function bindEvents() {
       setUsingPad(false);
       const skipped = isBooting();
       endBoot();
-      if (wakeUp() || skipped) {
+      if (wakeBy(!skipped && !e.repeat && e.key.toLowerCase() === 'y' ? 'north' : null) || skipped) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -422,7 +422,7 @@ export function bindEvents() {
   );
   window.addEventListener('mousemove', (e) => {
     // L'apparition d'une fenêtre envoie des mouvements nuls
-    if (!e.movementX && !e.movementY) return;
+    if ((!e.movementX && !e.movementY) || isSettling()) return;
     setUsingPad(false);
     hidePointer(false);
     wakeUp();
@@ -436,7 +436,7 @@ export function bindEvents() {
   window.addEventListener('focus', () => {
     if (state.setupOpen && state.setupStep === 'signin') loadSignIn();
   });
-  window.addEventListener('blur', stopBackdropVideo as () => void);
+  window.addEventListener('blur', () => stopBackdropVideo());
   window.addEventListener('blur', cancelHold);
   window.addEventListener('keyup', (e) => {
     if (e.key === 'Enter') releaseHold();
@@ -559,7 +559,7 @@ export function bindEvents() {
     if (state.launchModeModal.open) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        closeLaunchModeModal();
+        withFeedback('cancel', () => closeLaunchModeModal());
       } else if (
         e.key === 'ArrowUp' ||
         e.key === 'ArrowDown' ||
@@ -567,10 +567,10 @@ export function bindEvents() {
         e.key === 'ArrowRight'
       ) {
         e.preventDefault();
-        moveLaunchChoice(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+        withFeedback(e.key.slice(5).toLowerCase(), () => moveLaunchChoice(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1));
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        confirmLaunchModeChoice();
+        withFeedback('confirm', () => confirmLaunchModeChoice());
       }
       return;
     }
@@ -578,16 +578,17 @@ export function bindEvents() {
     if (state.confirmModal.open) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        closeConfirmModal();
+        withFeedback('cancel', () => closeConfirmModal());
       } else if (e.key.startsWith('Arrow')) {
         e.preventDefault();
-        moveInConfirmModal(e.key.slice(5).toLowerCase());
+        const way = e.key.slice(5).toLowerCase();
+        withFeedback(way, () => moveInConfirmModal(way));
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         const btn = document.getElementById(
           state.confirmModal.focusIndex === 1 ? 'btnConfirmOk' : 'btnConfirmCancel'
         );
-        if (btn) btn.click();
+        if (btn) withFeedback('confirm', () => btn.click());
       }
       return;
     }
@@ -613,22 +614,17 @@ export function bindEvents() {
 
     if (state.tour && state.tour.open) {
       e.preventDefault();
-      if (e.key === 'Escape' || e.key === 'Backspace') tourAction('cancel');
-      else if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') tourAction('confirm');
-      else if (e.key === 'ArrowLeft') tourAction('left');
+      const forward = e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ';
+      const action = e.key === 'Escape' || e.key === 'Backspace' ? 'cancel' : forward ? 'confirm' : e.key === 'ArrowLeft' ? 'left' : null;
+      if (action) withFeedback(action, () => tourAction(action));
       return;
     }
 
     if (state.quickMenu.open) {
       e.preventDefault();
       const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (e.key === 'Escape' || e.key === 'Backspace') quickMenuAction('cancel');
-      else if (low === 'q' || low === '[') quickMenuAction('lb');
-      else if (low === 'e' || low === ']') quickMenuAction('rb');
-      else if (e.key.startsWith('Arrow')) quickMenuAction(e.key.slice(5).toLowerCase());
-      else if (e.key === 'Enter' || e.key === ' ') quickMenuAction('confirm');
-      else if (low === 'y') quickMenuAction('north');
-      else if (low === 'f') quickMenuAction('west');
+      const action = low === 'f' ? 'west' : low === 'y' ? 'north' : SETTINGS_KEYS[low];
+      if (action) withFeedback(action, () => quickMenuAction(action));
       return;
     }
 
@@ -674,7 +670,7 @@ export function bindEvents() {
 
     if (e.key === '/' || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f')) {
       e.preventDefault();
-      openSearch();
+      withFeedback('l3', () => openSearch());
       return;
     }
     // Ctrl+Alt+B, Ctrl+R… ne sont pas les raccourcis à une lettre ci-dessous
@@ -697,12 +693,15 @@ export function bindEvents() {
       withFeedback('confirm', () => openFilterDrawer());
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (!e.repeat && !startHold()) confirmFocus();
+      if (e.repeat) return;
+      withFeedback('confirm', () => {
+        if (!startHold()) confirmFocus();
+      });
     } else if (e.key.toLowerCase() === 'y') {
       if (state.screen === 'media') {
         e.preventDefault();
-        mediaNorth();
-      } else openSettings('game');
+        withFeedback('north', () => mediaNorth());
+      } else withFeedback('north', () => openSettings('game'));
     } else if (e.key.toLowerCase() === 'f') {
       e.preventDefault();
       withFeedback('west', () => (state.screen === 'media' ? mediaWest() : toggleSelectedFavorite()));
@@ -711,9 +710,12 @@ export function bindEvents() {
       withFeedback('confirm', openChosenHub);
     } else if (e.key.toLowerCase() === 'm') {
       e.preventDefault();
-      openSettings('global');
+      withFeedback('menu', () => openSettings('global'));
     } else if (e.key === 'Escape' || e.key.toLowerCase() === 'b') {
-      if (!goBack()) openQuickMenu(); // sans manette, Échap ouvre aussi le menu
+      // Sans manette, Échap ouvre aussi le menu
+      withFeedback('cancel', () => {
+        if (!goBack()) openQuickMenu();
+      });
     }
   });
 
