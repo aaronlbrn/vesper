@@ -4,6 +4,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [1.0.0] — Vesper 1.0
+
 ### New
 - **Launch options for your games**: add your own arguments, a program or script to open before the game, and another one after it, in the game's Options → Launch. Arguments work for Steam games and for games Vesper starts itself.
 - **Trim a clip with the controller**: open a clip, press Menu, choose the start and the end, and save. The result is a new clip, the original stays.
