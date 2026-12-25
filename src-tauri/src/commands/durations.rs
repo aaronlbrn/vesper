@@ -91,7 +91,11 @@ pub(crate) fn save_collections(
         .persisted
         .lock()
         .map_err(|_| "State lock poisoned".to_string())?;
-    guard.collections = settings::clean_collections(collections);
+    let cleaned = settings::clean_collections(collections);
+    if cleaned.len() > pro::FREE_COLLECTIONS_LIMIT && cleaned.len() > guard.collections.len() {
+        pro::require_pro()?;
+    }
+    guard.collections = cleaned;
     save_state(&guard)?;
     Ok(guard.collections.clone())
 }

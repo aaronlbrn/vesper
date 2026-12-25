@@ -500,6 +500,7 @@ pub(crate) fn open_pcgamingwiki(title: String) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) async fn save_year_review_png(year: u32, data_url: String) -> Result<String, String> {
+    pro::require_pro()?;
     tauri::async_runtime::spawn_blocking(move || storage::save_year_review_png(year, &data_url))
         .await
         .map_err(crate::lang::technical)?

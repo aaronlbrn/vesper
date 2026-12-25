@@ -18,6 +18,7 @@ use crate::{secrets, settings};
 
 const PREFIX: &str = "VESPER-PRO-";
 const MAX_KEY_LEN: usize = 1024;
+pub const FREE_COLLECTIONS_LIMIT: usize = 2;
 
 /// 32-byte Ed25519 public key used to verify Vesper Pro license keys offline.
 /// Replace with your own public key from `npx tsx scripts/gen-pro-key.ts keygen`.
@@ -125,6 +126,18 @@ fn deactivate_at_path(path: &Path) -> Result<(), String> {
 
 pub fn status() -> ProStatus {
     status_from_path(&license_path(), &PUBLIC_KEY)
+}
+
+pub fn is_active() -> bool {
+    status().active
+}
+
+pub fn require_pro() -> Result<(), String> {
+    if is_active() {
+        Ok(())
+    } else {
+        Err(tr!("Cette fonction demande Vesper Pro."))
+    }
 }
 
 pub fn activate(raw: &str) -> Result<ProStatus, String> {

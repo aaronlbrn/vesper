@@ -37,6 +37,7 @@ pub(crate) fn save_page(page: Page, state: State<'_, AppState>) -> Result<(), St
 /// `day` names the file. Returns false when the user gives up.
 #[tauri::command]
 pub(crate) async fn export_settings(app: AppHandle, page: Page, password: String, day: String) -> Result<bool, String> {
+    pro::require_pro()?;
     tauri::async_runtime::spawn_blocking(move || {
         let settings = app
             .state::<AppState>()
@@ -108,6 +109,7 @@ pub(crate) async fn pick_settings_file(app: AppHandle) -> Result<Option<PickedSe
 /// before; returns what it must keep instead. `programs`: the user takes those told by `pick_settings_file`.
 #[tauri::command]
 pub(crate) async fn import_settings(app: AppHandle, password: String, page: Page, programs: bool) -> Result<Page, String> {
+    pro::require_pro()?;
     tauri::async_runtime::spawn_blocking(move || {
         let file = picked().clone().ok_or_else(|| crate::lang::technical("Aucun fichier de réglages choisi"))?;
         let outputs: Vec<String> = probe_hardware().audio_outputs.into_iter().map(|o| o.id).collect();
