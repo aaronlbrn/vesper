@@ -257,6 +257,7 @@ export default {
   "gameopt.view_achievements": "Voir les succès",
   "header.add": "Ajouter",
   "header.avatar_initial": "Initiale du nom",
+  "header.close_running": "Fermer {title}",
   "header.filters": "Filtres",
   "header.filters_count": "Filtres ({count})",
   "header.filters_title": "Filtres, tri et sélection par lot",

@@ -5,6 +5,7 @@ import { setTvMargin } from './tv-margin.js';
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
 import { clipSaved, viewerAction } from './clips.js';
+import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
@@ -284,6 +285,7 @@ export function bindEvents() {
   };
 
   (document.getElementById('btnPlay') as HTMLButtonElement).onclick = playChosen;
+  for (const id of ['btnCloseGame', 'btnCloseRunning']) document.getElementById(id)!.onclick = () => askToClose();
 
   (document.getElementById('btnAddGame') as HTMLButtonElement).onclick = openAddGame;
   const appUpdateBtn = (document.getElementById('btnAppUpdate') as HTMLButtonElement | null);
@@ -813,6 +815,7 @@ export function bindEvents() {
       state.tvStatus = ev.payload;
       wakeUp();
       renderStage();
+      if (state.gameHub.open) renderGameHub();
       setupScreenChanged();
       tellUnexpected(ev.payload.last_actions);
     });

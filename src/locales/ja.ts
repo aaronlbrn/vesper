@@ -257,6 +257,7 @@ export default {
   "gameopt.view_achievements": "実績を見る",
   "header.add": "追加",
   "header.avatar_initial": "名前のイニシャル",
+  "header.close_running": "閉じる：{title}",
   "header.filters": "フィルター",
   "header.filters_count": "フィルター ({count})",
   "header.filters_title": "フィルター、並び替え、一括選択",

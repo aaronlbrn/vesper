@@ -257,6 +257,7 @@ export default {
   "gameopt.view_achievements": "查看成就",
   "header.add": "添加",
   "header.avatar_initial": "姓名首字母",
+  "header.close_running": "关闭 {title}",
   "header.filters": "筛选",
   "header.filters_count": "筛选 ({count})",
   "header.filters_title": "筛选、排序与批量选择",

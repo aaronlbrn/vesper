@@ -199,7 +199,13 @@
   object-fit: contain;
 }
 
-.hub-sticky-bar .btn-play {
+.hub-sticky-actions {
+  display: flex;
+  flex: none;
+  gap: 0.7rem;
+}
+
+.hub-sticky-bar :is(.btn-play, .btn-secondary) {
   height: 2.65rem;
   min-width: auto;
   padding: 0 1.3rem;

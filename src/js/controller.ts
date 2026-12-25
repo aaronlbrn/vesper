@@ -2,6 +2,7 @@
 import { arrangeAction, cancelHold, finishArrange, releaseHold, startHold } from './arrange.js';
 import { endBoot, isBooting } from './boot.js';
 import { viewerAction } from './clips.js';
+import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
@@ -14,6 +15,7 @@ import {
   editMomentNote,
   filterDrawerAction,
   goBack,
+  isChosenOpen,
   moveSelection,
   openChosenHub,
   openFilterDrawer,
@@ -213,6 +215,7 @@ function runPadAction(action: string) {
     if (state.zone === 'header') openSearch();
     else if (state.zone === 'moment') editMomentNote();
     else if (state.screen === 'library' && state.batchMode) runBatchAction('favorite');
+    else if (isChosenOpen()) askToClose();
     else toggleSelectedFavorite();
   } else if (action === 'create') openChosenHub();
   else if (action === 'l3') openSearch();

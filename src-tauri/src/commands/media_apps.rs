@@ -122,8 +122,11 @@ pub async fn launch_media_app(
 
     let followed = target.clone();
 
-    if let Ok(mut guard) = state.active_game_title.lock() {
-        *guard = Some(launched.name.clone());
+    // Like a game: at the desk nothing tells when it closes, and the title would stay
+    if state.tv_mode_active.load(Ordering::SeqCst) {
+        if let Ok(mut guard) = state.active_game_title.lock() {
+            *guard = Some(launched.name.clone());
+        }
     }
     if let Ok(mut guard) = state.launch_target.lock() {
         *guard = Some(target.clone());

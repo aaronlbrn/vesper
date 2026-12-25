@@ -912,11 +912,22 @@ html .tv-stage.cinema:not(.library-mode) .poster.selected:is(:active, .is-presse
   text-align: center;
 }
 
-/* Les boutons de l'en-tête reviennent quand on y monte, ou à la souris */
-.tv-stage.cinema .tv-header-right {
-  transition: opacity 0.22s var(--ease);
+/* Fermer le jeu ouvert : le même rouge partout, plein pour rester lisible sur n'importe quelle image */
+:is(.btn-secondary, .header-btn).is-closing {
+  background: #b9323a;
+  border: 1px solid #d9565d;
+  color: #fff;
 }
 
-.with-pad .tv-stage.cinema:not(.header-focus) .tv-header-right {
+:is(.btn-secondary, .header-btn).is-closing:is(:hover, .focused-row, .nav-focus) {
+  background: #cf3e46;
+}
+
+/* Les boutons de l'en-tête reviennent quand on y monte, ou à la souris */
+.tv-stage.cinema .tv-header-right > :not(.close-game-btn) {
+  transition: background 0.18s ease, opacity 0.22s var(--ease);
+}
+
+.with-pad .tv-stage.cinema:not(.header-focus) .tv-header-right > :not(.close-game-btn) {
   opacity: 0;
 }

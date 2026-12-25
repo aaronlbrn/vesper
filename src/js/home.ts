@@ -1112,7 +1112,14 @@ export function editMomentNote() {
   else input!.focus();
 }
 
+/** Le jeu choisi est celui qui est ouvert : Reprendre et Fermer vont ensemble */
+export function isChosenOpen() {
+  const current = getVisibleItems()[state.selectedIndex];
+  return Boolean(current && current.kind === 'game' && isRunning(current.game));
+}
+
 function renderHero(current: VisibleItem | undefined) {
+  document.getElementById('btnCloseGame')!.hidden = !isChosenOpen();
   renderHeroNote(current!);
   const logo = (document.getElementById('heroLogo') as HTMLImageElement | null);
   const title = document.getElementById('heroTitle');
@@ -1233,7 +1240,7 @@ export function renderStageHints() {
     const play = state.batchMode ? t('home.hint.select') : escapeHtml(document.getElementById('btnPlayLabel')!.textContent);
     hints = [
       ['confirm', play],
-      ...(alone && !owned ? [['west', t('hero.favorite')]] : []),
+      ...(alone && !owned ? [['west', t(isChosenOpen() ? 'common.close' : 'hero.favorite')]] : []),
       ...(owned ? [] : [['view', t('hero.hub')]]),
       ...(alone && !owned ? [['north', t('hero.options')]] : []),
       ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),

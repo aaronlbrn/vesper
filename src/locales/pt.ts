@@ -257,6 +257,7 @@ export default {
   "gameopt.view_achievements": "Ver conquistas",
   "header.add": "Adicionar",
   "header.avatar_initial": "Inicial do nome",
+  "header.close_running": "Fechar {title}",
   "header.filters": "Filtros",
   "header.filters_count": "Filtros ({count})",
   "header.filters_title": "Filtros, ordenação e seleção em lote",

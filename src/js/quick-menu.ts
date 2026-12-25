@@ -8,6 +8,7 @@ import type { CommandWithoutArgs } from './backend.js';
 import { afterBoot } from './boot.js';
 import { bluetoothSummary, getBluetoothItems, loadBluetooth } from './bluetooth.js';
 import { clipLength, getClipItems, openClips } from './clips.js';
+import { askToClose, closeGame } from './close-game.js';
 import { openConfirmModal } from './confirm.js';
 import { BUTTON_STYLE_LABELS } from './constants.js';
 import { arrangedDock, dockEditHtml, dockEditNote, isDockHidden, moveDockIcon, resetDock, toggleDockIcon } from './dock-edit.js';
@@ -575,8 +576,8 @@ function getGameSwitcherItems(): QuickItem[] {
       danger: true,
       apart: true,
       confirmLabel: t('quick.close_hold'),
-      run: () => confirmCloseGame(title),
-      held: () => closeGame(title)
+      run: () => askToClose(title, confirmFromMenu),
+      held: () => closeGame(title, confirmFromMenu)
     }
   ];
 }
@@ -776,43 +777,6 @@ function confirmFromMenu(options: ConfirmOptions & { onConfirm: () => unknown })
       return options.onConfirm();
     }
   });
-}
-
-function confirmCloseGame(title: string, force?: boolean) {
-  confirmFromMenu({
-    title: force ? t('quick.close.still_open', { title }) : t('quick.close.title', { title }),
-    message: force
-      ? t('quick.close.force_msg')
-      : t('quick.close.normal_msg'),
-    confirmLabel: force ? t('quick.close.force_btn') : t('quick.close_game'),
-    onConfirm: () => closeGame(title, force)
-  });
-}
-
-async function closeGame(title: string, force?: boolean) {
-  if (!hasTauri) {
-    showToast(t('quick.close.simulated'));
-    return;
-  }
-  setBusy(t('quick.close.closing', { title }));
-  let closed = true;
-  let failed = false;
-  try {
-    closed = (await invokeBackend('close_game', { force: Boolean(force) }))!;
-  } catch (err) {
-    failed = true;
-    showToast(String(err), true);
-  } finally {
-    setBusy(null);
-  }
-  if (!failed && closed) {
-    state.quickMenu.resumeTitle = null;
-    if (!(state.tvStatus && state.tvStatus.tv_mode_active)) {
-      showToast(t('quick.close.closed', { title }), false, { kind: 'success' });
-    }
-  } else if (!failed && !closed) {
-    confirmCloseGame(title, true);
-  }
 }
 
 /* Garder ✕ appuyé sur une ligne qui le demande : la jauge du cadre se remplit, puis l'action part */
