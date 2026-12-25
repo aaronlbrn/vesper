@@ -10,6 +10,7 @@ import { getVisibleItems } from './games.js';
 import { renderStage } from './home.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
 import { prefersReducedMotion, prefs, setPref } from './prefs.js';
+import { proTag, requirePro } from './pro.js';
 import type { Prefs } from './prefs.js';
 import { saveProfile, state } from './state.js';
 import { applyTvMargin } from './tv-margin.js';
@@ -364,13 +365,21 @@ export function getThemeRows(): SettingsRow[] {
     }),
     prefRow('dusk', {
       id: 'dusk',
-      label: t('settings.dusk'),
+      label: proTag(t('settings.dusk')),
       hint: t('settings.dusk_hint'),
       options: [{ value: 'off', label: t('theme.dusk.off') }, ...DUSK_HOURS.map((hour) => ({ value: hour, label: formatTime(new Date(2026, 0, 1, Number(hour))) }))],
       // Une heure choisie se montre comme en pleine soirée
       live: 'right',
       preview: (value: SettingValue) => applyDusk(value === 'off' ? 0 : 1),
-      cancelPreview: () => applyDusk()
+      cancelPreview: () => applyDusk(),
+      set: (value: SettingValue) => {
+        if (value !== 'off' && !requirePro()) {
+          applyDusk();
+          return;
+        }
+        setPref('dusk', value);
+        applyDusk();
+      }
     }),
     accentRow(),
     prefRow('ambilight', {

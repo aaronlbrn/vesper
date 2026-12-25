@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { t } from './i18n.js';
+import { proTag, requirePro } from './pro.js';
 import { renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import type { Game, SettingsRow } from './types.js';
@@ -29,10 +30,10 @@ function programRow(game: Game, after: boolean, path: string): SettingsRow[] {
   return [
     {
       id: `launch_${when}`,
-      label: t(`gameopt.launch.${when}`),
+      label: proTag(t(`gameopt.launch.${when}`)),
       hint: t(`gameopt.launch.${when}_hint`),
       text: path ? fileName(path) : t('gameopt.launch.none'),
-      run: () => change(game, invokeBackend('pick_game_program', { gameId: game.id, after }))
+      run: () => requirePro() && change(game, invokeBackend('pick_game_program', { gameId: game.id, after }))
     },
     ...(path
       ? [
@@ -62,14 +63,17 @@ export function getLaunchRows(game: Game): SettingsRow[] {
       ? [
           {
             id: 'launch_arguments',
-            label: t('gameopt.launch.arguments'),
+            label: proTag(t('gameopt.launch.arguments')),
             hint: t('gameopt.launch.arguments_hint'),
             text: known.arguments || t('gameopt.launch.none'),
             input: {
               current: known.arguments,
               maxLength: 1000,
               note: t('gameopt.launch.arguments_note'),
-              save: (value: string) => change(game, invokeBackend('set_game_arguments', { gameId: game.id, arguments: value }))
+              save: (value: string) => {
+                if (value.trim() && !requirePro()) return;
+                return change(game, invokeBackend('set_game_arguments', { gameId: game.id, arguments: value }));
+              }
             }
           }
         ]

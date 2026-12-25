@@ -6,6 +6,7 @@ import { padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes, formatClipLength, formatMoment } from './format.js';
 import { t } from './i18n.js';
+import { isPro, requirePro } from './pro.js';
 import { openSettings, refreshSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
 import type { QuickItem, SettingsCategory, ViewerState } from './types.js';
@@ -292,6 +293,11 @@ function renderViewer() {
 const viewerVideo = () => document.querySelector<HTMLVideoElement>('#clipViewer video');
 
 function startTrim(clip: Clip) {
+  if (!isPro()) {
+    closeViewer();
+    requirePro();
+    return;
+  }
   const video = viewerVideo();
   const total = video && Number.isFinite(video.duration) ? video.duration : (clip.duration_ms || 0) / 1000;
   if (total < 2) return;

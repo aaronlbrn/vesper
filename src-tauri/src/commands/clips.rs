@@ -297,6 +297,7 @@ pub(crate) fn clip_delete(id: String, app: AppHandle) -> Result<(), String> {
 /// Keeps a part of a clip as a new one: the first stays until someone deletes it.
 #[tauri::command(async)]
 pub(crate) fn clip_trim(id: String, start_ms: u64, end_ms: u64, app: AppHandle) -> Result<clips::Clip, String> {
+    pro::require_pro()?;
     clips::trim(&clips_folder(&app), &id, start_ms, end_ms)
 }
 

@@ -187,6 +187,9 @@ pub(crate) fn set_game_arguments(
     state: State<'_, AppState>,
 ) -> Result<game_launch::GameLaunchInfo, String> {
     let arguments: String = arguments.trim().chars().take(1000).collect();
+    if !arguments.is_empty() {
+        pro::require_pro()?;
+    }
     change_launch(&game_id, &state, |launch| launch.arguments = arguments)
 }
 
@@ -197,6 +200,7 @@ pub(crate) async fn pick_game_program(
     after: bool,
     app: AppHandle,
 ) -> Result<Option<game_launch::GameLaunchInfo>, String> {
+    pro::require_pro()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
         let picked = app

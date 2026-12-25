@@ -22,6 +22,7 @@ import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery
 import { avatarHtml } from './header.js';
 import { goHome, renderStage } from './home.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
+import { isPro, proTag, requirePro } from './pro.js';
 import { loopStep } from './navigation.js';
 import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';
 import { getMusicItems, nowPlayingHtml, refreshMusic, syncMusicProgressTicker } from './music.js';
@@ -693,7 +694,21 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     // Pas par-dessus un jeu ni le Bureau : elle prend tout l'écran
     ...(game || state.quickMenu.fromDesktopOverlay
       ? []
-      : [{ label: t('timer.night_light'), sub: t('timer.night_light_sub'), keepOpen: true, run: () => showQuickPage('night_light') }]),
+      : [
+          {
+            label: proTag(t('timer.night_light')),
+            sub: t('timer.night_light_sub'),
+            keepOpen: true,
+            run: () => {
+              if (!isPro()) {
+                closeQuickMenu();
+                requirePro();
+                return;
+              }
+              showQuickPage('night_light');
+            }
+          }
+        ]),
     ...(state.powerTimer ? [] : [timerRow]),
     {
       label: t('quick.power.minimize'),

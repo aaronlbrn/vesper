@@ -8,6 +8,10 @@ const { closeSettings, openSettings, openSettingsPage } = await import('../src/j
 const { getCollectionRows } = await import('../src/js/collections.js');
 const { closeYear, openYear } = await import('../src/js/year.js');
 const { closeGalaxy, openGalaxy } = await import('../src/js/galaxy.js');
+const { getLayoutRows } = await import('../src/js/arrange.js');
+const { getThemeRows } = await import('../src/js/theme.js');
+const { getLaunchRows } = await import('../src/js/game-launch.js');
+const { prefs, setPref } = await import('../src/js/prefs.js');
 const { setLocale } = await import('../src/js/i18n.js');
 
 after(() => setTimeout(() => process.exit(), 50));
@@ -84,4 +88,28 @@ test('activer une clé Pro débloque tout hors ligne, et retirer la clé repasse
   await deactivateProKey();
   assert.equal(isPro(), false);
   assert.ok(calls.some((c) => c.cmd === 'pro_deactivate'));
+});
+
+test('mode gratuit : Accueil Cinéma, « Le soir tombe » et options de lancement renvoient vers Vesper Pro', async () => {
+  setPref('home_look', 'covers');
+  setPref('dusk', 'off');
+
+  const look = getLayoutRows().find((r) => r.id === 'home_look')!;
+  look.set!('cinema');
+  assert.equal(prefs.home_look, 'covers', 'Cinéma bloqué sans Pro');
+  assert.equal(state.settings.page, 'pro');
+
+  closeSettings();
+  const dusk = getThemeRows().find((r) => r.id === 'dusk')!;
+  dusk.set!('21');
+  assert.equal(prefs.dusk, 'off', 'Le soir tombe bloqué sans Pro');
+  assert.equal(state.settings.page, 'pro');
+
+  closeSettings();
+  state.gameLaunch = { id: 'steam:1', takes_arguments: true, arguments: '', before: '', after: '' };
+  const rows = getLaunchRows(state.games[0]);
+  const argsRow = rows.find((r) => r.id === 'launch_arguments')!;
+  argsRow.input!.save('--dx12');
+  assert.equal(calls.some((c) => c.cmd === 'set_game_arguments'), false, 'arguments bloqués sans Pro');
+  assert.equal(state.settings.page, 'pro');
 });

@@ -54,6 +54,9 @@ pub(crate) fn set_power_timer(
     warning: power_timer::Warning,
     app: AppHandle,
 ) -> Result<(), String> {
+    if until == "night_light" {
+        pro::require_pro()?;
+    }
     power_function(&action)?;
     let until = power_timer::Until::parse(&until, minutes)?;
     power_timer::set(&app, action, until, warning, run_power)
