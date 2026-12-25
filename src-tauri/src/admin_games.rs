@@ -111,7 +111,7 @@ fn manifest_asks(manifest: &[u8]) -> bool {
 }
 
 #[cfg(windows)]
-pub use native::{access, allow, forget, forget_all, run, stop};
+pub use native::{access, allow, elevated, forget, forget_all, run, stop, system_tool};
 
 #[cfg(windows)]
 mod native {
@@ -374,23 +374,32 @@ mod native {
         };
         // No folder: no game was ever allowed
         match removal_command(&system_tool("schtasks.exe"), &names().unwrap_or_default()) {
-            Some(command) => elevated("cmd.exe", &command),
+            Some(command) => saved(elevated("cmd.exe", &command)?),
             None => Ok(()),
         }
     }
 
     fn elevated_schtasks(arguments: &str) -> Result<(), String> {
-        elevated("schtasks.exe", arguments)
+        saved(elevated("schtasks.exe", arguments)?)
+    }
+
+    fn saved(code: u32) -> Result<(), String> {
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(tr!("Windows a refusé d’enregistrer cette autorisation (code {code}).", code))
+        }
     }
 
     /// Windows' own tool, asked for by its full path so that no other program can take its place.
-    fn system_tool(name: &str) -> String {
+    pub fn system_tool(name: &str) -> String {
         let mut dir = [0u16; 260];
         let length = unsafe { GetSystemDirectoryW(Some(&mut dir)) } as usize;
         format!(r"{}\{name}", String::from_utf16_lossy(&dir[..length]))
     }
 
-    fn elevated(tool: &str, arguments: &str) -> Result<(), String> {
+    /// Windows asks first. Gives the exit code of the tool.
+    pub fn elevated(tool: &str, arguments: &str) -> Result<u32, String> {
         let tool = wide(&system_tool(tool));
         let (verb, parameters) = (wide("runas"), wide(arguments));
         let mut info = SHELLEXECUTEINFOW {
@@ -416,11 +425,7 @@ mod native {
             WaitForSingleObject(info.hProcess, INFINITE);
             let _ = GetExitCodeProcess(info.hProcess, &mut code);
             let _ = CloseHandle(info.hProcess);
-            if code == 0 {
-                Ok(())
-            } else {
-                Err(tr!("Windows a refusé d’enregistrer cette autorisation (code {code}).", code))
-            }
+            Ok(code)
         }
     }
 

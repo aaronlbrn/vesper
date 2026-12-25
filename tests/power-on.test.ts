@@ -135,3 +135,39 @@ test('réglages : un seul choix pour l’allumage, éteint par défaut', async (
   state.globalProfile.desktop_only = true;
   assert.deepEqual(powerOn().options!.map((o) => o.value), ['off', 'tray', 'here'], 'pas de télé, pas de choix télé');
 });
+
+test('réglages : ne plus demander le mot de passe au réveil, après avoir dit le risque', async () => {
+  state.globalProfile.setup_completed = true;
+  const wake = () => getSettingsPages().find((page) => page.id === 'launch')!.rows.findIndex((r) => r.id === 'wake_password');
+  const value = () => getSettingsPages().find((page) => page.id === 'launch')!.rows[wake()].value;
+  openSettings('global');
+  openSettingsPage('launch');
+  assert.equal(wake(), -1, 'inconnu : rien à promettre');
+  state.signIn = signIn({ asks_on_waking: true });
+  assert.equal(value(), true);
+
+  await activateSettingsRow(wake());
+  assert.equal(state.confirmModal.open, true);
+  assert.match(state.confirmModal.message!, /Toute personne/);
+  await pad('back');
+  assert.equal(last('set_asks_on_waking'), undefined, 'annuler ne change rien');
+
+  replies.set_asks_on_waking = () => Promise.reject('refusé');
+  replies.sign_in_state = signIn({ asks_on_waking: true });
+  await activateSettingsRow(wake());
+  await pad('right', 'confirm');
+  assert.equal(value(), true, 'refusé par Windows : le mot de passe reste');
+
+  replies.set_asks_on_waking = null;
+  replies.sign_in_state = signIn({ asks_on_waking: false });
+  await activateSettingsRow(wake());
+  await pad('right', 'confirm');
+  assert.deepEqual(last('set_asks_on_waking'), { enabled: false });
+  assert.equal(value(), false);
+
+  replies.sign_in_state = signIn({ asks_on_waking: true });
+  await activateSettingsRow(wake());
+  await settle();
+  assert.deepEqual(last('set_asks_on_waking'), { enabled: true }, 'le remettre ne pose pas de question');
+  assert.equal(value(), true);
+});

@@ -1,5 +1,7 @@
 /* Allumage : du bouton du PC à l'accueil de Vesper (autostart.rs et sign_in.rs). Rien n'est actif sans l'avoir choisi */
 import { invokeBackend } from './backend.js';
+import { openConfirmModal } from './confirm.js';
+import { setBusy, showToast } from './feedback.js';
 import { t } from './i18n.js';
 import { refreshSettings } from './settings.js';
 import { renderSetupWizard } from './setup.js';
@@ -35,6 +37,42 @@ export async function loadSignIn() {
 }
 
 export const openSignIn = (step: Step) => invokeBackend('open_sign_in', { step });
+
+/** Au réveil, l'écran verrouillé de Windows ne répond pas à la manette : seul Windows peut ne plus le montrer */
+async function setWakePassword(enabled: boolean) {
+  setBusy(t('admin.waiting'));
+  try {
+    await invokeBackend('set_asks_on_waking', { enabled });
+  } catch (err) {
+    showToast(String(err), true);
+  } finally {
+    setBusy(null);
+  }
+  await loadSignIn();
+}
+
+function wakePasswordRows(): SettingsRow[] {
+  const asks = state.signIn.asks_on_waking;
+  if (asks == null) return [];
+  return [
+    {
+      id: 'wake_password',
+      label: t('settings.wake_password'),
+      hint: t('settings.wake_password_hint'),
+      value: asks,
+      toggle: true,
+      run: () => {
+        if (!asks) return setWakePassword(true);
+        openConfirmModal({
+          title: t('settings.wake_password_title'),
+          message: t('settings.wake_password_message'),
+          confirmLabel: t('settings.wake_password_confirm'),
+          onConfirm: () => setWakePassword(false)
+        });
+      }
+    }
+  ];
+}
 
 export function getPowerOnRows(openGuide: () => unknown): SettingsRow[] {
   const mode = powerOnMode();
@@ -73,6 +111,7 @@ export function getPowerOnRows(openGuide: () => unknown): SettingsRow[] {
       hint: t('settings.sign_in_hint'),
       text: state.signIn.automatic ? t('setup.signin.done') : '',
       run: openGuide
-    }
+    },
+    ...wakePasswordRows()
   ];
 }
