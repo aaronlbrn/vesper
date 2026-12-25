@@ -145,6 +145,7 @@ export const state: AppState = {
   batchSelectedIds: new Set(),
   pendingUndo: null,
   appUpdate: { current_version: '0.16.0', state: 'idle', version: null, notes: null, progress: null, message: null },
+  pro: { active: false, edition: null, key_hint: null, issued: null },
   tour: { open: false, step: 0 },
   held: false, // la direction reçue vient d'une touche maintenue
   usingPad: false, // dernière action faite à la manette : les champs ouvrent le clavier à l'écran

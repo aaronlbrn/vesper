@@ -48,6 +48,7 @@ pub mod power;
 pub mod game_launch;
 pub mod page_store;
 pub mod power_timer;
+pub mod pro;
 pub(crate) mod quiet_windows;
 mod processes;
 pub mod running_game;
@@ -147,6 +148,7 @@ pub struct BootstrapPayload {
     pub emulation_systems: Vec<EmulationSystem>,
     /// The settings file was damaged: an earlier copy is in use
     pub settings_from_backup: bool,
+    pub pro: pro::ProStatus,
 }
 
 /// Set at startup when the settings had to come from their copy
@@ -1437,11 +1439,15 @@ pub fn run() {
             commands::system::cancel_power_timer,
             commands::system::quit_vesper,
             commands::system::open_logs,
+            commands::system::pro_status,
+            commands::system::pro_activate,
+            commands::system::pro_deactivate,
             commands::system::problem_report,
             commands::system::open_report_page,
             commands::system::sign_in_state,
             commands::system::open_sign_in,
             commands::system::set_opens_at_once,
+            commands::system::set_asks_on_waking,
             commands::system::log_frontend_error,
             commands::system::set_app_locale,
             commands::system::discord_set_screen,

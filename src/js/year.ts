@@ -7,6 +7,7 @@ import { escapeHtml, formatPlayed, safeColor } from './format.js';
 import { avatarHtml } from './header.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
 import { allSessions } from './play-time.js';
+import { requirePro } from './pro.js';
 import { OWNER, hasTauri, state } from './state.js';
 import type { Overview, Session } from './backend-types.js';
 import type { YearPage } from './types.js';
@@ -588,6 +589,7 @@ function showBack(el: HTMLElement, page: YearPage, before: HTMLImageElement | nu
 }
 
 export function openYear(year = new Date().getFullYear()) {
+  if (!requirePro()) return;
   const review = yearReview(year);
   state.year = { index: 0, review, pages: pagesOf(review) };
   renderYear();

@@ -48,6 +48,7 @@ replies.get_bootstrap_state = {
   library: { games, stores: ['steam', 'gog', 'emu-snes'].map((id) => ({ id, name: id, count: 1 })) },
   hardware: { displays: [], audio_outputs: [], xinput_controllers: 1 },
   settings: { global_profile: { setup_completed: true, menu_sounds: false, last_seen_version: version }, favorite_game_ids: ['steam:3'] },
+  pro: { active: true, edition: 'pro', key_hint: '••••-TEST', issued: '2026-12-25' },
   emulation_systems: []
 };
 replies.game_updates = [];

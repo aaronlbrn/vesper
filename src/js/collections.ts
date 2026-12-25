@@ -3,6 +3,7 @@ import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { renderStage } from './home.js';
 import { t, tCount } from './i18n.js';
+import { FREE_COLLECTIONS_LIMIT, isPro, requirePro } from './pro.js';
 import { state } from './state.js';
 import type { Game, SettingsRow } from './types.js';
 import type { Collection } from './backend-types.js';
@@ -21,6 +22,10 @@ const NAME_INPUT = { maxLength: 40 };
 
 async function createCollection(name: string, gameIds: string[]) {
   if (!name) return;
+  if (!isPro() && state.collections.length >= FREE_COLLECTIONS_LIMIT) {
+    requirePro();
+    return;
+  }
   const same = state.collections.find((c) => c.name.toLowerCase() === name.toLowerCase());
   if (same) throw new Error(t('collections.exists', { name: same.name }));
   await save([...copy(), { id: `col-${Date.now().toString(36)}`, name, game_ids: gameIds }]);

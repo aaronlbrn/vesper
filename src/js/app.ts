@@ -66,6 +66,7 @@ export function applyBootstrap(payload: BootstrapPayload | null) {
     applyEmulation(payload.settings);
   }
   if (payload.emulation_systems) state.emulation.systems = payload.emulation_systems;
+  if (payload.pro) state.pro = payload.pro;
   if (payload.tv_status) {
     state.tvStatus = payload.tv_status;
   }

@@ -5,7 +5,7 @@ import type {
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
   LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
-  Playlist, RetroAccount, SgdbChoicesPayload, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
+  Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
 
@@ -596,6 +596,7 @@ export interface AppState {
   batchSelectedIds: Set<string>;
   pendingUndo: { run(): unknown; expires: number; card: HTMLElement | null } | null;
   appUpdate: AppUpdateStatus;
+  pro: ProStatus;
   tour: { open: boolean; step: number };
   held: boolean;
   usingPad: boolean;

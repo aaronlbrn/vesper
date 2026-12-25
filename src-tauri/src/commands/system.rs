@@ -75,6 +75,21 @@ pub(crate) fn open_logs() -> Result<(), String> {
     logs::reveal()
 }
 
+#[tauri::command]
+pub(crate) fn pro_status() -> pro::ProStatus {
+    pro::status()
+}
+
+#[tauri::command(async)]
+pub(crate) fn pro_activate(key: String) -> Result<pro::ProStatus, String> {
+    pro::activate(&key)
+}
+
+#[tauri::command(async)]
+pub(crate) fn pro_deactivate() -> Result<(), String> {
+    pro::deactivate()
+}
+
 /// The report of a problem, for the user to read and send.
 #[tauri::command]
 pub(crate) async fn problem_report(app: AppHandle) -> Result<String, String> {
@@ -96,6 +111,12 @@ pub(crate) fn sign_in_state() -> sign_in::SignIn {
 #[tauri::command(async)]
 pub(crate) fn open_sign_in(step: sign_in::Step) -> Result<(), String> {
     sign_in::open(step)
+}
+
+/// Off the main thread: Windows waits for an answer.
+#[tauri::command(async)]
+pub(crate) fn set_asks_on_waking(enabled: bool) -> Result<(), String> {
+    sign_in::set_asks_on_waking(enabled)
 }
 
 #[tauri::command]
@@ -279,6 +300,7 @@ pub(crate) async fn get_bootstrap_state(app: AppHandle) -> Result<BootstrapPaylo
             pad_brand: gamepad::current_brand(),
             emulation_systems: emulation_systems(),
             settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
+            pro: pro::status(),
             settings: persisted.redacted_for_frontend(),
         })
     })
@@ -392,6 +414,7 @@ pub(crate) async fn rescan_library(app: AppHandle) -> Result<BootstrapPayload, S
             pad_brand: gamepad::current_brand(),
             emulation_systems: emulation_systems(),
             settings_from_backup: SETTINGS_FROM_BACKUP.swap(false, Ordering::SeqCst),
+            pro: pro::status(),
             settings: persisted.redacted_for_frontend(),
         })
     })

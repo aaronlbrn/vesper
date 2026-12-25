@@ -36,6 +36,7 @@ import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
 import { brandRow, densityRow, getBootRows, getHomeLookRows, getSoundRows, getThemeRows, languageRow, prefRow } from './theme.js';
+import { getProRows, isPro, proTag, requirePro } from './pro.js';
 import { askReport } from './report.js';
 import { startTour } from './tour.js';
 import { askExport, askImport } from './transfer.js';
@@ -338,6 +339,7 @@ function advancedRows(): SettingsRow[] {
   const gp = state.globalProfile;
   return [
     appUpdateSettingsRow(),
+    pageRow('pro', isPro() ? t('pro.row_active_hint') : t('pro.row_free_hint')),
     setting('show_whats_new', { label: t('settings.whats_new'), hint: t('settings.whats_new_hint'), toggle: true }),
     {
       ...pageRow('launch', t('settings.launch_hint')),
@@ -346,7 +348,13 @@ function advancedRows(): SettingsRow[] {
         return loadSignIn();
       }
     },
-    pageRow('stream', t('settings.stream_hint')),
+    {
+      ...pageRow('stream', t('settings.stream_hint')),
+      label: proTag(t('settings.cat.stream')),
+      run: () => {
+        if (requirePro()) openSettingsPage('stream');
+      }
+    },
     pageRow('emulation', t('settings.emulation_note')),
     {
       ...pageRow('services', t('settings.services_hint')),
@@ -362,8 +370,8 @@ function advancedRows(): SettingsRow[] {
       toggle: true
     }),
     ...group('backup', [
-      { id: 'export', label: t('transfer.export'), hint: t('transfer.export_hint'), run: askExport },
-      { id: 'import', label: t('transfer.import'), hint: t('transfer.import_hint'), run: askImport }
+      { id: 'export', label: proTag(t('transfer.export')), hint: t('transfer.export_hint'), run: () => requirePro() && askExport() },
+      { id: 'import', label: proTag(t('transfer.import')), hint: t('transfer.import_hint'), run: () => requirePro() && askImport() }
     ]),
     ...group('help', [
       { label: t('settings.tour'), hint: t('settings.tour_hint'), run: leaving(startTour) },
@@ -643,6 +651,7 @@ export function getSettingsPages(): SettingsCategory[] {
     { id: 'stream', label: t('settings.cat.stream'), note: t('settings.stream.note'), rows: streamRows() },
     { id: 'emulation', label: t('settings.cat.emulation'), note: t('settings.emulation_note'), rows: getEmulationRows() },
     { id: 'services', label: t('settings.cat.services'), note: t('services.note'), rows: serviceRows() },
+    { id: 'pro', label: t('settings.cat.pro'), note: t('pro.note'), rows: getProRows() },
     { id: 'about', label: t('settings.cat.about'), note: t('settings.about_note'), rows: aboutRows() },
     ...servicePages()
   ];

@@ -1,0 +1,17 @@
+Vesper Source-Available License (All Rights Reserved)
+
+Copyright (c) 2026 Aaron Lbrn. All rights reserved.
+
+You may view this source code for personal inspection, bug reporting, and
+learning purposes.
+
+Without prior written permission from the copyright holder, you may not:
+- redistribute, sell, sublicense, or publish modified or unmodified builds
+  of Vesper (in whole or in part);
+- bypass, remove, or circumvent Vesper Pro license verification;
+- use the Vesper name, logo, or bear artwork to endorse or distribute
+  third-party builds.
+
+Third-party components bundled with Vesper (such as the Sora and IBM Plex Mono
+fonts under the SIL Open Font License 1.1, and Rust/Tauri crates under MIT or
+Apache-2.0) remain governed by their respective licenses.

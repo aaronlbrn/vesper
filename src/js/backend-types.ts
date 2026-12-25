@@ -91,6 +91,7 @@ export interface BootstrapPayload {
   pad_brand: string | null;
   emulation_systems: EmulationSystem[];
   settings_from_backup: boolean;
+  pro: ProStatus;
 }
 
 /** handheld.rs */
@@ -755,6 +756,14 @@ export interface PowerTimer {
   seconds_left: number | null;
 }
 
+/** pro.rs */
+export interface ProStatus {
+  active: boolean;
+  edition: string | null;
+  key_hint: string | null;
+  issued: string | null;
+}
+
 /** achievements.rs */
 export interface RecentUnlock extends Achievement {
   game_key: string;
@@ -1052,6 +1061,9 @@ export interface Commands {
   play_time: { args: undefined; result: PlayTime };
   power_action: { args: { action: string }; result: null };
   power_timer: { args: undefined; result: PowerTimer | null };
+  pro_activate: { args: { key: string }; result: ProStatus };
+  pro_deactivate: { args: undefined; result: null };
+  pro_status: { args: undefined; result: ProStatus };
   problem_report: { args: undefined; result: string };
   quit_vesper: { args: undefined; result: null };
   refresh_hardware: { args: undefined; result: HardwareSnapshot };
@@ -1085,6 +1097,7 @@ export interface Commands {
   scanned_library: { args: undefined; result: LibraryPayload };
   set_admin_access: { args: { gameId: string; allowed: boolean }; result: AdminAccess };
   set_app_locale: { args: { locale: string }; result: null };
+  set_asks_on_waking: { args: { enabled: boolean }; result: null };
   set_brightness: { args: { percent: number }; result: BrightnessState };
   set_game_arguments: { args: { gameId: string; arguments: string }; result: GameLaunchInfo };
   set_game_favorite: { args: { gameId: string; favorite: boolean }; result: PersistedState };
