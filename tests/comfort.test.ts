@@ -285,7 +285,7 @@ function fakeAudio() {
       constructor() {
         Object.assign(this, { currentTime: 0, sampleRate: 100, voices: 0, closed: false, destination: {} });
         for (const kind of ['Gain', 'BiquadFilter', 'Oscillator', 'StereoPanner', 'Convolver', 'BufferSource', 'DynamicsCompressor']) this[`create${kind}`] = node(((this) as never));
-        this.createBuffer = (channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
+        this.createBuffer = (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
         opened.push(this);
       }
       close() {

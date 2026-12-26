@@ -329,8 +329,7 @@ fn build_overview(
     link_to_library(&mut out.games, library);
     out.games
         .sort_by(|a, b| b.last_unlock.cmp(&a.last_unlock).then(a.title.cmp(&b.title)));
-    out.recent
-        .sort_by(|a, b| b.achievement.unlocked_at.cmp(&a.achievement.unlocked_at));
+    out.recent.sort_by_key(|u| std::cmp::Reverse(u.achievement.unlocked_at));
     let january = start_of_year(now());
     let this_year = || out.recent.iter().filter(|u| u.achievement.unlocked_at >= january);
     out.year_count = this_year().count();
@@ -1124,7 +1123,7 @@ fn retro_recent(list: &Value) -> Vec<RecentUnlock> {
             })
         })
         .collect();
-    out.sort_by(|a, b| b.achievement.unlocked_at.cmp(&a.achievement.unlocked_at));
+    out.sort_by_key(|u| std::cmp::Reverse(u.achievement.unlocked_at));
     // The same achievement counts once in normal mode and once in hardcore mode
     let mut seen = std::collections::HashSet::new();
     out.retain(|u| seen.insert((u.game_key.clone(), u.achievement.title.clone())));
@@ -1493,9 +1492,9 @@ impl GalaxyDb {
                     }
                 }
                 "originalTitle" => {
-                    if !titles.contains_key(&release_key) {
+                    if let std::collections::hash_map::Entry::Vacant(e) = titles.entry(release_key) {
                         if let Some(t) = v["title"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                            titles.insert(release_key, t.to_string());
+                            e.insert(t.to_string());
                         }
                     }
                 }

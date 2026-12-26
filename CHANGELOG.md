@@ -4,6 +4,12 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### Fixed
+- **Right-click a game to open its menu**: its page, its options, or arranging the home screen. Right-clicking no longer shows the browser menu with Refresh and Print.
+
+### Security
+- **SQLite updated** to a version without the known flaw CVE-2026-119375. Vesper uses it to read the libraries of your other launchers.
+
 ## [1.1.1] — Clearer privacy and licenses
 
 ### Legal

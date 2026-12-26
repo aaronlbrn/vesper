@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(folder_for(&full, &[]), full.join("Vesper"));
         assert_eq!(folder_for(&ours, &[]), ours);
         // Chosen again once it holds clips: still the same
-        assert_eq!(folder_for(&full, &[full.clone()]), full);
+        assert_eq!(folder_for(&full, std::slice::from_ref(&full)), full);
         // A whole drive, even empty
         assert_eq!(folder_for(Path::new(r"Q:\"), &[]), Path::new(r"Q:\Vesper"));
     }

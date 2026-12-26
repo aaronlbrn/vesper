@@ -537,7 +537,30 @@ test('l’appui long n’ouvre pas le menu de Windows, sauf dans un champ', () =
   const asks = (el: Element, by: string) => point(el, 'contextmenu', { by });
   assert.equal(asks($('#gameRail .poster'), 'touch'), false, 'empêché');
   assert.equal(asks($('#librarySearch'), 'touch'), true, 'Coller reste possible');
-  assert.equal(asks($('#gameRail .poster'), 'mouse'), true);
+  assert.equal(asks($('#librarySearch'), 'mouse'), true);
+});
+
+test('clic droit sur un jeu : son menu, jamais celui de la page (Actualiser, Imprimer…)', () => {
+  const poster = $('#gameRail .poster:nth-child(3)');
+  const title = poster.getAttribute('aria-label')!;
+  point(poster, 'pointerdown', { by: 'mouse' });
+  assert.equal(point(poster, 'contextmenu', { by: 'mouse' }), false);
+  assert.ok(state.launchModeModal.open);
+  assert.match($('#launchModeModalBody').textContent!, new RegExp(title));
+  assert.equal(state.selectedIndex, 2);
+  closeLaunchModeModal();
+  assert.equal(point($('.tv-stage'), 'contextmenu', { by: 'mouse' }), false);
+  assert.equal(state.launchModeModal.open, false, 'à côté d’un jeu, rien');
+});
+
+test('un clic droit qui réveille l’écran ne fait que réveiller', () => {
+  const poster = $('#gameRail .poster:nth-child(3)');
+  checkIdle(Date.now() + 6 * 60000);
+  assert.ok(isResting());
+  point(poster, 'pointerdown', { by: 'mouse' });
+  assert.equal(point(poster, 'contextmenu', { by: 'mouse' }), false);
+  assert.ok(!isResting(), 'réveillé');
+  assert.equal(state.launchModeModal.open, false);
 });
 
 test('le doigt sur une console portable compte comme la manette : les aides montrent ses boutons', () => {

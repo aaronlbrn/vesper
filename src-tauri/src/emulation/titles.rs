@@ -293,7 +293,7 @@ pub(super) fn is_metadata_paren(inner: &str) -> bool {
     }
 
     let parts: Vec<&str> = lower
-        .split(|c: char| matches!(c, ',' | '+' | '/' | '-' | ' '))
+        .split([',', '+', '/', '-', ' '])
         .filter(|p| !p.is_empty())
         .collect();
     if parts.is_empty() {

@@ -14,7 +14,6 @@ import { hidePointer, playSound, setBusy, setUsingPad, showNotification, showToa
 import { galaxyAction, handleGalaxyClick, turnGalaxy } from './galaxy.js';
 import { applyPadState, closePadTest } from './pad-test.js';
 import {
-  closeGameHub,
   gameHubAction,
   handleGameHubClick,
   openGameHub,
@@ -54,7 +53,6 @@ import {
   applyLaunchState,
   askTvSound,
   closeLaunchModeModal,
-  closeLaunchScreen,
   confirmLaunchModeChoice,
   launchScreenAction,
   moveLaunchChoice,
@@ -80,7 +78,6 @@ import { checkPassPlan, loadPassGames } from './game-pass.js';
 import { loadPlayTime } from './play-time.js';
 import {
   closeDesktopOverlayFromBackend,
-  closeQuickMenu,
   handleQuickMenuClick,
   handleQuickMenuPointerDown,
   openMenuFromGame,

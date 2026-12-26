@@ -75,8 +75,10 @@ impl Config {
     fn source_mode(&self, p: &DISPLAYCONFIG_PATH_INFO) -> Option<DISPLAYCONFIG_SOURCE_MODE> {
         let idx = unsafe { p.sourceInfo.Anonymous.modeInfoIdx } as usize;
         let mode = self.modes.get(idx)?;
-        (mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
-            .then(|| unsafe { mode.Anonymous.sourceMode })
+        if mode.infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE {
+            return None;
+        }
+        Some(unsafe { mode.Anonymous.sourceMode })
     }
 
     /// Where each screen sits on the desktop, sorted so that two layouts can be compared.

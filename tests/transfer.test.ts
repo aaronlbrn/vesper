@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { calls, press, replies, settle, state } from './helpers.js';
-import type { SettingsRow } from '../src/js/types.js';
 const { openSettings } = await import('../src/js/settings.js');
 
 after(() => setTimeout(() => process.exit(), 50));

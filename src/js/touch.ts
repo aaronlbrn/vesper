@@ -1,4 +1,5 @@
-/* Le doigt, surtout sur une console portable : il réveille l'écran, presse les aides du bas, écrit et maintient une jaquette */
+/* Le doigt, surtout sur une console portable : il réveille l'écran, presse les aides du bas, écrit et maintient une jaquette.
+   Le clic droit de la souris fait comme ce maintien */
 import { arrangeNow } from './arrange.js';
 import { pressHint } from './controller.js';
 import { openKeyboardFor } from './controller-help.js';
@@ -14,6 +15,7 @@ import { state } from './state.js';
 const HOLD_MS = 500; // comme sur un téléphone
 const SHAKE = 10; // px : un doigt posé bouge toujours un peu
 const RAILS = '#gameRail, #mediaRail';
+const CARDS = '#gameRail .poster, #mediaRail .poster';
 const FIELDS = 'input[type="text"], input[type="password"]';
 
 const isFinger = (e: Event) => (e as PointerEvent).pointerType === 'touch' || (e as PointerEvent).pointerType === 'pen';
@@ -43,7 +45,7 @@ export function dropTouchHold() {
   hold = null;
 }
 
-/** Garder le doigt sur un jeu ouvre son menu ; sur une application, qui n'en a pas besoin, on la range */
+/** Garder le doigt sur un jeu, ou y faire un clic droit, ouvre son menu ; sur une application, qui n'en a pas besoin, on la range */
 function heldOn(card: HTMLElement) {
   if (state.arrange || state.batchMode || state.busyMessage) return;
   if (card.closest('#mediaRail')) {
@@ -62,7 +64,7 @@ function heldOn(card: HTMLElement) {
 }
 
 function startTouchHold(e: PointerEvent) {
-  const card = (e.target as HTMLElement).closest<HTMLElement>('#gameRail .poster, #mediaRail .poster');
+  const card = (e.target as HTMLElement).closest<HTMLElement>(CARDS);
   if (!card || !isFinger(e) || !e.isPrimary) return;
   hold = {
     x: e.clientX,
@@ -142,8 +144,13 @@ export function bindTouch() {
     },
     true
   );
-  // Un appui long ouvrirait le menu de la page : Actualiser, Imprimer… Dans un champ, il sert à coller
+  // Le menu de la page (Actualiser, Imprimer…) n'a rien à faire ici. Dans un champ, il sert à coller
   window.addEventListener('contextmenu', (e) => {
-    if ((e as PointerEvent).pointerType !== 'mouse' && !(e.target as HTMLElement).closest('input, textarea')) e.preventDefault();
+    const target = e.target as HTMLElement;
+    if (target.closest('input, textarea')) return;
+    e.preventDefault();
+    // Le doigt a déjà son appui long, et un clic qui réveille l'écran ne fait que réveiller
+    const card = target.closest<HTMLElement>(CARDS);
+    if (card && !isFinger(e) && !ignoring) heldOn(card);
   });
 }

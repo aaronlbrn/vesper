@@ -22,7 +22,7 @@ import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
 import { avatarHtml } from './header.js';
 import { goHome, renderStage } from './home.js';
-import { getIntlLocale, t, tCount } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { isPro, proTag, requirePro } from './pro.js';
 import { loopStep } from './navigation.js';
 import { closeLaunchScreen, launchGame, replaceRunningGame } from './launch.js';

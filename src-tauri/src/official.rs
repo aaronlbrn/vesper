@@ -452,10 +452,8 @@ pub(crate) fn parse_steam_trailer_url(data: &Value) -> Option<String> {
             let trimmed = raw.trim();
             if trimmed.starts_with("https://") {
                 Some(trimmed.to_string())
-            } else if let Some(rest) = trimmed.strip_prefix("http://") {
-                Some(format!("https://{rest}"))
             } else {
-                None
+                trimmed.strip_prefix("http://").map(|rest| format!("https://{rest}"))
             }
         })
     };

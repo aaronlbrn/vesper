@@ -70,7 +70,7 @@ pub(super) fn parse_cue_referenced_files(cue_path: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
-        let rest = if trimmed.as_bytes().len() >= 5
+        let rest = if trimmed.len() >= 5
             && trimmed.as_bytes()[..5].eq_ignore_ascii_case(b"file ")
         {
             trimmed[5..].trim_start()
@@ -195,12 +195,11 @@ pub(super) fn probe_iso_header(path: &Path) -> IsoHeaderProbe {
 
     // Check GameCube / Wii 4-byte magic words at 0x18 and 0x1C.
     let mut head = [0u8; 32];
-    if file.read_exact(&mut head).is_ok() {
-        if head[0x18..0x1C] == [0x5D, 0x1C, 0x9E, 0xA3]
-            || head[0x1C..0x20] == [0xC2, 0x33, 0x9F, 0x3D]
-        {
-            return IsoHeaderProbe::System("gamecube-wii");
-        }
+    if file.read_exact(&mut head).is_ok()
+        && (head[0x18..0x1C] == [0x5D, 0x1C, 0x9E, 0xA3]
+            || head[0x1C..0x20] == [0xC2, 0x33, 0x9F, 0x3D])
+    {
+        return IsoHeaderProbe::System("gamecube-wii");
     }
 
     // Check PS3 disc header marker at 0x800.
@@ -486,11 +485,7 @@ pub(super) fn switch_heuristic_is_non_base(file_name: &str, size_bytes: u64, has
     }
 
     // Tiny DLC unlock tickets (< 512 KiB) sitting next to a full game file.
-    if has_larger_sibling && size_bytes < 512 * 1024 {
-        return true;
-    }
-
-    false
+    has_larger_sibling && size_bytes < 512 * 1024
 }
 
 /// Evaluates whether a Switch file is a base game and returns its optional title ID.

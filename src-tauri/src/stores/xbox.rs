@@ -155,7 +155,9 @@ pub fn decode_gaming_root_bytes(bytes: &[u8], drive_prefix: &str) -> Option<Path
         return None;
     }
     let u16s: Vec<u16> = bytes[8..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .take_while(|&ch| ch != 0)
         .collect();

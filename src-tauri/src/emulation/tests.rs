@@ -242,7 +242,7 @@ fn find_emulators_prefers_gui_and_skips_room_and_cli() {
     tmp.write(r"Emulateurs\PPSSPP\PPSSPPWindows64.exe", b"mz");
     tmp.write(r"Emulateurs\PPSSPP\PPSSPPWindows.exe", b"mz");
 
-    let found = find_emulators(&[tmp.path.clone()]);
+    let found = find_emulators(std::slice::from_ref(&tmp.path));
     let names_and_files: Vec<(String, String)> = found
         .iter()
         .map(|e| {
@@ -561,7 +561,7 @@ fn find_game_folders_groups_under_useful_parents_and_demotes_modding() {
         b"sys",
     );
 
-    let folders = find_game_folders(&[tmp.path.clone()]);
+    let folders = find_game_folders(std::slice::from_ref(&tmp.path));
     assert_eq!(folders.len(), 4, "got folders: {folders:?}");
 
     let top3: Vec<String> = folders[..3]

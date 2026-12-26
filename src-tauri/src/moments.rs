@@ -155,7 +155,7 @@ fn capture(scene: &Scene) -> Result<Option<Moment>, String> {
 /// A black screen between two scenes, or a protected one, is not a memory.
 fn is_blank(bgra: &[u8]) -> bool {
     let (mut darkest, mut lightest) = (255u8, 0u8);
-    for px in bgra.chunks_exact(4).step_by(997) {
+    for px in bgra.as_chunks::<4>().0.iter().step_by(997) {
         let light = px[0].max(px[1]).max(px[2]);
         darkest = darkest.min(light);
         lightest = lightest.max(light);

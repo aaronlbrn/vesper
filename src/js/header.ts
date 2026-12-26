@@ -2,7 +2,7 @@
 import { openTitle } from './close-game.js';
 import { AVATARS } from './constants.js';
 import { escapeHtml, safeColor } from './format.js';
-import { getVisibleGames, hasActiveLibraryFilters } from './games.js';
+import { getVisibleGames } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { t } from './i18n.js';

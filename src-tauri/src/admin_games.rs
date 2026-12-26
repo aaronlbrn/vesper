@@ -199,9 +199,9 @@ mod native {
             Ok(count == 1
                 && task.Enabled()?.as_bool()
                 && (level == TASK_RUNLEVEL_HIGHEST) == highest
-                && path.to_string() == launch.exe
-                && arguments.to_string() == launch.command_line()
-                && dir.to_string() == launch.dir)
+                && path == launch.exe
+                && arguments == launch.command_line()
+                && dir == launch.dir)
         }
     }
 
@@ -252,7 +252,7 @@ mod native {
 
     fn manifest(exe: &str) -> Option<Vec<u8>> {
         const RT_MANIFEST: PCWSTR = PCWSTR(24 as *const u16);
-        const FIRST: PCWSTR = PCWSTR(1 as *const u16);
+        const FIRST: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
         let path = wide(exe);
         unsafe {
             let module = LoadLibraryExW(PCWSTR(path.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE).ok()?;

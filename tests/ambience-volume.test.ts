@@ -142,7 +142,7 @@ test('le volume change la musique qui joue ; à zéro, elle s’arrête', async 
         this.gains.push(n);
         return n;
       };
-      this.createBuffer = (channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
+      this.createBuffer = (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
       opened.push(this);
     }
     close() {

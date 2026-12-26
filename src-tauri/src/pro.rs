@@ -177,7 +177,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vesper-pro-test-{}", std::process::id()));
         let path = dir.join("pro.key");
 
-        assert_eq!(status_from_path(&path, &pub_key).active, false);
+        assert!(!status_from_path(&path, &pub_key).active);
 
         // Whitespace and line breaks are tolerated
         let messy = format!("  {}\n  ", key);
@@ -193,7 +193,7 @@ mod tests {
 
         // Deactivate removes the key
         deactivate_at_path(&path).unwrap();
-        assert_eq!(status_from_path(&path, &pub_key).active, false);
+        assert!(!status_from_path(&path, &pub_key).active);
         let _ = fs::remove_dir_all(&dir);
     }
 

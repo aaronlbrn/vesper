@@ -510,7 +510,7 @@ mod painting {
                 }
                 _ => return None,
             };
-            if numbers.is_empty() || numbers.len() % size != 0 {
+            if numbers.is_empty() || !numbers.len().is_multiple_of(size) {
                 return None;
             }
             for (i, n) in numbers.chunks(size).enumerate() {

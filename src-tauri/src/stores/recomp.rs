@@ -55,7 +55,7 @@ impl StoreConnector for RecompConnector {
         let mut games = recompia(appdata.as_deref(), &found);
         let others = [
             local.as_deref().and_then(|local| longshot(local, &longshot_launcher(local)?)),
-            newest(&found, MARIO_KART_EXE, |exe| mario_kart_is_built(exe)).map(|exe| {
+            newest(&found, MARIO_KART_EXE, mario_kart_is_built).map(|exe| {
                 game("mario-kart-world", "Mario Kart World", parent_of(&exe), &exe, &["--play"])
             }),
             newest(&found, MAJORA_EXE, |_| true).map(|exe| {

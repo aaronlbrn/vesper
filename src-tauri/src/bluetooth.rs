@@ -198,7 +198,7 @@ mod win_impl {
             });
         };
 
-        let mut params = BLUETOOTH_DEVICE_SEARCH_PARAMS {
+        let params = BLUETOOTH_DEVICE_SEARCH_PARAMS {
             dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
             fReturnAuthenticated: (!inquiry).into(),
             fReturnRemembered: (!inquiry).into(),
@@ -216,7 +216,7 @@ mod win_impl {
 
         let mut devices = Vec::new();
         unsafe {
-            if let Ok(search) = BluetoothFindFirstDevice(&mut params, &mut info) {
+            if let Ok(search) = BluetoothFindFirstDevice(&params, &mut info) {
                 loop {
                     let addr = info.Address.Anonymous.ullLong;
                     let raw_name = decode_name(&info.szName);
@@ -312,7 +312,7 @@ mod win_impl {
         if bluetooth_le::is_known(address) {
             return Ok(bluetooth_le::wake_up());
         }
-        let mut info = device_info_for(addr);
+        let info = device_info_for(addr);
         let kind = kind_hint.unwrap_or("audio");
 
         let mut any_ok = false;
@@ -321,13 +321,13 @@ mod win_impl {
                 // Re-enabling an already enabled service prompts Windows to reconnect audio/HID profiles.
                 let _ = BluetoothSetServiceState(
                     Some(radio.0),
-                    &mut info,
+                    &info,
                     uuid,
                     BLUETOOTH_SERVICE_DISABLE,
                 );
                 if BluetoothSetServiceState(
                     Some(radio.0),
-                    &mut info,
+                    &info,
                     uuid,
                     BLUETOOTH_SERVICE_ENABLE,
                 ) == 0

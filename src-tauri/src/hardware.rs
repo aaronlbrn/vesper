@@ -133,10 +133,11 @@ fn query_ccd_unique_monitors() -> Vec<CcdMonitorTarget> {
             };
 
             // For a disconnected target, avoid borrowing a GDI source name already owned by an active display
-            if !is_active && active_gdi_names.contains(&gdi_name.to_ascii_uppercase()) {
-                if by_target.contains_key(&target_key) {
-                    continue;
-                }
+            if !is_active
+                && active_gdi_names.contains(&gdi_name.to_ascii_uppercase())
+                && by_target.contains_key(&target_key)
+            {
+                continue;
             }
 
             let mut tgt_name = DISPLAYCONFIG_TARGET_DEVICE_NAME {
@@ -370,7 +371,7 @@ fn list_displays() -> Vec<DisplayInfo> {
             };
 
             let mut res_vec: Vec<(u32, u32)> = res_pairs.into_iter().collect();
-            res_vec.sort_by(|a, b| (b.0 as u64 * b.1 as u64).cmp(&(a.0 as u64 * a.1 as u64)));
+            res_vec.sort_by_key(|r| std::cmp::Reverse(r.0 as u64 * r.1 as u64));
             let mut resolutions: Vec<String> = res_vec
                 .into_iter()
                 .take(8)

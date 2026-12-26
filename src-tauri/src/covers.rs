@@ -367,10 +367,8 @@ fn sanitize_https_image_url(url: &str) -> Option<String> {
     let trimmed = url.trim();
     if trimmed.starts_with("https://") {
         Some(trimmed.to_string())
-    } else if let Some(rest) = trimmed.strip_prefix("http://") {
-        Some(format!("https://{rest}"))
     } else {
-        None
+        trimmed.strip_prefix("http://").map(|rest| format!("https://{rest}"))
     }
 }
 

@@ -168,7 +168,7 @@ test('S5 : ouvrir un tiroir ou les Réglages feutre le filtre passe-bas de l’a
         filters.push(n);
         return n;
       };
-      this.createBuffer = (channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
+      this.createBuffer = (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
     }
     close() {
       return Promise.resolve();

@@ -404,7 +404,7 @@ pub(super) fn parse_binary_vdf_map(
                 *pos += 4;
                 BinaryVdfValue::U32(u32::from_le_bytes(slice))
             }
-            0x03 | 0x04 | 0x05 | 0x06 => {
+            0x03..=0x06 => {
                 // Float32 / pointer / color / etc. (4 bytes)
                 if bytes.len().saturating_sub(*pos) < 4 {
                     return None;

@@ -600,21 +600,19 @@ pub fn is_shared_or_root_folder(
 
     // Any "Users\<name>\Desktop|Downloads|Documents" even if USERPROFILE differs
     let parts: Vec<&str> = without_drive.split('\\').collect();
-    if parts.len() == 3 && parts[0] == "users" {
-        if matches!(
+    if parts.len() == 3
+        && parts[0] == "users"
+        && matches!(
             parts[2],
             "desktop" | "bureau" | "downloads" | "téléchargements" | "telechargements" | "documents"
-        ) {
-            return true;
-        }
+        )
+    {
+        return true;
     }
-    if parts.len() == 4 && parts[0] == "users" && parts[2] == "onedrive" {
-        if matches!(parts[3], "desktop" | "bureau" | "documents") {
-            return true;
-        }
-    }
-
-    false
+    parts.len() == 4
+        && parts[0] == "users"
+        && parts[2] == "onedrive"
+        && matches!(parts[3], "desktop" | "bureau" | "documents")
 }
 
 /// Chooses whether the watchdog should track the game's folder or only the specific executable.
@@ -743,7 +741,7 @@ fn clean_executable_stem(stem: &str) -> String {
             break;
         }
     }
-    let replaced = s.replace('_', " ").replace('.', " ");
+    let replaced = s.replace(['_', '.'], " ");
     let collapsed: Vec<&str> = replaced.split_whitespace().collect();
     collapsed.join(" ")
 }
@@ -1227,7 +1225,7 @@ pub fn scan_folder_for_candidates(
         }
     }
 
-    candidates.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    candidates.sort_by_key(|a| a.title.to_lowercase());
 
     Ok(FolderScanResult {
         folder: root.to_string_lossy().to_string(),
@@ -1564,7 +1562,7 @@ mod tests {
     fn generates_unique_manual_ids() {
         let id1 = generate_manual_game_id("Baldur's Gate 3", &[]);
         assert!(id1.starts_with("manual:"));
-        let id2 = generate_manual_game_id("Baldur's Gate 3", &[id1.clone()]);
+        let id2 = generate_manual_game_id("Baldur's Gate 3", std::slice::from_ref(&id1));
         assert_ne!(id1, id2);
         assert!(id2.starts_with("manual:"));
     }

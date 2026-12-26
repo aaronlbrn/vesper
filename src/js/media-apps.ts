@@ -3,7 +3,7 @@ import { applyGameAmbilight } from './ambilight.js';
 import { arrangeButtonsHtml, arrangeHints, inOrder, saveLayout } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
-import { closeKeyboard, openKeyboardFor, padLabels } from './controller-help.js';
+import { closeKeyboard, openKeyboardFor } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, safeColor } from './format.js';
 import { renderHeader } from './header.js';

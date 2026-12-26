@@ -12,7 +12,6 @@ const js = (name: string) => import(`../src/js/${name}.js`);
 const status = (active: boolean, title: string | null = null) => ({ tv_mode_active: active, stream_mode_active: false, pending_crash_recovery: false, active_game_title: title, last_actions: [] });
 const { showScreen } = await js('home');
 const { setUsingPad } = await js('feedback');
-const { renderHeader } = await js('header');
 
 /** PS, puis l'icône Accueil, où qu'elle soit dans la barre */
 async function psHome() {

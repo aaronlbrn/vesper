@@ -945,7 +945,7 @@ pub(crate) fn is_companion_process(process_path: &str) -> bool {
 
 /// Processes of the game, which may be several.
 pub(crate) fn find_game_pids(target: &WatchTarget) -> Vec<u32> {
-    game_pids_among(target, || crate::processes::now())
+    game_pids_among(target, crate::processes::now)
 }
 
 /// The same for whoever looks again and again: the list of programs is shared with the other watchers.

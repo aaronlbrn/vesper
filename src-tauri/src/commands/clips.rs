@@ -72,7 +72,7 @@ const OLD_FOLDERS: usize = 8;
 /// The folder of new clips, then Videos\Vesper, then those chosen before. Never empty.
 fn folders_of(profile: &settings::GlobalTvProfile, default: PathBuf) -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
-    let chosen = Some(PathBuf::from(&profile.clips_folder)).filter(|_| !profile.clips_folder.is_empty());
+    let chosen = (!profile.clips_folder.is_empty()).then(|| PathBuf::from(&profile.clips_folder));
     let old = profile.clips_old_folders.iter().map(PathBuf::from);
     for folder in chosen.into_iter().chain([default]).chain(old) {
         if !folders.iter().any(|f| clips::same_folder(f, &folder)) {
@@ -353,7 +353,7 @@ fn saved_message(clip: &clips::Clip) -> overlay::OverlayNotification {
         let secs = (clip.duration_ms.unwrap_or(0) / 1000).max(1);
         let length = if secs < 60 {
             format!("{secs} s")
-        } else if secs % 60 == 0 {
+        } else if secs.is_multiple_of(60) {
             format!("{} min", secs / 60)
         } else {
             format!("{} min {:02} s", secs / 60, secs % 60)

@@ -16,7 +16,6 @@
     retro: { pitch: 1.05, lp: 1.3, room: 0.12, wave: 'square' }
   };
 
-  type SoundHow = import('./types.js').SoundHow;
   type Stage = ReturnType<typeof makeStage<BaseAudioContext>>;
   type SoundPack = { pitch: number; lp: number; room: number; wave: OscillatorType };
   type Recipe = (ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number, p: number, k: SoundPack) => { wet: number; seconds: number; own?: boolean };
