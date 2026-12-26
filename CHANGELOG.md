@@ -4,6 +4,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [1.1.0] — Test your controller, choose your clips folder
+
 ### New
 - **Test your controller**: in Settings → Controller, every button lights up when pressed and stays checked, the triggers show how far they go, and each stick tells whether it drifts once you let go of it. Hold B or Circle to leave.
 - **Choose where clips are saved**: in Settings → Clips. Existing clips stay where they are and in your gallery. If the drive is unplugged, new clips go to your Videos folder instead of being lost.
@@ -11,6 +13,10 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### Fixed
 - **Buttons no longer vanish on the TV**: the top bar keeps the same buttons after switching to the TV, with a controller too, and the Control Center shows "Return to Desktop" next to your recent games when there is room.
+
+### Legal
+- **Clearer license**: what you may do with Vesper and with a Vesper Pro key is now written out in full. The privacy policy explains that a Pro key is checked on your PC only.
+- **Third-party licenses** are now installed with Vesper, in `THIRD-PARTY-LICENSES.txt`.
 
 ## [1.0.0] — Vesper 1.0
 
