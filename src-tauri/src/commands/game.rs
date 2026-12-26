@@ -377,6 +377,12 @@ pub(crate) fn pad_levels() -> Vec<gamepad::PadLevel> {
     gamepad::pad_levels()
 }
 
+/// Asked again every second while the controller test is on screen.
+#[tauri::command]
+pub(crate) fn pad_test(on: bool) {
+    crate::pad_test::ask(on);
+}
+
 #[tauri::command(async)]
 pub(crate) fn pad_conflicts() -> Vec<gamepad::PadConflict> {
     gamepad::detect_pad_conflicts()

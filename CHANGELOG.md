@@ -4,6 +4,14 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Test your controller**: in Settings → Controller, every button lights up when pressed and stays checked, the triggers show how far they go, and each stick tells whether it drifts once you let go of it. Hold B or Circle to leave.
+- **Choose where clips are saved**: in Settings → Clips. Existing clips stay where they are and in your gallery. If the drive is unplugged, new clips go to your Videos folder instead of being lost.
+- **Low controller battery**: the message now comes with a picture, in the menus, in the Control Center and over games.
+
+### Fixed
+- **Buttons no longer vanish on the TV**: the top bar keeps the same buttons after switching to the TV, with a controller too, and the Control Center shows "Return to Desktop" next to your recent games when there is room.
+
 ## [1.0.0] — Vesper 1.0
 
 ### New

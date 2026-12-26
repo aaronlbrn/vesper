@@ -279,6 +279,31 @@ pub fn commit_temp_file(temp_path: &Path, final_path: &Path) -> Result<(), Strin
     })
 }
 
+/// Two spellings of the same Windows folder.
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    let plain = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
+    plain(a) == plain(b)
+}
+
+/// Where clips go once `picked` is chosen. The gallery shows, and can delete, everything in its folder: among other
+/// files, clips get a folder of their own.
+pub fn folder_for(picked: &Path, known: &[PathBuf]) -> PathBuf {
+    let named = picked.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vesper"));
+    let empty = || picked.parent().is_some() && fs::read_dir(picked).is_ok_and(|mut files| files.next().is_none());
+    if named || known.iter().any(|k| same_folder(k, picked)) || empty() {
+        return picked.to_path_buf();
+    }
+    picked.join("Vesper")
+}
+
+/// Creates the folder, and tries a file in it.
+pub fn is_writable(folder: &Path) -> bool {
+    let trial = folder.join(".vesper-essai.tmp");
+    let written = fs::create_dir_all(folder).and_then(|()| fs::write(&trial, b"ok")).is_ok();
+    let _ = fs::remove_file(&trial);
+    written
+}
+
 /// Lists all videos and screenshots in `folder` (newest first).
 pub fn list_clips(folder: &Path) -> Vec<Clip> {
     let mut clips = Vec::new();
@@ -542,6 +567,36 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn among_other_files_clips_get_their_own_folder() {
+        let dir = TempDir::new("choose");
+        let empty = dir.0.join("Mes clips");
+        let full = dir.0.join("Films");
+        let ours = dir.0.join("vesper");
+        for d in [&empty, &full, &ours] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(full.join("vacances.mp4"), b"x").unwrap();
+        fs::write(ours.join("a.txt"), b"x").unwrap();
+        assert_eq!(folder_for(&empty, &[]), empty);
+        assert_eq!(folder_for(&full, &[]), full.join("Vesper"));
+        assert_eq!(folder_for(&ours, &[]), ours);
+        // Chosen again once it holds clips: still the same
+        assert_eq!(folder_for(&full, &[full.clone()]), full);
+        // A whole drive, even empty
+        assert_eq!(folder_for(Path::new(r"Q:\"), &[]), Path::new(r"Q:\Vesper"));
+    }
+
+    #[test]
+    fn a_folder_is_tried_before_it_is_kept() {
+        let dir = TempDir::new("write");
+        let deep = dir.0.join("a").join("Vesper");
+        assert!(is_writable(&deep) && fs::read_dir(&deep).unwrap().next().is_none());
+        fs::write(dir.0.join("file"), b"x").unwrap();
+        assert!(!is_writable(&dir.0.join("file").join("Vesper")));
+        assert!(same_folder(Path::new(r"E:\Clips\"), Path::new("e:/clips")) && !same_folder(Path::new("E:/a"), Path::new("E:/b")));
     }
 
     #[test]

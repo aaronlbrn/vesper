@@ -167,6 +167,12 @@ pub struct GlobalTvProfile {
     /// Height of the clips: 1080 | 1440 | 2160
     #[serde(default = "default_clip_height")]
     pub clips_height: u32,
+    /// Where new clips go. Empty: Videos\Vesper. Only `clips_choose_folder` changes it
+    #[serde(default)]
+    pub clips_folder: String,
+    /// Folders chosen before: the gallery still shows their clips
+    #[serde(default)]
+    pub clips_old_folders: Vec<String>,
     /// The PC goes to sleep after an hour without anyone, see `power_timer::start_idle`
     #[serde(default)]
     pub idle_sleep: bool,
@@ -264,6 +270,8 @@ impl Default for GlobalTvProfile {
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),
+            clips_folder: String::new(),
+            clips_old_folders: Vec::new(),
             idle_sleep: false,
             clip_gesture: default_clip_gesture(),
             clip_share_button: false,

@@ -509,19 +509,22 @@ test('fond d’accueil sur vos captures (prefs.backdrop = captures) : fondu, 10 
   renderStage();
 });
 
-test('noms des icônes de l’en-tête : manette et survol souris, la flèche dit « Rendre au Bureau »', () => {
+test('noms des icônes de l’en-tête : manette et survol souris, « Rendre au Bureau » n’a sa bulle que réduit à une icône', () => {
   const savedTv = state.tvStatus;
   state.tvStatus = { ...savedTv, tv_mode_active: true };
-  // La flèche n’est là qu’à la souris : à la manette, elle est dans le Centre de contrôle
-  setUsingPad(false);
   renderHeader();
   state.zone = 'header';
   const btns = getHeaderButtons();
   state.headerIndex = btns.findIndex((b: HTMLElement) => b.id === 'btnToggleTvMode');
   renderHeader();
   const tip = $('#headerTip')!;
+  assert.equal(tip.classList.contains('visible'), false, 'son nom est déjà écrit dessus');
+  $('#tvHeader')!.dataset.tight = '2';
+  renderHeader();
   assert.ok(tip.classList.contains('visible'));
   assert.equal(tip.textContent, t('header.return_desk'));
+
+  $('#tvHeader')!.dataset.tight = '0';
 
   // Sur un onglet texte : pas de bulle
   state.headerIndex = btns.findIndex((b: HTMLElement) => b.dataset.screen === 'home');

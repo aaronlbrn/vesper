@@ -12,6 +12,7 @@ import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
 import { hidePointer, playSound, setBusy, setUsingPad, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
 import { galaxyAction, handleGalaxyClick, turnGalaxy } from './galaxy.js';
+import { applyPadState, closePadTest } from './pad-test.js';
 import {
   closeGameHub,
   gameHubAction,
@@ -564,6 +565,12 @@ export function bindEvents() {
       return;
     }
 
+    if (state.padTest) {
+      e.preventDefault();
+      if (e.key === 'Escape' || e.key === 'Backspace') withFeedback('cancel', closePadTest);
+      return;
+    }
+
     if (state.galaxy) {
       e.preventDefault();
       const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
@@ -752,6 +759,8 @@ export function bindEvents() {
         dispatchControllerAction(ev.payload.action, ev.payload.brand, Boolean(ev.payload.repeat));
       }
     });
+
+    window.__TAURI__!.event.listen('vesper://pad-state', (ev) => applyPadState(ev.payload));
 
     window.__TAURI__!.event.listen('vesper://pointer', (ev) => {
       const { active, profile } = (ev && ev.payload) || {};

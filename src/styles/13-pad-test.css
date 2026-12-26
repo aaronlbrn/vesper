@@ -1,0 +1,336 @@
+/* Réglages, Manette : le test des boutons et des sticks (pad-test.ts) */
+.pad-test {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  padding: 2.6rem var(--screen-x) 1.4rem;
+  background: radial-gradient(70% 60% at 50% 48%, rgb(var(--surface-rgb)), var(--bg) 75%);
+  color: var(--ink);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease), visibility 0.2s;
+}
+
+.pad-test.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.pt-head h2 {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pt-head div p {
+  margin-top: 0.4rem;
+  font-size: 1.15rem;
+  color: var(--ink-soft);
+}
+
+.pt-count {
+  font-size: 1.5rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-count strong {
+  font-size: 2.2rem;
+  color: var(--ink);
+}
+
+.pad-test.done .pt-count {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.pt-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 46rem 1fr;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.pt-pad {
+  position: relative;
+  aspect-ratio: 1000 / 640;
+}
+
+.pt-pad > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.pt-pad > svg path {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 3;
+}
+
+.pt-b {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 3.3rem;
+  height: 3.3rem;
+  margin: -1.65rem 0 0 -1.65rem;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 0.12rem var(--line-strong);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  transition: background 0.2s, scale 0.2s var(--ease);
+}
+
+.pt-b > svg {
+  width: auto;
+  height: 2rem;
+}
+
+.pt-b.seen {
+  box-shadow: inset 0 0 0 0.16rem var(--ok);
+}
+
+/* La coche dit la même chose sans la couleur */
+.pt-b.seen::after {
+  content: '✓';
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--ok);
+  color: #06130e;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+/* Allumé tout de suite, éteint en douceur */
+.pt-b.on {
+  background: color-mix(in srgb, var(--accent) 62%, var(--bg));
+  color: #fff;
+  scale: 0.93;
+  transition: none;
+}
+
+.pt-b[data-b^='dpad'] {
+  width: 2.3rem;
+  height: 2.3rem;
+  margin: -1.15rem 0 0 -1.15rem;
+  border-radius: 0.6rem;
+}
+
+.pt-b[data-b^='dpad'] > svg {
+  height: 1.3rem;
+  fill: currentColor;
+}
+
+.pt-b:is([data-b='lb'], [data-b='rb'], [data-b='lt'], [data-b='rt']) {
+  width: 9rem;
+  height: 2.2rem;
+  margin: -1.1rem 0 0 -4.5rem;
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.pt-b:is([data-b='lt'], [data-b='rt']) {
+  overflow: hidden;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 62%, var(--bg)) 0 0) no-repeat left / calc(var(--pull, 0) * 100%) 100% var(--surface);
+  scale: 1;
+}
+
+.pt-b:is([data-b='lt'], [data-b='rt']).seen::after {
+  top: 0.45rem;
+  right: 0.6rem;
+}
+
+.pt-b:is([data-b='lb'], [data-b='rb']).on {
+  background: color-mix(in srgb, var(--accent) 62%, var(--bg));
+}
+
+.pt-b:is([data-b='l3'], [data-b='r3']) {
+  width: 5rem;
+  height: 5rem;
+  margin: -2.5rem 0 0 -2.5rem;
+  font-size: 1.1rem;
+}
+
+.pt-b:is([data-b='create'], [data-b='menu'], [data-b='mute']) {
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: -1.25rem 0 0 -1.25rem;
+}
+
+.pt-b[data-b='guide'] {
+  font-size: 0.85rem;
+}
+
+.pt-b:is([data-b='create'], [data-b='menu']) > svg {
+  height: 1.6rem;
+}
+
+.pt-b[data-b='mute'] {
+  width: 4.6rem;
+  height: 1.7rem;
+  margin: -0.85rem 0 0 -2.3rem;
+  border-radius: 1rem;
+  font-size: 0.8rem;
+}
+
+.pt-b[data-b='touchpad'] {
+  width: 9.4rem;
+  height: 5rem;
+  margin: -2.5rem 0 0 -4.7rem;
+  border-radius: 0.9rem;
+}
+
+.pt-stick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.pt-stick h3 {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.pt-circle {
+  position: relative;
+  width: 14rem;
+  height: 14rem;
+  margin: 1rem 0 0.8rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 0 1px), var(--surface);
+  box-shadow: inset 0 0 0 0.12rem var(--line);
+}
+
+/* Ce que la plupart des jeux ignorent : 20 % de la course */
+.pt-circle::before {
+  content: '';
+  position: absolute;
+  inset: 41.6%;
+  border-radius: 50%;
+  border: 0.1rem dashed var(--line-strong);
+}
+
+.pt-way {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 0.3rem solid transparent;
+  border-top-color: var(--line-strong);
+  mask: conic-gradient(from -36deg, #000 72deg, transparent 0);
+}
+
+.pt-way[data-way='right'] {
+  rotate: 90deg;
+}
+
+.pt-way[data-way='down'] {
+  rotate: 180deg;
+}
+
+.pt-way[data-way='left'] {
+  rotate: 270deg;
+}
+
+.pt-way.seen {
+  border-top-color: var(--ok);
+}
+
+.pt-dot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.pt-dot i {
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.pt-drift {
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-verdict {
+  min-height: 4.4rem;
+  max-width: 19rem;
+  font-size: 1.02rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  text-wrap: balance;
+}
+
+.pt-verdict strong {
+  display: block;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+[data-verdict='fine'] .pt-verdict strong {
+  color: var(--ok);
+}
+
+[data-verdict='slight'] .pt-verdict strong {
+  color: #e8b04a;
+}
+
+[data-verdict='strong'] .pt-verdict strong {
+  color: color-mix(in srgb, var(--alert), white 25%);
+}
+
+.pt-note {
+  min-height: 1.8rem;
+  text-align: center;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.pt-hints {
+  position: relative;
+  align-self: flex-end;
+  padding: 0.5rem 0;
+}
+
+.pt-leaving {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.2rem;
+  border-radius: 1rem;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.pt-hints.holding .pt-leaving {
+  transform: scaleX(1);
+  transition: transform 1.2s linear;
+}

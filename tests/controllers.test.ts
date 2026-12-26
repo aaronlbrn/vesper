@@ -36,14 +36,19 @@ afterEach(() => {
   state.appUpdate = APP_UPDATE;
 });
 
-test('sur la télé, à la manette : la recherche et le profil, rien d’autre', () => {
+test('sur la télé, à la manette : les mêmes boutons qu’au Bureau', () => {
   state.updates = [{ title: 'A' } as never];
   state.appUpdate = { ...APP_UPDATE, state: 'ready', version: '9.9.9' } as never;
   setUsingPad(true);
   renderHeader();
-  assert.deepEqual(right(), ['btnSearch', 'btnProfile']);
+  const onTv = right();
+  for (const id of ['btnAppUpdate', 'btnToggleTvMode', 'btnSearch', 'btnAddGame', 'btnUpdates', 'btnOpenSettings', 'btnQuickMenu', 'btnProfile']) assert.ok(onTv.includes(id), id);
+  state.tvStatus = { ...TV, tv_mode_active: false } as never;
+  renderHeader();
+  assert.deepEqual(right(), onTv);
+  state.tvStatus = { ...TV } as never;
   showScreen('library');
-  assert.deepEqual(right(), ['btnFilters', 'btnProfile'], 'les filtres remplacent la recherche, comme avant');
+  assert.ok(right().includes('btnFilters') && !right().includes('btnSearch'), 'les filtres remplacent la recherche, comme avant');
 });
 
 test('à la souris, ou au bureau, chaque bouton reste à portée', () => {

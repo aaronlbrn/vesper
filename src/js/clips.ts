@@ -471,7 +471,7 @@ async function deleteClip(clip: Clip) {
 // Dit si la carte graphique sait enregistrer
 export async function refreshClipStatus() {
   try {
-    state.clipStatus = await invokeBackend('clips_status');
+    [state.clipStatus, state.clipsPlace] = await Promise.all([invokeBackend('clips_status'), invokeBackend('clips_place')]);
   } catch (_) {
     return;
   }

@@ -124,6 +124,9 @@ fn parse_report(model: Model, report: &[u8], max_len: usize) -> Option<PadButton
         guide: system & 0x01 != 0,
         l3: shoulder & 0x40 != 0,
         r3: shoulder & 0x80 != 0,
+        touchpad: Some(system & 0x02 != 0),
+        // The compact report counts there instead
+        mute: (model == Model::DualSense && buttons != 5).then_some(system & 0x04 != 0),
         lx: normalize_u8_axis(x),
         ly: -normalize_u8_axis(y),
         rx: normalize_u8_axis(rx),
@@ -782,6 +785,20 @@ mod tests {
         let right = report(78, 0x31, 2, 9, [0x08, 0x80, 0x00]);
         let p = parse_report(Model::DualSense, &right, 78).unwrap();
         assert!(p.r3 && !p.l3);
+    }
+
+    #[test]
+    fn reads_the_touchpad_and_the_mute_button_where_they_are_told() {
+        let full = report(64, 0x01, 1, 8, [0x08, 0, 0x06]);
+        let p = parse_report(Model::DualSense, &full, 64).unwrap();
+        assert_eq!((p.touchpad, p.mute), (Some(true), Some(true)));
+        // Over Bluetooth, the compact report has a counter in place of the mute button
+        let compact = report(10, 0x01, 1, 5, [0x08, 0, 0x04]);
+        let p = parse_report(Model::DualSense, &compact, 78).unwrap();
+        assert_eq!((p.touchpad, p.mute), (Some(false), None));
+        let old = report(64, 0x01, 1, 5, [0x08, 0, 0x06]);
+        let p = parse_report(Model::DualShock4, &old, 64).unwrap();
+        assert_eq!((p.touchpad, p.mute), (Some(true), None));
     }
 
     #[test]

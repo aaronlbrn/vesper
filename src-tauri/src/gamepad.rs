@@ -172,6 +172,9 @@ pub(crate) struct PadButtons {
     /// Clicks of the left and right sticks
     pub(crate) l3: bool,
     pub(crate) r3: bool,
+    /// Click of the touchpad and mute button. None: the controller does not tell
+    pub(crate) touchpad: Option<bool>,
+    pub(crate) mute: Option<bool>,
     /// Analog sticks in -1.0..=1.0: X right is positive, Y up is positive.
     pub(crate) lx: f32,
     pub(crate) ly: f32,
@@ -221,6 +224,8 @@ impl PadButtons {
         self.guide |= other.guide;
         self.l3 |= other.l3;
         self.r3 |= other.r3;
+        self.touchpad = self.touchpad.max(other.touchpad);
+        self.mute = self.mute.max(other.mute);
         (self.lx, self.ly) = pick_stronger_stick((self.lx, self.ly), (other.lx, other.ly));
         (self.rx, self.ry) = pick_stronger_stick((self.rx, self.ry), (other.rx, other.ry));
         self.lt = self.lt.max(other.lt);
@@ -945,6 +950,7 @@ fn listen(app: AppHandle) {
     let mut last_press: Option<Instant> = None;
     let mut lost: Option<LostPad> = None;
     let mut turned_on = crate::pad_arrival::Watch::new(started_at);
+    let mut tested: Option<crate::pad_test::PadState> = None;
 
     loop {
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
@@ -1169,6 +1175,23 @@ fn listen(app: AppHandle) {
             west_repeat.suspend(prev.west.then_some("west"));
             continue;
         }
+
+        // The buttons only show themselves. Those still held at the end stay quiet: `prev` knows them
+        if crate::pad_test::is_on(now) && is_vesper_foreground() {
+            let told = crate::pad_test::PadState::from(&cur);
+            if tested.as_ref() != Some(&told) {
+                let _ = app.emit("vesper://pad-state", told.clone());
+                tested = Some(told);
+            }
+            prev = cur;
+            dir_repeat.suspend(active_dir);
+            lt_repeat.suspend(lt_on.then_some("lt"));
+            rt_repeat.suspend(rt_on.then_some("rt"));
+            scroll_repeat.suspend(active_scroll);
+            west_repeat.suspend(prev.west.then_some("west"));
+            continue;
+        }
+        tested = None;
 
         // Vesper already open in its window on the desk
         if tv_combo
@@ -1423,6 +1446,8 @@ fn poll_xinput() -> PadButtons {
             ry: normalize_i16_axis(st.Gamepad.sThumbRY),
             lt: f32::from(st.Gamepad.bLeftTrigger) / 255.0,
             rt: f32::from(st.Gamepad.bRightTrigger) / 255.0,
+            touchpad: None,
+            mute: None,
         };
         if slot_pad.any_pressed() {
             LAST_XINPUT_SLOT.store(slot as u8, Ordering::Relaxed);
@@ -1486,6 +1511,8 @@ fn poll_wgi_gamepad() -> PadButtons {
             ry: (reading.RightThumbstickY as f32).clamp(-1.0, 1.0),
             lt: (reading.LeftTrigger as f32).clamp(0.0, 1.0),
             rt: (reading.RightTrigger as f32).clamp(0.0, 1.0),
+            touchpad: None,
+            mute: None,
         };
         out.merge(&gp);
     }

@@ -30,12 +30,11 @@ export function renderHeader() {
     avatar!.innerHTML = face;
   }
   avatar!.style.background = safeColor(state.profile.color);
-  // Sur la télé, l'en-tête garde l'essentiel : la musique est dans le Centre de contrôle, l'ajout de jeux dans les réglages
+  // Les mêmes boutons au Bureau et sur la télé : en voir partir en changeant d'écran ressemble à une panne
   const onTv = Boolean(state.tvStatus && state.tvStatus.tv_mode_active);
-  (document.getElementById('btnMusic') as HTMLButtonElement).hidden = onTv || !(state.music.installed || state.music.now);
+  (document.getElementById('btnMusic') as HTMLButtonElement).hidden = !(state.music.installed || state.music.now);
   const eq = (document.getElementById('headerEqualizer') as HTMLButtonElement | null);
   if (eq) eq.hidden = !(onTv && state.music.now && state.music.now.playing);
-  (document.getElementById('btnAddGame') as HTMLButtonElement).hidden = onTv && !state.watchedCandidates.count;
   const updatesBtn = (document.getElementById('btnUpdates') as HTMLButtonElement | null);
   updatesBtn!.hidden = !state.updates.length;
   updatesBtn!.querySelector<HTMLElement>('.count-badge')!.textContent = String(state.updates.length);
@@ -92,12 +91,6 @@ export function renderHeader() {
   switchBtn!.setAttribute('aria-label', switchLabel);
   switchBtn!.classList.toggle('active-tv', isTv);
   switchBtn!.disabled = Boolean(state.busyMessage);
-  // À la manette, sur la télé, tout cela est à un bouton : Options pour les réglages, PS / Guide pour le reste
-  if (isTv && state.usingPad) {
-    for (const id of ['btnAppUpdate', 'btnToggleTvMode', 'btnAddGame', 'btnUpdates', 'btnMusic', 'btnOpenSettings', 'btnQuickMenu']) {
-      document.getElementById(id)!.hidden = true;
-    }
-  } else for (const id of ['btnOpenSettings', 'btnQuickMenu']) document.getElementById(id)!.hidden = false;
   focusHeaderButton(chosen, inHeader);
   renderSystemBatteryHeader();
 
@@ -171,7 +164,7 @@ function isHeaderIcon(btn: HTMLElement | null | undefined, header: HTMLElement) 
   }
   const tight = Number(header.dataset.tight) >= 2;
   const disabled = (btn as HTMLButtonElement).disabled;
-  if (btn.id === 'btnToggleTvMode') return !disabled && (btn.classList.contains('active-tv') || tight);
+  if (btn.id === 'btnToggleTvMode') return !disabled && tight;
   if (btn.id === 'btnAppUpdate') return !disabled && tight;
   if (btn.id === 'btnCloseRunning') return tight;
   return false;

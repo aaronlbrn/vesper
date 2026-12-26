@@ -35,6 +35,7 @@ import {
 import { libraryModalAction } from './library.js';
 import { openSwitcher, quickMenuAction, releaseRowHold, toggleQuickMenu } from './quick-menu.js';
 import { mediaNorth, mediaWest } from './media-apps.js';
+import { padTestAction } from './pad-test.js';
 import { sessionEndAction } from './session-end.js';
 import { openSettings, settingsAction } from './settings.js';
 import { prefs } from './prefs.js';
@@ -135,6 +136,10 @@ function runPadAction(action: string) {
   }
   if (state.year) {
     yearAction(action);
+    return;
+  }
+  if (state.padTest) {
+    padTestAction(action);
     return;
   }
   if (state.galaxy) {

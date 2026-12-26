@@ -177,6 +177,7 @@ export const state: AppState = {
   players: [], // { id, name, color, avatar, theme }, celui qui joue compris
   who: null, // écran « Qui joue ? » : { index }
   year: null, // bilan de l'année affiché : { index, pages }
+  padTest: false, // le test de la manette est ouvert
   galaxy: null, // « Votre galaxie » : { index }, la planète choisie
   emulation: {
     settings: { emulators: {}, folders: [] } as unknown as EmulationSettings,
@@ -209,6 +210,7 @@ export const state: AppState = {
   play: { sessions: [], shops: {}, playnite: [] }, // temps de jeu (play.rs)
   clips: null, // clips et captures, du plus récent au plus ancien
   clipStatus: null,
+  clipsPlace: null, // où vont les prochains clips
   viewer: null, // clip affiché en grand
   pointer: false, // la manette sert de souris dans les boutiques
   powerTimer: null, // { action, until, endsAt } : veille ou arrêt prévu

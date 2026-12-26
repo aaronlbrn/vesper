@@ -29,9 +29,10 @@ import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
 import { forgetMoments } from './moments.js';
 import { getSpotifyPage, loadMusicAccount, spotifyText } from './music.js';
+import { openPadTest } from './pad-test.js';
 import { getPowerOnRows, loadSignIn } from './power-on.js';
 import { getAchievementServicePages, getAchievementServiceRows } from './profile.js';
-import { closeSettings, openSettingsPage } from './settings.js';
+import { closeSettings, openSettingsPage, renderSettings } from './settings.js';
 import { HDR_OPTIONS } from './settings-game.js';
 import { openSetupWizard } from './setup.js';
 import { state } from './state.js';
@@ -169,6 +170,7 @@ function padRows(): SettingsRow[] {
       label: t('settings.buttons'),
       options: BUTTON_STYLE_MODES.map((v) => ({ value: v, label: BUTTON_STYLE_LABELS[v] }))
     }),
+    { id: 'pad_test', label: t('padtest.row'), hint: t('padtest.row_hint'), run: openPadTest },
     setting('guide_wake_enabled', {
       label: t('settings.guide_wake'),
       hint: t('settings.guide_wake_hint', { guide: pad.guide.replace(/^./, (c) => c.toUpperCase()), tvCombo: pad.tvCombo }),
@@ -514,6 +516,33 @@ function notificationRows(): SettingsRow[] {
   ];
 }
 
+/** La fenêtre de Windows, ou le retour à Vidéos. Null : elle a été refermée */
+async function changeClipsFolder(cmd: 'clips_choose_folder' | 'clips_default_folder') {
+  const place = await invokeBackend(cmd);
+  if (!place) return;
+  state.clipsPlace = place;
+  state.clips = null; // la liste se relit dans tous les dossiers
+  renderSettings();
+  showToast(t('settings.clips.folder_changed', { folder: place.folder }), false, { kind: 'success' });
+}
+
+function clipFolderRows(): SettingsRow[] {
+  const place = state.clipsPlace;
+  if (!place) return [];
+  return [
+    {
+      id: 'clips_folder',
+      label: t('settings.clips.folder'),
+      hint: place.missing ? t('settings.clips.folder_missing', { folder: place.instead }) : t('settings.clips.folder_hint'),
+      text: place.folder,
+      run: () => changeClipsFolder('clips_choose_folder')
+    },
+    ...(place.chosen
+      ? [{ id: 'clips_folder_default', label: t('settings.clips.folder_default'), hint: place.instead, run: () => changeClipsFolder('clips_default_folder') }]
+      : [])
+  ];
+}
+
 function clipRows(): SettingsRow[] {
   return [
     setting('clips_enabled', {
@@ -534,6 +563,7 @@ function clipRows(): SettingsRow[] {
         { value: 2160, label: '4K' }
       ]
     }),
+    ...clipFolderRows(),
     setting('clip_gesture', {
       id: 'clip_gesture',
       label: t('settings.clips.gesture'),

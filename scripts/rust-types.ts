@@ -25,6 +25,7 @@ const EVENTS: Record<string, string> = {
   'vesper://over-game': 'bool',
   'vesper://overlay-notify': 'overlay::OverlayNotification',
   'vesper://pad': 'PadEventPayload',
+  'vesper://pad-state': 'PadState',
   'vesper://played': '()',
   'vesper://pointer': 'PointerEventPayload',
   'vesper://power-timer': 'Option<power_timer::PowerTimer>',

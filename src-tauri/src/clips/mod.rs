@@ -21,7 +21,7 @@ mod ring_buffer;
 mod storage;
 
 pub use protocol::{clip_url, SCHEME};
-pub use storage::resolve_inside_folder;
+pub use storage::{folder_for, is_writable, resolve_inside_folder, same_folder};
 
 use ring_buffer::{ReplayRingBuffer, VideoCodecConfig, TICKS_PER_SEC};
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,8 @@ pub struct ClipOptions {
     /// Replay window in seconds (typically 30, 60, or 120).
     pub seconds: u32,
     pub folder: PathBuf,
+    /// Folders of earlier clips. The first takes over when `folder` is gone: a drive unplugged loses no clip
+    pub others: Vec<PathBuf>,
     /// Target vertical resolution (1080 by default, 1440, 2160). Never upscaled above monitor height.
     pub height: u32,
     /// Target frame rate (60 by default).
@@ -54,6 +56,7 @@ impl Default for ClipOptions {
             enabled: false,
             seconds: 60,
             folder: default_clips_folder(),
+            others: Vec::new(),
             height: 1080,
             fps: 60,
         }
@@ -81,6 +84,19 @@ impl ClipOptions {
             self.folder = default_clips_folder();
         }
         self
+    }
+}
+
+impl ClipOptions {
+    fn folder_now(&self) -> PathBuf {
+        if fs::create_dir_all(&self.folder).is_ok() {
+            return self.folder.clone();
+        }
+        let instead = self.others.iter().find(|other| fs::create_dir_all(other).is_ok());
+        if instead.is_some() {
+            crate::logs::error("Clips : dossier choisi introuvable, le clip va dans l’autre");
+        }
+        instead.unwrap_or(&self.folder).clone()
     }
 }
 
@@ -181,8 +197,16 @@ fn manager() -> &'static Mutex<ClipManager> {
     MANAGER.get_or_init(|| Mutex::new(ClipManager::default()))
 }
 
-fn configured_folder() -> Option<PathBuf> {
-    manager().lock().ok().map(|m| m.options.folder.clone())
+fn configured_folders() -> Vec<PathBuf> {
+    manager()
+        .lock()
+        .map(|m| std::iter::once(&m.options.folder).chain(&m.options.others).cloned().collect())
+        .unwrap_or_default()
+}
+
+/// The folder that holds this clip, among those Vesper uses.
+pub fn folder_of<'a>(folders: &'a [PathBuf], id: &str) -> Option<&'a PathBuf> {
+    folders.iter().find(|folder| storage::resolve_inside_folder(folder, id, true).is_ok())
 }
 
 /// Updates replay capture options. Recording remains disabled by default until `enabled` is set to `true`
@@ -397,7 +421,7 @@ pub fn save_clip() -> Result<Clip, String> {
 
     #[cfg(windows)]
     {
-        let (folder, game_title, snapshot) = {
+        let (options, game_title, snapshot) = {
             let mgr = manager()
                 .lock()
                 .map_err(crate::lang::technical)?;
@@ -416,8 +440,9 @@ pub fn save_clip() -> Result<Clip, String> {
                 .ok_or_else(|| {
                     tr!("L’enregistrement vient de commencer : réessayez dans un instant.")
                 })?;
-            (mgr.options.folder.clone(), mgr.game_title.clone(), snap)
+            (mgr.options.clone(), mgr.game_title.clone(), snap)
         };
+        let folder = options.folder_now();
 
         storage::check_free_space(&folder, snapshot.estimated_bytes())?;
 
@@ -486,18 +511,19 @@ pub fn screenshot() -> Result<Clip, String> {
 
     #[cfg(windows)]
     {
-        let (folder, game_title, monitor, live_slot) = {
+        let (options, game_title, monitor, live_slot) = {
             let mgr = manager()
                 .lock()
                 .map_err(crate::lang::technical)?;
             let slot = mgr.session.as_ref().map(|s| Arc::clone(&s.screenshot_req));
             (
-                mgr.options.folder.clone(),
+                mgr.options.clone(),
                 mgr.game_title.clone(),
                 mgr.monitor,
                 slot,
             )
         };
+        let folder = options.folder_now();
 
         // Reserve at least 32 MiB (+ safety margin) for a 4K PNG screenshot.
         storage::check_free_space(&folder, 32 * 1024 * 1024)?;
@@ -620,9 +646,13 @@ pub fn trim(folder: &Path, id: &str, start_ms: u64, end_ms: u64) -> Result<Clip,
     })
 }
 
-/// Lists all clips and screenshots inside `folder`, newest first.
-pub fn list(folder: &Path) -> Vec<Clip> {
-    storage::list_clips(folder)
+/// Lists all clips and screenshots of these folders, newest first. A clip copied from one to the other counts once.
+pub fn list(folders: &[PathBuf]) -> Vec<Clip> {
+    let mut seen = std::collections::HashSet::new();
+    let mut clips: Vec<Clip> = folders.iter().flat_map(|folder| storage::list_clips(folder)).collect();
+    clips.retain(|clip| seen.insert(clip.id.clone()));
+    clips.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)));
+    clips
 }
 
 /// Moves a clip inside `folder` to the Windows Recycle Bin. Refuses any path outside `folder`.
@@ -643,8 +673,7 @@ pub fn handle_clip_protocol<R: tauri::Runtime>(
     responder: tauri::UriSchemeResponder,
 ) {
     tauri::async_runtime::spawn_blocking(move || {
-        let folder = configured_folder();
-        let response = protocol::handle_request_in_folder(folder.as_deref(), &request);
+        let response = protocol::handle_request_in_folders(&configured_folders(), &request);
         responder.respond(response);
     });
 }
@@ -980,6 +1009,7 @@ mod tests {
             enabled: true,
             seconds: 0,
             folder: PathBuf::new(),
+            others: Vec::new(),
             height: 1081,
             fps: 0,
         }
@@ -988,6 +1018,30 @@ mod tests {
         assert_eq!(weird.height, 1080);
         assert_eq!(weird.fps, 60);
         assert!(!weird.folder.as_os_str().is_empty());
+    }
+
+    #[test]
+    fn clips_of_every_folder_are_listed_and_a_lost_drive_loses_none() {
+        let dir = std::env::temp_dir().join(format!("vesper_clips_folders_{}", std::process::id()));
+        let (first, second) = (dir.join("Un"), dir.join("Deux"));
+        for (folder, name) in [(&first, "a.mp4"), (&first, "b.mp4"), (&second, "b.mp4"), (&second, "c.png")] {
+            fs::create_dir_all(folder.join("Jeu")).unwrap();
+            fs::write(folder.join("Jeu").join(name), b"x").unwrap();
+        }
+        let folders = [first.clone(), second.clone()];
+        let mut ids: Vec<String> = list(&folders).into_iter().map(|c| c.id).collect();
+        ids.sort();
+        assert_eq!(ids, ["Jeu/a.mp4", "Jeu/b.mp4", "Jeu/c.png"]);
+        assert_eq!(folder_of(&folders, "Jeu/c.png"), Some(&second));
+        assert_eq!(folder_of(&folders, "Jeu/b.mp4"), Some(&first));
+        assert_eq!(folder_of(&folders, "../Un/Jeu/a.mp4"), None);
+
+        // As with an unplugged drive: this folder cannot exist
+        fs::write(dir.join("file"), b"x").unwrap();
+        let options = ClipOptions { folder: dir.join("file").join("Vesper"), others: vec![second.clone()], ..Default::default() };
+        assert_eq!(options.folder_now(), second);
+        assert_eq!(ClipOptions { folder: first.clone(), ..options }.folder_now(), first);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]
@@ -1070,6 +1124,7 @@ mod tests {
             enabled: true,
             seconds: 30,
             folder: tmp_dir.clone(),
+            others: Vec::new(),
             height: 1080,
             fps: 60,
         });

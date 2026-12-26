@@ -8,6 +8,9 @@ import { hasTauri, state } from './state.js';
 import type { KeyboardOptions, PadHint } from './types.js';
 import type { PadBattery, PadLevel } from './backend-types.js';
 
+/** La même que par-dessus un jeu (overlay.rs) */
+const LOW_IMAGE = 'assets/notifications/pad-battery.svg';
+
 /** Les autres manettes préviennent aussi. Celle qui sert a déjà son message, plus précis */
 function tellOtherPads(pads: PadLevel[], inUse: PadBattery | null) {
   const before = state.pads;
@@ -19,7 +22,7 @@ function tellOtherPads(pads: PadLevel[], inUse: PadBattery | null) {
     if (!known || !isLowBattery(pad.battery) || isLowBattery(known.battery) || JSON.stringify(pad.battery) === used) continue;
     const title = t('padhelp.battery_low_title');
     const body = `${pad.name} · ${batteryText(pad.battery!)}`;
-    showToast(`${title}. ${body}`, true, { kind: 'battery', title, body });
+    showToast(`${title}. ${body}`, true, { kind: 'battery', title, body, thumb: LOW_IMAGE });
   }
 }
 
@@ -37,7 +40,7 @@ export async function refreshBattery() {
     const { percent, rough } = battery!;
     const title = t('padhelp.battery_low_title');
     const body = rough ? t('padhelp.battery_low_rough') : t('padhelp.battery_low_body', { percent });
-    showToast(rough ? `${title}. ${body}` : t('padhelp.battery_low_toast', { percent }), true, { kind: 'battery', title, body });
+    showToast(rough ? `${title}. ${body}` : t('padhelp.battery_low_toast', { percent }), true, { kind: 'battery', title, body, thumb: LOW_IMAGE });
   }
   state.padBattery = battery;
   const el = document.getElementById('padBattery');

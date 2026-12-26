@@ -3,6 +3,7 @@
 use super::game::bring_game_back;
 use crate::gamepad::CreateGesture;
 use crate::*;
+use std::path::PathBuf;
 
 /// Game whose last seconds are kept, to save them as a clip. The first one shown keeps its place.
 pub(crate) static RECORDED: Mutex<Option<String>> = Mutex::new(None);
@@ -52,18 +53,130 @@ pub(crate) fn configure_clips(app: &AppHandle) {
         else {
             return;
         };
+        let mut folders = folders_of(&profile, default_folder(&app));
         clips::configure(clips::ClipOptions {
             enabled: profile.clips_enabled,
             seconds: profile.clips_seconds,
             height: profile.clips_height,
-            folder: clips_folder(&app),
+            folder: folders.remove(0),
+            others: folders,
             ..Default::default()
         });
         listen_to_share(&app);
     });
 }
 
-pub(crate) fn clips_folder(app: &AppHandle) -> std::path::PathBuf {
+/// Folders remembered besides the one in use.
+const OLD_FOLDERS: usize = 8;
+
+/// The folder of new clips, then Videos\Vesper, then those chosen before. Never empty.
+fn folders_of(profile: &settings::GlobalTvProfile, default: PathBuf) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let chosen = Some(PathBuf::from(&profile.clips_folder)).filter(|_| !profile.clips_folder.is_empty());
+    let old = profile.clips_old_folders.iter().map(PathBuf::from);
+    for folder in chosen.into_iter().chain([default]).chain(old) {
+        if !folders.iter().any(|f| clips::same_folder(f, &folder)) {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
+fn clips_folders(app: &AppHandle) -> Vec<PathBuf> {
+    let profile = app.state::<AppState>().persisted.lock().map(|p| p.global_profile.clone()).unwrap_or_default();
+    folders_of(&profile, default_folder(app))
+}
+
+/// The folder of this clip. One already gone is looked for in the first: the message is the usual one.
+fn folder_of(app: &AppHandle, id: &str) -> PathBuf {
+    let mut folders = clips_folders(app);
+    let found = clips::folder_of(&folders, id).cloned();
+    found.unwrap_or_else(|| folders.remove(0))
+}
+
+/// `folder` empty: back to Videos\Vesper. The one left is remembered for its clips.
+fn change_folder(profile: &mut settings::GlobalTvProfile, folder: String) {
+    let left = std::mem::replace(&mut profile.clips_folder, folder);
+    let now = PathBuf::from(&profile.clips_folder);
+    let old = &mut profile.clips_old_folders;
+    old.retain(|f| !clips::same_folder(Path::new(f), Path::new(&left)) && !clips::same_folder(Path::new(f), &now));
+    if !left.is_empty() && !clips::same_folder(Path::new(&left), &now) {
+        old.insert(0, left);
+        old.truncate(OLD_FOLDERS);
+    }
+}
+
+/// Where new clips go.
+#[derive(Debug, Clone, Serialize)]
+pub struct ClipsPlace {
+    pub folder: String,
+    /// Not Videos\Vesper
+    pub chosen: bool,
+    /// Its drive is not there: meanwhile, clips go to `instead`
+    pub missing: bool,
+    pub instead: String,
+}
+
+fn place(app: &AppHandle) -> ClipsPlace {
+    let default = default_folder(app);
+    let folder = clips_folders(app).remove(0);
+    let chosen = !clips::same_folder(&folder, &default);
+    ClipsPlace {
+        chosen,
+        missing: chosen && !folder.is_dir(),
+        folder: folder.to_string_lossy().into_owned(),
+        instead: default.to_string_lossy().into_owned(),
+    }
+}
+
+fn save_folder(app: &AppHandle, folder: String) -> Result<ClipsPlace, String> {
+    {
+        let state = app.state::<AppState>();
+        let mut guard = state.persisted.lock().map_err(crate::lang::technical)?;
+        let mut new = guard.clone();
+        change_folder(&mut new.global_profile, folder);
+        save_state(&new)?;
+        *guard = new;
+    }
+    configure_clips(app);
+    Ok(place(app))
+}
+
+#[tauri::command(async)]
+pub(crate) fn clips_place(app: AppHandle) -> ClipsPlace {
+    place(&app)
+}
+
+/// Asks for the folder of new clips. None when the user gives up.
+#[tauri::command]
+pub(crate) async fn clips_choose_folder(app: AppHandle) -> Result<Option<ClipsPlace>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = {
+            let _ptr_guard = crate::pointer::DialogPointerGuard::enter(&app);
+            app.dialog().file().set_title(tr!("Choisir le dossier des clips")).blocking_pick_folder()
+        };
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let picked = picked.into_path().map_err(crate::lang::technical)?;
+        let folder = clips::folder_for(&picked, &clips_folders(&app));
+        if !clips::is_writable(&folder) {
+            return Err(tr!("Vesper ne peut rien enregistrer dans ce dossier. Choisissez-en un autre."));
+        }
+        let is_default = clips::same_folder(&folder, &default_folder(&app));
+        let kept = if is_default { String::new() } else { folder.to_string_lossy().into_owned() };
+        save_folder(&app, kept).map(Some)
+    })
+    .await
+    .map_err(crate::lang::technical)?
+}
+
+#[tauri::command(async)]
+pub(crate) fn clips_default_folder(app: AppHandle) -> Result<ClipsPlace, String> {
+    save_folder(&app, String::new())
+}
+
+fn default_folder(app: &AppHandle) -> PathBuf {
     app.path()
         .video_dir()
         .map(|videos| videos.join("Vesper"))
@@ -263,7 +376,7 @@ pub(crate) fn clips_status() -> clips::ClipStatus {
 
 #[tauri::command(async)]
 pub(crate) fn clips_list(app: AppHandle) -> Vec<clips::Clip> {
-    clips::list(&clips_folder(&app))
+    clips::list(&clips_folders(&app))
 }
 
 #[tauri::command(async)]
@@ -291,19 +404,19 @@ pub(crate) fn clip_screenshot(app: AppHandle) -> Result<clips::Clip, String> {
 
 #[tauri::command(async)]
 pub(crate) fn clip_delete(id: String, app: AppHandle) -> Result<(), String> {
-    clips::delete(&clips_folder(&app), &id)
+    clips::delete(&folder_of(&app, &id), &id)
 }
 
 /// Keeps a part of a clip as a new one: the first stays until someone deletes it.
 #[tauri::command(async)]
 pub(crate) fn clip_trim(id: String, start_ms: u64, end_ms: u64, app: AppHandle) -> Result<clips::Clip, String> {
     pro::require_pro()?;
-    clips::trim(&clips_folder(&app), &id, start_ms, end_ms)
+    clips::trim(&folder_of(&app, &id), &id, start_ms, end_ms)
 }
 
 #[tauri::command(async)]
 pub(crate) fn clip_reveal(id: String, app: AppHandle) -> Result<(), String> {
-    clips::reveal(&clips_folder(&app), &id)
+    clips::reveal(&folder_of(&app, &id), &id)
 }
 
 #[cfg(test)]
@@ -325,6 +438,28 @@ mod tests {
         assert_eq!(offer(Clip, Pad, after(601)), Offer::Show);
         // The shortcut is only pressed on purpose
         assert_eq!(offer(Clip, Keyboard, after(60)), Offer::Show);
+    }
+
+    #[test]
+    fn earlier_clips_stay_in_sight_after_another_folder_is_chosen() {
+        let videos = || PathBuf::from(r"C:\Videos\Vesper");
+        let mut profile = settings::GlobalTvProfile::default();
+        assert_eq!(folders_of(&profile, videos()), [videos()]);
+        change_folder(&mut profile, r"E:\Clips".into());
+        change_folder(&mut profile, r"F:\Vesper".into());
+        assert_eq!(folders_of(&profile, videos()), [PathBuf::from(r"F:\Vesper"), videos(), PathBuf::from(r"E:\Clips")]);
+        // Back to the first, however it is written: neither twice nor forgotten
+        change_folder(&mut profile, r"e:\clips\".into());
+        assert_eq!(profile.clips_old_folders, [r"F:\Vesper"]);
+        change_folder(&mut profile, r"E:\Clips".into());
+        assert_eq!(profile.clips_old_folders, [r"F:\Vesper"]);
+        change_folder(&mut profile, String::new());
+        assert_eq!(profile.clips_old_folders, [r"E:\Clips", r"F:\Vesper"]);
+        assert_eq!(folders_of(&profile, videos())[0], videos());
+        for n in 0..20 {
+            change_folder(&mut profile, format!(r"G:\{n}"));
+        }
+        assert_eq!(profile.clips_old_folders.len(), OLD_FOLDERS);
     }
 
     #[test]

@@ -402,6 +402,9 @@ impl BatteryAlertState {
 }
 
 /// Follows each controller on its own: the second one going flat must not hide behind the first.
+/// The same as in the menus (controller-help.ts).
+const PAD_BATTERY_IMAGE: &str = "assets/notifications/pad-battery.svg";
+
 #[derive(Debug, Default)]
 struct PadAlerts(HashMap<String, BatteryAlertState>);
 
@@ -445,6 +448,7 @@ pub fn start_monitors(app: AppHandle) {
                             },
                         )
                         .body(if several { format!("{} · {advice}", pad.name) } else { advice })
+                        .thumb(Some(PAD_BATTERY_IMAGE.to_string()))
                         .duration_ms(6000),
                     );
                 }

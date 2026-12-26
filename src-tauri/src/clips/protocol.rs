@@ -4,7 +4,7 @@
 use crate::clips::storage::{mime_for_clip_path, resolve_inside_folder};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::http::{header, Method, Request, Response, StatusCode};
 
 pub const SCHEME: &str = "vesper-clip";
@@ -164,6 +164,13 @@ fn range_not_satisfiable(total_len: u64) -> Response<Vec<u8>> {
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .body(Vec::new())
         .expect("valid 416 HTTP response")
+}
+
+/// The first folder that holds the file answers.
+pub(crate) fn handle_request_in_folders(folders: &[PathBuf], request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let asked = percent_decode(request.uri().path().strip_prefix('/').unwrap_or("")).unwrap_or_default();
+    let folder = super::folder_of(folders, &asked).or(folders.first());
+    handle_request_in_folder(folder.map(PathBuf::as_path), request)
 }
 
 pub(crate) fn handle_request_in_folder(

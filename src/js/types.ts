@@ -1,7 +1,7 @@
 /* Types de l'interface. Ceux du moteur sont dans backend-types.ts, écrit à partir du code Rust */
 import type { YearReview } from './year.js';
 import type {
-  Achievement, AppSound, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipStatus,
+  Achievement, AppSound, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
   LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
@@ -629,11 +629,13 @@ export interface AppState {
   who: { index: number } | null;
   year: YearState | null;
   galaxy: { index: number } | null;
+  padTest: boolean;
   emulation: { settings: EmulationSettings; found: Found; systems: EmulationSystem[]; searching: boolean };
   music: MusicPlayer;
   play: PlayTime;
   clips: Clip[] | null;
   clipStatus: ClipStatus | null;
+  clipsPlace: ClipsPlace | null;
   viewer: ViewerState | null;
   pointer: boolean;
   powerTimer: PowerTimerState | null;
@@ -653,7 +655,7 @@ export interface AppState {
 }
 
 /** Les réglages des clips et la version du profil ne viennent que du moteur */
-type FromEngine = 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clip_gesture' | 'clip_share_button' | 'profile_version';
+type FromEngine = 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'clip_gesture' | 'clip_share_button' | 'profile_version';
 export type GlobalProfile = Omit<GlobalTvProfile, FromEngine> & Partial<Pick<GlobalTvProfile, FromEngine>>;
 
 export interface LaunchModal {

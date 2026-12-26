@@ -37,6 +37,7 @@ mod outside_game;
 pub mod over_game;
 pub mod overlay;
 pub(crate) mod pad_arrival;
+pub(crate) mod pad_test;
 pub mod password_lock;
 pub mod play;
 pub mod pictures;
@@ -1370,6 +1371,7 @@ pub fn run() {
             commands::game::pad_battery,
             commands::game::pad_levels,
             commands::game::pad_conflicts,
+            commands::game::pad_test,
             commands::game::game_trailer,
             commands::game::game_media,
             commands::game::active_session_info,
@@ -1390,6 +1392,9 @@ pub fn run() {
             commands::game::set_pointer,
             commands::clips::clips_status,
             commands::clips::clips_list,
+            commands::clips::clips_place,
+            commands::clips::clips_choose_folder,
+            commands::clips::clips_default_folder,
             commands::clips::clip_save,
             commands::clips::clip_screenshot,
             commands::clips::clip_delete,

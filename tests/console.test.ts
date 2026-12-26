@@ -279,27 +279,26 @@ test('l’écran arrive du côté du bouton, et des appuis qui s’enchaînent n
   showScreen('home', { fresh: true });
 });
 
-test('sur la télé, l’en-tête garde l’essentiel', () => {
-  const before = state.tvStatus;
-  const music = state.music;
+const HEADER_IDS = ['btnToggleTvMode', 'btnSearch', 'btnAddGame', 'btnUpdates', 'btnMusic', 'btnOpenSettings', 'btnQuickMenu', 'btnProfile'];
+
+test('passer sur la télé ne retire aucun bouton de l’en-tête, à la manette comme à la souris', async () => {
+  const { tvStatus, music, updates } = state;
   state.music = { ...music, installed: true };
-  state.tvStatus = status(true);
-  showScreen('home');
-  assert.equal($('btnMusic')!.hidden, true);
-  assert.equal($('btnAddGame')!.hidden, true);
+  state.updates = [{ id: 'steam:1' }] as never;
+  for (const withPad of [true, false]) {
+    setUsingPad(withPad);
+    state.tvStatus = status(false);
+    showScreen('home');
+    emit('vesper://tv-state', status(true));
+    await settle();
+    assert.equal(state.tvStatus.tv_mode_active, true);
+    const gone = HEADER_IDS.filter((id) => $(id)!.hidden);
+    assert.deepEqual(gone, [], withPad ? 'manette' : 'souris');
+    assert.equal($('btnToggleTvMode')!.getAttribute('aria-label'), 'Rendre au Bureau');
+  }
   setUsingPad(true);
-  renderHeader();
-  assert.equal($('btnToggleTvMode')!.hidden, true, 'à la manette, il est dans le Centre de contrôle');
-  setUsingPad(false);
-  renderHeader();
-  assert.equal($('btnToggleTvMode')!.hidden, false, 'à la souris, le retour au Bureau reste là');
-  setUsingPad(true);
-  state.tvStatus = status(false);
+  Object.assign(state, { tvStatus, music, updates });
   showScreen('home');
-  assert.equal($('btnMusic')!.hidden, false);
-  assert.equal($('btnAddGame')!.hidden, false);
-  state.music = music;
-  state.tvStatus = before;
 });
 
 // --- Lancer, puis revenir
@@ -425,12 +424,13 @@ async function withRecent(run: () => unknown) {
   }
 }
 
-test('Centre de contrôle hors jeu : continuer, changer de jeu, et pas « Rendre au Bureau » en carte', () =>
+test('Centre de contrôle hors jeu : continuer, changer de jeu, puis « Rendre au Bureau »', () =>
   withRecent(async () => {
     await pad('guide');
     assert.match(ccCards()[0], /^Continuer Jeu 1 Maintenant/);
     assert.match(ccCards()[1], /^Récents Changer de jeu Jeu 2 · Jeu 3/);
-    assert.equal(ccCards().length, 2);
+    assert.match(ccCards()[2], /^Mode Télé actif Rendre au Bureau/);
+    assert.equal(ccCards().length, 3);
     await pad('up', 'confirm');
     assert.equal(state.quickMenu.open, false);
     assert.deepEqual(launched(), [{ gameId: 'steam:1', targetMode: null }]);

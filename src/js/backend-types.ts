@@ -128,6 +128,14 @@ export interface ClipStatus {
   share_button: boolean;
 }
 
+/** commands/clips.rs */
+export interface ClipsPlace {
+  folder: string;
+  chosen: boolean;
+  missing: boolean;
+  instead: string;
+}
+
 /** settings.rs */
 export interface Collection {
   id: string;
@@ -388,6 +396,8 @@ export interface GlobalTvProfile {
   clips_enabled: boolean;
   clips_seconds: number;
   clips_height: number;
+  clips_folder: string;
+  clips_old_folders: string[];
   idle_sleep: boolean;
   clip_gesture: string;
   clip_share_button: boolean;
@@ -645,6 +655,35 @@ export interface PadLevel {
   name: string;
   battery: PadBattery | null;
   can_turn_off: boolean;
+}
+
+/** pad_test.rs */
+export interface PadState {
+  connected: boolean;
+  brand: string;
+  dpad_up: boolean;
+  dpad_down: boolean;
+  dpad_left: boolean;
+  dpad_right: boolean;
+  confirm: boolean;
+  cancel: boolean;
+  west: boolean;
+  north: boolean;
+  lb: boolean;
+  rb: boolean;
+  create: boolean;
+  menu: boolean;
+  guide: boolean;
+  l3: boolean;
+  r3: boolean;
+  touchpad: boolean | null;
+  mute: boolean | null;
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  lt: number;
+  rt: number;
 }
 
 /** transfer.rs */
@@ -984,7 +1023,10 @@ export interface Commands {
   clip_save: { args: undefined; result: Clip };
   clip_screenshot: { args: undefined; result: Clip };
   clip_trim: { args: { id: string; startMs: number; endMs: number }; result: Clip };
+  clips_choose_folder: { args: undefined; result: ClipsPlace | null };
+  clips_default_folder: { args: undefined; result: ClipsPlace };
   clips_list: { args: undefined; result: Clip[] };
+  clips_place: { args: undefined; result: ClipsPlace };
   clips_status: { args: undefined; result: ClipStatus };
   close_game: { args: { force: boolean }; result: boolean };
   discord_set_screen: { args: { screen: string }; result: null };
@@ -1047,6 +1089,7 @@ export interface Commands {
   pad_dualsense_lightbar: { args: { r: number; g: number; b: number; lowBattery?: boolean | null; playerSlot?: number | null; muteLed?: number | null }; result: null };
   pad_haptic: { args: { kind: string }; result: null };
   pad_levels: { args: undefined; result: PadLevel[] };
+  pad_test: { args: { on: boolean }; result: null };
   pad_turn_off: { args: undefined; result: number };
   pc_has_slept: { args: undefined; result: boolean };
   pick_cover_image: { args: undefined; result: string | null };
@@ -1082,7 +1125,7 @@ export interface Commands {
   save_epic_account: { args: { accountId: string }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'idle_sleep' | 'clip_gesture' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_gesture' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };
@@ -1149,6 +1192,7 @@ export interface BackendEvents {
   'vesper://over-game': boolean;
   'vesper://overlay-notify': OverlayNotification;
   'vesper://pad': PadEventPayload;
+  'vesper://pad-state': PadState;
   'vesper://played': null;
   'vesper://pointer': PointerEventPayload;
   'vesper://power-timer': PowerTimer | null;

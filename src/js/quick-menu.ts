@@ -16,6 +16,7 @@ import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } f
 import { claimFeedback, feedback, refreshGlyphs, sayDone, setBusy, setUsingPad, showToast, withFeedback } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
 import { closeGalaxy } from './galaxy.js';
+import { closePadTest } from './pad-test.js';
 import { sayGoodNight } from './good-night.js';
 import { getVisibleGames } from './games.js';
 import { getBrightnessItems, isNoTvMode, refreshBrightness, refreshSystemBattery, systemBatteryText } from './handheld.js';
@@ -420,6 +421,7 @@ function getActivityCards(): QuickCard[] {
       eyebrow: t('quick.pad'),
       title: t('quick.battery', { value: batteryText(pad!) }),
       sub: t('padhelp.battery_low_title'),
+      art: '/assets/notifications/pad-battery-card.svg',
       tone: 'warn',
       keepOpen: true,
       confirmLabel: t('quick.card.see'),
@@ -500,7 +502,8 @@ function getActivityCards(): QuickCard[] {
     });
   }
 
-  if (cards.length < 2 && isTv) cards.push(displayCard(isTv));
+  // En dernier : une alerte passe devant, et « Bureau » reste de toute façon dans la barre
+  if (isTv) cards.push(displayCard(isTv));
 
   if (cards.length < 2) {
     const week = playedThisWeek();
@@ -1673,6 +1676,7 @@ export function toggleQuickMenu(title: string | null = null) {
   // Ces écrans passent devant le menu et prendraient ses boutons
   closeYear();
   closeGalaxy();
+  closePadTest();
   closeWho();
   closeKeyboard();
   closeSettings();

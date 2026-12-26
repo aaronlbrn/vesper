@@ -402,6 +402,8 @@ fn of_this_pc(file: GlobalTvProfile, here: &GlobalTvProfile) -> GlobalTvProfile 
         // Without a TV, the question would make no sense
         desktop_launch_mode: if on_tv { file.desktop_launch_mode } else { here.desktop_launch_mode },
         custom_playnite_path: here.custom_playnite_path,
+        clips_folder: here.clips_folder,
+        clips_old_folders: here.clips_old_folders,
         start_with_windows: here.start_with_windows,
         start_in_foreground: here.start_in_foreground,
         start_on_tv: here.start_on_tv,
@@ -427,6 +429,8 @@ mod tests {
         s.global_profile.target_display = "other-tv".into();
         s.global_profile.start_with_windows = true;
         s.global_profile.clips_seconds = 120;
+        s.global_profile.clips_folder = r"Z:\Ailleurs".into();
+        s.global_profile.clips_old_folders = vec![r"Y:\Avant".into()];
         s.global_profile.steamgriddb_api_key = Some("clé-sgdb".into());
         s.retro_account.user = "ailleurs".into();
         s.retro_account.api_key = "clé-retro".into();
@@ -578,6 +582,7 @@ mod tests {
         assert_eq!(new.global_profile.target_display, "my-tv");
         assert!(new.global_profile.setup_completed && !new.global_profile.start_with_windows);
         assert_eq!(new.global_profile.clips_seconds, 120);
+        assert!(new.global_profile.clips_folder.is_empty() && new.global_profile.clips_old_folders.is_empty());
         assert_eq!(new.favorite_game_ids, ["steam:1"]);
         assert_eq!(new.media_sites.len(), 1, "an address that is not a website is refused");
     }

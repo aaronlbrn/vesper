@@ -190,9 +190,11 @@ pub(crate) fn save_global_profile(
         mixer::clear_manual_choice();
     }
     // Never overwrite or receive real API secrets through generic profile saves
-    let existing_sgdb_key = guard.global_profile.steamgriddb_api_key.clone();
-    guard.global_profile = profile;
-    guard.global_profile.steamgriddb_api_key = existing_sgdb_key;
+    let existing = std::mem::replace(&mut guard.global_profile, profile);
+    guard.global_profile.steamgriddb_api_key = existing.steamgriddb_api_key;
+    // Files are read and deleted there: only the folder window decides
+    guard.global_profile.clips_folder = existing.clips_folder;
+    guard.global_profile.clips_old_folders = existing.clips_old_folders;
     save_state(&guard)?;
     apply_choices(&app, &guard.global_profile);
     schedule_tv_change(&app, change);

@@ -148,12 +148,10 @@ html[data-brand='logo'] .brand-name {
 }
 
 /* Le nom du bouton choisi reste écrit en bas de l'écran */
-.tv-header .tv-switch-btn.active-tv:not(:disabled),
 .tv-header:is([data-tight='2'], [data-tight='3']) :is(.tv-switch-btn:not(:disabled), .app-update-btn) {
   font-size: 0;
 }
 
-.tv-header .tv-switch-btn.active-tv:not(:disabled)::before,
 .tv-header:is([data-tight='2'], [data-tight='3']) :is(.tv-switch-btn:not(:disabled), .app-update-btn)::before {
   content: '';
   width: 1.55rem;
@@ -351,14 +349,6 @@ html[data-brand='logo'] .brand-name {
 .header-btn.tv-switch-btn {
   background: rgb(var(--bg-rgb) / 0.45);
   border: 1px solid var(--line-strong);
-}
-
-/* Sur la télé, revenir au Bureau est un bouton parmi les autres */
-.header-btn.tv-switch-btn.active-tv:not(:disabled) {
-  gap: 0;
-  padding: 0.45rem 0.62rem;
-  background: none;
-  border-color: transparent;
 }
 
 .header-btn.app-update-btn {
