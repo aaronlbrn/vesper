@@ -26,6 +26,7 @@ pub mod xbox;
 use crate::artwork_protocol::game_art_url;
 use crate::covers::ArtKind;
 use crate::emulation::{self, EmulationSettings};
+use crate::game_exit::GameExit;
 use crate::settings::ManualGameEntry;
 use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use base64::Engine;
@@ -488,9 +489,16 @@ pub fn resolve_executable(path: &str, args: &[String], working_dir: Option<&str>
     Ok(ExecutableLaunch { exe: actual_exe, args: actual_args, dir })
 }
 
-/// Launches a game target. For executables / `.lnk` shortcuts, returns `Ok(Some(resolved_exe_path))`
-/// so the watchdog tracks the actual game executable.
-pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option<String>, String> {
+/// The file of a game started by Vesper itself.
+#[derive(Debug)]
+pub struct Started {
+    /// The actual executable, once a shortcut is resolved: the one the watchdog tracks
+    pub exe: String,
+    pub exit: Option<GameExit>,
+}
+
+/// Launches a game target. `None` when a store starts the game.
+pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option<Started>, String> {
     match target {
         LaunchTarget::ProtocolUri { uri } => {
             if !is_allowed_uri(uri) {
@@ -507,7 +515,7 @@ pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option
             let launch = resolve_executable(path, args, working_dir.as_deref())?;
             // Allowed once for all by the player: Windows does not ask again
             match crate::admin_games::run(game_id, &launch) {
-                Some(Ok(())) => return Ok(Some(launch.exe)),
+                Some(Ok(run)) => return Ok(Some(Started { exe: launch.exe, exit: Some(GameExit::Task(run)) })),
                 Some(Err(e)) => crate::logs::error(e),
                 None => {}
             }
@@ -519,14 +527,14 @@ pub fn launch_game_target(target: &LaunchTarget, game_id: &str) -> Result<Option
                 cmd.current_dir(dir);
             }
 
-            match cmd.spawn() {
-                Ok(_) => Ok(Some(launch.exe)),
+            match crate::game_exit::spawn(&mut cmd) {
+                Ok(child) => Ok(Some(Started { exe: launch.exe, exit: Some(GameExit::Started(child)) })),
                 Err(e) => {
-                    // Windows ERROR_ELEVATION_REQUIRED (740): retry via ShellExecuteW("runas")
+                    // Windows ERROR_ELEVATION_REQUIRED (740): retry via ShellExecuteExW("runas")
                     #[cfg(windows)]
                     if e.raw_os_error() == Some(740) {
-                        shell_execute_elevated(exe_path, &launch.args, dir)?;
-                        return Ok(Some(launch.exe));
+                        let exit = shell_execute_elevated(exe_path, &launch.args, dir)?;
+                        return Ok(Some(Started { exe: launch.exe, exit }));
                     }
                     Err(tr!("Impossible de lancer le jeu : {e}", e))
                 }
@@ -540,9 +548,11 @@ fn shell_execute_elevated(
     exe_path: &Path,
     args: &[String],
     working_dir: Option<&Path>,
-) -> Result<(), String> {
+) -> Result<Option<GameExit>, String> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows::core::PCWSTR;
-    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_CANCELLED};
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
@@ -563,33 +573,24 @@ fn shell_execute_elevated(
             .collect()
     });
 
-    let res = unsafe {
-        ShellExecuteW(
-            None,
-            PCWSTR(verb_w.as_ptr()),
-            PCWSTR(file_w.as_ptr()),
-            if params_str.is_empty() {
-                PCWSTR::null()
-            } else {
-                PCWSTR(params_w.as_ptr())
-            },
-            dir_w
-                .as_ref()
-                .map(|v| PCWSTR(v.as_ptr()))
-                .unwrap_or(PCWSTR::null()),
-            SW_SHOWNORMAL,
-        )
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: PCWSTR(verb_w.as_ptr()),
+        lpFile: PCWSTR(file_w.as_ptr()),
+        lpParameters: if params_str.is_empty() { PCWSTR::null() } else { PCWSTR(params_w.as_ptr()) },
+        lpDirectory: dir_w.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
     };
-
-    let code = res.0 as isize;
-    if code > 32 {
-        Ok(())
-    } else if code == 5 || code == 1223 {
-        Err(
-            tr!("Lancement annulé : l’autorisation de Windows n’a pas été donnée."),
-        )
-    } else {
-        Err(tr!("Impossible de lancer le jeu (code {code}).", code))
+    match unsafe { ShellExecuteExW(&mut info) } {
+        Ok(()) if info.hProcess.is_invalid() => Ok(None),
+        // Vesper owns this handle from now on
+        Ok(()) => Ok(Some(GameExit::Elevated(unsafe { OwnedHandle::from_raw_handle(info.hProcess.0) }))),
+        Err(e) if [ERROR_CANCELLED, ERROR_ACCESS_DENIED].iter().any(|known| e.code() == known.to_hresult()) => {
+            Err(tr!("Lancement annulé : l’autorisation de Windows n’a pas été donnée."))
+        }
+        Err(e) => Err(tr!("Impossible de lancer le jeu : {e}", e = e.message())),
     }
 }
 

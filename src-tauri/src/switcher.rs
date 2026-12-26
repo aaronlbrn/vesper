@@ -550,6 +550,8 @@ struct WatchdogInner {
     closing: bool,
     /// Another game starts once this one is closed: no going through the home screen
     replaced: bool,
+    /// The game stopped before it was seen: no use waiting for it
+    never_started: bool,
     /// Rate the game brought the TV down to
     lowered_hz: Option<u32>,
 }
@@ -576,6 +578,7 @@ impl WatchdogState {
         guard.target = None;
         guard.closing = false;
         guard.replaced = false;
+        guard.never_started = false;
         guard.lowered_hz = None;
         guard.phase = WatchdogPhase::Waiting;
         guard.generation
@@ -662,6 +665,16 @@ impl WatchdogState {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).replaced
     }
 
+    /// The game that was awaited will not come.
+    pub fn stop_waiting(&self) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.never_started = guard.phase == WatchdogPhase::Waiting;
+    }
+
+    fn never_started(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).never_started
+    }
+
     fn is_closing(&self) -> bool {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).closing
     }
@@ -737,6 +750,9 @@ pub fn spawn_game_watchdog(
             let found = watch_game_pids(&target);
             if !found.is_empty() {
                 tracked_pids = found;
+                break;
+            }
+            if watchdog_state.never_started() {
                 break;
             }
         }
@@ -1011,6 +1027,19 @@ pub(crate) fn is_pid_alive(_pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_that_never_started_is_awaited_no_more() {
+        let state = WatchdogState::new();
+        state.stop_waiting();
+        assert!(!state.never_started(), "nothing was awaited");
+        let gen = state.begin_waiting();
+        state.stop_waiting();
+        assert!(state.never_started());
+        state.begin_waiting();
+        assert!(!state.never_started(), "the next launch starts afresh");
+        assert!(!state.mark_running(gen));
+    }
 
     #[test]
     fn only_what_did_not_go_as_planned_is_told() {

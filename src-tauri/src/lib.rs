@@ -18,6 +18,7 @@ pub mod discord_rpc;
 pub mod displays;
 pub mod durations;
 pub mod emulation;
+pub mod game_exit;
 pub mod gamepad;
 pub mod gamepass;
 pub mod handheld;

@@ -111,7 +111,7 @@ fn manifest_asks(manifest: &[u8]) -> bool {
 }
 
 #[cfg(windows)]
-pub use native::{access, allow, elevated, forget, forget_all, run, stop, system_tool};
+pub use native::{access, allow, elevated, forget, forget_all, run, stop, system_tool, TaskRun};
 
 #[cfg(windows)]
 mod native {
@@ -135,6 +135,7 @@ mod native {
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows::Win32::System::TaskScheduler::{
         IExecAction, IRegisteredTask, ITaskService, TaskScheduler, TASK_RUNLEVEL_HIGHEST, TASK_RUNLEVEL_LUA,
+        TASK_STATE_RUNNING,
     };
     use windows::Win32::System::Threading::{
         GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE,
@@ -270,13 +271,51 @@ mod native {
     }
 
     /// Starts the game if it was allowed exactly as it is launched now. `None`: start it the usual way.
-    pub fn run(game_id: &str, launch: &ExecutableLaunch) -> Option<Result<(), String>> {
+    pub fn run(game_id: &str, launch: &ExecutableLaunch) -> Option<Result<TaskRun, String>> {
         let _com = Com::start();
-        let task = find_task(&task_path(&user(), game_id)).ok()?;
+        let path = task_path(&user(), game_id);
+        let task = find_task(&path).ok()?;
         if !starts(&task, launch, true).unwrap_or(false) {
             return None;
         }
-        Some(run_task(&task))
+        let before = last_run(&task);
+        Some(run_task(&task).map(|()| TaskRun::new(path, before)))
+    }
+
+    /// A game started by its task.
+    #[derive(Debug)]
+    pub struct TaskRun {
+        path: String,
+        /// When it had run before: Windows keeps that result until this run is over
+        before: f64,
+        last_seen: Option<u32>,
+    }
+
+    impl TaskRun {
+        fn new(path: String, before: f64) -> Self {
+            Self { path, before, last_seen: None }
+        }
+
+        /// `None` until the game has stopped. Windows may say 0 for an instant before the real code: what it says
+        /// counts once it has said it twice in a row.
+        pub fn exit_code(&mut self) -> Option<u32> {
+            let seen = self.result();
+            let before = std::mem::replace(&mut self.last_seen, seen);
+            seen.filter(|_| seen == before)
+        }
+
+        fn result(&self) -> Option<u32> {
+            let _com = Com::start();
+            let task = find_task(&self.path).ok()?;
+            unsafe {
+                let over = last_run(&task) != self.before && task.State().ok()? != TASK_STATE_RUNNING;
+                over.then(|| task.LastTaskResult().ok().map(i32::cast_unsigned))?
+            }
+        }
+    }
+
+    fn last_run(task: &IRegisteredTask) -> f64 {
+        unsafe { task.LastRunTime() }.unwrap_or_default()
     }
 
     fn run_task(task: &IRegisteredTask) -> Result<(), String> {
@@ -481,6 +520,56 @@ mod native {
             assert!(wrote.is_ok(), "le jeu doit démarrer dans son dossier");
         }
 
+        /// The game is repaired, then broken again: the result of the time before must not be taken for this one.
+        #[test]
+        #[ignore = "crée une tâche Windows le temps du test"]
+        fn a_real_task_tells_how_the_game_ended() {
+            let dir = std::env::temp_dir().join("vesper essai fin");
+            let exe = crate::game_exit::tests::game_without_its_file(&dir);
+            let launch = ExecutableLaunch {
+                exe: exe.display().to_string(),
+                args: Vec::new(),
+                dir: dir.display().to_string(),
+            };
+            let _com = Com::start();
+            let name = r"\Vesper essai de fin";
+            let schtasks = |args: &[&str]| {
+                std::process::Command::new(r"C:\Windows\System32\schtasks.exe").args(args).output().unwrap()
+            };
+            register(&task_xml(&user(), "Essai", &launch, "LeastPrivilege"), |file| {
+                let done = schtasks(&["/Create", "/F", "/TN", name, "/XML", &file.display().to_string()]);
+                assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+                Ok(())
+            })
+            .unwrap();
+            let broken = std::fs::read(&exe).unwrap();
+            let repaired = std::fs::read(r"C:\Windows\System32\where.exe").unwrap();
+            let run_with = |file: &[u8]| {
+                std::fs::write(&exe, file).unwrap();
+                let task = find_task(name).unwrap();
+                let mut run = TaskRun::new(name.to_string(), last_run(&task));
+                let too_soon = run.exit_code().or_else(|| run.exit_code());
+                run_task(&task).unwrap();
+                let start = std::time::Instant::now();
+                let mut code = None;
+                while code.is_none() && start.elapsed().as_secs() < 10 {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    code = run.exit_code();
+                }
+                println!("{code:x?} en {:?}", start.elapsed());
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                (too_soon, code)
+            };
+            let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                [&broken, &repaired, &broken, &repaired].map(|file| run_with(file))
+            }));
+            schtasks(&["/End", "/TN", name]);
+            schtasks(&["/Delete", "/F", "/TN", name]);
+            let _ = std::fs::remove_dir_all(&dir);
+            let (crash, usual) = ((None, Some(0xC000_0135)), (None, Some(2)));
+            assert_eq!(seen.unwrap(), [crash, usual, crash, usual]);
+        }
+
         #[test]
         fn windows_tools_that_need_rights_are_recognized() {
             assert!(needs_admin(r"C:\Windows\regedit.exe"));
@@ -505,13 +594,20 @@ mod other {
     pub fn forget_all() -> Result<(), String> {
         Ok(())
     }
-    pub fn run(_: &str, _: &ExecutableLaunch) -> Option<Result<(), String>> {
+    #[derive(Debug)]
+    pub struct TaskRun;
+    impl TaskRun {
+        pub fn exit_code(&mut self) -> Option<u32> {
+            None
+        }
+    }
+    pub fn run(_: &str, _: &ExecutableLaunch) -> Option<Result<TaskRun, String>> {
         None
     }
     pub fn stop(_: &[String]) {}
 }
 #[cfg(not(windows))]
-pub use other::{access, allow, forget, forget_all, run, stop};
+pub use other::{access, allow, forget, forget_all, run, stop, TaskRun};
 
 #[cfg(test)]
 mod tests {

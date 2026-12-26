@@ -763,8 +763,9 @@ pub(crate) async fn launch_installed_game(
         if let Err(err) = game_launch::run_before(&added.before) {
             emit_tv_error(&app, &err);
         }
-        let resolved_exe = match game_launch::start(&target, &game_id, &added) {
-            Ok(exe) => exe,
+        let (resolved_exe, exit) = match game_launch::start(&target, &game_id, &added) {
+            Ok(Some(started)) => (Some(started.exe), started.exit),
+            Ok(None) => (None, None),
             Err(launch_err) => {
                 logs::error(format!("Lancement de {title} impossible : {launch_err}"));
                 // It may undo what the one before did
@@ -802,7 +803,7 @@ pub(crate) async fn launch_installed_game(
         if let Ok(mut last) = state.launch_target.lock() {
             *last = Some(watch_target.clone());
         }
-        launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone());
+        launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), exit);
         play::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), is_emulated.then_some(store_name), added.after);
 
         if state.tv_mode_active.load(Ordering::SeqCst) {

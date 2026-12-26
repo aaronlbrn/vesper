@@ -1,6 +1,7 @@
 //! From « Jouer » to the game on screen: follows the start of a game, then puts its window in front.
 //! Only public window functions are used, the game itself is never touched.
 
+use crate::game_exit::{self, GameExit};
 use crate::running_game::{self, GameWindow};
 use crate::switcher::{find_game_pids, WatchTarget};
 use serde::Serialize;
@@ -179,6 +180,8 @@ struct Seen {
     running: bool,
     window: Option<GameWindow>,
     in_front: InFront,
+    /// Error that stopped the file Vesper started
+    crash: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,6 +236,9 @@ impl Follower {
         }
         if let Some(shown) = self.shown {
             return self.follow_up(now, shown, seen);
+        }
+        if !seen.running && seen.crash.is_some() {
+            return Step::Stop(LaunchState::Failed);
         }
         if seen.running {
             self.was_running = true;
@@ -372,17 +378,24 @@ pub fn screen_is_free() -> bool {
 }
 
 /// Follows the game just started until it is in front.
-pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget) {
+pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, exit: Option<GameExit>) {
     let on_tv = app.state::<crate::AppState>().tv_mode_active.load(Ordering::SeqCst);
-    start(app, game_id, title, target, on_tv);
+    start(app, game_id, title, target, on_tv, exit);
 }
 
 /// For a game that restarted itself while the home screen was already back.
 pub fn bring_back_when_ready(app: &AppHandle, title: String, target: WatchTarget) {
-    start(app, String::new(), title, target, false);
+    start(app, String::new(), title, target, false, None);
 }
 
-fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, hide_launchers: bool) {
+fn start(
+    app: &AppHandle,
+    game_id: String,
+    title: String,
+    target: WatchTarget,
+    hide_launchers: bool,
+    mut exit: Option<GameExit>,
+) {
     cancel();
     let turn = CURRENT.load(Ordering::SeqCst);
     let app = app.clone();
@@ -419,11 +432,14 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
             if state.transition_in_progress.load(Ordering::SeqCst) {
                 continue;
             }
+            // Asked first: a game that takes over from this file is then seen running
+            let crash = exit.as_mut().and_then(GameExit::crash);
             let pids = find_game_pids(&target);
             let seen = Seen {
                 running: !pids.is_empty(),
                 window: running_game::main_window(&pids),
                 in_front: who_is_in_front(&pids),
+                crash,
             };
             GAME_HAS_FOCUS.store(seen.in_front == InFront::Game, Ordering::SeqCst);
             let step = follower.step(start.elapsed(), seen);
@@ -452,7 +468,15 @@ fn start(app: &AppHandle, game_id: String, title: String, target: WatchTarget, h
                             *last = None;
                         }
                     }
-                    emit(&app, &game_id, state, message(state, &title, seen.running));
+                    let crash = crash.filter(|_| state == LaunchState::Failed);
+                    if let Some(code) = crash {
+                        crate::logs::error(format!("{title} s’est arrêté au démarrage : 0x{code:08X}"));
+                        app.state::<crate::AppState>().watchdog.stop_waiting();
+                    }
+                    let message = crash
+                        .map(|code| game_exit::reason(&title, code))
+                        .or_else(|| message(state, &title, seen.running));
+                    emit(&app, &game_id, state, message);
                     return;
                 }
             }
@@ -560,6 +584,7 @@ mod tests {
             running: window.is_some(),
             window,
             in_front,
+            crash: None,
         }
     }
 
@@ -658,6 +683,16 @@ mod tests {
             f.step(at(25_500), seen(None, InFront::Vesper)),
             Step::Stop(LaunchState::Failed)
         );
+    }
+
+    #[test]
+    fn a_game_windows_could_not_start_has_failed_at_once() {
+        let crashed = Seen { crash: Some(0xC000_0135), ..seen(None, InFront::Vesper) };
+        assert_eq!(Follower::default().step(at(250), crashed), Step::Stop(LaunchState::Failed));
+
+        // The file Vesper started has stopped, but the game it opened is there
+        let handed_over = Seen { running: true, ..crashed };
+        assert_eq!(Follower::default().step(at(250), handed_over), Step::Wait);
     }
 
     #[test]

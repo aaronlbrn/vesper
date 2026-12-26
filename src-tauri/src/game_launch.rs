@@ -81,7 +81,7 @@ fn steam_command(target: &LaunchTarget, arguments: &str, steam: &Path) -> Option
 }
 
 /// Starts the game. The file that was started comes back when it is the one of the game.
-pub fn start(target: &LaunchTarget, game_id: &str, launch: &GameLaunch) -> Result<Option<String>, String> {
+pub fn start(target: &LaunchTarget, game_id: &str, launch: &GameLaunch) -> Result<Option<stores::Started>, String> {
     let steam = steam_app(target).and_then(|_| stores::steam::locate_steam_root());
     if let Some((steam, args)) = steam.and_then(|root| steam_command(target, &launch.arguments, &root)) {
         match Command::new(&steam).args(args).spawn() {
