@@ -7,6 +7,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ### Fixed
 - **Right-click a game to open its menu**: its page, its options, or arranging the home screen. Right-clicking no longer shows the browser menu with Refresh and Print.
 - **A game that cannot start says so at once**, with the reason: a missing file, or the Windows error. Vesper used to wait 25 seconds, then talk about a store that was taking its time.
+- **Clips are saved every time**: when the picture or the sound had stopped for a few seconds, for example on the way back to the game, saving the clip never ended and nothing said so. Trimming a clip had the same problem.
 
 ### Security
 - **SQLite updated** to a version without the known flaw CVE-2026-119375. Vesper uses it to read the libraries of your other launchers.

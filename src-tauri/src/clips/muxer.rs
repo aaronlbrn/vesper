@@ -10,6 +10,20 @@ use windows::core::HSTRING;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 
+/// Nothing is encoded again, and no track waits for the other one: with a few seconds of picture or sound missing,
+/// the writer would hold back the track that is ahead for ever, and the clip would never end.
+fn passthrough_attributes() -> windows::core::Result<IMFAttributes> {
+    let mut attrs: Option<IMFAttributes> = None;
+    unsafe {
+        MFCreateAttributes(&mut attrs, 3)?;
+        let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
+        attrs.SetUINT32(&MF_READWRITE_DISABLE_CONVERTERS, 1)?;
+        attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
+        attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
+        Ok(attrs)
+    }
+}
+
 /// Writes an MP4 file directly from compressed H.264 and AAC packets using `IMFSinkWriter`
 /// without any re-encoding (`MF_READWRITE_DISABLE_CONVERTERS = 1`).
 pub fn write_mp4_passthrough(snapshot: &ClipSnapshot, temp_mp4_path: &Path) -> Result<(), String> {
@@ -20,14 +34,7 @@ pub fn write_mp4_passthrough(snapshot: &ClipSnapshot, temp_mp4_path: &Path) -> R
     let _com = ComGuard::init();
     let _mf = MfGuard::startup()?;
 
-    let mut attrs: Option<IMFAttributes> = None;
-    unsafe { MFCreateAttributes(&mut attrs, 2) }
-        .map_err(|e| format!("Création attributs SinkWriter échouée : {e}"))?;
-    let attrs = attrs.ok_or_else(|| "Attributs SinkWriter absents.".to_string())?;
-    unsafe {
-        let _ = attrs.SetUINT32(&MF_READWRITE_DISABLE_CONVERTERS, 1);
-        let _ = attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4);
-    }
+    let attrs = passthrough_attributes().map_err(|e| format!("Création attributs SinkWriter échouée : {e}"))?;
 
     let clean_path = strip_verbatim_prefix(temp_mp4_path);
     let url = HSTRING::from(clean_path.as_os_str());
@@ -227,13 +234,7 @@ pub fn copy_part(source: &Path, temp_mp4_path: &Path, start_ms: u64, end_ms: u64
     let _mf = MfGuard::startup()?;
 
     let reader_url = HSTRING::from(strip_verbatim_prefix(source).as_os_str());
-    let mut attrs: Option<IMFAttributes> = None;
-    unsafe { MFCreateAttributes(&mut attrs, 2) }.map_err(failed)?;
-    let attrs = attrs.ok_or("Attributs absents")?;
-    unsafe {
-        attrs.SetUINT32(&MF_READWRITE_DISABLE_CONVERTERS, 1).map_err(failed)?;
-        attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4).map_err(failed)?;
-    }
+    let attrs = passthrough_attributes().map_err(failed)?;
     let reader = unsafe { MFCreateSourceReaderFromURL(&reader_url, Some(&attrs)) }.map_err(failed)?;
     let writer_url = HSTRING::from(strip_verbatim_prefix(temp_mp4_path).as_os_str());
     let writer = unsafe { MFCreateSinkWriterFromURL(&writer_url, None, Some(&attrs)) }.map_err(failed)?;
@@ -535,4 +536,115 @@ pub fn verify_mp4_with_source_reader(mp4_path: &Path) -> Result<Mp4Verification,
         has_audio,
         decoded_audio_samples,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clips::ring_buffer::{AudioCodecConfig, EncodedAudioPacket, EncodedVideoPacket, VideoCodecConfig, TICKS_PER_SEC};
+    use std::ops::Range;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// SPS and PPS of a 1920×1080 video.
+    const HEADER: &[u8] = &[0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x2a, 0xac, 0xb2, 0x00, 0xf0, 0x04, 0x4f, 0xcb, 0x80, 0x88, 0x00, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x03, 0x03, 0xc0, 0x78, 0xc1, 0x92, 0x40, 0x00, 0x00, 0x00, 0x01, 0x68, 0xeb, 0xc3, 0xcb, 0x22, 0xc0];
+
+    /// A clip of `seconds`, without picture or without sound during these seconds. The pictures are not real: nothing reads them.
+    fn clip(seconds: i64, no_picture: Range<i64>, no_sound: Range<i64>) -> ClipSnapshot {
+        let picture = |i: i64| {
+            let is_keyframe = i % 60 == 0;
+            let mut data = vec![0, 0, 0, 1, if is_keyframe { 0x65 } else { 0x41 }];
+            data.resize(25_000, 0xAB);
+            EncodedVideoPacket { pts_100ns: i * TICKS_PER_SEC / 60, duration_100ns: TICKS_PER_SEC / 60, is_keyframe, data }
+        };
+        let sound = |i: i64| EncodedAudioPacket {
+            pts_100ns: i * 1024 * TICKS_PER_SEC / 48_000,
+            duration_100ns: 1024 * TICKS_PER_SEC / 48_000,
+            data: vec![0x21; 512],
+        };
+        let kept = |gap: &Range<i64>, at: i64| !gap.contains(&(at / TICKS_PER_SEC));
+        ClipSnapshot {
+            video_config: VideoCodecConfig { width: 1920, height: 1080, fps: 60, bitrate: 14_000_000, sequence_header: HEADER.to_vec() },
+            audio_config: Some(AudioCodecConfig {
+                sample_rate: 48_000,
+                channels: 2,
+                avg_bytes_per_sec: 24_000,
+                user_data: vec![0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x11, 0x90],
+            }),
+            video_packets: (0..seconds * 60).map(picture).filter(|p| kept(&no_picture, p.pts_100ns)).collect(),
+            audio_packets: (0..seconds * 48_000 / 1024).map(sound).filter(|p| kept(&no_sound, p.pts_100ns)).collect(),
+            duration_ms: seconds as u64 * 1000,
+        }
+    }
+
+    /// What `work` gives, or `None` when it never ends.
+    fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || tx.send(work()));
+        rx.recv_timeout(Duration::from_secs(10)).ok()
+    }
+
+    /// Writes this clip, then its part from the 5th to the 18th second. Length of both.
+    fn written_then_cut(name: &str, snapshot: ClipSnapshot) -> [Option<Result<u64, String>>; 2] {
+        let dir = std::env::temp_dir().join(format!("vesper-mux-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (whole, part) = (dir.join("clip.mp4"), dir.join("part.mp4"));
+        let length = |path: &Path| crate::clips::storage::read_mp4_duration_ms(path).unwrap_or(0);
+        let to = whole.clone();
+        let first = in_time(move || write_mp4_passthrough(&snapshot, &to)).map(|r| r.map(|()| length(&whole)));
+        let to = part.clone();
+        let second = in_time(move || copy_part(&whole, &to, 5000, 18_000)).map(|r| r.map(|()| length(&part)));
+        let _ = std::fs::remove_dir_all(&dir);
+        [first, second]
+    }
+
+    /// Longest time without a new picture, and when the next one comes, in seconds.
+    fn longest_hole(path: &Path) -> (i64, i64) {
+        const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        let _com = ComGuard::init();
+        let _mf = MfGuard::startup().unwrap();
+        let reader = unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), None) }.unwrap();
+        let (mut last, mut longest) = (0, (0, 0));
+        loop {
+            let (mut flags, mut at, mut sample) = (0, 0, None);
+            unsafe { reader.ReadSample(VIDEO, 0, None, Some(&mut flags), Some(&mut at), Some(&mut sample)) }.unwrap();
+            if sample.is_none() {
+                return longest;
+            }
+            longest = longest.max(((at - last) / TICKS_PER_SEC, at / TICKS_PER_SEC));
+            last = at;
+        }
+    }
+
+    /// The sound went on during the hole: a picture that came back too soon would be ahead of it.
+    #[test]
+    fn the_picture_comes_back_at_its_own_time() {
+        let path = std::env::temp_dir().join(format!("vesper-hole-{}.mp4", std::process::id()));
+        let (snapshot, to) = (clip(20, 8..14, 0..0), path.clone());
+        let written = in_time(move || write_mp4_passthrough(&snapshot, &to));
+        let hole = written.map(|r| r.map(|()| longest_hole(&path)));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(hole, Some(Ok((6, 14))));
+    }
+
+    /// The capture starts again when the game changes its screen: the picture, or the sound, is missing meanwhile.
+    #[test]
+    fn a_clip_with_a_hole_is_written_and_cut_like_any_other() {
+        let clips = [
+            ("whole", 0..0, 0..0),
+            ("no-picture", 8..14, 0..0),
+            ("no-sound", 0..0, 8..14),
+            ("sound-ends-early", 0..0, 8..20),
+        ];
+        let runs = clips.map(|(name, picture, sound)| {
+            (name, std::thread::spawn(move || written_then_cut(name, clip(20, picture, sound))))
+        });
+        for (name, run) in runs {
+            let lengths = run.join().unwrap();
+            for (length, wanted) in lengths.into_iter().zip([20_000u64, 13_000]) {
+                let length = length.unwrap_or_else(|| panic!("{name} : l’écriture ne finit jamais")).unwrap();
+                assert!(length.abs_diff(wanted) < 200, "{name} : {length} ms au lieu de {wanted}");
+            }
+        }
+    }
 }
