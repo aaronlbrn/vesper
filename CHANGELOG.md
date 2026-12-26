@@ -4,6 +4,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [1.1.2] — Clips that always save
+
 ### Fixed
 - **Right-click a game to open its menu**: its page, its options, or arranging the home screen. Right-clicking no longer shows the browser menu with Refresh and Print.
 - **A game that cannot start says so at once**, with the reason: a missing file, or the Windows error. Vesper used to wait 25 seconds, then talk about a store that was taking its time.

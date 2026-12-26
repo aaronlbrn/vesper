@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "1.1.1"
+version = "1.1.2"
 description = "Desktop-to-TV switcher and 10-foot game launcher for Windows"
 edition = "2021"
 
