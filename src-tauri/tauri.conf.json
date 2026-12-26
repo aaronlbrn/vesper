@@ -42,6 +42,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "resources": { "../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt" },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

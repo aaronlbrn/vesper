@@ -11,6 +11,7 @@
     "build:ui": "tsx scripts/build-ui.ts",
     "watch:ui": "tsx scripts/build-ui.ts --watch",
     "types": "tsx scripts/rust-types.ts",
+    "licenses": "tsx scripts/third-party-licenses.ts",
     "typecheck": "tsc",
     "test": "npm run typecheck && npm run test:ui && npm run test:rust",
     "test:ui": "npm run build:ui && tsx scripts/test-ui.ts",

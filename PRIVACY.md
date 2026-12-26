@@ -30,10 +30,19 @@ These services are never contacted unless you explicitly enter your own credenti
 - **Spotify** (`accounts.spotify.com`, `api.spotify.com`): connects to your Spotify account via OAuth using your own Client ID to browse playlists and control playback.
 - **Discord Rich Presence**: talks locally to the Discord desktop app on your PC when enabled in Settings.
 
+## Vesper Pro
+
+Vesper Pro license keys are verified entirely on your PC. Checking or activating a key contacts no server and sends nothing: not your key, not your name, not any identifier for your PC.
+
+- A key contains only the edition, a license number, and an issue date, plus the signature that proves it is genuine.
+- Your key is stored in `%APPDATA%\com.vesper.tv\pro.key`, encrypted with Windows DPAPI. Removing the key in Settings deletes this file.
+
+This policy covers the Vesper app. Buying a key takes place outside the app, under the privacy policy of the store or payment provider you use.
+
 ## Problem reports
 
 In **Settings → Advanced → Report a problem**, Vesper prepares a local diagnostic summary stripped of your Windows username, e-mail addresses, and API keys. Nothing is sent automatically: you read the report and decide whether to post it on GitHub.
 
 ## Changes
 
-If future versions introduce optional paid features or license verification, this policy will be updated beforehand to describe exactly what is transmitted.
+If a future version changes what Vesper stores or transmits, this policy will be updated beforehand to describe it.

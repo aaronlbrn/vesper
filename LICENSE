@@ -2,16 +2,46 @@ Vesper Source-Available License (All Rights Reserved)
 
 Copyright (c) 2026 Aaron Lbrn. All rights reserved.
 
+1. Using Vesper
+
+You may install and use official, unmodified builds of Vesper, free of
+charge, for personal, non-commercial purposes.
+
+2. Vesper Pro
+
+Vesper Pro features require a valid license key. A key is personal, may be
+used on any PC you own, and may not be shared, resold, or published.
+
+3. Source code
+
 You may view this source code for personal inspection, bug reporting, and
-learning purposes.
+learning purposes. You may build and modify it privately, only to prepare a
+bug report or a contribution to Vesper.
+
+4. Restrictions
 
 Without prior written permission from the copyright holder, you may not:
-- redistribute, sell, sublicense, or publish modified or unmodified builds
-  of Vesper (in whole or in part);
+- redistribute, sell, sublicense, or publish the source code or builds of
+  Vesper, modified or unmodified, in whole or in part, except as GitHub's
+  Terms of Service allow for forks on GitHub;
 - bypass, remove, or circumvent Vesper Pro license verification;
 - use the Vesper name, logo, or bear artwork to endorse or distribute
   third-party builds.
 
-Third-party components bundled with Vesper (such as the Sora and IBM Plex Mono
-fonts under the SIL Open Font License 1.1, and Rust/Tauri crates under MIT or
-Apache-2.0) remain governed by their respective licenses.
+5. Third-party components
+
+Third-party components bundled with Vesper remain governed by their
+respective licenses. They include the Sora and IBM Plex Mono fonts (SIL Open
+Font License 1.1) and Rust crates, including Tauri, under licenses such as
+MIT, Apache-2.0, MPL-2.0, BSD, ISC, Zlib, and Unicode-3.0. Nothing in this
+license limits the rights those licenses give you. The full list and license
+texts are in THIRD-PARTY-LICENSES.txt.
+
+6. No warranty and limitation of liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, VESPER IS PROVIDED "AS IS", WITHOUT
+WARRANTY OF ANY KIND, AND THE COPYRIGHT HOLDER IS NOT LIABLE FOR ANY DAMAGES
+ARISING FROM ITS USE.
+
+Nothing in this license limits rights that cannot be waived under applicable
+law, including consumer rights.
