@@ -144,7 +144,7 @@ Steam、Epic Games、Xbox 与 Game Pass、GOG、EA、Ubisoft、Battle.net、Riot
 
 - **没有 Vesper 账户，也不发送任何统计数据。** 你的游戏、游玩时长、笔记和图片都留在你的电脑上。
 - **联网仅用于**游戏图片和资料、你的成就、歌词和更新。
-- **附加服务**（Spotify、SteamGridDB、IGDB、RetroAchievements）只有在你添加后才会使用。它们的密钥会在你的电脑上加密保存。
+- **附加服务**（Spotify、SteamGridDB、IGDB、RetroAchievements、OpenXBL、Epic Games）只有在你添加后才会使用。它们的密钥会在你的电脑上加密保存。
 
 ## 遇到问题，或有想法？
 

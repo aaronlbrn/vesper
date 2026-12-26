@@ -144,7 +144,7 @@ PlayStation でも Xbox でも、キーボードとマウスは不要です。�
 
 - **Vesper のアカウントは不要で、統計も送信しません。** ゲーム、プレイ時間、メモ、画像はすべてあなたの PC に残ります。
 - **インターネットを使うのは**、ゲームの画像と情報、実績、歌詞、アップデートのためです。
-- **追加サービス**（Spotify、SteamGridDB、IGDB、RetroAchievements）は、自分で追加した場合だけ使われます。キーは PC 上で暗号化されます。
+- **追加サービス**（Spotify、SteamGridDB、IGDB、RetroAchievements、OpenXBL、Epic Games）は、自分で追加した場合だけ使われます。キーは PC 上で暗号化されます。
 
 ## 問題やアイデアがあるときは
 

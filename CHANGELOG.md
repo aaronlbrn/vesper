@@ -4,6 +4,10 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### Legal
+- **More complete privacy policy**: it now lists every service Vesper contacts, including the Microsoft Store catalog, OpenXBL, Epic Games and store image servers, and says that updates download automatically.
+- **About page**: the third-party licenses line now points to the full list installed with Vesper.
+
 ## [1.1.0] — Test your controller, choose your clips folder
 
 ### New

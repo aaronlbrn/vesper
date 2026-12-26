@@ -144,7 +144,7 @@ Die wichtigsten:
 
 - **Kein Vesper-Konto, keine gesendeten Statistiken.** Deine Spiele, Spielzeiten, Notizen und Bilder bleiben auf deinem PC.
 - **Das Internet wird genutzt** für Bilder und Infos zu den Spielen, deine Erfolge, Liedtexte und Updates.
-- **Zusätzliche Dienste** (Spotify, SteamGridDB, IGDB, RetroAchievements) werden nur genutzt, wenn du sie hinzufügst. Ihre Schlüssel werden auf deinem PC verschlüsselt.
+- **Zusätzliche Dienste** (Spotify, SteamGridDB, IGDB, RetroAchievements, OpenXBL, Epic Games) werden nur genutzt, wenn du sie hinzufügst. Ihre Schlüssel werden auf deinem PC verschlüsselt.
 
 ## Ein Problem, eine Idee?
 

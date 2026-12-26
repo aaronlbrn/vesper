@@ -9,15 +9,17 @@ Vesper stores its data locally in `%APPDATA%\com.vesper.tv\` (and your clips/scr
 - Your detected games, collections, favorites, custom artwork, playtime history, notes, and ratings.
 - Your display, audio, controller, theme, and accessibility settings.
 - Diagnostic logs (`%APPDATA%\com.vesper.tv\logs`), which never leave your PC unless you share them.
-- Optional third-party API keys and tokens (SteamGridDB, IGDB, RetroAchievements, Spotify), encrypted locally using Windows DPAPI.
+- Optional third-party API keys and tokens (SteamGridDB, IGDB, RetroAchievements, OpenXBL, Spotify), encrypted locally using Windows DPAPI.
 
 ## What Vesper connects to automatically
 
 To display artwork, game details, lyrics, and app updates, Vesper makes direct requests from your PC to public services (your IP address is visible to those services, as with any web request):
 
-- **GitHub Releases** (`github.com/aaronlbrn/vesper`): checks for new Vesper versions (`latest.json`) and downloads signed updates when you choose to update.
+- **GitHub Releases** (`github.com/aaronlbrn/vesper`): checks for new Vesper versions (`latest.json`) shortly after launch and then regularly, and downloads signed updates automatically in the background.
 - **Steam Store & Steam CDN** (`store.steampowered.com`, `api.steampowered.com`, `steamstatic.com`): fetches public cover art, backdrops, descriptions, trailers, screenshots, reviews, and global achievement percentages for installed games.
 - **Microsoft Store / Xbox Game Pass catalog** (`catalog.gamepass.com`, `store-images.s-microsoft.com`): fetches public artwork and Game Pass catalog entries.
+- **Microsoft Store catalog** (`displaycatalog.mp.microsoft.com`): looks up some games by title to find their public artwork and details (sends the game's title, and your language and region).
+- **Image servers of your stores** (such as Epic Games, GOG, Xbox, and itch.io): loads the cover art and achievement icons of your games, from the addresses given by those stores.
 - **LRCLIB** (`lrclib.net`): fetches synchronized lyrics for the track currently playing when you open the Music view (sends only track title, artist, album, and duration).
 
 ## Optional services (off unless you set them up)
@@ -27,6 +29,8 @@ These services are never contacted unless you explicitly enter your own credenti
 - **SteamGridDB** (`steamgriddb.com`): fetches covers, hero artwork, and title logos using your own API key.
 - **IGDB / Twitch** (`igdb.com`, `id.twitch.tv`): fetches game details, genres, and release dates using your own Client ID and Secret.
 - **RetroAchievements** (`retroachievements.org`): reads your achievements for emulated games using your own username and API key.
+- **OpenXBL** (`xbl.io`): reads your Xbox achievements using your own API key. OpenXBL is an independent service, not run by Microsoft.
+- **Epic Games** (`graphql.epicgames.com`): reads your achievements for installed Epic games using the Epic account ID you enter.
 - **Spotify** (`accounts.spotify.com`, `api.spotify.com`): connects to your Spotify account via OAuth using your own Client ID to browse playlists and control playback.
 - **Discord Rich Presence**: talks locally to the Discord desktop app on your PC when enabled in Settings.
 

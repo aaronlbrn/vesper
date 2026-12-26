@@ -144,7 +144,7 @@ The main ones:
 
 - **No Vesper account, no statistics sent.** Your games, playtime, notes and pictures stay on your PC.
 - **The internet is used** for game artwork and details, your achievements, song lyrics and updates.
-- **Extra services** (Spotify, SteamGridDB, IGDB, RetroAchievements) are only used if you add them. Their keys are encrypted on your PC.
+- **Extra services** (Spotify, SteamGridDB, IGDB, RetroAchievements, OpenXBL, Epic Games) are only used if you add them. Their keys are encrypted on your PC.
 
 ## A problem, an idea?
 

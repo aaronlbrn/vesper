@@ -144,7 +144,7 @@ Os principais:
 
 - **Nenhuma conta do Vesper, nenhuma estatística enviada.** Seus jogos, tempos de jogo, notas e imagens ficam no seu PC.
 - **A internet serve** para as imagens e fichas dos jogos, suas conquistas, as letras das músicas e as atualizações.
-- **Os serviços extras** (Spotify, SteamGridDB, IGDB, RetroAchievements) só são usados se você os adicionar. As chaves deles são criptografadas no seu PC.
+- **Os serviços extras** (Spotify, SteamGridDB, IGDB, RetroAchievements, OpenXBL, Epic Games) só são usados se você os adicionar. As chaves deles são criptografadas no seu PC.
 
 ## Um problema, uma ideia?
 

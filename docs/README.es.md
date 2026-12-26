@@ -144,7 +144,7 @@ Los principales:
 
 - **Sin cuenta de Vesper, sin estadísticas enviadas.** Tus juegos, tus tiempos de juego, tus notas y tus imágenes se quedan en tu PC.
 - **Internet se usa** para las imágenes y las fichas de los juegos, tus logros, las letras de las canciones y las actualizaciones.
-- **Los servicios adicionales** (Spotify, SteamGridDB, IGDB, RetroAchievements) solo se usan si los añades. Sus claves se cifran en tu PC.
+- **Los servicios adicionales** (Spotify, SteamGridDB, IGDB, RetroAchievements, OpenXBL, Epic Games) solo se usan si los añades. Sus claves se cifran en tu PC.
 
 ## ¿Un problema, una idea?
 
