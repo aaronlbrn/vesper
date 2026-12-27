@@ -264,8 +264,7 @@
     if (el.closest<HTMLElement>('.hero-actions, .tv-stage:is(.look-console, .look-minimal) > .stage-hints')) {
       return { confirm: keys.enter, cancel: keys.escape, west: 'F', view: 'I', north: 'Y', dpad_up: '↑', dpad_down: '↓' }[btn] || null;
     }
-    if (el.closest<HTMLElement>('#themeShop') && btn === 'west') return 'F';
-    if (el.closest<HTMLElement>('#quickMenu') && (btn === 'west' || btn === 'north')) return btn === 'west' ? 'F' : 'Y';
+    if (el.closest<HTMLElement>('#themeShop, #quickMenu') && (btn === 'west' || btn === 'north')) return btn === 'west' ? 'F' : 'Y';
     if (el.closest<HTMLElement>('#rowName')) {
       return { lt: keys.pgup, rt: keys.pgdn }[btn] || null;
     }

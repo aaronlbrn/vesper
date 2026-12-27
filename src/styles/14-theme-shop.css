@@ -111,7 +111,7 @@
 }
 
 .theme-shop.trying .shop-bar {
-  justify-self: center;
+  justify-self: end;
   max-width: 100%;
   margin-bottom: 0.75rem;
   padding: 0.7rem 1.2rem 0.7rem 1.6rem;
@@ -119,6 +119,14 @@
   border-radius: 1.2rem;
   background: var(--glass-panel);
   box-shadow: 0 1rem 2.6rem rgba(0, 0, 0, 0.6), var(--rim-light);
+}
+
+/* En Cinéma, les jaquettes sont tout en bas : la barre se met sous l'en-tête, où il n'y a que l'image */
+body:has(.tv-stage.cinema) .theme-shop.trying .shop-bar {
+  position: absolute;
+  top: 6.6rem;
+  right: var(--screen-x);
+  max-width: calc(100% - 2 * var(--screen-x));
 }
 
 .shop-tried {

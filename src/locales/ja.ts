@@ -1883,6 +1883,8 @@ export default {
   "shop.try": "試す",
   "shop.customize": "カスタマイズ",
   "shop.keep": "使う",
+  "shop.shape": "カバーアート：{shape}",
+  "shop.home": "ホーム：{home}",
   "shop.trying": "「{name}」を試しています",
   "shop.kept": "「{name}」に変更しました",
   "shop.active": "使用中",

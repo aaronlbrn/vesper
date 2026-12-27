@@ -1883,6 +1883,8 @@ export default {
   "shop.try": "Essayer",
   "shop.customize": "Personnaliser",
   "shop.keep": "Garder",
+  "shop.shape": "Jaquettes : {shape}",
+  "shop.home": "Accueil : {home}",
   "shop.trying": "Vous essayez « {name} »",
   "shop.kept": "« {name} » est en place",
   "shop.active": "En place",

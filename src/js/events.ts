@@ -596,7 +596,7 @@ export function bindEvents() {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       e.preventDefault();
       const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const action = low === 'f' ? 'west' : SETTINGS_KEYS[low];
+      const action = low === 'f' ? 'west' : low === 'y' ? 'north' : SETTINGS_KEYS[low];
       if (action) withFeedback(action, () => shopAction(action));
       return;
     }

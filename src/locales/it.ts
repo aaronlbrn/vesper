@@ -1883,6 +1883,8 @@ export default {
   "shop.try": "Prova",
   "shop.customize": "Personalizza",
   "shop.keep": "Tieni",
+  "shop.shape": "Copertine: {shape}",
+  "shop.home": "Home: {home}",
   "shop.trying": "Stai provando «{name}»",
   "shop.kept": "«{name}» è ora il tuo tema",
   "shop.active": "In uso",

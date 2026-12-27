@@ -1883,6 +1883,8 @@ export default {
   "shop.try": "试用",
   "shop.customize": "自定义",
   "shop.keep": "保留",
+  "shop.shape": "封面：{shape}",
+  "shop.home": "主页：{home}",
   "shop.trying": "正在试用“{name}”",
   "shop.kept": "已换上“{name}”",
   "shop.active": "使用中",

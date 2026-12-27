@@ -51,7 +51,7 @@ beforeEach(async () => {
   state.pro = { ...PRO };
   state.games = games;
   state.themes = [];
-  Object.assign(prefs, { shape: 'portrait', outline: 'auto', frame: 'glow', backdrop: 'game', wallpaper: '', wallpaper_picture: '', accent: 'theme', theme_evening: 'none' });
+  Object.assign(prefs, { shape: 'portrait', outline: 'auto', frame: 'glow', backdrop: 'game', wallpaper: '', wallpaper_picture: '', accent: 'theme', home_look: 'covers', theme_evening: 'none' });
   replies.theme_catalog = replies.refresh_theme_catalog = () => structuredClone(CATALOG);
   replies.bring_wallpaper = null;
   replies.save_player = null;
@@ -253,6 +253,72 @@ test('sans Vesper Pro, un thème Pro s’essaie mais ne se garde pas', async () 
   assert.deepEqual(lookFromPrefs(), look());
   assert.equal(color('--bg'), THEMES[0].bg);
   assert.equal(called('save_player').length, 0);
+});
+
+test('pendant l’essai, la forme des jaquettes et l’accueil se choisissent à la main', async () => {
+  const hints = () => $('#themeShop .shop-hints')!.textContent!;
+  const stage = $('.tv-stage')!.classList;
+  await shopAt('carre');
+  await press('confirm');
+  assert.match(hints(), /Garder[^]*Jaquettes : Carrées[^]*Accueil : Console[^]*Annuler/);
+
+  await press('west');
+  assert.equal(root.dataset.shape, 'portrait');
+  assert.match(hints(), /Jaquettes : Verticales/);
+  // Les accueils défilent, puis reviennent au premier
+  const seen = [];
+  for (let i = 0; i < 5; i++) {
+    await press('north');
+    seen.push(prefs.home_look);
+  }
+  assert.deepEqual(seen, ['grid', 'minimal', 'cinema', 'covers', 'console']);
+  await press('north', 'north', 'north');
+  assert.ok(stage.contains('cinema'));
+  assert.match(hints(), /Accueil : Cinéma/);
+  assert.equal(called('save_player').length, 0, 'rien n’est enregistré avant « Garder »');
+
+  await press('confirm');
+  const carre = CATALOG.find((th) => th.id === 'carre')!;
+  const own = look({ outline: 'theme', frame: 'flat', backdrop: 'color', home: 'cinema', theme: carre });
+  assert.deepEqual(called('save_player').at(-1)!.args.player.look, own);
+
+  // Rouvrir la boutique, ou essayer de nouveau ce thème, garde ces choix
+  await shopAt('carre');
+  assert.deepEqual([cards()[0].querySelector<HTMLElement>('.scene')!.dataset.shape, cards()[0].querySelector<HTMLElement>('.scene')!.dataset.look], ['portrait', 'cinema']);
+  await press('confirm');
+  assert.deepEqual(lookFromPrefs(), own);
+  await press('west', 'cancel');
+  assert.deepEqual(lookFromPrefs(), own, 'annuler remet les choix d’avant');
+});
+
+test('sans Vesper Pro, l’accueil Cinéma s’essaie sur un thème gratuit mais ne se garde pas', async () => {
+  state.pro = { ...FREE };
+  await shopAt('carre');
+  await press('confirm', 'north', 'north', 'north');
+  assert.equal(prefs.home_look, 'cinema');
+  assert.match($('#themeShop .shop-hints')!.textContent!, /Cinéma · Pro/);
+  await press('confirm');
+  assert.equal(state.settings.page, 'pro');
+  assert.deepEqual(lookFromPrefs(), look());
+  assert.equal(called('save_player').length, 0);
+  closeSettings();
+
+  // Déjà en place, il reste
+  prefs.home_look = 'cinema';
+  state.profile.look = lookFromPrefs();
+  await shopAt('corail');
+  await press('confirm', 'confirm');
+  assert.equal(state.settings.mode, null);
+  assert.equal(state.profile.look!.home, 'cinema');
+});
+
+test('au clavier, F et Y changent les jaquettes et l’accueil', async () => {
+  await shopAt('carre');
+  const key = (name: string) => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+  key('Enter');
+  key('f');
+  key('y');
+  assert.deepEqual([prefs.shape, prefs.home_look], ['portrait', 'grid']);
 });
 
 test('un thème Pro déjà en place le reste sans Pro', async () => {

@@ -1,17 +1,21 @@
-/* La boutique de thèmes : chaque carte est une apparence complète. « Essayer » la montre sur le vrai accueil, puis on la garde
-   ou on revient à la sienne. S'ouvre depuis Réglages, Apparence */
+/* La boutique de thèmes : chaque carte est une apparence complète. « Essayer » la montre sur le vrai accueil, où la forme des
+   jaquettes et la disposition se changent à la main, puis on la garde ou on revient à la sienne. S'ouvre depuis Réglages, Apparence */
+import { isAccent } from './accent.js';
 import { padHintsHtml } from './controller-help.js';
 import { bump, refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { getVisibleGames } from './games.js';
 import { moveSelection, renderStage, showScreen } from './home.js';
+import { HOME_LOOKS } from './home-looks.js';
 import { t } from './i18n.js';
 import { asTheme, bringWallpaper, hasWallpaper, keepLook, loadThemes, lookFromPrefs, lookOfTheme, showLook, wallpaperUrl } from './look.js';
 import { nextCardIndex } from './navigation.js';
-import { isPro, openProPage } from './pro.js';
+import { ownPicture } from './picture.js';
+import { prefs } from './prefs.js';
+import { isPro, openProPage, proTag } from './pro.js';
 import { closeSettings, openSettings } from './settings.js';
 import { state } from './state.js';
-import { dayTheme, sceneHtml, THEMES, tryTheme } from './theme.js';
+import { applyTheme, dayTheme, sceneHtml, THEMES, tryTheme } from './theme.js';
 import type { Look, ShopTheme } from './backend-types.js';
 import type { PadHint, ThemeSpec } from './types.js';
 
@@ -22,6 +26,7 @@ interface ShopItem {
 }
 
 const COLUMNS = 4;
+const SHAPES = ['portrait', 'square'];
 
 let shown: ShopItem[] = []; // les cartes dessinées
 let before: Look | null = null; // l'apparence à remettre si on renonce
@@ -39,6 +44,8 @@ const chosen = () => shown[state.shop!.index];
 const placeOf = (id: string) => Math.max(0, shown.findIndex(({ theme }) => theme.id === id));
 const isActive = ({ theme }: ShopItem) => theme.id === dayTheme().id;
 const isLocked = (item: ShopItem) => Boolean(item.source && item.source.pro && !isPro() && !isActive(item));
+/** Le thème en place se montre et s'essaie avec ce que le joueur y a changé */
+const lookOfItem = (item: ShopItem) => (isActive(item) ? before || lookFromPrefs() : lookOfTheme(item.source));
 
 /* Les cartes */
 
@@ -50,12 +57,15 @@ function covers(shape: string) {
     .slice(0, 15); // ce que montre le dessin de la Grille, le plus fourni
 }
 
+const wallpaperOf = ({ wallpaper, picture }: Look) =>
+  wallpaper === 'own' ? Boolean(picture) && ownPicture(picture) : hasWallpaper(wallpaper) && wallpaperUrl(wallpaper);
+
 function cardHtml(item: ShopItem, index: number) {
   const { theme } = item;
-  const look = lookOfTheme(item.source);
-  const own = look.backdrop === 'wallpaper';
-  const image = own ? hasWallpaper(look.wallpaper) && wallpaperUrl(look.wallpaper) : getVisibleGames().find((g) => g.hero_data_url)?.hero_data_url;
-  const scene = sceneHtml({ theme, accent: theme.accent, image, backdrop: look.backdrop, look: look.home, shape: look.shape, outline: look.outline, covers: covers(look.shape) });
+  const look = lookOfItem(item);
+  const image = look.backdrop === 'wallpaper' ? wallpaperOf(look) : getVisibleGames().find((g) => g.hero_data_url)?.hero_data_url;
+  const accent = isAccent(look.accent) ? look.accent : theme.accent;
+  const scene = sceneHtml({ theme, accent, image, backdrop: look.backdrop, look: look.home, shape: look.shape, outline: look.outline, covers: covers(look.shape) });
   const active = isActive(item);
   const mark = active
     ? '<svg class="pick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
@@ -85,10 +95,20 @@ function focusCard() {
   renderHints();
 }
 
+function homeName() {
+  const name = t(`cinema.${prefs.home_look}`);
+  return prefs.home_look === 'cinema' ? proTag(name) : name;
+}
+
 function renderHints() {
   const tried = state.shop!.tried;
   const hints: PadHint[] = tried
-    ? [['confirm', t('shop.keep')], ['cancel', t('common.cancel')]]
+    ? [
+        ['confirm', t('shop.keep')],
+        ['west', t('shop.shape', { shape: t(`theme.shape.${prefs.shape}`) })],
+        ['north', t('shop.home', { home: homeName() })],
+        ['cancel', t('common.cancel')]
+      ]
     : [['confirm', t('shop.try')], ...(isActive(chosen()) ? [['west', t('shop.customize')] as PadHint] : []), ['cancel', t('settings.back')]];
   el().querySelector('.shop-hints')!.innerHTML = padHintsHtml(hints);
   refreshGlyphs();
@@ -156,9 +176,10 @@ function customize() {
 
 async function tryChosen() {
   const { theme, source } = chosen();
+  const look = lookOfItem(chosen());
   before = lookFromPrefs();
   state.shop!.tried = theme.id;
-  showLook(lookOfTheme(source));
+  showLook(look);
   tryTheme(theme);
   el().classList.add('trying');
   if (state.screen === 'home') renderStage();
@@ -166,8 +187,17 @@ async function tryChosen() {
   const told = el().querySelector('.shop-tried')!;
   told.textContent = t('shop.trying', { name: theme.name });
   renderHints();
-  if (!source || !source.wallpaper || (await bringWallpaper(source.wallpaper))) return;
+  // Le joueur peut avoir mis un autre fond sur le thème en place
+  if (!source || !source.wallpaper || look.wallpaper !== source.wallpaper || (await bringWallpaper(source.wallpaper))) return;
   if (state.shop && state.shop.tried === theme.id) told.textContent = `${t('shop.trying', { name: theme.name })}. ${t('shop.no_wallpaper')}`;
+}
+
+/** La valeur suivante, montrée tout de suite sur l'accueil */
+function pickNext(key: 'shape' | 'home_look', values: string[]) {
+  prefs[key] = values[(values.indexOf(prefs[key]) + 1) % values.length];
+  applyTheme();
+  renderStage();
+  renderHints();
 }
 
 /** L'apparence d'avant revient */
@@ -184,7 +214,8 @@ export function stopTrying() {
 
 function keepTried() {
   const item = chosen();
-  if (isLocked(item)) {
+  const cinema = prefs.home_look === 'cinema' && before!.home !== 'cinema' && !isPro();
+  if (isLocked(item) || cinema) {
     closeShop();
     openProPage();
     return;
@@ -206,6 +237,8 @@ export function shopAction(action: string) {
     else if (action === 'cancel') stopTrying();
     // On passe d'un jeu à l'autre pour voir ses jaquettes et son contour
     else if (action === 'left' || action === 'right') moveSelection(action);
+    else if (action === 'west') pickNext('shape', SHAPES);
+    else if (action === 'north') pickNext('home_look', HOME_LOOKS);
     else bump(action);
     return;
   }

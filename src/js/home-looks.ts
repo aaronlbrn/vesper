@@ -13,6 +13,9 @@ export type HomeLook = 'covers' | 'cinema' | 'console' | 'grid' | 'minimal';
 
 const NEW_LOOKS: HomeLook[] = ['console', 'grid', 'minimal'];
 
+/** Toutes, dans l'ordre des Réglages */
+export const HOME_LOOKS: HomeLook[] = ['covers', ...NEW_LOOKS, 'cinema'];
+
 /** Celle qui est à l'écran. Ranger et la visite se font sur l'accueil habituel ; sans aucun jeu, il guide mieux */
 export function homeLook(): HomeLook {
   const look = prefs.home_look as HomeLook;
