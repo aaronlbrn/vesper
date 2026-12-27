@@ -36,7 +36,7 @@ beforeEach(() => {
   state.achievements = { games: [], recent: [] } as never;
   state.play = { sessions: [], shops: {}, playnite: [] };
   state.layout = { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] };
-  state.profile = { id: 'owner', name: 'Aaron', color: PROFILE_COLORS[0].value, avatar: null, theme: null };
+  state.profile = { id: 'owner', name: 'Aaron', color: PROFILE_COLORS[0].value, avatar: null, theme: null, look: null };
   state.players = [{ ...state.profile }];
   showScreen('home', { fresh: true });
 });
@@ -148,8 +148,8 @@ test('12 couleurs de profil avec contraste d’initiale noir/blanc dans Profil, 
   applyPlayers({
     active_player: 'owner',
     players: [
-      { id: 'owner', name: 'Aaron', color: '#4a63e0', avatar: null, theme: null },
-      { id: 'p2', name: 'Léa', color: '#f2c14e', avatar: null, theme: null }
+      { id: 'owner', name: 'Aaron', color: '#4a63e0', avatar: null, theme: null, look: null },
+      { id: 'p2', name: 'Léa', color: '#f2c14e', avatar: null, theme: null, look: null }
     ]
   } as never);
   assert.equal(document.documentElement.style.getPropertyValue('--profile-ink'), '#ffffff');

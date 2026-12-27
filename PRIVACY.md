@@ -16,6 +16,7 @@ Vesper stores its data locally in `%APPDATA%\com.vesper.tv\` (and your clips/scr
 To display artwork, game details, lyrics, and app updates, Vesper makes direct requests from your PC to public services (your IP address is visible to those services, as with any web request):
 
 - **GitHub Releases** (`github.com/aaronlbrn/vesper`): checks for new Vesper versions (`latest.json`) shortly after launch and then regularly, and downloads signed updates automatically in the background.
+- **GitHub, for the theme shop** (`raw.githubusercontent.com/aaronlbrn/vesper`): reads the list of themes and their backgrounds when you open the shop, and downloads the background you chose if it is missing from your PC. These are plain file downloads: nothing about you or your games is sent.
 - **Steam Store & Steam CDN** (`store.steampowered.com`, `api.steampowered.com`, `steamstatic.com`): fetches public cover art, backdrops, descriptions, trailers, screenshots, reviews, and global achievement percentages for installed games.
 - **Microsoft Store / Xbox Game Pass catalog** (`catalog.gamepass.com`, `store-images.s-microsoft.com`): fetches public artwork and Game Pass catalog entries.
 - **Microsoft Store catalog** (`displaycatalog.mp.microsoft.com`): looks up some games by title to find their public artwork and details (sends the game's title, and your language and region).

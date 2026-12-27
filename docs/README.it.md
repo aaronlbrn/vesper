@@ -87,6 +87,8 @@ Tempo di gioco, durata della storia, obiettivi, note, ultima immagine: Vesper ti
 ### E ancora
 
 - **Più giocatori**: ognuno con i suoi preferiti, le sue note e la sua schermata iniziale.
+- **Negozio dei temi**: copertine quadrate o verticali, sfondi, contorno e colori, da provare sulla tua schermata iniziale.
+- **Cinque home**: Copertine, Console (una fila e i menu in icone rotonde), Griglia (fino a 27 giochi a colpo d'occhio), Minimale (l'immagine del gioco e nient'altro) e Cinema.
 - **Modalità notte** e **Musica della sera**, per giocare senza svegliare nessuno.
 - **Accessibilità**: dimensione molto grande, contrasto elevato, animazioni ridotte, Croce e Cerchio invertiti.
 - **9 lingue**: English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文.
@@ -168,6 +170,7 @@ npm run build    # creare il programma di installazione
 | [`src/`](../src) | L'interfaccia: schermate, controller, lingue, stili |
 | [`src-tauri/src/`](../src-tauri/src) | Il motore Windows: schermi, suono, controller, negozi, tempo di gioco, clip |
 | [`tests/`](../tests) | I test dell'interfaccia |
+| [`themes/`](../themes) | I temi del negozio |
 | [`branding/vesper/`](../branding/vesper) | Il logo e l'orso |
 
 La cronologia completa è nel [CHANGELOG](../CHANGELOG.md) (in inglese).

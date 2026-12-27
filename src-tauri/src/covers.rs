@@ -26,6 +26,8 @@ pub use store::*;
 const MAX_DOWNLOAD_BYTES: u64 = crate::stores::MAX_COVER_BYTES;
 /// Publishers change their pictures for events: how long before looking again.
 const REFRESH_AFTER_SECS: u64 = 6 * 3600;
+/// A square cover drawn by someone may appear one day: how long before asking again.
+const SQUARE_AGAIN_AFTER_SECS: u64 = 7 * 24 * 3600;
 const AUTO_REFRESH_PERIOD: Duration = Duration::from_secs(3600);
 const INDEX_FLUSH_INTERVAL: Duration = Duration::from_secs(2);
 const WATCHDOG_PAUSE_POLL: Duration = Duration::from_millis(500);
@@ -35,6 +37,7 @@ const DEFAULT_RATE_LIMIT_DELAY: Duration = Duration::from_secs(2);
 const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(60);
 const ART_EXTENSIONS: [&str; 3] = ["jpg", "png", "webp"];
 const POSTER_QUERY: &str = "dimensions=600x900,660x930,342x482&types=static";
+const SQUARE_QUERY: &str = "dimensions=512x512,1024x1024&types=static";
 const SGDB_API_BASE: &str = "https://www.steamgriddb.com/api/v2";
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -43,6 +46,7 @@ pub struct CoverReadyEvent {
     pub cover_data_url: Option<String>,
     pub hero_data_url: Option<String>,
     pub logo_data_url: Option<String>,
+    pub square_data_url: Option<String>,
     pub details: Option<GameDetails>,
 }
 
@@ -71,6 +75,7 @@ pub fn unpin_artwork(game_id: &str) {
         record.pinned.clear();
         record.versions.clear();
         record.checked_at = 0;
+        record.no_square_at = 0;
     });
 }
 
@@ -80,6 +85,7 @@ pub fn recheck_artwork(game_id: &str) {
         let pinned = record.pinned.clone();
         record.versions.retain(|kind, _| pinned.contains(kind));
         record.checked_at = 0;
+        record.no_square_at = 0;
     });
 }
 
@@ -96,9 +102,12 @@ pub struct SgdbChoicesPayload {
     pub grids: Vec<SgdbArtworkChoice>,
     pub heroes: Vec<SgdbArtworkChoice>,
     pub logos: Vec<SgdbArtworkChoice>,
+    /// Empty when this player keeps vertical covers
+    pub squares: Vec<SgdbArtworkChoice>,
     pub current_poster: Option<String>,
     pub current_hero: Option<String>,
     pub current_logo: Option<String>,
+    pub current_square: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -424,46 +433,25 @@ pub fn list_sgdb_artworks_for_game(
         }
     };
 
-    let grids = match fetch_sgdb_media_with(
-        &agent,
-        &limiter,
-        key,
-        &format!("{SGDB_API_BASE}/grids/game/{sgdb_id}?{POSTER_QUERY}"),
-    ) {
-        HttpFetch::Ok(list) => list,
-        _ => Vec::new(),
+    let list = |place: &str, query: &str| {
+        let url = format!("{SGDB_API_BASE}/{place}/game/{sgdb_id}?{query}");
+        match fetch_sgdb_media_with(&agent, &limiter, key, &url) {
+            HttpFetch::Ok(list) => list,
+            _ => Vec::new(),
+        }
     };
-    let heroes = match fetch_sgdb_media_with(
-        &agent,
-        &limiter,
-        key,
-        &format!("{SGDB_API_BASE}/heroes/game/{sgdb_id}?types=static"),
-    ) {
-        HttpFetch::Ok(list) => list,
-        _ => Vec::new(),
-    };
-    let logos = match fetch_sgdb_media_with(
-        &agent,
-        &limiter,
-        key,
-        &format!("{SGDB_API_BASE}/logos/game/{sgdb_id}?types=static"),
-    ) {
-        HttpFetch::Ok(list) => list,
-        _ => Vec::new(),
-    };
-
     let record = global_store().get_record(&game.id);
-    let current_poster = record.versions.get(ArtKind::Poster.name()).cloned();
-    let current_hero = record.versions.get(ArtKind::Hero.name()).cloned();
-    let current_logo = record.versions.get(ArtKind::Logo.name()).cloned();
+    let current = |kind: ArtKind| record.versions.get(kind.name()).cloned();
 
     Ok(SgdbChoicesPayload {
-        grids,
-        heroes,
-        logos,
-        current_poster,
-        current_hero,
-        current_logo,
+        grids: list("grids", POSTER_QUERY),
+        heroes: list("heroes", "types=static"),
+        logos: list("logos", "types=static"),
+        squares: if global_engine().wants_squares() { list("grids", SQUARE_QUERY) } else { Vec::new() },
+        current_poster: current(ArtKind::Poster),
+        current_hero: current(ArtKind::Hero),
+        current_logo: current(ArtKind::Logo),
+        current_square: current(ArtKind::Square),
     })
 }
 
@@ -604,6 +592,8 @@ impl CoverReadyEvent {
             ArtKind::Poster => self.cover_data_url = Some(data_url),
             ArtKind::Hero => self.hero_data_url = Some(data_url),
             ArtKind::Logo => self.logo_data_url = Some(data_url),
+            ArtKind::Square => self.square_data_url = Some(data_url),
+            ArtKind::Tile => {}
         }
     }
 
@@ -617,6 +607,9 @@ impl CoverReadyEvent {
         if self.logo_data_url.is_some() {
             game.logo_data_url = self.logo_data_url.clone();
         }
+        if self.square_data_url.is_some() {
+            game.square_data_url = self.square_data_url.clone();
+        }
         if self.details.is_some() {
             game.details = self.details.clone();
         }
@@ -628,6 +621,8 @@ fn current_game_art_url(game: &DetectedGame, kind: ArtKind) -> Option<&str> {
         ArtKind::Poster => game.cover_data_url.as_deref(),
         ArtKind::Hero => game.hero_data_url.as_deref(),
         ArtKind::Logo => game.logo_data_url.as_deref(),
+        ArtKind::Square => game.square_data_url.as_deref(),
+        ArtKind::Tile => None,
     }
 }
 
@@ -677,6 +672,11 @@ pub fn start_auto_refresh(app: AppHandle) {
         };
         spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), key, false);
     });
+}
+
+/// Square covers are only looked for while they are shown. Returns whether they were not before.
+pub fn want_squares(on: bool) -> bool {
+    global_engine().want_squares(on)
 }
 
 /// Looks for new pictures and details in the background. `force` ignores the delay between two checks.

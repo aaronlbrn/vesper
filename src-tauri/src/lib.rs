@@ -64,6 +64,7 @@ pub mod spotify;
 pub mod storage;
 pub mod stores;
 pub mod switcher;
+pub mod themes;
 pub mod transfer;
 pub mod tray;
 pub mod desk_watch;
@@ -1348,8 +1349,13 @@ pub fn run() {
             commands::artwork::list_sgdb_artworks,
             commands::artwork::apply_sgdb_artwork,
             commands::artwork::pick_local_artwork,
+            commands::artwork::want_square_covers,
             commands::pictures::pick_picture,
             commands::pictures::save_avatar_picture,
+            commands::pictures::save_wallpaper_picture,
+            commands::themes::theme_catalog,
+            commands::themes::refresh_theme_catalog,
+            commands::themes::bring_wallpaper,
             commands::transfer::save_page,
             commands::transfer::export_settings,
             commands::transfer::pick_settings_file,

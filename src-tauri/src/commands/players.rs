@@ -16,21 +16,20 @@ fn change(
     Ok(guard.redacted_for_frontend())
 }
 
-/// The picture this player brought, if they did not pick a drawing or a cover.
-fn picture_of(state: &AppState, player: &str) -> Option<String> {
-    let guard = state.persisted.lock().ok()?;
-    let player = guard.players.iter().find(|p| p.id == player)?;
-    pictures::id_of_avatar(player.avatar.as_deref()).map(str::to_string)
+/// The pictures this player brought: their profile picture and their wallpaper.
+fn pictures_of(state: &AppState, player: &str) -> Vec<String> {
+    let Ok(guard) = state.persisted.lock() else { return Vec::new() };
+    let player = guard.players.iter().find(|p| p.id == player);
+    player.into_iter().flat_map(transfer::pictures_of_player).map(str::to_string).collect()
 }
 
 #[tauri::command]
 pub(crate) fn save_player(player: settings::Player, state: State<'_, AppState>) -> Result<PersistedState, String> {
     let id = player.id.clone();
-    let before = picture_of(&state, &id);
+    let before = pictures_of(&state, &id);
     let saved = change(&state, |s| s.save_player(player))?;
-    if let Some(old) = before.filter(|old| picture_of(&state, &id).as_ref() != Some(old)) {
-        pictures::forget(&old);
-    }
+    let kept = pictures_of(&state, &id);
+    before.iter().filter(|old| !kept.contains(old)).for_each(|old| pictures::forget(old));
     Ok(saved)
 }
 
@@ -41,11 +40,9 @@ pub(crate) fn switch_player(id: String, state: State<'_, AppState>) -> Result<Pe
 
 #[tauri::command]
 pub(crate) fn remove_player(id: String, state: State<'_, AppState>) -> Result<PersistedState, String> {
-    let picture = picture_of(&state, &id);
+    let pictures = pictures_of(&state, &id);
     let left = change(&state, |s| s.remove_player(&id))?;
-    if let Some(picture) = picture {
-        pictures::forget(&picture);
-    }
+    pictures.iter().for_each(|picture| pictures::forget(picture));
     moments::forget_player(&id);
     Ok(left)
 }

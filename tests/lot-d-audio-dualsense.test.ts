@@ -26,8 +26,8 @@ beforeEach(() => {
   document.documentElement.classList.remove('night');
   state.padBattery = { percent: 80, charging: false } as never;
   state.players = [
-    { id: 'owner', name: 'Joueur 1', color: '#4d96ff', avatar: null, theme: null },
-    { id: 'p-2', name: 'Joueur 2', color: '#ff6b6b', avatar: null, theme: null }
+    { id: 'owner', name: 'Joueur 1', color: '#4d96ff', avatar: null, theme: null, look: null },
+    { id: 'p-2', name: 'Joueur 2', color: '#ff6b6b', avatar: null, theme: null, look: null }
   ];
   state.profile = { ...state.players[0] };
   state.quickMenu.volume = { percent: 60, muted: false };

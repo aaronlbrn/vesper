@@ -17,11 +17,12 @@ export function cursorTarget() {
   const keys = document.querySelector<HTMLElement>('.vesper-keyboard.open');
   if (keys) return { el: keys.querySelector<HTMLElement>('.vk-key.focused-row'), layer: keys };
   const layer = openLayer();
-  if (layer) return { el: layer.querySelector<HTMLElement>('.who-card.focused-row .settings-avatar, .focused-row:not(.who-card)'), layer };
+  // Pendant l'essai d'un thème, c'est l'accueil qu'on regarde
+  if (layer && !layer.classList.contains('trying')) return { el: layer.querySelector<HTMLElement>('.who-card.focused-row .settings-avatar, .focused-row:not(.who-card)'), layer };
   if (root.classList.contains('over-game')) return { el: null, layer: null };
   const stage = document.querySelector<HTMLElement>('.tv-stage');
   const rail = state.screen === 'media' ? '#mediaStage:not(.editing) .poster.selected' : '#gameRail .poster.selected, #gameRail .focused-row';
-  const chosen = state.zone === 'header' ? '.nav-focus' : state.zone === 'moment' ? '#heroNote .focused-row' : rail;
+  const chosen = state.zone === 'header' ? '.nav-focus' : state.zone === 'moment' ? '#heroNote .focused-row' : state.zone === 'dock' ? '#homeDock .focused-row' : rail;
   return { el: stage!.querySelector<HTMLElement>(chosen), layer: state.screen };
 }
 

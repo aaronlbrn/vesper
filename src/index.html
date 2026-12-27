@@ -143,6 +143,10 @@
     </div>
 
     <main class="hero">
+      <button type="button" id="heroPrev" class="hero-side is-prev" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>
+        <span></span>
+      </button>
       <div class="hero-main">
         <p id="heroNote" class="moment hero-note" hidden></p>
         <h1 class="hero-title">
@@ -180,7 +184,14 @@
         <div id="arrangeActions" class="hero-actions arrange-actions" hidden></div>
       </div>
       <aside id="heroDetails" class="hero-details" aria-label="Détails du jeu" data-i18n-aria="hero.details"></aside>
+      <button type="button" id="heroNext" class="hero-side is-next" hidden>
+        <span></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg>
+      </button>
     </main>
+
+    <!-- Accueil Console : les menus en icônes rondes, voir home-looks.ts -->
+    <nav id="homeDock" class="home-dock" aria-label="Menus" data-i18n-aria="home.dock.label" hidden></nav>
 
     <section id="mediaStage" class="media-stage" aria-label="Multimédia" data-i18n-aria="nav.media" hidden>
       <div id="mediaRail" class="game-rail" role="listbox" aria-label="Applications multimédia" data-i18n-aria="media.grid_aria"></div>
@@ -281,6 +292,9 @@
 
   <!-- Une planète par jeu terminé -->
   <section id="galaxy" class="galaxy" role="dialog" aria-modal="true" aria-label="Votre galaxie" data-i18n-aria="galaxy.title" aria-hidden="true" inert></section>
+
+  <!-- Boutique de thèmes -->
+  <section id="themeShop" class="theme-shop" role="dialog" aria-modal="true" aria-label="Boutique de thèmes" data-i18n-aria="shop.title" aria-hidden="true" inert></section>
 
   <!-- Test des boutons et des sticks -->
   <section id="padTest" class="pad-test" role="dialog" aria-modal="true" aria-label="Test de la manette" data-i18n-aria="padtest.title" aria-hidden="true" inert></section>

@@ -83,6 +83,7 @@ pub(super) struct SeenEntry {
 pub(super) struct WorkerJob {
     pub(super) item: QueuedGame,
     pub(super) key: Option<String>,
+    pub(super) squares: bool,
     pub(super) on_event: Option<EventSink>,
 }
 
@@ -90,7 +91,9 @@ pub(super) struct WorkerJob {
 pub(super) struct PassState {
     pub(super) running: bool,
     pub(super) sgdb_key: Option<String>,
+    /// Bumped when more can be found than before: a new key, or square covers wanted
     pub(super) key_generation: u64,
+    pub(super) squares: bool,
     /// Kept sorted in reverse priority order so `pop()` returns the highest-priority game.
     pub(super) pending: Vec<QueuedGame>,
     pub(super) seen: HashMap<String, SeenEntry>,
@@ -125,6 +128,20 @@ impl ArtworkEngine {
             max_workers: max_workers.max(1),
             pause_poll_interval,
         }
+    }
+
+    pub(super) fn want_squares(&self, on: bool) -> bool {
+        let mut state = self.coordinator.lock().unwrap_or_else(|e| e.into_inner());
+        let new = on && !state.squares;
+        if new {
+            state.key_generation = state.key_generation.saturating_add(1);
+        }
+        state.squares = on;
+        new
+    }
+
+    pub(super) fn wants_squares(&self) -> bool {
+        self.coordinator.lock().unwrap_or_else(|e| e.into_inner()).squares
     }
 
     pub(super) fn enqueue(
@@ -287,6 +304,7 @@ impl ArtworkEngine {
                         break Some(WorkerJob {
                             item,
                             key: state.sgdb_key.clone(),
+                            squares: state.squares,
                             on_event: state.on_event.clone(),
                         });
                     }
@@ -302,16 +320,16 @@ impl ArtworkEngine {
             };
 
             let game_id = job.item.game.id.clone();
-            if let Some(event) = refresh_game_with(
-                &self.store,
-                self.backend.as_ref(),
-                job.key.as_deref(),
-                &job.item.game,
-                job.item.force,
-            ) {
-                if let Some(on_event) = job.on_event {
+            let (key, game, force) = (job.key.as_deref(), &job.item.game, job.item.force);
+            let backend = self.backend.as_ref();
+            let tell = |event: Option<CoverReadyEvent>| {
+                if let (Some(event), Some(on_event)) = (event, &job.on_event) {
                     on_event(event);
                 }
+            };
+            tell(refresh_game_with(&self.store, backend, key, game, force));
+            if let Some(key) = key.filter(|_| job.squares) {
+                tell(refresh_square_with(&self.store, backend, key, game, force));
             }
 
             let mut state = self.coordinator.lock().unwrap_or_else(|e| e.into_inner());

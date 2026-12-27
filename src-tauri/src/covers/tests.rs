@@ -41,6 +41,7 @@ fn fake_game(id: &str, store_id: &str, title: &str, last_played_unix: u64) -> De
         remote_cover_url: None,
         cover_data_url: None,
         hero_data_url: None,
+        square_data_url: None,
         logo_data_url: None,
         details: None,
         last_played_unix,
@@ -62,6 +63,9 @@ struct FakeBackend {
     max_in_flight: AtomicUsize,
     image_seed: AtomicUsize,
     version_tag: Mutex<String>,
+    /// Address of the square cover SteamGridDB knows
+    square: Mutex<Option<String>>,
+    square_searches: AtomicUsize,
 }
 
 impl FakeBackend {
@@ -73,6 +77,8 @@ impl FakeBackend {
             max_in_flight: AtomicUsize::new(0),
             image_seed: AtomicUsize::new(1),
             version_tag: Mutex::new("v1".to_string()),
+            square: Mutex::new(None),
+            square_searches: AtomicUsize::new(0),
         }
     }
 
@@ -109,16 +115,21 @@ impl ArtBackend for FakeBackend {
         _api_key: &str,
         _game: &DetectedGame,
     ) -> HttpFetch<Option<u64>> {
-        HttpFetch::Ok(None)
+        HttpFetch::Ok(Some(7))
     }
 
     fn find_sgdb_image(
         &self,
         _api_key: &str,
         _sgdb_id: u64,
-        _kind: ArtKind,
+        kind: ArtKind,
     ) -> HttpFetch<Option<RemoteImage>> {
-        HttpFetch::Ok(None)
+        if kind != ArtKind::Square {
+            return HttpFetch::Ok(None);
+        }
+        self.square_searches.fetch_add(1, Ordering::SeqCst);
+        let known = self.square.lock().unwrap().clone();
+        HttpFetch::Ok(known.map(|url| RemoteImage { version: url.clone(), url }))
     }
 
     fn download_image(&self, _url: &str) -> HttpFetch<DownloadedImage> {
@@ -167,7 +178,9 @@ fn tells_episodes_apart() {
 #[test]
 fn art_kinds_have_their_own_files() {
     assert_eq!(ArtKind::parse("poster"), Some(ArtKind::Poster));
+    assert_eq!(ArtKind::parse("square"), Some(ArtKind::Square));
     assert_eq!(ArtKind::parse("grid"), None);
+    assert_eq!(ArtKind::parse("tile"), None, "nobody chooses a reduced copy");
     assert_eq!(ArtKind::Logo.stem("epic:Fortnite"), "epic_Fortnite_logo");
     // Same file as earlier versions
     assert_eq!(ArtKind::Hero.stem("steam:1"), "steam_1_hero");
@@ -192,6 +205,66 @@ fn a_game_never_found_is_asked_again_under_another_name() {
     store.update_record(&game.id, false, false, |r| r.asked = "26.3".to_string());
     assert!(refresh_game_with(&store, &backend, None, &game, false).is_none());
     assert_eq!(backend.processed_ids(), ["prism:26.3"]);
+}
+
+#[test]
+fn a_square_cover_is_found_once_and_a_missing_one_is_not_asked_every_time() {
+    let dir = TempDir::new("square");
+    let store = CoverStore::new(dir.0.clone(), Duration::from_secs(60));
+    let backend = FakeBackend::new(Duration::ZERO);
+    let mut game = fake_game("steam:1", "steam", "Portal", 0);
+    let look = |game: &DetectedGame, force| refresh_square_with(&store, &backend, "key", game, force);
+    let searches = || backend.square_searches.load(Ordering::SeqCst);
+
+    assert!(look(&game, false).is_none() && look(&game, false).is_none());
+    assert_eq!(searches(), 1, "nothing found: not before a week");
+    let long_ago = now_secs() - SQUARE_AGAIN_AFTER_SECS;
+    store.update_record(&game.id, false, false, |r| r.no_square_at = long_ago);
+    *backend.square.lock().unwrap() = Some("https://cdn2.steamgriddb.com/a.png".into());
+    let event = look(&game, false).unwrap();
+    assert!(event.cover_data_url.is_none() && event.hero_data_url.is_none());
+    event.apply_to(&mut game);
+    assert!(game.square_data_url.is_some());
+    assert!(look(&game, true).is_none());
+    assert_eq!(searches(), 2, "found once, kept");
+
+    // Chosen by hand: never replaced
+    store.update_record(&game.id, false, false, |r| {
+        r.versions.clear();
+        r.pinned.push("square".into());
+    });
+    assert!(look(&game, true).is_none());
+    assert_eq!(searches(), 2);
+}
+
+#[test]
+fn square_covers_are_only_looked_for_when_wanted() {
+    let dir = TempDir::new("square_wanted");
+    let store = Arc::new(CoverStore::new(dir.0.clone(), Duration::from_secs(60)));
+    let backend = Arc::new(FakeBackend::new(Duration::ZERO));
+    *backend.square.lock().unwrap() = Some("https://cdn2.steamgriddb.com/a.png".into());
+    let engine = Arc::new(ArtworkEngine::new(store, Arc::clone(&backend) as Arc<dyn ArtBackend>, 2, Duration::from_millis(5)));
+    let found = Arc::new(AtomicUsize::new(0));
+    let refresh = |key: Option<&str>| {
+        let found = Arc::clone(&found);
+        let sink: EventSink = Arc::new(move |event| {
+            found.fetch_add(usize::from(event.square_data_url.is_some()), Ordering::SeqCst);
+        });
+        let games = vec![fake_game("steam:1", "steam", "A", 0), fake_game("steam:2", "steam", "B", 0)];
+        engine.enqueue(games, key.map(str::to_string), false, sink, Arc::new(|| false));
+        engine.wait_idle();
+    };
+    let searches = || backend.square_searches.load(Ordering::SeqCst);
+
+    refresh(Some("key"));
+    assert_eq!(searches(), 0, "vertical covers: nothing more is asked");
+    assert!(engine.want_squares(true) && engine.wants_squares());
+    assert!(!engine.want_squares(true), "already wanted");
+    refresh(None);
+    assert_eq!(searches(), 0, "no key, no question");
+    refresh(Some("key"));
+    assert_eq!((searches(), found.load(Ordering::SeqCst)), (2, 2));
+    assert!(!engine.want_squares(false) && !engine.wants_squares());
 }
 
 #[test]

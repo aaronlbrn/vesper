@@ -16,6 +16,7 @@ import { prefersReducedMotion, prefs } from './prefs.js';
 import { closeQuickMenu, offerResumeAfterSleep } from './quick-menu.js';
 import { closeSettings } from './settings.js';
 import { state } from './state.js';
+import { closeShop, stopTrying } from './theme-shop.js';
 import { isUpdating, updatesSummary } from './updates.js';
 
 const REST_AFTER_MS = 5 * 60 * 1000;
@@ -111,6 +112,7 @@ export function wakeBy(action: string | null) {
     withFeedback('north', () => {
       closeQuickMenu();
       closeGalaxy();
+      closeShop();
       closePadTest();
       if (state.settings.mode) closeSettings();
       closeFilterDrawer();
@@ -310,6 +312,7 @@ export function checkIdle(now = Date.now()) {
   }
   const alreadyResting = isResting();
   if (!alreadyResting) {
+    stopTrying();
     stopBackdropVideo();
     startSlides();
   }

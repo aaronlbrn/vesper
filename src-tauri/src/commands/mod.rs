@@ -14,5 +14,6 @@ pub mod music;
 pub mod pictures;
 pub mod sound;
 pub mod system;
+pub mod themes;
 pub mod transfer;
 pub mod tv;

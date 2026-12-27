@@ -87,6 +87,8 @@ Tempo de jogo, duração da história, conquistas, notas, última imagem: o Vesp
 ### E mais
 
 - **Vários jogadores**: cada um com seus favoritos, suas notas e sua tela inicial.
+- **Loja de temas**: capas quadradas ou verticais, fundos, contorno e cores, para experimentar na sua própria tela inicial.
+- **Cinco telas iniciais**: Capas, Console (uma fileira e os menus em ícones redondos), Grade (até 27 jogos de uma só vez), Minimalista (a imagem do jogo e mais nada) e Cinema.
 - **Modo noturno** e **Música da noite**, para jogar sem acordar a casa.
 - **Acessibilidade**: tamanho muito grande, alto contraste, animações reduzidas, Xis e Círculo invertidos.
 - **9 idiomas**: English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文.
@@ -168,6 +170,7 @@ npm run build    # criar o instalador
 | [`src/`](../src) | A interface: telas, controle, idiomas, estilos |
 | [`src-tauri/src/`](../src-tauri/src) | O motor do Windows: telas, som, controles, lojas, tempo de jogo, clipes |
 | [`tests/`](../tests) | Os testes da interface |
+| [`themes/`](../themes) | Os temas da loja |
 | [`branding/vesper/`](../branding/vesper) | O logo e o urso |
 
 O histórico completo está no [CHANGELOG](../CHANGELOG.md) (em inglês).

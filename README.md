@@ -87,6 +87,8 @@ Playtime, story length, achievements, notes, last picture: Vesper shows you wher
 ### And more
 
 - **Several players**: each with their own favorites, notes and home screen.
+- **Theme shop**: square or vertical covers, backgrounds, outline and colors, tried on your own home screen.
+- **Five home screens**: Covers, Console (one row, menus as round icons), Grid (up to 27 games at a glance), Minimal (the game's picture and nothing else) and Cinema.
 - **Night Mode** and **Evening Music**, to play without waking up the house.
 - **Accessibility**: very large size, high contrast, reduced motion, swapped Cross and Circle.
 - **9 languages**: English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文.
@@ -168,6 +170,7 @@ npm run build    # build the installer
 | [`src/`](src) | The interface: screens, controller, languages, styles |
 | [`src-tauri/src/`](src-tauri/src) | The Windows engine: displays, sound, controllers, stores, playtime, clips |
 | [`tests/`](tests) | The interface tests |
+| [`themes/`](themes) | The themes of the shop |
 | [`branding/vesper/`](branding/vesper) | The logo and the bear |
 
 The full history is in the [CHANGELOG](CHANGELOG.md).

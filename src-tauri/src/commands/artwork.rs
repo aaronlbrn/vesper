@@ -114,7 +114,7 @@ pub(crate) async fn pick_local_artwork(
     tauri::async_runtime::spawn_blocking(move || {
         let parsed = ArtKind::parse(&kind).ok_or_else(|| crate::lang::technical("Type d’image inconnu."))?;
         let dialog_title = match parsed {
-            ArtKind::Poster => tr!("Choisir une jaquette"),
+            ArtKind::Poster | ArtKind::Square | ArtKind::Tile => tr!("Choisir une jaquette"),
             ArtKind::Hero => tr!("Choisir un fond d’écran"),
             ArtKind::Logo => tr!("Choisir un logo"),
         };
@@ -143,6 +143,16 @@ pub(crate) async fn pick_local_artwork(
     })
     .await
     .map_err(crate::lang::technical)?
+}
+
+/// This player shows square covers, or not any more. The missing ones are then looked for.
+#[tauri::command]
+pub(crate) fn want_square_covers(on: bool, app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if covers::want_squares(on) {
+        let key = state.persisted.lock().map_err(crate::lang::technical)?.global_profile.steamgriddb_api_key.clone();
+        covers::spawn_artwork_refresh(app, Arc::clone(&state.library), key, false);
+    }
+    Ok(())
 }
 
 /// Forgets the pictures chosen by hand: the official ones come back, and follow their updates again.

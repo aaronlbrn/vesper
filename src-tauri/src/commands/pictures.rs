@@ -38,3 +38,10 @@ pub(crate) async fn pick_picture(app: AppHandle) -> Result<tauri::ipc::Response,
 pub(crate) fn save_avatar_picture(picture: pictures::Drawn) -> Result<String, String> {
     pictures::save(&picture)
 }
+
+/// Same for the wallpaper of a player: a small copy for the menus in `poster`, the whole of it in `wide`.
+#[tauri::command(async)]
+pub(crate) fn save_wallpaper_picture(picture: pictures::Drawn) -> Result<String, String> {
+    pro::require_pro()?;
+    pictures::save(&picture)
+}

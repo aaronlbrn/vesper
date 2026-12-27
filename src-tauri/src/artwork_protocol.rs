@@ -174,12 +174,18 @@ fn handle_request_with(
         crate::pictures::file_of(name).map(mine)
     } else if let Some(name) = asked.strip_prefix("/planet/") {
         crate::planets::file_of(name).map(mine)
+    } else if let Some(name) = asked.strip_prefix("/wallpaper/") {
+        crate::themes::file_of(name).map(mine)
     } else {
         extract_valid_id(asked).and_then(|id| registry.read().ok()?.lookup(id))
     };
     let Some(Registered { mut path, kind }) = found else {
         return empty_response(StatusCode::NOT_FOUND);
     };
+
+    // The background of a game may also stand in for its square cover: much smaller then
+    let as_tile = kind == Some(ArtKind::Hero) && request.uri().query().is_some_and(|q| q.ends_with("&tile"));
+    let kind = if as_tile { Some(ArtKind::Tile) } else { kind };
 
     // The smaller copy if there is one, the original otherwise: the page never waits
     let mut without_copy = None;
@@ -401,6 +407,13 @@ mod tests {
         assert_eq!(get(&new_url), (new, CACHE_NO_CACHE.to_string()));
         assert_eq!(read(&wait_for_copy(&new_url)).size, (1400, 280));
 
+        // The background of a game, whole or as a square cover
+        let wide = picture("jpg", (2560, 1280), |_, _| [1, 2, 3, 255]);
+        let hero = register_image(&registry, &dir.write("hero.jpg", &wide), Some(ArtKind::Hero)).unwrap();
+        assert_eq!(get(&hero), (wide.clone(), CACHE_IMMUTABLE.to_string()));
+        assert_eq!(get(&format!("{hero}&tile")), (wide, CACHE_NO_CACHE.to_string()));
+        assert_eq!(read(&wait_for_copy(&format!("{hero}&tile"))).size, (1280, 640));
+
         // Small enough, or not a picture of a game: nothing changes
         let small = picture("png", (900, 300), |_, _| [1, 2, 3, 255]);
         let small_url = register_image(&registry, &dir.write("small.png", &small), Some(ArtKind::Logo)).unwrap();
@@ -466,6 +479,9 @@ mod tests {
             "http://vesper-art.localhost/planet/",
             "http://vesper-art.localhost/planet/moon-20-30-7",
             "http://vesper-art.localhost/planet/..%2Fsecret-color",
+            "http://vesper-art.localhost/wallpaper/",
+            "http://vesper-art.localhost/wallpaper/catalog.json",
+            "http://vesper-art.localhost/wallpaper/..%2Fcatalog",
             &format!("http://vesper-art.localhost{valid_path}/../secret.jpg"),
             &format!("http://vesper-art.localhost{valid_path}/extra"),
         ];

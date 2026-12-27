@@ -28,6 +28,7 @@ import { loadOwnedGames } from './owned.js';
 import { loadPassGames } from './game-pass.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
+import { loadThemes } from './look.js';
 import { loadAchievements } from './profile.js';
 import { openSetupWizard, renderSetupWizard } from './setup.js';
 import { hasTauri, state } from './state.js';
@@ -100,6 +101,7 @@ function initModalA11y() {
     { id: 'clipViewer', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'yearReview', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'galaxy', open: (el: HTMLElement) => el.classList.contains('open') },
+    { id: 'themeShop', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'padTest', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'whoScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'goodNight', open: (el: HTMLElement) => el.classList.contains('open') },
@@ -194,6 +196,7 @@ export async function startLibrary() {
   loadPlayTime();
   loadMoments();
   loadOwnedGames();
+  loadThemes();
   afterBoot(loadPassGames);
   fillDurations();
   if (!polling) {

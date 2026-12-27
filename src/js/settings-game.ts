@@ -19,6 +19,7 @@ import { getGameMeta, getGameStatus, openGameHub, saveGameNote, setGameStatus } 
 import { getGameRating, setGameRating } from './game-meta.js';
 import { invalidateGameThemeCache, refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
+import { prefs } from './prefs.js';
 import { isEmulated, isFavorite } from './games.js';
 import {
   applyLibrarySettingsUpdate,
@@ -44,6 +45,7 @@ export const ARTWORK_KINDS: Record<ArtworkKind, ArtworkSpec> = {
   poster: { list: 'grids', currentKey: 'current_poster', cols: 3, max: 24 },
   hero: { list: 'heroes', currentKey: 'current_hero', cols: 1, max: 12 },
   logo: { list: 'logos', currentKey: 'current_logo', cols: 2, max: 16 },
+  square: { list: 'squares', currentKey: 'current_square', cols: 3, max: 24 },
   avatar: { cols: 4 }
 };
 
@@ -146,6 +148,7 @@ export function getGameSettings(game: Game): SettingsCategory[] {
     });
   }
 
+  const square = prefs.shape === 'square';
   const images: SettingsRow[] = gp.steamgriddb_api_key
     ? [
         {
@@ -154,6 +157,16 @@ export function getGameSettings(game: Game): SettingsCategory[] {
           poster: game.cover_data_url || '',
           artwork: 'poster'
         },
+        ...(square
+          ? [
+              {
+                label: t('gameopt.change_square'),
+                hint: t(game.square_data_url ? 'gameopt.poster_current' : 'gameopt.square_none'),
+                cover: game.square_data_url || '',
+                artwork: 'square' as const
+              }
+            ]
+          : []),
         {
           label: t('gameopt.change_hero'),
           hint: game.hero_data_url ? t('gameopt.hero_current') : t('gameopt.hero_none'),
@@ -182,6 +195,16 @@ export function getGameSettings(game: Game): SettingsCategory[] {
       poster: game.cover_data_url || '',
       run: () => pickLocalArtwork(game, 'poster')
     },
+    ...(square
+      ? [
+          {
+            label: t('gameopt.import_square'),
+            hint: t('gameopt.import_poster_hint'),
+            cover: game.square_data_url || '',
+            run: () => pickLocalArtwork(game, 'square')
+          }
+        ]
+      : []),
     {
       label: t('gameopt.import_hero'),
       hint: t('gameopt.import_hero_hint'),
@@ -319,6 +342,7 @@ async function pickLocalArtwork(game: Game, kind: string) {
       if (ev.cover_data_url) game.cover_data_url = ev.cover_data_url;
       if (ev.hero_data_url) game.hero_data_url = ev.hero_data_url;
       if (ev.logo_data_url) game.logo_data_url = ev.logo_data_url;
+      if (ev.square_data_url) game.square_data_url = ev.square_data_url;
       showToast(t('gameopt.local_art_applied', { title: game.title }), false, { kind: 'success' });
       if (state.settings.mode) renderSettings();
     }

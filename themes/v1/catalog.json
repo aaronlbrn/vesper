@@ -1,0 +1,150 @@
+{
+  "revision": 1,
+  "themes": [
+    {
+      "id": "carre",
+      "names": {
+        "en": "Square",
+        "fr": "Carré",
+        "es": "Cuadrado",
+        "de": "Quadrat",
+        "it": "Quadrato",
+        "pt": "Quadrado",
+        "ru": "Квадрат",
+        "ja": "スクエア",
+        "zh": "方形"
+      },
+      "bg": "#0f1113",
+      "surface": "#1d2024",
+      "accent": "#4fd3d6",
+      "sounds": "verre",
+      "shape": "square",
+      "outline": "theme",
+      "frame": "flat",
+      "backdrop": "color",
+      "home": "console",
+      "pro": false
+    },
+    {
+      "id": "corail",
+      "names": {
+        "en": "Coral",
+        "fr": "Corail",
+        "es": "Coral",
+        "de": "Koralle",
+        "it": "Corallo",
+        "pt": "Coral",
+        "ru": "Коралл",
+        "ja": "コーラル",
+        "zh": "珊瑚"
+      },
+      "bg": "#170c10",
+      "surface": "#2a171c",
+      "accent": "#ff9580",
+      "sounds": "velours",
+      "shape": "square",
+      "outline": "theme",
+      "frame": "glow",
+      "backdrop": "wallpaper",
+      "pro": false,
+      "wallpaper": "1dbc488b8265b24aa1ee2be7b5d0a4e0928d72713f6090a7964c99c5d6392514"
+    },
+    {
+      "id": "dune",
+      "names": {
+        "en": "Dune",
+        "fr": "Dune",
+        "es": "Duna",
+        "de": "Düne",
+        "it": "Duna",
+        "pt": "Duna",
+        "ru": "Дюна",
+        "ja": "砂丘",
+        "zh": "沙丘"
+      },
+      "bg": "#120d08",
+      "surface": "#251b11",
+      "accent": "#f0c07c",
+      "sounds": "bois",
+      "shape": "portrait",
+      "outline": "theme",
+      "frame": "thin",
+      "backdrop": "wallpaper",
+      "pro": false,
+      "wallpaper": "32300ad86d1d053de482ff83fe7ce6417c2f8cc474c03d14fbe320882d81056e"
+    },
+    {
+      "id": "aurore",
+      "names": {
+        "en": "Aurora",
+        "fr": "Aurore",
+        "es": "Aurora",
+        "de": "Polarlicht",
+        "it": "Aurora",
+        "pt": "Aurora",
+        "ru": "Сияние",
+        "ja": "オーロラ",
+        "zh": "极光"
+      },
+      "bg": "#050d14",
+      "surface": "#0f2029",
+      "accent": "#6fe3bf",
+      "sounds": "verre",
+      "shape": "portrait",
+      "outline": "theme",
+      "frame": "glow",
+      "backdrop": "wallpaper",
+      "pro": true,
+      "wallpaper": "26283db51df717fb54ce312519ad785af05e8bdf9264ebef1cfa9d793f57b69c"
+    },
+    {
+      "id": "encre",
+      "names": {
+        "en": "Ink",
+        "fr": "Encre",
+        "es": "Tinta",
+        "de": "Tinte",
+        "it": "Inchiostro",
+        "pt": "Tinta",
+        "ru": "Чернила",
+        "ja": "インク",
+        "zh": "墨"
+      },
+      "bg": "#0a0c12",
+      "surface": "#181c28",
+      "accent": "#c3d0f2",
+      "sounds": "bois",
+      "shape": "square",
+      "outline": "theme",
+      "frame": "thin",
+      "backdrop": "wallpaper",
+      "pro": true,
+      "wallpaper": "43e1f1c803de16f82070233b843bc2a91a723f3b1e9bbb4ee9bb12a90a2a3ab0"
+    },
+    {
+      "id": "neon",
+      "names": {
+        "en": "Neon",
+        "fr": "Néon",
+        "es": "Neón",
+        "de": "Neon",
+        "it": "Neon",
+        "pt": "Néon",
+        "ru": "Неон",
+        "ja": "ネオン",
+        "zh": "霓虹"
+      },
+      "bg": "#0b0816",
+      "surface": "#1b1430",
+      "accent": "#ff8fe0",
+      "sounds": "retro",
+      "shape": "square",
+      "outline": "theme",
+      "frame": "glow",
+      "backdrop": "wallpaper",
+      "home": "grid",
+      "pro": true,
+      "wallpaper": "945494656864b775f1aa95a948021df94d3fa32fdde1ff0692597f007ade0eb2"
+    }
+  ]
+}

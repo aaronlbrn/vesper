@@ -5,9 +5,11 @@ import { feedback, showToast, withFeedback } from './feedback.js';
 import { escapeHtml } from './format.js';
 import { getHomeRows, getVisibleItems, hiddenHomeRows, homeRowIds, homeRowIndex, isRowHidden } from './games.js';
 import { changeHomeRow, chooseHomeRow, confirmFocus, renderStage, showScreen } from './home.js';
+import { homeLook } from './home-looks.js';
 import { t } from './i18n.js';
+import { saveLook } from './look.js';
 import { getMediaApps } from './media-apps.js';
-import { prefersReducedMotion, prefs, setPref } from './prefs.js';
+import { prefersReducedMotion, prefs } from './prefs.js';
 import { proTag, requirePro } from './pro.js';
 import { openQuickMenu, startDockEdit } from './quick-menu.js';
 import { closeSettings, renderSettings } from './settings.js';
@@ -42,6 +44,7 @@ const chosenItem = () => getVisibleItems()[state.selectedIndex];
 function canHold() {
   if (state.arrange || state.zone !== 'cards' || state.busyMessage || state.launching || openLayer()) return false;
   if (state.screen === 'media') return !state.mediaApps.editing && place() < getMediaApps().length;
+  if (homeLook() === 'minimal') return false; // aucune jaquette à ranger : ✕ lance le jeu aussitôt
   const item = state.screen === 'home' && chosenItem();
   return Boolean(item && item.game);
 }
@@ -459,11 +462,13 @@ export function getLayoutRows(): SettingsRow[] {
       value: prefs.home_look,
       options: [
         { value: 'covers', label: t('cinema.covers'), sub: t('cinema.covers_sub') },
+        ...['console', 'grid', 'minimal'].map((value) => ({ value, label: t(`cinema.${value}`), sub: t(`cinema.${value}_sub`) })),
         { value: 'cinema', label: proTag(t('cinema.cinema')), sub: t('cinema.cinema_sub') }
       ],
       set: (value) => {
         if (value === 'cinema' && !requirePro()) return;
-        setPref('home_look', value);
+        prefs.home_look = value;
+        saveLook();
         renderStage();
       }
     },

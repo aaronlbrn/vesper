@@ -149,6 +149,7 @@ export interface CoverReadyEvent {
   cover_data_url: string | null;
   hero_data_url: string | null;
   logo_data_url: string | null;
+  square_data_url: string | null;
   details: GameDetails | null;
 }
 
@@ -163,6 +164,7 @@ export interface DetectedGame {
   cover_data_url: string | null;
   hero_data_url: string | null;
   logo_data_url: string | null;
+  square_data_url: string | null;
   details: GameDetails | null;
   last_played_unix: number;
   hidden: boolean;
@@ -488,6 +490,19 @@ export interface LibrarySettingsUpdate {
   settings: PersistedState;
 }
 
+/** themes.rs */
+export interface Look {
+  shape: string;
+  outline: string;
+  frame: string;
+  backdrop: string;
+  wallpaper: string;
+  picture: string;
+  accent: string;
+  home: string;
+  theme: ShopTheme | null;
+}
+
 /** lyrics.rs */
 export interface LyricLine {
   time_ms: number;
@@ -768,6 +783,7 @@ export interface Player {
   color: string;
   avatar: string | null;
   theme: string | null;
+  look: Look | null;
   favorite_game_ids: string[];
   collections: Collection[];
   layout: Layout;
@@ -845,9 +861,28 @@ export interface SgdbChoicesPayload {
   grids: SgdbArtworkChoice[];
   heroes: SgdbArtworkChoice[];
   logos: SgdbArtworkChoice[];
+  squares: SgdbArtworkChoice[];
   current_poster: string | null;
   current_hero: string | null;
   current_logo: string | null;
+  current_square: string | null;
+}
+
+/** themes.rs */
+export interface ShopTheme {
+  id: string;
+  names: Record<string, string>;
+  bg: string;
+  surface: string;
+  accent: string;
+  sounds: string;
+  shape: string;
+  outline: string;
+  frame: string;
+  backdrop: string;
+  wallpaper: string;
+  home: string;
+  pro: boolean;
 }
 
 /** sign_in.rs */
@@ -1014,6 +1049,7 @@ export interface Commands {
   bluetooth_pair: { args: { address: string }; result: string };
   bluetooth_remove: { args: { address: string }; result: string };
   bluetooth_scan: { args: undefined; result: BluetoothSnapshot };
+  bring_wallpaper: { args: { name: string }; result: null };
   cancel_power_timer: { args: undefined; result: null };
   change_volume: { args: { delta: number }; result: VolumeState };
   check_app_update: { args: undefined; result: AppUpdateStatus };
@@ -1110,6 +1146,7 @@ export interface Commands {
   problem_report: { args: undefined; result: string };
   quit_vesper: { args: undefined; result: null };
   refresh_hardware: { args: undefined; result: HardwareSnapshot };
+  refresh_theme_catalog: { args: undefined; result: ShopTheme[] };
   remove_manual_game: { args: { id: string }; result: LibrarySettingsUpdate };
   remove_media_site: { args: { id: string }; result: MediaAppItem[] };
   remove_player: { args: { id: string }; result: PersistedState };
@@ -1134,6 +1171,7 @@ export interface Commands {
   save_player: { args: { player: Partial<Player> }; result: PersistedState };
   save_retro_account: { args: { user: string; apiKey: string }; result: RetroAccount };
   save_steamgriddb_key: { args: { apiKey: string }; result: PersistedState };
+  save_wallpaper_picture: { args: { picture: Partial<Drawn> }; result: string };
   save_xbox_account: { args: { apiKey: string }; result: XboxAccount };
   save_year_review_png: { args: { year: number; dataUrl: string }; result: string };
   scan_watched_folder: { args: { folder: string }; result: FolderScanResult };
@@ -1168,10 +1206,12 @@ export interface Commands {
   switch_player: { args: { id: string }; result: PersistedState };
   system_battery: { args: undefined; result: SystemBattery };
   test_overlay_notification: { args: undefined; result: null };
+  theme_catalog: { args: undefined; result: ShopTheme[] };
   toggle_mute: { args: undefined; result: VolumeState };
   unhide_all_games: { args: undefined; result: LibrarySettingsUpdate };
   uninstall_game: { args: { gameId: string }; result: Opened };
   update_manual_game: { args: { id: string; input: WithDefaults<ManualGameInput, 'arguments' | 'working_dir' | 'cover_path' | 'install_dir'> }; result: LibrarySettingsUpdate };
+  want_square_covers: { args: { on: boolean }; result: null };
 }
 
 /** Événements envoyés par le moteur */

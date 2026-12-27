@@ -5,18 +5,23 @@ import { ambienceVolumeHtml, ambienceVolumeText, dragLevel, nudgeAmbienceVolume 
 import { clearGameAmbilight, refreshDualSenseLightbar, syncThemeLightbar } from './ambilight.js';
 import { previewBoot } from './boot.js';
 import { DUSK_HOURS, duskLevel, showDusk } from './dusk.js';
+import { showToast } from './feedback.js';
 import { escapeHtml, formatTime, safeCssUrl } from './format.js';
 import { getVisibleItems } from './games.js';
 import { renderStage } from './home.js';
 import { getLocaleOptions, getLocalePref, setLocale, t } from './i18n.js';
+import { asTheme, completeWallpaper, saveLook, shownBackdrop, wallpaperUrl } from './look.js';
+import { importWallpaper, ownPicture } from './picture.js';
 import { prefersReducedMotion, prefs, setPref } from './prefs.js';
-import { proTag, requirePro } from './pro.js';
+import { isPro, proTag, requirePro } from './pro.js';
 import type { Prefs } from './prefs.js';
 import { saveProfile, state } from './state.js';
+import { renderSettings } from './settings.js';
 import { applyTvMargin } from './tv-margin.js';
-import type { SettingsOption, SettingsRow, SettingValue, ThemeScene } from './types.js';
+import { openShop } from './theme-shop.js';
+import type { SettingsOption, SettingsRow, SettingValue, ThemeScene, ThemeSpec } from './types.js';
 
-export const THEMES = [
+export const THEMES: ThemeSpec[] = [
   { id: 'nuit', get name() { return t('theme.name.nuit'); }, bg: '#0b0d11', surface: '#141820', accent: '#7db4ff', sounds: 'verre' },
   { id: 'crepuscule', get name() { return t('theme.name.crepuscule'); }, bg: '#170d13', surface: '#291820', accent: '#ffa27c', sounds: 'velours' },
   { id: 'foret', get name() { return t('theme.name.foret'); }, bg: '#09130f', surface: '#13231c', accent: '#85d7a8', sounds: 'bois' },
@@ -25,7 +30,7 @@ export const THEMES = [
   { id: 'noir', get name() { return t('theme.name.noir'); }, bg: '#000000', surface: '#111214', accent: '#e8eaee', sounds: 'bois' }
 ];
 
-export type Theme = (typeof THEMES)[number];
+export type Theme = ThemeSpec;
 export type { ThemeScene };
 
 const getSoundPacks = (): SettingsOption[] => [
@@ -45,10 +50,22 @@ function isEvening(now = new Date(Date.now())) {
   return now.getHours() >= EVENING_HOUR || now.getHours() < MORNING_HOUR;
 }
 
-const themeOf = (id: string | null | undefined) => THEMES.find((th) => th.id === id);
-const dayTheme = () => themeOf(state.profile.theme) || THEMES[0];
+/** Celui de la boutique, quand le joueur en a gardé un, puis ceux de Vesper */
+const ownThemes = () => {
+  const kept = state.profile.look && state.profile.look.theme;
+  return kept ? [asTheme(kept), ...THEMES] : THEMES;
+};
+const themeOf = (id: string | null | undefined) => ownThemes().find((th) => th.id === id);
+export const dayTheme = () => themeOf(state.profile.theme) || THEMES[0];
 const eveningTheme = () => (isEvening() && themeOf(prefs.theme_evening)) || null;
-const currentTheme = () => eveningTheme() || dayTheme();
+let tryingTheme: Theme | null = null; // celui qu'on essaie depuis la boutique, même le soir
+const currentTheme = () => tryingTheme || eveningTheme() || dayTheme();
+
+/** Montre les couleurs d'un thème sans les enregistrer. Null : celles du joueur */
+export function tryTheme(theme: Theme | null) {
+  tryingTheme = theme;
+  applyTheme();
+}
 const accentOf = (theme: Theme) => (isAccent(prefs.accent) ? readableAccent(prefs.accent, theme) : theme.accent);
 
 export function areVesperSoundsMuted() {
@@ -90,8 +107,13 @@ function applyThemeSurface(theme: Theme) {
       JSON.stringify({ accent: colors.accent, accentRgb: channels.accent, surfaceRgb: channels.surface, bgRgb: channels.bg })
     );
   } catch (_) {}
-  root.dataset.backdrop = prefs.backdrop;
+  root.dataset.backdrop = shownBackdrop();
   root.dataset.frame = prefs.frame;
+  root.dataset.shape = prefs.shape;
+  // Avec 'auto', le cadre garde sa teinte claire (01-base.css)
+  root.dataset.outline = isAccent(prefs.outline) ? 'custom' : prefs.outline;
+  if (isAccent(prefs.outline)) root.style.setProperty('--outline', prefs.outline);
+  else root.style.removeProperty('--outline');
   if (prefs.ambilight === false) clearGameAmbilight();
   else if (!root.classList.contains('has-game-accent')) syncThemeLightbar(); // la couleur du jeu passe devant
   if (prefs.sounds !== 'none') {
@@ -118,12 +140,18 @@ export function applyTheme() {
     document.addEventListener('visibilitychange', checkEvening);
   }
   applyThemeSurface(theme);
+  completeWallpaper(redraw);
   root.dataset.brand = prefs.brand_logo ? (prefs.brand_name ? 'both' : 'logo') : prefs.brand_name ? 'name' : 'none';
   root.classList.toggle('high-contrast', prefs.contrast);
   root.classList.toggle('reduced-motion', prefersReducedMotion());
   applyDensity();
   syncSoundsMuted();
   applyDusk();
+}
+
+function redraw() {
+  applyTheme();
+  renderStage();
 }
 
 /** L'heure du thème du soir, ou du retour au jour : un fondu de tout l'écran, jamais pendant qu'on choisit autre chose */
@@ -140,8 +168,7 @@ function tried<K extends keyof Prefs>(key: K, live: boolean | 'left' | 'right' =
   const saved = prefs[key];
   const show = (value: Prefs[K]) => {
     prefs[key] = value;
-    applyTheme();
-    renderStage();
+    redraw();
   };
   return { live, preview: show, cancelPreview: () => show(saved) };
 }
@@ -166,6 +193,18 @@ export const prefRow = (key: keyof Prefs, rest: SettingsRow): SettingsRow => ({
   },
   ...rest
 });
+
+/** Un goût qui suit le joueur, voir look.ts */
+const lookRow = (key: 'shape' | 'outline' | 'frame', rest: SettingsRow): SettingsRow =>
+  prefRow(key, {
+    ...tried(key),
+    ...rest,
+    set: (value: SettingValue) => {
+      prefs[key] = value;
+      saveLook();
+      applyTheme();
+    }
+  });
 
 export const densityRow = () =>
   prefRow('density', {
@@ -226,11 +265,14 @@ export function getSoundRows(): SettingsRow[] {
 
 /* Un petit accueil dessiné : en-tête, jaquettes, boutons et détails, avec les couleurs et le style du choix */
 
-export function sceneHtml({ theme = currentTheme(), image, ...look }: ThemeScene = {}) {
+export function sceneHtml({ theme = currentTheme(), accent = accentOf(theme), outline = prefs.outline, covers = [], image, ...look }: ThemeScene = {}) {
   const data = Object.entries(look).map(([key, value]) => ` data-${key}="${value}"`);
   const url = image ? safeCssUrl(image) : 'none';
-  const style = `--bg:${theme.bg};--surface:${theme.surface};--accent:${accentOf(theme)};--shot:${url}`;
-  return `<span class="scene" aria-hidden="true"${data.join('')} style="${escapeHtml(style)}"><i class="scene-back"></i><i class="scene-tabs"></i><i class="scene-cards"><b></b><b></b><b></b><b></b></i><i class="scene-play"></i><i class="scene-info"></i></span>`;
+  // Sans couleur choisie, le cadre du dessin reprend celle du thème dessiné
+  const line = isAccent(outline) ? outline : outline === 'auto' ? 'initial' : accent;
+  const style = `--bg:${theme.bg};--surface:${theme.surface};--accent:${accent};--outline:${line};--shot:${url}`;
+  const cards = Array.from({ length: look.look === 'grid' ? 15 : 4 }, (_, i) => (covers[i] ? `<b style="${escapeHtml(`background-image:${safeCssUrl(covers[i])}`)}"></b>` : '<b></b>')).join('');
+  return `<span class="scene" aria-hidden="true"${data.join('')} style="${escapeHtml(style)}"><i class="scene-back"></i><i class="scene-tabs"></i><i class="scene-cards">${cards}</i><i class="scene-play"></i><i class="scene-info"></i></span>`;
 }
 
 const sceneOption = (key: string, value: string, scene: ThemeScene, sub = true) => ({
@@ -243,15 +285,89 @@ const sceneOption = (key: string, value: string, scene: ThemeScene, sub = true) 
 const themeOption = (theme: Theme) => ({ value: theme.id, label: theme.name, color: theme.accent, scene: { theme } });
 
 /** L'image du jeu choisi, et la dernière capture : le fond se choisit sur ce qu'on verra vraiment */
-function backdropOptions() {
+function backdropOptions(): SettingsOption[] {
   const chosen = getVisibleItems()[state.selectedIndex];
   const game = (chosen && chosen.game && chosen.game.hero_data_url ? chosen.game : state.games.find((g) => g.hero_data_url)) || null;
   const capture = (state.clips || []).find((c) => c.kind === 'image');
   const hero = game ? game.hero_data_url : null;
   const images: Record<string, string | null | undefined> = { game: hero, soft: hero, captures: (capture && capture.path) || hero };
-  return ['game', 'soft', 'captures', 'color'].map((value) =>
+  const usual = ['game', 'soft', 'captures', 'color'].map((value) =>
     sceneOption('theme.backdrop', value, { backdrop: value, image: images[value] }, value === 'captures')
   );
+  return [...usual, ...wallpaperOptions()];
+}
+
+const scenic = (image: string): ThemeScene => ({ backdrop: 'wallpaper', image });
+
+/** Les fonds de la boutique, celui du thème gardé même s'il n'y est plus, et l'image du joueur */
+function wallpaperOptions(): SettingsOption[] {
+  const kept = state.profile.look && state.profile.look.theme;
+  const themes = [...(kept && !state.themes.some((th) => th.id === kept.id) ? [kept] : []), ...state.themes];
+  const own = prefs.wallpaper_picture;
+  return [
+    ...themes
+      .filter((th) => th.wallpaper)
+      .map((th) => ({
+        value: th.wallpaper,
+        label: needsPro(th.wallpaper) ? proTag(asTheme(th).name) : asTheme(th).name,
+        sub: t('theme.backdrop.wallpaper_sub'),
+        scene: scenic(wallpaperUrl(th.wallpaper))
+      })),
+    ...(own ? [{ value: 'own', label: t('theme.backdrop.own'), scene: scenic(ownPicture(own)) }] : []),
+    { value: 'import', label: proTag(t(own ? 'theme.backdrop.import_other' : 'theme.backdrop.import')), sub: t('theme.backdrop.import_sub') }
+  ];
+}
+
+/** Un fond Pro déjà gardé reste au joueur */
+function needsPro(wallpaper: string) {
+  const theme = state.themes.find((th) => th.wallpaper === wallpaper);
+  const kept = state.profile.look && state.profile.look.theme;
+  return Boolean(theme && theme.pro && !isPro() && !(kept && kept.id === theme.id));
+}
+
+function backdropRow(): SettingsRow {
+  const saved = { backdrop: prefs.backdrop, wallpaper: prefs.wallpaper };
+  const show = (value: string) => {
+    const usual = ['game', 'soft', 'captures', 'color'].includes(value);
+    Object.assign(prefs, value === 'import' ? saved : usual ? { ...saved, backdrop: value } : { backdrop: 'wallpaper', wallpaper: value });
+    redraw();
+  };
+  const cancel = () => {
+    Object.assign(prefs, saved);
+    redraw();
+  };
+  return {
+    id: 'backdrop',
+    label: t('settings.backdrop'),
+    value: prefs.backdrop === 'wallpaper' ? prefs.wallpaper : prefs.backdrop,
+    options: backdropOptions(),
+    live: 'right',
+    preview: show,
+    cancelPreview: cancel,
+    set: (value: SettingValue) => {
+      if (value === 'import' || needsPro(value)) {
+        cancel();
+        if (requirePro()) chooseWallpaper();
+        return;
+      }
+      show(value);
+      saveLook();
+    }
+  };
+}
+
+/** L'image choisie dans Windows devient le fond de ce joueur */
+async function chooseWallpaper() {
+  try {
+    const id = await importWallpaper();
+    if (!id) return;
+    Object.assign(prefs, { backdrop: 'wallpaper', wallpaper: 'own', wallpaper_picture: id });
+    saveLook();
+    redraw();
+    if (state.settings.mode) renderSettings();
+  } catch (err) {
+    showToast(String(err), true);
+  }
 }
 
 export const languageRow = (): SettingsRow => ({
@@ -288,8 +404,13 @@ function showAccent(value: string) {
   clearGameAmbilight();
 }
 
+let hueTimer: ReturnType<typeof setTimeout> | undefined;
+
 function setHue(degrees: number) {
   setPref('accent', accentOfHue(degrees));
+  // Enregistrée chez le joueur une fois la teinte choisie, pas à chaque cran
+  clearTimeout(hueTimer);
+  hueTimer = setTimeout(saveLook, 400);
   showAccent(prefs.accent);
   document.querySelectorAll<HTMLElement>('[data-accent-hue]').forEach((el) => {
     el.setAttribute('aria-valuenow', String(degrees));
@@ -329,22 +450,42 @@ function accentRow(): SettingsRow {
     preview: (value: SettingValue) => showAccent(picked(value)),
     cancelPreview: () => showAccent(saved),
     set: (value: SettingValue) => {
-      setPref('accent', picked(value));
+      prefs.accent = picked(value);
+      saveLook();
       applyTheme();
     }
   };
+}
+
+/** Le cadre autour de ce qui est choisi : teinté tout seul, de la couleur du thème ou du jeu, ou d'une autre */
+function outlineRow(): SettingsRow {
+  const game = document.documentElement.style.getPropertyValue('--game-accent').trim();
+  const accent = accentOf(currentTheme());
+  return lookRow('outline', {
+    id: 'outline',
+    label: t('settings.outline'),
+    hint: t('settings.outline_hint'),
+    grid: 4,
+    options: [
+      { value: 'auto', label: t('theme.outline.auto'), color: '#f5f6f8' },
+      { value: 'theme', label: t('theme.outline.theme'), color: accent },
+      { value: 'game', label: t('theme.outline.game'), color: game || accent },
+      ...ACCENTS.map(({ id, color }) => ({ value: color, label: t(`theme.accent.${id}`), color }))
+    ]
+  });
 }
 
 export function getThemeRows(): SettingsRow[] {
   const evening = eveningTheme();
   const look = { frame: prefs.frame };
   return [
+    { id: 'theme_shop', label: t('shop.title'), hint: t('shop.hint'), run: openShop },
     {
       id: 'theme',
       label: t('settings.theme'),
       hint: evening && evening !== dayTheme() ? t('settings.theme_hint_evening', { theme: evening.name }) : t('settings.theme_hint'),
       value: dayTheme().id,
-      options: THEMES.map(themeOption),
+      options: ownThemes().map(themeOption),
       live: 'right',
       preview: previewTheme,
       cancelPreview: applyTheme,
@@ -388,8 +529,8 @@ export function getThemeRows(): SettingsRow[] {
       hint: t('settings.ambilight_hint'),
       toggle: true
     }),
-    prefRow('frame', {
-      ...tried('frame'),
+    outlineRow(),
+    lookRow('frame', {
       id: 'frame',
       label: t('settings.frame'),
       hint: t('settings.frame_hint'),
@@ -415,7 +556,13 @@ export function getHomeLookRows(look: SettingsRow): SettingsRow[] {
       hint: t('settings.home_info_hint'),
       options: ['full', 'short', 'none'].map((info) => sceneOption('theme.home_info', info, { info }))
     }),
-    prefRow('backdrop', { ...tried('backdrop'), id: 'backdrop', label: t('settings.backdrop'), options: backdropOptions() }),
+    backdropRow(),
+    lookRow('shape', {
+      id: 'shape',
+      label: t('settings.shape'),
+      hint: t('settings.shape_hint'),
+      options: ['portrait', 'square'].map((shape) => sceneOption('theme.shape', shape, { shape }))
+    }),
     prefRow('poster_badges', {
       label: t('settings.poster_badges'),
       hint: t('settings.poster_badges_hint'),

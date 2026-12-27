@@ -7,6 +7,7 @@ const LAYERS = [
   '#tourOverlay.open',
   '#yearReview.open',
   '#galaxy.open',
+  '#themeShop.open',
   '#padTest.open',
   '#whoScreen.open',
   '#confirmModal.open',

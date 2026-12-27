@@ -48,6 +48,7 @@ pub(super) fn refresh_game_with(
             ArtKind::Poster => official.poster.take(),
             ArtKind::Hero => official.hero.take(),
             ArtKind::Logo => official.logo.take(),
+            ArtKind::Square | ArtKind::Tile => None,
         };
         if let Some(key) = sgdb_key {
             let version = record.versions.get(kind.name());
@@ -157,6 +158,50 @@ pub(super) fn refresh_game_with(
     changed.then_some(event)
 }
 
+/// Looks for the square cover of a game that has none. Shops do not have them: only SteamGridDB does.
+pub(super) fn refresh_square_with(
+    store: &CoverStore,
+    backend: &dyn ArtBackend,
+    key: &str,
+    game: &DetectedGame,
+    force: bool,
+) -> Option<CoverReadyEvent> {
+    let kind = ArtKind::Square;
+    let record = store.get_record(&game.id);
+    let known = record.versions.contains_key(kind.name()) && store.cached_art_file(&game.id, kind).is_some();
+    let asked_lately = now_secs().saturating_sub(record.no_square_at) < SQUARE_AGAIN_AFTER_SECS;
+    if record.is_pinned(kind) || known || (asked_lately && !force) {
+        return None;
+    }
+    let found = match backend.resolve_sgdb_game_id(key, game) {
+        HttpFetch::Ok(Some(id)) => backend.find_sgdb_image(key, id, kind),
+        HttpFetch::Ok(None) => HttpFetch::Ok(None),
+        HttpFetch::RateLimited | HttpFetch::NotFoundOrError => return None,
+    };
+    let image = match found {
+        HttpFetch::Ok(Some(image)) => image,
+        HttpFetch::Ok(None) => {
+            store.update_record(&game.id, false, false, |record| record.no_square_at = now_secs());
+            return None;
+        }
+        HttpFetch::RateLimited | HttpFetch::NotFoundOrError => return None,
+    };
+    let HttpFetch::Ok(downloaded) = backend.download_image(&image.url) else { return None };
+    // The user may have chosen one meanwhile
+    if store.get_record(&game.id).is_pinned(kind) {
+        return None;
+    }
+    fs::create_dir_all(&store.cache_dir).ok()?;
+    let (file, _) = save_downloaded_image(store, &kind.stem(&game.id), downloaded.ext, &downloaded.bytes)?;
+    let url = game_art_url(&file, kind)?;
+    store.update_record(&game.id, false, false, |record| {
+        record.versions.insert(kind.name().to_string(), image.version);
+    });
+    let mut event = CoverReadyEvent { game_id: game.id.clone(), ..Default::default() };
+    event.set(kind, url);
+    Some(event)
+}
+
 pub(super) fn find_sgdb_image_with(
     agent: &ureq::Agent,
     rate_limiter: &RateLimiter,
@@ -169,6 +214,9 @@ pub(super) fn find_sgdb_image_with(
         ArtKind::Hero => format!("heroes/game/{sgdb_id}?types=static"),
         // Black logos would be unreadable on the dark interface
         ArtKind::Logo => format!("logos/game/{sgdb_id}?types=static&styles=official,white"),
+        // Without the title of the game on it, a square cover would not say which one it is
+        ArtKind::Square => format!("grids/game/{sgdb_id}?{SQUARE_QUERY}&styles=alternate,blurred,white_logo,material"),
+        ArtKind::Tile => return HttpFetch::Ok(None),
     };
     let found = match fetch_sgdb_media_with(
         agent,

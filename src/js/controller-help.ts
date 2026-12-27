@@ -153,7 +153,8 @@ function labelsOf(forcePad: boolean) {
 const PRESSES: Record<string, string> = {
   ...Object.fromEntries(['confirm', 'cancel', 'west', 'north', 'lb', 'rb', 'lt', 'rt', 'l3', 'r3', 'menu'].map((name) => [name, name])),
   view: 'create',
-  dpad_down: 'down'
+  dpad_down: 'down',
+  dpad_up: 'up'
 };
 
 function pressAttr(buttons: string, press?: string) {

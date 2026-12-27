@@ -41,6 +41,7 @@ import { toggleNight } from './night.js';
 import { closeWho, openWho } from './players.js';
 import { getNightLightItems, getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
+import { closeShop } from './theme-shop.js';
 import { closeYear } from './year.js';
 import { boxOf } from './tv-margin.js';
 import type { ConfirmOptions, DockItem, Game, QuickCard, QuickItem, QuickMenuState } from './types.js';
@@ -1676,6 +1677,7 @@ export function toggleQuickMenu(title: string | null = null) {
   // Ces écrans passent devant le menu et prendraient ses boutons
   closeYear();
   closeGalaxy();
+  closeShop();
   closePadTest();
   closeWho();
   closeKeyboard();

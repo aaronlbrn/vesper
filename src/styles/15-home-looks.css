@@ -1,0 +1,483 @@
+/* ==========================================================================
+   Accueil Console, Grille et Minimal (home-looks.ts). Jaquettes est l'accueil habituel, Cinéma est dans 11-finishing.css
+   ========================================================================== */
+
+/* Le cadre dit déjà laquelle est choisie : elle ne grandit pas */
+html .tv-stage:is(.look-console, .look-grid) #gameRail .poster.selected {
+  transform: none;
+}
+
+html .tv-stage:is(.look-console, .look-grid) #gameRail .poster.selected:is(:active, .is-pressed, .is-holding) {
+  transform: scale(0.97);
+}
+
+/* Console et Minimal : la rangée affichée partage la ligne de l'heure, à la place des écrans */
+.tv-stage:is(.look-console, .look-minimal) .row-name {
+  z-index: 21; /* devant l'en-tête, vide à cet endroit */
+  margin-top: -2.9rem;
+  height: 2.9rem;
+}
+
+.tv-stage:is(.look-console, .look-minimal) .recovery-banner.visible ~ .row-name {
+  margin-top: 1rem;
+}
+
+.tv-stage:is(.look-console, .look-minimal).header-focus .row-name {
+  visibility: hidden;
+}
+
+/* --------------------------------------------------------------------------
+   Console : une rangée au milieu, le nom au-dessus de sa jaquette, les menus dessous
+   -------------------------------------------------------------------------- */
+
+.tv-stage.look-console:not(.header-focus) :is(.header-brand, .screen-tabs, .tv-header-right) {
+  visibility: hidden;
+}
+
+.tv-stage.look-console:not(.header-focus) .avatar-btn {
+  visibility: visible;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2.9rem;
+  height: 2.9rem;
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.tv-stage.look-console .row-name {
+  align-self: center;
+  max-width: 56%;
+}
+
+html .tv-stage.look-console {
+  padding-bottom: 5.6rem; /* le trait et l'aide des boutons */
+}
+
+.tv-stage.look-console::after {
+  content: '';
+  position: absolute;
+  right: var(--stage-x);
+  bottom: calc(var(--legend-bottom) + 2.7rem);
+  left: var(--stage-x);
+  height: 1px;
+  background: var(--line);
+}
+
+.tv-stage.look-console main.hero {
+  order: 1;
+}
+
+/* La place de la jaquette choisie vient de home-looks.ts. Un nom long recule pour tenir en entier */
+.tv-stage.look-console .hero-main {
+  max-width: 100%;
+  translate: max(0px, min(var(--chosen-x, 0px), 100vw - 2 * var(--stage-x) - 100%));
+}
+
+.tv-stage.look-console :is(.hero-meta, .hero-actions) {
+  display: none;
+}
+
+html .tv-stage.look-console .hero-title {
+  max-width: 100%;
+  -webkit-line-clamp: 1;
+  color: var(--focus-line);
+  font-size: 1.7rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* --card et --card-gap servent aussi au défilement (home.ts) */
+html .tv-stage.look-console:not(.library-mode) #gameRail {
+  --card: 11.6rem;
+  --card-gap: 1.6rem;
+  order: 2;
+  margin-top: 0;
+  margin-bottom: -4.6rem;
+  padding-top: 1rem;
+  padding-bottom: 4.6rem;
+}
+
+html.size-large .tv-stage.look-console:not(.library-mode) #gameRail {
+  --card: 9.6rem;
+}
+
+html[data-shape='square'] .tv-stage.look-console:not(.library-mode) #gameRail {
+  --card: 16rem;
+}
+
+html[data-shape='square'].size-large .tv-stage.look-console:not(.library-mode) #gameRail {
+  --card: 13rem;
+}
+
+.home-dock {
+  position: relative;
+  z-index: 2; /* la rangée déborde dessous pour ses ombres */
+  order: 3;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 1.2rem;
+  margin: 3.6rem 0 auto;
+}
+
+.home-dock[hidden] {
+  display: none;
+}
+
+.dock-item {
+  flex: 0 1 7.4rem;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.25;
+  text-align: center;
+  text-shadow: 0 0.05rem 0.7rem rgb(var(--bg-rgb) / 0.75);
+  transition: color 0.18s ease;
+}
+
+.dock-item i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4.6rem;
+  height: 4.6rem;
+  margin: 0 auto 0.7rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font-style: normal;
+  transition: background 0.18s ease;
+}
+
+.dock-item svg {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.dock-item span {
+  display: block;
+  overflow-wrap: break-word;
+}
+
+.dock-item:is(:hover, :has(.focused-row)) {
+  color: var(--ink);
+}
+
+.dock-item:hover i {
+  background: color-mix(in srgb, var(--surface), white 10%);
+}
+
+.dock-item:active i {
+  transform: scale(0.965);
+}
+
+.dock-item:disabled {
+  opacity: 0.5;
+}
+
+.dock-item .count-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+/* Le même rouge que les autres boutons qui ferment un jeu */
+.dock-item.is-close i {
+  background: #b9323a;
+  box-shadow: inset 0 0 0 1px #d9565d;
+  color: #fff;
+}
+
+.dock-item.is-close:hover i {
+  background: #cf3e46;
+}
+
+html[data-density='tv'] .dock-item {
+  font-size: 1.05rem;
+}
+
+/* --------------------------------------------------------------------------
+   Grille : tout tient à l'écran, le premier jeu prend quatre places
+   -------------------------------------------------------------------------- */
+
+.tv-stage.look-grid .row-name {
+  order: 1;
+  max-width: 52%; /* le reste de la ligne est à l'aide des boutons */
+}
+
+.tv-stage.look-grid > .stage-hints {
+  order: 2;
+  position: static;
+  align-self: flex-end;
+  margin-top: -1.9rem;
+}
+
+.tv-stage.look-grid .stage-rail-wrap {
+  --gap: 1rem;
+  order: 3;
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 1.5rem;
+  container-type: size;
+}
+
+/* Aussi grandes que la largeur et la hauteur le permettent */
+html .tv-stage.look-grid:not(.library-mode) #gameRail {
+  --tall: 1.5;
+  --tile: min((100cqw - (var(--cols) - 1) * var(--gap)) / var(--cols), (100cqh - 2 * var(--gap)) / 3 / var(--tall));
+  display: grid;
+  grid-template: repeat(3, calc(var(--tile) * var(--tall))) / repeat(var(--cols), var(--tile));
+  place-content: center;
+  height: 100%;
+  gap: var(--gap) clamp(var(--gap), (100cqw - var(--cols) * var(--tile)) / (var(--cols) - 1), 2 * var(--gap));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+html[data-shape='square'] .tv-stage.look-grid:not(.library-mode) #gameRail {
+  --tall: 1;
+}
+
+html .tv-stage.look-grid #gameRail .poster {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.tv-stage.look-grid #gameRail .poster:first-child {
+  grid-area: 1 / 1 / 3 / 3;
+}
+
+.tv-stage.look-grid .poster:not(:first-child) :is(.poster-name, .poster-title) {
+  padding-inline: 0.6rem;
+  font-size: 1.05rem;
+}
+
+.tv-stage.look-grid .poster:first-child :is(.poster-name, .poster-title) {
+  font-size: 1.9rem;
+}
+
+.tv-stage.look-grid main.hero {
+  order: 4;
+  margin-top: 1.5rem;
+}
+
+html .tv-stage.look-grid .hero-title {
+  max-width: 100%;
+  -webkit-line-clamp: 1;
+  font-size: 2.1rem;
+  line-height: 1.15;
+}
+
+.tv-stage.look-grid .hero-meta {
+  margin-top: 0.4rem;
+}
+
+/* --------------------------------------------------------------------------
+   Minimal : l'image du jeu, son titre, et rien d'autre
+   -------------------------------------------------------------------------- */
+
+html:not(.high-contrast, [data-backdrop='color']) .backdrop.cinema.minimal .backdrop-scrim {
+  background:
+    linear-gradient(0deg, rgb(var(--bg-rgb) / 0.92) 0%, rgb(var(--bg-rgb) / 0.62) 28%, transparent 62%),
+    linear-gradient(180deg, rgb(var(--bg-rgb) / 0.74) 0%, rgb(var(--bg-rgb) / 0.4) 9%, transparent 20%);
+}
+
+.tv-stage.look-minimal #gameRail {
+  display: none;
+}
+
+html .tv-stage.look-minimal {
+  padding-bottom: 5.2rem;
+}
+
+/* L'en-tête revient quand on y monte, ou à la souris. L'heure et le jeu ouvert restent */
+.tv-stage.look-minimal :is(.header-brand, .screen-tabs, .tv-header-right > :not(.close-game-btn)) {
+  transition: background 0.18s ease, opacity 0.22s var(--ease);
+}
+
+.with-pad .tv-stage.look-minimal:not(.header-focus) :is(.header-brand, .screen-tabs, .tv-header-right > :not(.close-game-btn)),
+html:not(.with-pad) .tv-stage.look-minimal:not(.header-focus) .tv-header:not(:hover) :is(.header-brand, .screen-tabs, .tv-header-right > :not(.close-game-btn)) {
+  opacity: 0;
+  pointer-events: none; /* un doigt qui le fait revenir n'appuie sur rien */
+}
+
+html:not(.with-pad) .tv-stage.look-minimal:has(.tv-header:hover) .row-name {
+  visibility: hidden;
+}
+
+/* Seulement le nom de la rangée affichée ; les autres viennent à la souris */
+.tv-stage.look-minimal .row-name {
+  align-self: flex-start;
+  max-width: 60%;
+}
+
+.tv-stage.look-minimal .row-name:not(:hover) .row-tab:not(.active),
+.with-pad .tv-stage.look-minimal .row-tab:not(.active) {
+  display: none;
+}
+
+.tv-stage.look-minimal .row-tab {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+.tv-stage.look-minimal .row-tab.active {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+/* Le jeu au milieu, ses voisins sur les côtés */
+.tv-stage.look-minimal main.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 2rem;
+}
+
+.tv-stage.look-minimal .hero-main {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 44rem;
+  text-align: center;
+}
+
+html .tv-stage.look-minimal .hero-title {
+  max-width: 100%;
+  font-size: 4rem;
+  text-shadow: 0 0.2rem 1.6rem rgba(0, 0, 0, 0.55);
+  text-wrap: balance;
+}
+
+.tv-stage.look-minimal .hero-logo {
+  max-width: 34rem;
+  max-height: 10.5rem;
+  object-position: center bottom;
+}
+
+.tv-stage.look-minimal .hero-meta {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 1.4rem;
+}
+
+.tv-stage.look-minimal :is(#btnGameFavorite, #btnGameHub, #btnGameOptions) {
+  display: none !important; /* l'aide des boutons, en bas, les remplace */
+}
+
+.hero-side {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+  max-width: 100%;
+  height: 3.3rem; /* sur la ligne de Jouer */
+  color: var(--ink-soft);
+  font-size: 1.2rem;
+  text-shadow: inherit;
+  transition: color 0.18s ease;
+}
+
+.hero-side[hidden] {
+  display: none;
+}
+
+.hero-side.is-prev {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.hero-side.is-next {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.hero-side span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-side svg {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.hero-side:hover {
+  color: var(--ink);
+}
+
+.header-focus .hero-side {
+  opacity: 0.4;
+}
+
+.tv-stage.look-minimal > .stage-hints {
+  right: 0;
+  left: 0;
+  justify-content: center;
+}
+
+/* --------------------------------------------------------------------------
+   Les petits accueils dessinés (sceneHtml)
+   -------------------------------------------------------------------------- */
+
+.scene[data-look='console'] .scene-tabs {
+  left: calc(50% - 1.4em);
+}
+
+.scene[data-look='console'] .scene-cards {
+  top: 1.45em;
+}
+
+.scene[data-look='console'] .scene-play {
+  bottom: 0.7em;
+  left: calc(50% - 2.3em);
+  width: 4.6em;
+  background: radial-gradient(circle closest-side, color-mix(in srgb, var(--surface), white 40%) 92%, transparent) 0 0 / 20% 100%;
+}
+
+.scene:is([data-look='console'], [data-look='minimal']) .scene-play::after,
+.scene[data-look='console'] .scene-info,
+.scene[data-look='grid'] :is(.scene-play, .scene-info),
+.scene[data-look='minimal'] :is(.scene-tabs, .scene-cards) {
+  display: none;
+}
+
+.scene[data-look='grid'] .scene-cards {
+  inset: 1.05em 0.6em 0.55em;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(6, 1fr);
+  align-items: stretch;
+  gap: 0.22em;
+}
+
+.scene[data-look='grid'] .scene-cards b {
+  width: auto;
+  height: auto;
+}
+
+.scene[data-look='grid'] .scene-cards b:first-child {
+  grid-area: 1 / 1 / 3 / 3;
+  margin: 0.05em;
+}
+
+.scene[data-look='minimal'] .scene-play {
+  left: calc(50% - 0.9em);
+}
+
+.scene[data-look='minimal'] .scene-info {
+  right: auto;
+  bottom: 1.75em;
+  left: calc(50% - 1.9em);
+  width: 3.8em;
+  height: 0.7em;
+  border-radius: 0.2em;
+  background: rgba(255, 255, 255, 0.85);
+}

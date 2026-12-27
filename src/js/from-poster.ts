@@ -30,7 +30,9 @@ let flight: Flight | null = null; // en cours
 export function posterOf(game: Pick<Game, 'id'>): PosterBox | null {
   const chosen = getVisibleItems()[state.selectedIndex];
   if (!chosen || !chosen.game || ![chosen.game, ...(chosen.game.versions || [])].some((g) => g.id === game.id)) return null;
-  return posterFrom('#gameRail', chosen.cover);
+  // Une carte carrée ne montre pas la jaquette, voir cardPicture dans home.ts
+  const shown = document.querySelector('#gameRail .poster.selected .poster-img');
+  return posterFrom('#gameRail', (shown && shown.getAttribute('src')) || chosen.cover);
 }
 
 export function posterFrom(rail: string, src: string | null | undefined): PosterBox | null {

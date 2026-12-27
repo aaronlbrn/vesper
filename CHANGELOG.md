@@ -4,6 +4,17 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Theme shop**, in Settings → Appearance: each theme changes the covers, the background, the outline and the colors at once. Try one and your real home screen puts it on, then keep it or go back. New themes arrive without updating Vesper.
+- **Three new home screens**, in Settings → Appearance. **Console**: one row of covers, with the menus as round icons below. **Grid**: up to 27 games at a glance, the first one large. **Minimal**: the game's picture, its title, and nothing else. All three are free, and a theme can bring its own.
+- **Square covers**: in Settings → Appearance, covers can be square on Home and in the library. With a SteamGridDB key, Vesper looks for a real square image; otherwise it uses the game's large artwork with its title on top.
+- **Outline color**: the frame around whatever you select can follow the theme or the game, or keep a color you choose.
+- **Your own wallpaper** behind the home screen and the library, with Vesper Pro.
+- **Each player keeps their whole look**: covers, outline, frame, background and colors. The evening theme only changes the colors.
+
+### Legal
+- **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.
+
 ## [1.1.2] — Clips that always save
 
 ### Fixed

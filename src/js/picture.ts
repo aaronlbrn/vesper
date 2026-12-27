@@ -34,7 +34,9 @@ function canvasOf(width: number, height: number) {
   return { canvas, ctx };
 }
 
-const toBase64 = (canvas: HTMLCanvasElement) => canvas.toDataURL('image/webp', 0.88).split(',')[1];
+const toBase64 = (canvas: HTMLCanvasElement, quality = 0.88) => canvas.toDataURL('image/webp', quality).split(',')[1];
+// Le moteur refuse une image de plus de 3 Mo (pictures.rs) : quatre lettres pour trois octets
+const MAX_BASE64 = 4 * 1024 * 1024;
 
 /** Remplit (`fill`) ou tient dans une boîte : place et taille de l'image, centrée */
 export function fitted(image: { width: number; height: number }, box: Box, fill?: boolean): [x: number, y: number, width: number, height: number] {
@@ -107,6 +109,25 @@ export async function pickCover() {
   const logo = cutOut(image);
   const poster = drawPoster(image, logo);
   return { poster: toBase64(poster), wide: toBase64(drawWide(image, poster, logo)) };
+}
+
+/** Choisit et enregistre un fond d'écran : l'image entière, et une petite pour les menus. Renvoie son numéro, ou null si on renonce */
+export async function importWallpaper() {
+  const image = await pickPicture();
+  if (!image) return null;
+  const drawn = (width: number, height: number) => {
+    const { canvas, ctx } = canvasOf(width, height);
+    ctx!.drawImage(image, ...fitted(image, { width, height }, true));
+    let drawing = '';
+    for (const quality of [0.88, 0.75, 0.6, 0.4]) {
+      drawing = toBase64(canvas, quality);
+      if (drawing.length <= MAX_BASE64) break;
+    }
+    return drawing;
+  };
+  // Une image plus petite que l'écran n'est pas agrandie ici : Windows le fait aussi bien, sans rien peser
+  const wide = Math.min(2560, Math.max(960, Math.round(Math.min(image.width, (image.height * 16) / 9))));
+  return invokeBackend('save_wallpaper_picture', { picture: { poster: drawn(480, 270), wide: drawn(wide, Math.round((wide * 9) / 16)) } });
 }
 
 /** Choisit et enregistre une photo de profil, carrée. Renvoie son numéro, ou null si on renonce */

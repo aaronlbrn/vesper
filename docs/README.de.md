@@ -87,6 +87,8 @@ Spielzeit, Länge der Geschichte, Erfolge, Notizen, letztes Bild: Vesper zeigt d
 ### Und außerdem
 
 - **Mehrere Spieler**: jeder mit eigenen Favoriten, Notizen und eigenem Startbildschirm.
+- **Theme-Shop**: quadratische oder hochformatige Cover, Hintergründe, Umrandung und Farben, direkt auf deinem Startbildschirm ausprobiert.
+- **Fünf Startseiten**: Cover, Konsole (eine Reihe, Menüs als runde Symbole), Raster (bis zu 27 Spiele auf einen Blick), Minimal (nur das Bild des Spiels) und Kino.
 - **Nachtmodus** und **Abendmusik**, um zu spielen, ohne jemanden zu wecken.
 - **Barrierefreiheit**: sehr große Darstellung, hoher Kontrast, weniger Animationen, Kreuz und Kreis vertauscht.
 - **9 Sprachen**: English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文.
@@ -168,6 +170,7 @@ npm run build    # Installationsprogramm erstellen
 | [`src/`](../src) | Die Oberfläche: Bildschirme, Controller, Sprachen, Stile |
 | [`src-tauri/src/`](../src-tauri/src) | Der Windows-Teil: Bildschirme, Ton, Controller, Shops, Spielzeit, Clips |
 | [`tests/`](../tests) | Die Tests der Oberfläche |
+| [`themes/`](../themes) | Die Themes des Shops |
 | [`branding/vesper/`](../branding/vesper) | Das Logo und der Bär |
 
 Der vollständige Verlauf steht im [CHANGELOG](../CHANGELOG.md) (auf Englisch).

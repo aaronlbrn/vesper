@@ -4,7 +4,7 @@ import { captureWords } from './clip-gesture.js';
 import { padLabels } from './controller-help.js';
 import { refreshGlyphs } from './feedback.js';
 import { escapeHtml } from './format.js';
-import { showScreen } from './home.js';
+import { renderStage, showScreen } from './home.js';
 import { t } from './i18n.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
@@ -85,11 +85,13 @@ export function startTour() {
   if (state.screen !== 'home') showScreen('home');
   state.zone = 'cards';
   state.tour = { open: true, step: 0 };
+  renderStage(); // la visite montre l'accueil habituel, puis l'autre revient
   renderTour();
 }
 
 export function closeTour(markCompleted = true) {
   state.tour = { open: false, step: 0 };
+  renderStage();
   const overlay = document.getElementById('tourOverlay');
   if (overlay) {
     overlay.classList.remove('open');

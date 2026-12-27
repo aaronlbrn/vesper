@@ -45,6 +45,7 @@ import { hasTauri, state } from './state.js';
 import { leaveTab } from './tab-focus.js';
 import { dropTouchHold } from './touch.js';
 import { tourAction } from './tour.js';
+import { shopAction } from './theme-shop.js';
 import { tvCheckAction } from './tv-check.js';
 import { whoAction } from './players.js';
 import { yearAction } from './year.js';
@@ -144,6 +145,10 @@ function runPadAction(action: string) {
   }
   if (state.galaxy) {
     galaxyAction(action);
+    return;
+  }
+  if (state.shop) {
+    shopAction(action);
     return;
   }
   if (window.VesperKeyboard.handle(action)) {

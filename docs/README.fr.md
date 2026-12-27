@@ -87,6 +87,8 @@ Temps de jeu, durée de l'histoire, succès, note, dernière image : Vesper mont
 ### Et aussi
 
 - **Plusieurs joueurs** : chacun ses favoris, ses notes et son accueil.
+- **Boutique de thèmes** : jaquettes carrées ou verticales, fonds, contour et couleurs, à essayer sur votre propre accueil.
+- **Cinq accueils** : Jaquettes, Console (une rangée, les menus en icônes rondes), Grille (jusqu'à 27 jeux d'un coup d'œil), Minimal (l'image du jeu et rien d'autre) et Cinéma.
 - **Mode nuit** et **musique du soir**, pour jouer sans réveiller la maison.
 - **Accessibilité** : très grande taille, contraste renforcé, animations réduites, Croix et Rond inversés.
 - **9 langues** : English, Français, Español, Deutsch, Italiano, Português, Русский, 日本語, 中文.
@@ -168,6 +170,7 @@ npm run build    # créer l'installateur
 | [`src/`](../src) | L'interface : écrans, manette, langues, styles |
 | [`src-tauri/src/`](../src-tauri/src) | Le moteur Windows : écrans, son, manettes, boutiques, temps de jeu, clips |
 | [`tests/`](../tests) | Les tests de l'interface |
+| [`themes/`](../themes) | Les thèmes de la boutique |
 | [`branding/vesper/`](../branding/vesper) | Le logo et l'ours |
 
 L'historique complet est dans le [CHANGELOG](../CHANGELOG.md) (en anglais).

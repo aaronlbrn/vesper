@@ -14,6 +14,7 @@ use std::thread;
 const LOGO_WIDTH: u32 = 1400;
 const HERO_WIDTH: u32 = 3840;
 const POSTER_HEIGHT: u32 = 1000;
+const TILE_HEIGHT: u32 = 640;
 const EXTENSIONS: [&str; 2] = ["png", "jpg"];
 
 /// Size of the copy, `None` when the original is not larger than needed.
@@ -22,6 +23,7 @@ fn smaller(kind: ArtKind, (width, height): (u32, u32)) -> Option<(u32, u32)> {
         ArtKind::Logo => (width, LOGO_WIDTH),
         ArtKind::Hero => (width, HERO_WIDTH),
         ArtKind::Poster => (height, POSTER_HEIGHT),
+        ArtKind::Square | ArtKind::Tile => (height, TILE_HEIGHT),
     };
     let scaled = |side: u32| {
         let exact = u64::from(side) * u64::from(limit) + u64::from(long) / 2;
@@ -110,13 +112,20 @@ impl Copies {
 
     /// The name changes with the original, and with the sizes above.
     fn stem(original: &Path, version: &str, kind: ArtKind) -> String {
-        let version = format!("{version} {kind:?} {LOGO_WIDTH} {HERO_WIDTH} {POSTER_HEIGHT}");
-        format!("{}-{:016x}", Self::family(original), fnv1a_64(version.as_bytes()))
+        let version = match kind {
+            ArtKind::Square | ArtKind::Tile => format!("{version} {TILE_HEIGHT}"),
+            _ => format!("{version} {kind:?} {LOGO_WIDTH} {HERO_WIDTH} {POSTER_HEIGHT}"),
+        };
+        format!("{}-{:016x}", Self::family(original, kind), fnv1a_64(version.as_bytes()))
     }
 
-    /// Common to every copy of one original.
-    fn family(original: &Path) -> String {
-        format!("{:016x}", fnv1a_64(original.as_os_str().as_encoded_bytes()))
+    /// Common to every copy of one original. A background has two at once: the whole of it, and its tile.
+    fn family(original: &Path, kind: ArtKind) -> String {
+        let mut name = original.as_os_str().as_encoded_bytes().to_vec();
+        if kind == ArtKind::Tile {
+            name.extend_from_slice(b"|tile");
+        }
+        format!("{:016x}", fnv1a_64(&name))
     }
 
     /// The copy of this very version of the original, once made.
@@ -194,7 +203,7 @@ impl Copies {
 
     /// Copies of the pictures this original has replaced.
     fn forget_older(&self, job: &Job) {
-        let family = Self::family(&job.original);
+        let family = Self::family(&job.original, job.kind);
         for entry in fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with(&family) && !name.starts_with(&job.stem) {
@@ -524,6 +533,9 @@ mod tests {
         assert_eq!(smaller(Poster, (600, 900)), None);
         assert_eq!(smaller(Poster, (1200, 1800)), Some((667, 1000)));
         assert_eq!(smaller(Logo, (100_000, 1)), Some((1400, 1)), "never empty");
+        assert_eq!(smaller(Square, (1024, 1024)), Some((640, 640)));
+        assert_eq!(smaller(Square, (512, 512)), None);
+        assert_eq!(smaller(Tile, (3840, 1240)), Some((1982, 640)));
     }
 
     #[test]
@@ -616,6 +628,21 @@ mod tests {
         assert_eq!(read(&fs::read(&second).unwrap()).size, (500, 1000));
         assert!(!first.exists() && untouched.exists());
         assert_eq!(fs::read_dir(dir.0.join("reduced")).unwrap().count(), 2, "nothing unfinished stays");
+    }
+
+    #[test]
+    fn a_background_and_its_tile_live_side_by_side() {
+        let dir = TempDir::new();
+        let copies = Copies::new(dir.0.join("reduced"));
+        let original = dir.0.join("hero.jpg");
+        fs::write(&original, picture("jpg", (4000, 1280), photo)).unwrap();
+        let hero = copy_of(&copies, &original, "1", ArtKind::Hero).unwrap();
+        let tile = copy_of(&copies, &original, "1", ArtKind::Tile).unwrap();
+        assert_eq!(read(&fs::read(&tile).unwrap()).size, (2000, 640));
+        assert!(hero.exists(), "one never chases the other");
+
+        let newer = copy_of(&copies, &original, "2", ArtKind::Tile).unwrap();
+        assert!(newer.exists() && hero.exists() && !tile.exists());
     }
 
     #[test]

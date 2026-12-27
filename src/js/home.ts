@@ -23,6 +23,7 @@ import {
   getVisibleItems,
   groupMinecraft,
   hasActiveLibraryFilters,
+  homeColumns,
   resetLibraryFilters,
   homeRowIndex,
   isFavorite,
@@ -31,8 +32,10 @@ import {
   minecraftVersion
 } from './games.js';
 import { focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
+import { dockLabel, homeLook, isRail, moveInDock, placeName, pressDock, renderDock, renderSides, showLookOnStage } from './home-looks.js';
 import { t, tCount } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
+import { wallpaperSrc } from './look.js';
 import {
   applyLibrarySettingsUpdate,
   forgetSearches,
@@ -45,7 +48,7 @@ import {
 } from './library.js';
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
 import { momentHtml, momentOf, openMoment } from './moments.js';
-import { loopStep, nextCardIndex } from './navigation.js';
+import { loopStep, nextCardIndex, nextInMosaic } from './navigation.js';
 import { chooseMediaApp, launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
 import { lastPlayed, playedByStore, playedSeconds } from './play-time.js';
@@ -55,8 +58,9 @@ import { expectChange } from './new-games.js';
 import { hasTauri, state } from './state.js';
 import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
-import type { Game, HomeRow, LibraryFilters, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
+import type { Game, GameItem, HomeRow, LibraryFilters, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
 import type { Commands } from './backend-types.js';
+import type { HomeLook } from './home-looks.js';
 
 const VIRTUAL_THRESHOLD = 60;
 const VIRTUAL_OVERSCAN_ROWS = 2;
@@ -194,7 +198,7 @@ export function invalidateGameThemeCache(gameId: string) {
 }
 
 function canPlayBackdropVideo() {
-  if (!prefs.video_preview || prefs.backdrop === 'color' || prefersReducedMotion()) return false;
+  if (!prefs.video_preview || prefs.backdrop === 'color' || prefs.backdrop === 'wallpaper' || prefersReducedMotion()) return false;
   if (prefs.backdrop === 'captures' && imageCaptures().length > 0) return false;
   if (state.screen !== 'home') return false;
   if (typeof document !== 'undefined' && document.hidden) return false;
@@ -210,7 +214,8 @@ function canPlayBackdropVideo() {
     state.launchModeModal.open ||
     (state.filterDrawer && state.filterDrawer.open) ||
     state.who ||
-    state.year
+    state.year ||
+    state.shop
   ) {
     return false;
   }
@@ -246,7 +251,8 @@ function scheduleBackdropVideo(item: VisibleItem | null | undefined) {
       state.launchModeModal.open ||
       (state.filterDrawer && state.filterDrawer.open) ||
       state.who ||
-      state.year
+      state.year ||
+      state.shop
     );
   if (!game || (!allowVideo && !allowTheme)) {
     stopBackdropVideo();
@@ -653,7 +659,7 @@ const isMovingFast = () => lastMove - previousMove < 200 && performance.now() - 
 
 const SLIDE_MS = 220;
 const SCREEN_PARTS: Record<string, string[]> = {
-  home: ['#rowName', '#gameRail', 'main.hero'],
+  home: ['#rowName', '#gameRail', 'main.hero', '#homeDock'],
   library: ['.library-bar', '.stage-rail-wrap', 'main.hero'],
   media: ['#mediaStage']
 };
@@ -713,7 +719,7 @@ function renderRowNames(items: VisibleItem[] = []) {
   // D'un jeu à l'autre, rien n'a bougé ici : les mesurer recalculerait la page à chaque appui
   tabs!.onscroll = showMoreTabs;
   const root = document.documentElement;
-  const place = [html, window.innerWidth, root.className, root.dataset.density, document.fonts?.status, counter?.hidden, counter?.textContent.length].join('|');
+  const place = [html, homeLook(), window.innerWidth, root.className, root.dataset.density, document.fonts?.status, counter?.hidden, counter?.textContent.length].join('|');
   if (place === rowTabsPlace) return;
   const active = tabs!.querySelector<HTMLElement>('.active');
   if (active) tabs!.scrollLeft = active.offsetLeft - tabs!.offsetLeft - (tabs!.clientWidth - active.offsetWidth) / 2;
@@ -740,7 +746,7 @@ export function changeHomeRow(delta: number) {
   state.homeRowId = next.id;
   state.selectedIndex = state.rowIndexes[next.id] || 0;
   renderStage();
-  slideIn(delta, ['#gameRail']);
+  slideIn(delta, [homeLook() === 'minimal' ? 'main.hero' : '#gameRail']);
   if (!isMovingFast() && !prefersReducedMotion()) {
     const rail = document.getElementById('gameRail');
     if (rail) {
@@ -755,13 +761,15 @@ export function changeHomeRow(delta: number) {
   return true;
 }
 
-/** Accueil Cinéma : l'image du jeu en grand. Sans jeu, l'accueil habituel guide mieux */
-function showCinema(on: boolean, current: VisibleItem | null = null, isCapture = false) {
-  document.querySelector<HTMLElement>('.tv-stage')!.classList.toggle('cinema', on);
+/** La disposition de l'accueil. Cinéma et Minimal montrent l'image du jeu en grand */
+function showHomeLook(look: HomeLook, current: VisibleItem | null = null, isCapture = false) {
+  showLookOnStage(look);
+  const large = look === 'cinema' || look === 'minimal';
   const { classList } = document.querySelector<HTMLElement>('.backdrop')!;
-  classList.toggle('cinema', on);
+  classList.toggle('cinema', large);
+  classList.toggle('minimal', look === 'minimal');
   // Une jaquette étirée sur tout l'écran n'est qu'une couleur d'ambiance
-  classList.toggle('from-cover', Boolean(on && !isCapture && current && current.game && !current.game.hero_data_url));
+  classList.toggle('from-cover', Boolean(large && !isCapture && current && current.game && !current.game.hero_data_url));
 }
 
 export function renderStage() {
@@ -774,11 +782,11 @@ export function renderStage() {
   tvStage!.classList.toggle('media-mode', media);
   if (media) {
     tvStage!.classList.remove('library-mode');
-    document.querySelector<HTMLElement>('.backdrop')!.classList.remove('dimmed', 'is-capture');
+    document.querySelector<HTMLElement>('.backdrop')!.classList.remove('dimmed', 'is-capture', 'has-wallpaper');
     stopBackdropVideo();
     renderHeader();
     renderStageHints();
-    showCinema(false);
+    showHomeLook('covers');
   }
   renderMediaStage();
   renderArrange();
@@ -788,22 +796,30 @@ export function renderStage() {
   renderHeader();
 
   const library = state.screen === 'library';
+  const look = homeLook();
   const current = items[state.selectedIndex];
   const captureSrc = !library ? captureBackdropSrc() : null;
+  const wallpaper = wallpaperSrc();
+  // Ce qui reste derrière tous les jeux. Une image du joueur peut être claire : son voile est plus ferme
+  const fixedSrc = wallpaper || captureSrc;
+  const veiled = Boolean(captureSrc || (wallpaper && prefs.wallpaper === 'own'));
   tvStage!.classList.toggle('library-mode', library);
-  showCinema(Boolean(current) && prefs.home_look === 'cinema' && !library, current, Boolean(captureSrc));
+  showHomeLook(look, current, Boolean(fixedSrc));
   renderRowNames(items); // la place des noms dépend de ce qui précède
-  document.querySelector<HTMLElement>('.backdrop')!.classList.toggle('dimmed', library);
+  const backdrop = document.querySelector<HTMLElement>('.backdrop')!;
+  backdrop.classList.toggle('dimmed', library);
+  backdrop.classList.toggle('has-wallpaper', Boolean(wallpaper));
   renderLibraryTools(items);
   renderLibraryAzBar(items);
   const rail = document.getElementById('gameRail');
+  rail!.style.setProperty('--cols', String(homeColumns()));
   document.querySelector<HTMLElement>('.hero')!.style.display = items.length ? '' : 'none';
 
   if (items.length === 0) {
     clearTimeout(backdropTimer!);
     stopBackdropVideo();
-    document.querySelector<HTMLElement>('.backdrop')!.classList.remove('is-capture');
-    swapBackdrop(null);
+    backdrop.classList.toggle('is-capture', Boolean(wallpaper) && veiled);
+    swapBackdrop(wallpaper, false);
     clearGameAmbilight();
     renderedCards = null;
     renderDetailsPeek();
@@ -813,10 +829,11 @@ export function renderStage() {
   }
 
   const gameSrc = current.game ? current.hero || current.cover : null;
-  showBackdrop(captureSrc || gameSrc, { capture: Boolean(captureSrc), slide: !captureSrc });
+  showBackdrop(fixedSrc || gameSrc, { capture: veiled, slide: !fixedSrc });
   applyGameAmbilight(current.game);
   scheduleBackdropVideo(current);
   renderHero(current);
+  renderSides(items);
   renderStageHints();
   const sameView = renderedCards && renderedCards.view === shownChoice.view;
   renderCards(rail!, items);
@@ -825,9 +842,10 @@ export function renderStage() {
   if (library) {
     const selectedEl = rail!.querySelector<HTMLElement>('.poster.selected');
     if (selectedEl) scrollGrid(rail, selectedEl, behavior);
-  } else if (railPlaced !== items.length) {
+  } else if (isRail(look) && railPlaced !== items.length) {
     scrollRail(rail!, state.selectedIndex, behavior);
   }
+  followChosen();
 
   refreshGlyphs();
 }
@@ -842,12 +860,25 @@ export function railFirst(first: number, index: number, count: number, fits: num
 
 let railPlaced = -1; // nombre de jaquettes pour lequel la rangée s'est placée avant le dessin (moveSelection)
 
+/** D'une jaquette à la suivante, en pixels */
+function railStep(style: CSSStyleDeclaration, rem: number) {
+  return (parseFloat(style.getPropertyValue('--card')) + parseFloat(style.getPropertyValue('--card-gap'))) * rem;
+}
+
+const remSize = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+/** Accueil Console : le nom reste au-dessus de sa jaquette, même pendant que la rangée défile */
+export function followChosen() {
+  if (homeLook() !== 'console') return;
+  const rail = document.getElementById('gameRail')!;
+  placeName(rail, railStep(getComputedStyle(rail), remSize()));
+}
+
 /** Calculé et non mesuré : les jaquettes changent de largeur pendant l'animation */
 export function scrollRail(rail: HTMLElement, index: number, behavior: ScrollBehavior = isMovingFast() || prefersReducedMotion() ? 'instant' : 'smooth') {
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const rem = remSize();
   const railStyle = getComputedStyle(rail);
-  const step =
-    (parseFloat(railStyle.getPropertyValue('--card')) + parseFloat(railStyle.getPropertyValue('--card-gap'))) * rem;
+  const step = railStep(railStyle, rem);
   const room = rail.clientWidth - 2 * parseFloat(railStyle.paddingLeft) + parseFloat(railStyle.getPropertyValue('--card-gap')) * rem;
   const fits = Math.max(1, Math.floor(room / step) || 1);
   // Pendant un défilement, on part de là où la rangée s'arrêtera
@@ -1054,7 +1085,7 @@ function playedLine(game: Game) {
   if (state.screen !== 'home') return [];
   const last = lastPlayed(game);
   const played = playedSeconds(game.id);
-  const gauge = prefs.home_info === 'full' && prefs.home_look !== 'cinema' && durationGoal(game);
+  const gauge = prefs.home_info === 'full' && homeLook() === 'covers' && durationGoal(game);
   return [
     last > 0 && capitalize(formatWhen(last)),
     played >= 60 && !gauge && t('home.played_time', { time: formatPlayed(played) })
@@ -1092,8 +1123,8 @@ function storeLine(game: Game) {
 
 // « Vous en étiez là, hier » et la note laissée en partant
 function renderHeroNote({ kind, game }: VisibleItem) {
-  // En Cinéma, elle se lit dans la Fiche : rien ne cache l'image
-  const moment = kind === 'game' && state.screen === 'home' && prefs.home_look !== 'cinema' && momentOf(game);
+  // Les autres dispositions la laissent à la Fiche : rien ne cache l'image
+  const moment = kind === 'game' && state.screen === 'home' && homeLook() === 'covers' && momentOf(game);
   const html = moment ? momentHtml(moment, { note: getGameMeta(game.id).note }) : '';
   const el = document.getElementById('heroNote');
   el!.hidden = !moment;
@@ -1114,10 +1145,11 @@ function markMoment() {
   if (btn) btn.classList.toggle('focused-row', state.zone === 'moment');
 }
 
-/** Entre les jaquettes et la Fiche : la dernière image de la partie, quand il y en a une */
+/** Sous les jaquettes : la dernière image de la partie, quand il y en a une, ou les menus de l'accueil Console */
 function enterZone(zone: string) {
   state.zone = zone;
   markMoment();
+  renderDock();
   renderStageHints();
 }
 
@@ -1216,12 +1248,13 @@ function renderHero(current: VisibleItem | undefined) {
   const favBtnEl = (document.getElementById('btnGameFavorite') as HTMLButtonElement | null);
   if (favBtnEl) favBtnEl.style.display = '';
   const hubBtnEl = (document.getElementById('btnGameHub') as HTMLButtonElement | null);
-  // À l'accueil, la Fiche s'ouvre vers le bas : la ligne sous le jeu le dit déjà, sauf en Cinéma
-  if (hubBtnEl) hubBtnEl.style.display = state.screen === 'home' && prefs.home_look !== 'cinema' ? 'none' : '';
+  // À l'accueil habituel, la Fiche s'ouvre vers le bas : la ligne sous le jeu le dit déjà
+  const look = homeLook();
+  if (hubBtnEl) hubBtnEl.style.display = state.screen === 'home' && look === 'covers' ? 'none' : '';
   const { versions } = current!.game;
   const name = versions ? 'Minecraft' : current!.game.title;
-  // Le logo remplace le nom ; dans la bibliothèque le nom reste en texte, sur une ligne
-  const logoSrc = state.screen === 'home' ? current!.game.logo_data_url : null;
+  // Le logo remplace le nom, sauf là où il tient sur une ligne : Bibliothèque, Console et Grille
+  const logoSrc = state.screen === 'home' && look !== 'console' && look !== 'grid' ? current!.game.logo_data_url : null;
 
   logo!.hidden = !logoSrc;
   title!.hidden = Boolean(logoSrc);
@@ -1310,7 +1343,8 @@ export function renderStageHints() {
       ...filters,
       ['menu', t('header.settings')]
     ];
-  } else {
+  } else if (homeLook() === 'console' || homeLook() === 'minimal') hints = lookHints();
+  else {
     hints = [
       // Rangées, écrans et Fiche montrent déjà leur bouton là où ils sont
       ...(state.selectedIndex < getVisibleItems().filter((item) => item.game).length ? [['confirm', t('arrange.hold'), 'hold']] : []),
@@ -1324,6 +1358,25 @@ export function renderStageHints() {
     el.innerHTML = html;
     refreshGlyphs();
   }
+}
+
+/** Console et Minimal n'ont pas les boutons du jeu : ils sont écrits ici */
+function lookHints(): PadHint[] {
+  if (state.zone === 'dock') return [['confirm', escapeHtml(dockLabel())], ['cancel', t('settings.back')]];
+  const game = getVisibleItems()[state.selectedIndex].kind === 'game';
+  if (homeLook() === 'minimal') {
+    return [...(game ? [['north', t('hero.options')], ['dpad_down', t('hero.hub')]] as PadHint[] : []), ['dpad_up', t('home.hint.menu')]];
+  }
+  const play: PadHint = ['confirm', escapeHtml(document.getElementById('btnPlayLabel')!.textContent)];
+  if (!game) return [play];
+  const open = isChosenOpen();
+  return [
+    play,
+    // Au clavier, F reste le favori : fermer le jeu ouvert a son icône en dessous
+    ...(open && !state.usingPad ? [] : [['west', t(open ? 'common.close' : 'hero.favorite')] as PadHint]),
+    ['view', t('hero.hub')],
+    ['north', t('hero.options')]
+  ];
 }
 
 // Ligne discrète en bas de l'accueil : ouvre la Fiche du jeu choisi
@@ -1480,7 +1533,7 @@ function renderVirtualCards(rail: HTMLElement, items: VisibleItem[]) {
   const totalRows = Math.ceil(items.length / cols);
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const colW = rail.clientWidth > 0 ? Math.max(120, (rail.clientWidth - (cols - 1) * 1.5 * rem) / cols) : 185;
-  const rowH = Math.round(colW * 1.5 + 1.5 * rem);
+  const rowH = Math.round(colW * (prefs.shape === 'square' ? 1 : 1.5) + 1.5 * rem);
   const viewH = rail.clientHeight || 800;
   const scrollTop = rail.scrollTop || 0;
   const selectedRow = Math.floor(state.selectedIndex / cols);
@@ -1611,6 +1664,24 @@ function posterBadgesHtml(game: Game) {
   return badge;
 }
 
+/** L'image d'une carte. Carrée : l'image carrée du jeu, sinon sa grande image sous son titre, sinon sa jaquette recadrée */
+function cardPicture({ game, cover }: GameItem) {
+  const image = (src: string, look = '') => `<img class="poster-img${look}" src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async" />`;
+  if (prefs.shape === 'square') {
+    const { square_data_url: square, hero_data_url: hero, logo_data_url: logo, title } = game;
+    if (square) return image(square);
+    // Le moteur en sert une copie réduite : seulement pour les images qu'il garde sur ce PC
+    if (hero && hero.startsWith('http://vesper-art.')) {
+      const name = logo
+        ? `<img class="poster-logo" src="${escapeHtml(logo)}" alt="" loading="lazy" decoding="async" />`
+        : `<span class="poster-title">${escapeHtml(title)}</span>`;
+      return `${image(`${hero}&tile`, ' is-tile')}${name}`;
+    }
+    if (cover) return image(cover, ' is-cropped');
+  }
+  return cover ? image(cover) : '';
+}
+
 function cardHtml(item: VisibleItem, idx: number) {
   if (item.kind === 'see-all') {
     return `<button type="button" class="poster poster-see-all" data-idx="${idx}" data-see-all="${escapeHtml(item.rowId)}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('home.see_all_aria', { count: item.count }))}"><span class="see-all-count mono">+${item.more}</span><span class="see-all-label">${escapeHtml(t('home.see_all_btn'))}</span></button>`;
@@ -1618,12 +1689,11 @@ function cardHtml(item: VisibleItem, idx: number) {
   const { versions } = item.game;
   const count = versions && t('minecraft.versions', { count: versions.length });
   const name = versions ? `Minecraft, ${count}` : item.game.title;
-  const fallback = !item.cover;
+  const shown = cardPicture(item);
+  const fallback = !shown;
   const fallbackStyle = fallback ? ` style="--poster-hue:${fallbackHue(name)}"` : '';
   const storeTag = fallback && item.game.store_name ? `<small class="poster-fallback-store">${escapeHtml(item.game.store_name)}</small>` : '';
-  const picture = item.cover
-    ? `<img class="poster-img" src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" />`
-    : `<span class="poster-name">${escapeHtml(name)}${storeTag}</span>`;
+  const picture = shown || `<span class="poster-name">${escapeHtml(name)}${storeTag}</span>`;
   if (item.kind === 'owned') {
     return `<button type="button" class="poster poster-owned ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('owned.card_aria', { title: name }))}">${picture}<svg class="poster-get" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></button>`;
   }
@@ -1636,7 +1706,7 @@ function cardHtml(item: VisibleItem, idx: number) {
     ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
     : '';
   const marks = posterBadgesHtml(item.game);
-  const minecraft = item.cover && minecraftVersion(item.game);
+  const minecraft = !fallback && minecraftVersion(item.game);
   const label = versions ? `<b>${escapeHtml(count)}</b>` : minecraft && `<b>${escapeHtml(minecraft.version)}</b><span>${minecraft.launcher}</span>`;
   const version = minecraft ? `<span class="poster-version" aria-hidden="true">${label}</span>` : '';
   const checked = state.batchMode && state.batchSelectedIds.has(item.game.id);
@@ -2222,14 +2292,28 @@ export function moveSelection(direction: string) {
 
   const count = getVisibleItems().length;
   const library = state.screen === 'library';
-  const columns = library ? gridColumns(document.getElementById('gameRail')!) : 1;
+  const look = homeLook();
+  const grid = look === 'grid';
+  const columns = library ? gridColumns(document.getElementById('gameRail')!) : grid ? homeColumns() : 1;
   if (!count && direction !== 'up') {
     const buttons = document.querySelectorAll<HTMLElement>('#gameRail [data-empty-action]').length;
     if (direction !== 'down') state.emptyFocus = Math.max(0, Math.min(buttons - 1, state.emptyFocus + (direction === 'right' ? 1 : -1)));
     renderStage();
     return;
   }
-  if (!library && direction === 'down') {
+  if (state.zone === 'dock') {
+    if (direction === 'up') enterZone('cards');
+    else if (direction !== 'down') {
+      moveInDock(direction === 'right' ? 1 : -1);
+      enterZone('dock');
+    }
+    return;
+  }
+  if (look === 'console' && direction === 'down') {
+    enterZone('dock');
+    return;
+  }
+  if (!library && !grid && direction === 'down') {
     const cur = getVisibleItems()[state.selectedIndex];
     if (cur && cur.kind === 'game') {
       if (state.zone === 'cards' && momentButton()) {
@@ -2246,22 +2330,22 @@ export function moveSelection(direction: string) {
     enterZone('cards');
     if (direction === 'up') return;
   }
+  const next = (grid ? nextInMosaic : nextCardIndex)(direction, state.selectedIndex, count, columns);
   // Au-dessus des jaquettes : l'en-tête, sur l'écran actuel
-  if (direction === 'up' && (!library || !count || state.selectedIndex < columns)) {
+  if (direction === 'up' && (grid ? next === state.selectedIndex : !library || !count || state.selectedIndex < columns)) {
     state.zone = 'header';
     state.headerIndex = library ? 1 : 0;
     renderHeader();
     renderStageHints();
     return;
   }
-  if (!count) return;
-  const next = nextCardIndex(direction, state.selectedIndex, count, columns);
-  if (next === state.selectedIndex) return;
+  if (!count || next === state.selectedIndex) return;
   // Un bouton maintenu s'arrête au bout au lieu de repartir de l'autre côté
-  if (isMovingFast() && Math.abs(next - state.selectedIndex) > columns) return;
+  const sideways = direction === 'left' || direction === 'right';
+  if (sideways && isMovingFast() && Math.abs(next - state.selectedIndex) > columns) return;
   state.selectedIndex = next;
   // La rangée se place d'abord : une fois la page modifiée, la mesurer la recalculerait en entier
-  if (!library) {
+  if (!library && isRail(look)) {
     scrollRail(document.getElementById('gameRail')!, next);
     railPlaced = count;
   }
@@ -2281,6 +2365,10 @@ export function confirmFocus() {
   }
   if (state.zone === 'moment') {
     openShownMoment();
+    return;
+  }
+  if (state.zone === 'dock') {
+    pressDock();
     return;
   }
   if (state.screen === 'media') {
@@ -2314,7 +2402,7 @@ export function goBack() {
     if (state.screen === 'media') renderMediaStage();
     renderHeader();
     renderStageHints();
-  } else if (state.zone === 'moment') enterZone('cards');
+  } else if (state.zone === 'moment' || state.zone === 'dock') enterZone('cards');
   else if (state.screen === 'library' && state.batchMode) runBatchAction('cancel');
   else if (state.searchQuery) clearSearch();
   else if (state.screen !== 'home') showScreen('home');

@@ -11,22 +11,33 @@ import { applyGameMeta } from './game-meta.js';
 import { avatarHtml } from './header.js';
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
+import { askForSquares, lookFromPrefs, showLook, usualLook } from './look.js';
 import { loadMoments } from './moments.js';
 import { refreshSky } from './planets.js';
-import { prefersReducedMotion } from './prefs.js';
+import { prefersReducedMotion, savePrefs } from './prefs.js';
 import { openSettings, renderSettings } from './settings.js';
 import { OWNER, hasTauri, rememberProfile, state } from './state.js';
 import { applyTheme } from './theme.js';
 import type { PlayerLooks, SettingsRow } from './types.js';
 import type { PersistedState } from './backend-types.js';
 
-const looks = ({ id, name, color, avatar, theme }: PlayerLooks) => ({ id, name, color, avatar: avatar || null, theme: theme || null });
+const looks = ({ id, name, color, avatar, theme, look }: PlayerLooks) => ({ id, name, color, avatar: avatar || null, theme: theme || null, look: look || null });
+
+/** Avant la boutique, l'apparence était celle du PC : chaque joueur la reçoit, et rien ne change à l'écran */
+function giveLooks() {
+  const same = { ...lookFromPrefs(), theme: null };
+  for (const player of state.players.filter((p) => !p.look)) {
+    player.look = { ...same };
+    invokeBackend('save_player', { player: looks(player) }).catch(() => {});
+  }
+}
 
 /** Réglages lus ou changés : qui joue, et ce qui lui appartient */
 export function applyPlayers(settings: PersistedState | null) {
   if (!settings) return;
   const before = state.profile.id;
   state.players = (settings.players || []).map(looks);
+  if (state.players.length) giveLooks();
   const id = settings.active_player || OWNER;
   const active = state.players.find((p) => p.id === id);
   if (active) {
@@ -35,8 +46,14 @@ export function applyPlayers(settings: PersistedState | null) {
   } else if (hasTauri) {
     // Première fois : le profil gardé par la page devient le premier joueur
     state.profile.id = OWNER;
+    state.profile.look = state.profile.look || lookFromPrefs();
     state.players = [looks(state.profile), ...state.players];
     invokeBackend('save_player', { player: looks(state.profile) }).catch(() => {});
+  }
+  if (state.profile.look) {
+    showLook(state.profile.look);
+    savePrefs();
+    askForSquares();
   }
   state.favoriteGameIds = settings.favorite_game_ids || [];
   state.collections = settings.collections || [];
@@ -102,7 +119,7 @@ async function addPlayer(name: string) {
   const used = state.players.map((p) => p.color);
   const color = (PROFILE_COLORS.find((c) => !used.includes(c.value)) || PROFILE_COLORS[0]).value;
   const id = `p-${Date.now().toString(36)}`;
-  await invokeBackend('save_player', { player: { id, name, color, avatar: null, theme: null } });
+  await invokeBackend('save_player', { player: { id, name, color, avatar: null, theme: null, look: usualLook() } });
   await switchPlayer(id);
 }
 

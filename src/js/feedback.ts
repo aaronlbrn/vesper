@@ -245,7 +245,7 @@ function focusSignature() {
   const { settings: st, launchModeModal: launch, confirmModal: confirm, libraryModal: library } = state;
   const qm = state.quickMenu as QuickMenuWithShowAll;
   return JSON.stringify([
-    [state.screen, state.zone, state.headerIndex, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
+    [state.screen, state.zone, state.headerIndex, state.homeDock, state.homeRowId, state.selectedIndex, state.activeFilter, state.mediaApps.index],
     state.arrange && state.arrange.moves,
     [state.layout.hidden_media.length, state.mediaApps.showHidden, state.mediaApps.editing],
     [qm.open, qm.page, qm.zone, qm.index, qm.showAll, Boolean(qm.edit), state.layout.orders.dock, state.layout.hidden_dock, prefs.notify],
@@ -254,7 +254,7 @@ function focusSignature() {
     [library.open, library.tab, library.focusIndex],
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
     [state.tour.open, state.tour.step],
-    [state.year && state.year.index, state.galaxy && state.galaxy.index, state.who, state.padTest],
+    [state.year && state.year.index, state.galaxy && state.galaxy.index, state.who, state.padTest, state.shop && [state.shop.index, state.shop.tried]],
     [state.gameHub.open, state.gameHub.gameId, state.gameHub.focusIndex, state.gameHub.picker && state.gameHub.picker.index],
     [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
     state.launching && state.launching.focus,

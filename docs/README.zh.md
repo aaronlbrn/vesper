@@ -87,6 +87,8 @@ Steam、Epic Games、Xbox 与 Game Pass、GOG、EA、Ubisoft、Battle.net、Riot
 ### 还有
 
 - **多位玩家**：每个人都有自己的收藏、笔记和主屏幕。
+- **主题商店**：方形或竖版封面、背景、边框和颜色，可直接在您的主屏幕上试用。
+- **五种主页**：封面、主机（一排封面加圆形图标菜单）、网格（一眼看到最多 27 款游戏）、极简（只有游戏图片）和影院。
 - **夜间模式**和**夜晚音乐**，玩游戏也不会吵醒家人。
 - **无障碍**：超大尺寸、高对比度、减少动画、互换叉与圆圈。
 - **9 种语言**：English、Français、Español、Deutsch、Italiano、Português、Русский、日本語、中文。
@@ -168,6 +170,7 @@ npm run build    # 生成安装程序
 | [`src/`](../src) | 界面：页面、手柄、语言、样式 |
 | [`src-tauri/src/`](../src-tauri/src) | Windows 部分：显示器、声音、手柄、商店、游玩时长、录屏 |
 | [`tests/`](../tests) | 界面测试 |
+| [`themes/`](../themes) | 商店里的主题 |
 | [`branding/vesper/`](../branding/vesper) | 标志和小熊 |
 
 完整的更新历史见 [CHANGELOG](../CHANGELOG.md)（英文）。

@@ -158,8 +158,9 @@ export const state: AppState = {
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
   screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux) | 'media' (media-apps.ts)
   mediaApps: { index: 0, list: [], editing: false, showHidden: false }, // editing : une adresse est en train d'être tapée
-  zone: 'cards', // 'cards' | 'header' | 'moment'
+  zone: 'cards', // 'cards' | 'header' | 'moment' | 'dock' (les menus de l'accueil Console)
   headerIndex: 0,
+  homeDock: 0,
   overGame: false, // le jeu est visible derrière le Centre de contrôle, voir over-game.ts
   quickMenu: { open: false, page: 'main', zone: 'dock', index: 0, dockIndex: 0, cardIndex: 0, resumeTitle: null, fromGame: false, volume: null, session: null, nextAchievements: null, edit: null },
   profile: loadProfile(),
@@ -174,10 +175,12 @@ export const state: AppState = {
   durations: {}, // jeu -> { main, extra, full } en secondes (durations.rs)
   collections: [], // { id, name, game_ids }
   night: null, // mode nuit : { from, to }, volumes avant et pendant
-  players: [], // { id, name, color, avatar, theme }, celui qui joue compris
+  players: [], // { id, name, color, avatar, theme, look }, celui qui joue compris
   who: null, // écran « Qui joue ? » : { index }
   year: null, // bilan de l'année affiché : { index, pages }
   padTest: false, // le test de la manette est ouvert
+  shop: null, // la boutique de thèmes : { index, tried }, voir theme-shop.ts
+  themes: [], // son catalogue
   galaxy: null, // « Votre galaxie » : { index }, la planète choisie
   emulation: {
     settings: { emulators: {}, folders: [] } as unknown as EmulationSettings,
@@ -253,12 +256,13 @@ function loadLibrarySort() {
 
 // Profil local : rien n'est envoyé en ligne
 function loadProfile() {
-  const profile: PlayerLooks = { id: OWNER, name: t('profile.default_name'), color: PROFILE_COLORS[0].value, avatar: null, theme: null };
+  const profile: PlayerLooks = { id: OWNER, name: t('profile.default_name'), color: PROFILE_COLORS[0].value, avatar: null, theme: null, look: null };
   try {
     const saved = JSON.parse(localStorage.getItem(PROFILE_KEY)!) || {};
     if (typeof saved.name === 'string' && saved.name.trim()) profile.name = saved.name;
     if (PROFILE_COLORS.some((c) => c.value === saved.color)) profile.color = saved.color;
     for (const key of ['id', 'avatar', 'theme'] as const) if (typeof saved[key] === 'string') profile[key] = saved[key];
+    if (saved.look && typeof saved.look === 'object') profile.look = saved.look;
   } catch (_) {}
   return profile;
 }

@@ -1,3 +1,4 @@
+use crate::themes::Look;
 use crate::{logs, secrets};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -510,6 +511,8 @@ pub struct Player {
     pub color: String,
     pub avatar: Option<String>,
     pub theme: Option<String>,
+    /// Covers, outline and background; none for a player saved before they could be chosen
+    pub look: Option<Look>,
     /// Kept here only while someone else plays
     pub favorite_game_ids: Vec<String>,
     pub collections: Vec<Collection>,
@@ -721,6 +724,7 @@ impl PersistedState {
             return Err(tr!("Il faut un nom."));
         }
         let color = sanitize_hex_color(&player.color);
+        let look = player.look.map(Look::cleaned);
         let full = self.players.len() >= MAX_PLAYERS;
         match self.players.iter_mut().find(|p| p.id == player.id) {
             Some(known) => {
@@ -728,11 +732,12 @@ impl PersistedState {
                 known.color = color;
                 known.avatar = player.avatar;
                 known.theme = player.theme;
+                known.look = look;
             }
             None if full => {
                 return Err(tr!("Vesper garde {count} joueurs au plus.", count = MAX_PLAYERS));
             }
-            None => self.players.push(Player { name, color, favorite_game_ids: Vec::new(), collections: Vec::new(), layout: Layout::default(), ..player }),
+            None => self.players.push(Player { name, color, look, favorite_game_ids: Vec::new(), collections: Vec::new(), layout: Layout::default(), ..player }),
         }
         Ok(())
     }
@@ -794,6 +799,7 @@ impl PersistedState {
         for player in &mut self.players {
             player.name = player.name.trim().chars().take(24).collect();
             player.color = sanitize_hex_color(&player.color);
+            player.look = player.look.take().map(Look::cleaned);
             player.collections = clean_collections(std::mem::take(&mut player.collections));
             player.layout = std::mem::take(&mut player.layout).cleaned();
         }
@@ -1137,6 +1143,21 @@ mod tests {
             ..Default::default()
         }).unwrap();
         assert_eq!(s.players[0].color, "#7db4ff");
+    }
+
+    #[test]
+    fn the_look_belongs_to_the_player_and_is_checked() {
+        let mut s = PersistedState::default();
+        let look = |shape: &str| Some(Look { shape: shape.into(), picture: "18f3a".into(), ..Default::default() });
+        let player = |look| Player { id: OWNER.into(), name: "A".into(), look, ..Default::default() };
+        s.save_player(player(None)).unwrap();
+        assert_eq!(s.players[0].look, None, "a player of an earlier version chose nothing yet");
+        s.save_player(player(look("square"))).unwrap();
+        assert_eq!(s.players[0].look, look("square"));
+        s.save_player(player(look("url(evil)"))).unwrap();
+        assert_eq!(s.players[0].look, look(""));
+        s.players[0].look = look("x");
+        assert_eq!(s.checked().players[0].look, look(""), "a file someone gave follows the same rules");
     }
 
     #[test]

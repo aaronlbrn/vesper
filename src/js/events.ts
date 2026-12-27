@@ -34,6 +34,7 @@ import {
   jumpToLetter,
   changeScreen,
   changeTab,
+  followChosen,
   forgetRailGoal,
   scrollGames,
   moveSelection,
@@ -48,6 +49,7 @@ import {
   showScreen,
   stopBackdropVideo
 } from './home.js';
+import { pressDock } from './home-looks.js';
 import { isSettling, renderRestStatus, tickIdle, wakeBy, wakeUp } from './idle.js';
 import {
   applyLaunchState,
@@ -107,6 +109,7 @@ import { handleStorageClick } from './storage.js';
 import { leaveTab, moveTab, pressTabbed, tabbedButton } from './tab-focus.js';
 import { bindTouch } from './touch.js';
 import { tourAction } from './tour.js';
+import { handleShopClick, shopAction } from './theme-shop.js';
 import { applyTvCheck, tvCheckAction } from './tv-check.js';
 import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
 import { applyUpdates } from './updates.js';
@@ -150,6 +153,17 @@ export function bindEvents() {
     };
   }
   (document.getElementById('detailsPeek') as HTMLButtonElement).onclick = () => openGameHub();
+  document.getElementById('homeDock')!.onclick = (e) => {
+    const item = (e.target as HTMLElement).closest<HTMLElement>('[data-dock]');
+    if (item) pressDock(item.dataset.dock);
+  };
+  for (const [id, direction] of [['heroPrev', 'left'], ['heroNext', 'right']]) {
+    document.getElementById(id)!.onclick = () => {
+      state.zone = 'cards';
+      moveSelection(direction);
+    };
+  }
+  document.getElementById('gameRail')!.addEventListener('scroll', followChosen, { passive: true });
   document.getElementById('rowTabs')!.onclick = (e) => {
     const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-home-row]');
     if (tab) chooseHomeRow(tab.getAttribute('data-home-row'));
@@ -166,6 +180,7 @@ export function bindEvents() {
   const galaxy = document.getElementById('galaxy')!;
   galaxy.onclick = handleGalaxyClick;
   galaxy.addEventListener('wheel', turnGalaxy, { passive: true });
+  document.getElementById('themeShop')!.onclick = handleShopClick;
   (document.getElementById('btnOpenSettings') as HTMLButtonElement).onclick = () => openSettings('global');
   const quickBtn = (document.getElementById('btnQuickMenu') as HTMLButtonElement | null);
   if (quickBtn) quickBtn.onclick = () => toggleQuickMenu();
@@ -575,6 +590,15 @@ export function bindEvents() {
       return;
     }
 
+    if (state.shop) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const action = low === 'f' ? 'west' : SETTINGS_KEYS[low];
+      if (action) withFeedback(action, () => shopAction(action));
+      return;
+    }
+
     if (state.launchModeModal.open) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -821,12 +845,13 @@ export function bindEvents() {
 
     window.__TAURI__!.event.listen('vesper://cover-ready', (ev) => {
       if (!ev || !ev.payload) return;
-      const { game_id, cover_data_url, hero_data_url, logo_data_url, details } = ev.payload;
+      const { game_id, cover_data_url, hero_data_url, logo_data_url, square_data_url, details } = ev.payload;
       const target = state.games.find((g) => g.id === game_id);
       if (target) {
         if (cover_data_url) target.cover_data_url = cover_data_url;
         if (hero_data_url) target.hero_data_url = hero_data_url;
         if (logo_data_url) target.logo_data_url = logo_data_url;
+        if (square_data_url) target.square_data_url = square_data_url;
         if (details) target.details = details;
         renderSoon(game_id);
       }

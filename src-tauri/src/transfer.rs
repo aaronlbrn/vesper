@@ -7,7 +7,7 @@
 use crate::password_lock::Locked;
 use crate::pictures::{self, Drawn};
 use crate::play::Session;
-use crate::settings::{GlobalTvProfile, ManualGameEntry, PersistedState};
+use crate::settings::{GlobalTvProfile, ManualGameEntry, PersistedState, Player};
 use crate::switcher::{normalize_windows_path, process_path_matches_folder};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -367,6 +367,9 @@ impl Transfer {
             if let Some(id) = pictures::id_of_avatar(player.avatar.as_deref()) {
                 player.avatar = names.get(id).map(|name| pictures::avatar_of(name));
             }
+            if let Some(look) = &mut player.look {
+                look.picture = names.get(&look.picture).cloned().unwrap_or_default();
+            }
         }
         for site in &mut settings.media_sites {
             site.image = names.get(&site.image).cloned().unwrap_or_default();
@@ -375,11 +378,17 @@ impl Transfer {
     }
 }
 
+/// Those of one player: their profile picture and their wallpaper.
+pub fn pictures_of_player(player: &Player) -> impl Iterator<Item = &str> {
+    let wallpaper = player.look.as_ref().map(|look| look.picture.as_str()).filter(|id| !id.is_empty());
+    pictures::id_of_avatar(player.avatar.as_deref()).into_iter().chain(wallpaper)
+}
+
 /// Pictures brought by the user that these settings show.
 pub fn picture_ids(settings: &PersistedState) -> HashSet<String> {
-    let avatars = settings.players.iter().filter_map(|p| pictures::id_of_avatar(p.avatar.as_deref()));
+    let players = settings.players.iter().flat_map(pictures_of_player);
     let covers = settings.media_sites.iter().map(|s| s.image.as_str());
-    avatars.chain(covers).filter(|id| pictures::is_id(id)).map(str::to_string).collect()
+    players.chain(covers).filter(|id| pictures::is_id(id)).map(str::to_string).collect()
 }
 
 /// The choices of the file, with the screens, the sound and the start of this PC.
@@ -418,7 +427,7 @@ fn of_this_pc(file: GlobalTvProfile, here: &GlobalTvProfile) -> GlobalTvProfile 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{GameTvOverride, MediaSite, Player, OWNER};
+    use crate::settings::{GameTvOverride, MediaSite, OWNER};
 
     const HERE: &str = r"D:\Emu\here.exe";
 
@@ -435,7 +444,8 @@ mod tests {
         s.retro_account.user = "ailleurs".into();
         s.retro_account.api_key = "clé-retro".into();
         s.favorite_game_ids = vec!["steam:1".into()];
-        s.players = vec![Player { id: OWNER.into(), name: "A".into(), avatar: Some("own:18f3a".into()), ..Default::default() }];
+        let look = Some(crate::themes::Look { wallpaper: "own".into(), picture: "18f3c".into(), ..Default::default() });
+        s.players = vec![Player { id: OWNER.into(), name: "A".into(), avatar: Some("own:18f3a".into()), look, ..Default::default() }];
         s.media_sites = vec![
             MediaSite { id: "a".into(), name: "Arte".into(), url: "https://arte.tv".into(), image: "18f3b".into() },
             MediaSite { id: "b".into(), name: "X".into(), url: "file:///c:/x".into(), image: String::new() },
@@ -693,13 +703,14 @@ mod tests {
     fn pictures_get_a_new_name_and_a_lost_one_is_forgotten() {
         let mut file = read(&exported("")).unwrap();
         file.pictures.remove("18f3b");
+        assert_eq!(file.pictures.len(), 2, "the profile picture and the wallpaper travel too");
         let mut new = adopt(&file, &PersistedState::default(), "").unwrap();
         let saved = file.save_pictures_with(&mut new, |drawn| {
-            assert_eq!(drawn.poster, "image 18f3a");
-            Ok("abc".into())
+            Ok(drawn.poster.replace("image 18f3", "abc"))
         });
-        assert_eq!(saved, ["abc"]);
-        assert_eq!(new.players[0].avatar.as_deref(), Some("own:abc"));
+        assert_eq!(saved, ["abca", "abcc"]);
+        assert_eq!(new.players[0].avatar.as_deref(), Some("own:abca"));
+        assert_eq!(new.players[0].look.as_ref().unwrap().picture, "abcc");
         assert_eq!(new.media_sites[0].image, "");
     }
 

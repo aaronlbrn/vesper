@@ -4,8 +4,8 @@ import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
-  LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
-  Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
+  Look, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
+  Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
 
@@ -69,6 +69,7 @@ export interface Game {
   cover_data_url?: string | null;
   hero_data_url?: string | null;
   logo_data_url?: string | null;
+  square_data_url?: string | null;
   details?: Partial<GameDetails> | null;
   last_played_unix?: number;
   hidden?: boolean;
@@ -79,7 +80,7 @@ export interface Game {
 }
 
 /** Un jeu possédé, une jaquette pour toutes les boutiques qui l'ont */
-export interface MissingGame extends OwnedGame, Pick<Game, 'hero_data_url' | 'logo_data_url' | 'details' | 'versions' | 'pass'> {
+export interface MissingGame extends OwnedGame, Pick<Game, 'square_data_url' | 'hero_data_url' | 'logo_data_url' | 'details' | 'versions' | 'pass'> {
   copies: OwnedGame[];
 }
 
@@ -137,10 +138,16 @@ export interface ThemeSpec {
 
 export interface ThemeScene {
   theme?: ThemeSpec;
-  image?: string | null;
+  image?: string | null | false;
   backdrop?: string;
   frame?: string;
+  shape?: string;
   look?: string;
+  /** Sinon ceux du joueur */
+  accent?: string;
+  outline?: string;
+  /** De vraies jaquettes à la place des carrés gris */
+  covers?: string[];
   info?: string;
 }
 
@@ -232,7 +239,7 @@ export interface SettingsCategory {
   storage?: boolean;
 }
 
-export type ArtworkKind = 'poster' | 'hero' | 'logo' | 'avatar';
+export type ArtworkKind = 'poster' | 'hero' | 'logo' | 'square' | 'avatar';
 
 export interface SettingsPicker {
   kind: 'list' | 'artwork' | 'input' | 'level';
@@ -426,6 +433,7 @@ export interface PlayerLooks {
   color: string;
   avatar: string | null;
   theme: string | null;
+  look: Look | null;
 }
 
 /* Stockage */
@@ -611,6 +619,7 @@ export interface AppState {
   mediaApps: { index: number; list: MediaAppItem[]; editing: boolean; showHidden: boolean };
   zone: string;
   headerIndex: number;
+  homeDock: number;
   overGame: boolean;
   quickMenu: QuickMenuState;
   profile: PlayerLooks;
@@ -628,6 +637,9 @@ export interface AppState {
   players: PlayerLooks[];
   who: { index: number } | null;
   year: YearState | null;
+  /** `tried` : le thème qu'on essaie sur l'accueil */
+  shop: { index: number; tried: string | null } | null;
+  themes: ShopTheme[];
   galaxy: { index: number } | null;
   padTest: boolean;
   emulation: { settings: EmulationSettings; found: Found; systems: EmulationSystem[]; searching: boolean };
@@ -669,8 +681,8 @@ export interface LaunchModal {
 
 /** Les choix d'illustrations d'un jeu. Sans liste : la photo de profil, qui a les siennes */
 export interface ArtworkSpec {
-  list?: 'grids' | 'heroes' | 'logos';
-  currentKey?: 'current_poster' | 'current_hero' | 'current_logo';
+  list?: 'grids' | 'heroes' | 'logos' | 'squares';
+  currentKey?: 'current_poster' | 'current_hero' | 'current_logo' | 'current_square';
   cols: number;
   max?: number;
 }

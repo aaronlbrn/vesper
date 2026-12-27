@@ -5,6 +5,7 @@ import { escapeHtml, safeColor } from './format.js';
 import { getVisibleGames } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
+import { homeLook, renderDock } from './home-looks.js';
 import { t } from './i18n.js';
 import { onPassTab } from './game-pass.js';
 import { chosenOwnedStore, onOwnedTab, ownedStores } from './owned.js';
@@ -100,6 +101,7 @@ export function renderHeader() {
   fitHeader();
   if (markedTab !== tabMark()) positionTabIndicator();
   renderHeaderTip();
+  renderDock();
 }
 
 /** Un jeu est ouvert derrière Vesper : le fermer est à portée depuis tous les écrans, et son nom dit lequel */
@@ -139,6 +141,7 @@ export function fitHeader(force = false) {
     root.className,
     root.dataset.density,
     root.dataset.brand,
+    homeLook() === 'console' && state.zone, // la photo du profil n'y est avec les autres que si l'on y monte
     ...shown.map((el) => el.id + el.textContent.trim().length)
   ].join('|');
   // Mesurer coûte un calcul de la page : seulement quand l'en-tête a changé

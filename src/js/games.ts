@@ -6,7 +6,9 @@ import { getGameStatus } from './game-hub.js';
 import { renderStage } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
 import { isRunning } from './launch.js';
+import { mosaicRoom } from './navigation.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
+import { prefs } from './prefs.js';
 import { filteredPassGames, getPassGames, leavingPassGames, newPassGames, onPassTab } from './game-pass.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, storeNames } from './owned.js';
 import { OWNER, state } from './state.js';
@@ -120,6 +122,9 @@ const HOME_RECENT = 12;
 const HOME_CONTINUE_MIN = 4; // en dessous, « Continuer » serait une rangée presque vide
 export const HOME_ROW_LIMIT = 24;
 
+/** L'accueil Grille : des jaquettes verticales sont plus étroites, il en tient deux colonnes de plus */
+export const homeColumns = () => (prefs.shape === 'square' ? 8 : 10);
+
 // Un affichage demande les rangées plusieurs fois : elles ne sont calculées qu'une fois
 let homeRows: HomeRow[] | null = null;
 let rowIds: string[] = [];
@@ -164,7 +169,9 @@ function favoriteGames(games: Game[]) {
 function buildHomeRows() {
   const games = getVisibleGames(); // déjà du plus récent au plus ancien
   const main = groupMinecraft(games);
-  const recent = main.filter((g) => lastPlayed(g) > 0).slice(0, HOME_RECENT);
+  // La Grille montre tout d'un coup : ce qui tient à l'écran, et rien qui défile
+  const room = prefs.home_look === 'grid' && !state.arrange && !state.tour.open ? mosaicRoom(homeColumns()) : 0;
+  const recent = main.filter((g) => lastPlayed(g) > 0).slice(0, room || HOME_RECENT);
   const others = main.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
   const pc = (list: Game[]) => ({ id: 'main', games: byChoice('main', list) });
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
@@ -199,17 +206,20 @@ function buildHomeRows() {
   const rows = inOrder(raw, state.layout.rows);
   rowIds = rows.map((row) => row.id);
   // Pendant qu'on range, tous les jeux d'une rangée sont là
-  const limit = state.arrange ? Infinity : HOME_ROW_LIMIT;
+  const limit = (row: RawRow) => {
+    if (state.arrange) return Infinity;
+    if (!room) return HOME_ROW_LIMIT;
+    return (row.total || row.games.length) > room ? room - 1 : room; // « Voir tout » prend une place
+  };
   const filled = rows.filter((row) => row.games.length);
   const shown = filled.filter((row) => !isRowHidden(row));
   // Pendant qu'on range, les rangées masquées restent là pour être remises. L'accueil n'est jamais vide
   const kept = state.arrange || !shown.length ? filled : shown;
   hiddenRows = shown.length ? filled.filter((row) => !shown.includes(row)) : [];
-  return kept.map(({ total, ...row }) => ({
-    ...row,
-    totalCount: total || row.games.length,
-    games: row.games.slice(0, limit)
-  }));
+  return kept.map((raw) => {
+    const { total, ...row } = raw;
+    return { ...row, totalCount: total || row.games.length, games: row.games.slice(0, limit(raw)) };
+  });
 }
 
 export function homeRowIndex(rows: HomeRow[]) {

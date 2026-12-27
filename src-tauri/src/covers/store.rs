@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The three pictures kept for each game.
+/// The pictures kept for each game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtKind {
     /// Vertical 2:3 cover
@@ -11,13 +11,19 @@ pub enum ArtKind {
     Hero,
     /// Title of the game in its own lettering
     Logo,
+    /// Square cover, only looked for when this player wants them
+    Square,
+    /// The background reduced to the size of a square cover: served, never kept with the others
+    Tile,
 }
 
 impl ArtKind {
+    /// Those of every game
     pub const ALL: [ArtKind; 3] = [ArtKind::Poster, ArtKind::Hero, ArtKind::Logo];
 
+    /// One that the user may choose.
     pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.name() == name)
+        Self::ALL.into_iter().chain([ArtKind::Square]).find(|k| k.name() == name)
     }
 
     pub(super) fn name(self) -> &'static str {
@@ -25,6 +31,8 @@ impl ArtKind {
             ArtKind::Poster => "poster",
             ArtKind::Hero => "hero",
             ArtKind::Logo => "logo",
+            ArtKind::Square => "square",
+            ArtKind::Tile => "tile",
         }
     }
 
@@ -38,6 +46,8 @@ impl ArtKind {
 #[serde(default)]
 pub(super) struct ArtRecord {
     pub(super) checked_at: u64,
+    /// Last time a square cover was looked for, without finding one
+    pub(super) no_square_at: u64,
     pub(super) details: Option<GameDetails>,
     /// Version of the saved picture, by kind name
     pub(super) versions: BTreeMap<String, String>,

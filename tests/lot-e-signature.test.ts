@@ -35,10 +35,10 @@ beforeEach(() => {
   wakeUp();
   setPref('motion', 'full');
   setPref('backdrop', 'game');
-  state.profile = { id: 'owner', name: 'Joueur 1', color: '#4d96ff', avatar: null, theme: 'nuit' };
+  state.profile = { id: 'owner', name: 'Joueur 1', color: '#4d96ff', avatar: null, theme: 'nuit', look: null };
   state.players = [
-    { id: 'owner', name: 'Joueur 1', color: '#4d96ff', avatar: null, theme: 'nuit' },
-    { id: 'p-2', name: 'Alex', color: '#ff6b6b', avatar: null, theme: 'crepuscule' }
+    { id: 'owner', name: 'Joueur 1', color: '#4d96ff', avatar: null, theme: 'nuit', look: null },
+    { id: 'p-2', name: 'Alex', color: '#ff6b6b', avatar: null, theme: 'crepuscule', look: null }
   ];
   applyTheme();
   state.moments = {};

@@ -144,6 +144,7 @@ pub fn installed_game(
         remote_cover_url: None,
         cover_data_url: None,
         hero_data_url: None,
+        square_data_url: None,
         logo_data_url: None,
         details: None,
         last_played_unix,

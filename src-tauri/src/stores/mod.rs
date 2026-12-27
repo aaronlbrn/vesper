@@ -122,6 +122,7 @@ pub struct DetectedGame {
     pub cover_data_url: Option<String>,
     pub hero_data_url: Option<String>,
     pub logo_data_url: Option<String>,
+    pub square_data_url: Option<String>,
     #[serde(default)]
     pub details: Option<crate::official::GameDetails>,
     pub last_played_unix: u64,
@@ -216,6 +217,7 @@ pub fn populate_game_covers(game: &mut DetectedGame) {
     }
     game.hero_data_url = hero;
     game.logo_data_url = logo;
+    game.square_data_url = cached(ArtKind::Square);
 
     // 2. Otherwise the local store picture, then the wide one saved by earlier versions
     if game.cover_data_url.is_none() {
@@ -837,6 +839,7 @@ mod tests {
             remote_cover_url: None,
             cover_data_url: None,
             hero_data_url: None,
+            square_data_url: None,
             logo_data_url: None,
             details: None,
             last_played_unix: 0,

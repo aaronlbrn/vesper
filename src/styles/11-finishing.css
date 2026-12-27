@@ -904,7 +904,7 @@ html.reduced-motion .backdrop.cinema:not(.from-cover) .backdrop-img.active {
   margin-top: 1.3rem;
 }
 
-.tv-stage.cinema .hero-main {
+.tv-stage:is(.cinema, .look-grid) .hero-main {
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -912,11 +912,11 @@ html.reduced-motion .backdrop.cinema:not(.from-cover) .backdrop-img.active {
   column-gap: 3rem;
 }
 
-.tv-stage.cinema .hero-main > :not(.hero-actions) {
+.tv-stage:is(.cinema, .look-grid) .hero-main > :not(.hero-actions) {
   grid-column: 1;
 }
 
-.tv-stage.cinema .hero-actions {
+.tv-stage:is(.cinema, .look-grid) .hero-actions {
   grid-column: 2;
   grid-row: 1 / span 3;
   margin-top: 0;
@@ -938,7 +938,7 @@ html.reduced-motion .backdrop.cinema:not(.from-cover) .backdrop-img.active {
 }
 
 /* La Fiche dit le reste */
-.tv-stage.cinema :is(.hero-details, .row-counter, .details-peek) {
+.tv-stage:is(.cinema, .look-console, .look-grid, .look-minimal) :is(.hero-details, .row-counter, .details-peek) {
   display: none;
 }
 

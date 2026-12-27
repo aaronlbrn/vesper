@@ -1,0 +1,257 @@
+/* La boutique de thèmes (theme-shop.ts), puis ce qu'un thème change : contour, jaquettes carrées et fond */
+.theme-shop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  padding: 2.6rem var(--screen-x) var(--legend-bottom);
+  background: radial-gradient(70% 60% at 50% 40%, rgb(var(--surface-rgb)), var(--bg) 78%);
+  color: var(--ink);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease), visibility 0.2s;
+}
+
+.theme-shop.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Trois rangées tiennent en entier au-dessus de l'aide des boutons */
+.theme-shop > :is(h2, .shop-grid) {
+  width: 100%;
+  max-width: max(60rem, calc((100vh - 22.5rem) * 2.37 + 4.8rem));
+  margin-inline: auto;
+}
+
+.theme-shop h2 {
+  padding: 0 0.6rem 1.1rem;
+  font-size: 2.4rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
+  gap: 1.2rem 1rem;
+  /* De la place pour le cadre au bord de la grille */
+  padding: 0.5rem 0.5rem 1.2rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.shop-card {
+  container-type: inline-size;
+  padding: 0.6rem;
+  border: 0;
+  border-radius: 1rem;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  scroll-margin-block: 1rem;
+}
+
+.shop-card:is(:hover, .focused-row) {
+  background: var(--focus-fill);
+  color: var(--ink);
+}
+
+.shop-card .scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  font-size: calc(100cqw / 9.6);
+  border-radius: 0.6rem;
+}
+
+.shop-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  height: 2.4rem;
+  padding: 0.5rem 0.2rem 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.shop-name small {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.shop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1.6rem;
+  min-height: 2.6rem;
+}
+
+.shop-tried:empty {
+  display: none;
+}
+
+/* L'essai : l'accueil derrière est le vrai, mais rien n'y répond. Il ne reste que la barre */
+.theme-shop.trying {
+  background: none;
+}
+
+.theme-shop.trying > :is(h2, .shop-grid) {
+  visibility: hidden;
+}
+
+.theme-shop.trying .shop-bar {
+  justify-self: center;
+  max-width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0.7rem 1.2rem 0.7rem 1.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 1.2rem;
+  background: var(--glass-panel);
+  box-shadow: 0 1rem 2.6rem rgba(0, 0, 0, 0.6), var(--rim-light);
+}
+
+.shop-tried {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+/* Les mêmes boutons font autre chose le temps de l'essai */
+body:has(.theme-shop.trying) :is(#stageHints, .hero-actions, .details-peek, .bumper-hint) {
+  visibility: hidden;
+}
+
+/* Contour : le cadre et sa lueur prennent la couleur choisie. Avec le contraste élevé, il reste blanc */
+html[data-outline='theme'] {
+  --outline: var(--accent);
+}
+
+html[data-outline='game'] {
+  --outline: var(--live-accent);
+}
+
+html[data-outline]:not([data-outline='auto']):not(.high-contrast) {
+  --focus-line: var(--outline);
+}
+
+html[data-outline]:not([data-outline='auto']):not(.high-contrast) :is(#cursor, .poster.selected) {
+  --live-accent: var(--outline);
+}
+
+/* Jaquettes carrées : un peu moins hautes que les verticales, bien plus larges. Les tailles servent aussi au défilement (home.ts) */
+html[data-shape='square'] #gameRail .poster {
+  aspect-ratio: 1;
+}
+
+html[data-shape='square'] .tv-stage:not(.library-mode) #gameRail {
+  --card: 14.4rem;
+}
+
+html[data-shape='square'][data-density='tv'] .tv-stage:not(.library-mode) #gameRail {
+  --card: 13.2rem;
+}
+
+html[data-shape='square'].size-large .tv-stage:not(.library-mode) #gameRail {
+  --card: 12rem;
+}
+
+html[data-shape='square'] .tv-stage.cinema:not(.library-mode) #gameRail {
+  --card: 6.6rem;
+}
+
+html[data-shape='square'] .library-mode #gameRail {
+  --lib-col-min: 13.5rem;
+}
+
+html[data-shape='square'][data-density='compact'] .library-mode #gameRail {
+  --lib-col-min: 11.5rem;
+}
+
+html[data-shape='square'][data-density='tv'] .library-mode #gameRail {
+  --lib-col-min: 11.8rem;
+}
+
+/* La grande image du jeu, assombrie, sous son titre */
+.poster-img.is-tile {
+  filter: brightness(0.82);
+}
+
+/* Le nom d'un jeu est presque toujours en haut de sa jaquette */
+.poster-img.is-cropped {
+  object-position: 50% 12%;
+}
+
+.poster-logo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 74%;
+  height: 42%;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0.15rem 0.5rem rgba(0, 0, 0, 0.7));
+  pointer-events: none;
+}
+
+.poster-title {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  max-height: 3.6em;
+  padding: 0 0.9rem;
+  transform: translateY(-50%);
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 0.1rem 0.6rem rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.poster-owned:not(.selected) :is(.poster-logo, .poster-title) {
+  opacity: 0.7;
+}
+
+.tv-stage.cinema .poster-title {
+  padding: 0 0.35rem;
+  font-size: 0.8rem;
+}
+
+.pick-images[data-kind='square'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+[data-kind='square'] > .pick-image {
+  aspect-ratio: 1;
+}
+
+/* Un fond choisi est déjà calme : la bibliothèque le cache moins que l'image d'un jeu */
+.backdrop.has-wallpaper.dimmed .backdrop-scrim {
+  background-color: rgb(var(--bg-rgb) / 0.45);
+}
+
+/* Le petit accueil dessiné */
+.scene[data-shape='square'] .scene-cards b {
+  width: 1.7em;
+  height: 1.7em;
+}
+
+.scene-cards b[style] {
+  background-position: 50% 12%;
+  background-size: cover;
+}
