@@ -6,7 +6,7 @@ import { t } from './i18n.js';
 import { renderQuickMenu } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
 import type { SystemBattery } from './backend-types.js';
-import type { QuickItem } from './types.js';
+import type { QuickItem, UsageMode } from './types.js';
 
 export const BRIGHTNESS_STEP = 5;
 
@@ -14,6 +14,10 @@ export function applyHandheldMode() {
   const on = Boolean(state.globalProfile && state.globalProfile.handheld_mode);
   document.body.classList.toggle('handheld-mode', on);
 }
+
+/** Sur quoi joue-t-on ? */
+export const usageMode = (): UsageMode =>
+  state.globalProfile.handheld_mode ? 'handheld' : state.globalProfile.desktop_only ? 'desktop' : 'tv';
 
 export function isNoTvMode() {
   const gp = state.globalProfile || {};

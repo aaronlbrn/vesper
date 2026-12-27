@@ -11,31 +11,41 @@ import {
 } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatHdr, formatHz, formatRes } from './format.js';
-import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
+import { applyHandheldMode, refreshBrightness, refreshSystemBattery, usageMode } from './handheld.js';
 import { renderStage } from './home.js';
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
 import { comfortChoices, comfortQuestion, isComfortStep, nudgeComfort } from './setup-comfort.js';
-import { isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
+import { awaitPad, isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
 import { startTour } from './tour.js';
 import { toggleTvModeHardware } from './tv.js';
-import type { SetupChoice, SetupQuestion } from './types.js';
+import type { SetupChoice, SetupQuestion, UsageMode } from './types.js';
 import type { DisplayInfo, Step } from './backend-types.js';
 
-/* Le départ : Vesper attend la manette si aucune n'est là, trouve la télé, demande avant d'y passer, puis si l'image et le son arrivent,
+/* Le départ : Vesper demande sur quoi l'on joue, attend la manette si aucune n'est là, puis, pour la télé, la trouve, demande avant d'y passer, puis si l'image et le son arrivent,
    laisse régler les bords de l'image, la taille du texte et la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
 let lastSetupStep: string | null = null;
 let setupDirection = 0;
 
-export function openSetupWizard(step = needsPad() ? 'pad' : 'tv') {
+/** L'ordre de la première question */
+const USAGES: UsageMode[] = ['desktop', 'handheld', 'tv'];
+
+const usageOf = ({ desktop_only, handheld_mode, desktop_launch_mode } = state.globalProfile) => ({ desktop_only, handheld_mode, desktop_launch_mode });
+/** Le mode enregistré : revenir à la première question le remet */
+let savedUsage = usageOf();
+
+export function openSetupWizard(step = 'mode') {
+  savedUsage = usageOf();
+  awaitPad();
   lastSetupStep = step;
   setupDirection = 0;
   Object.assign(state, { setupOpen: true, setupStep: step, setupFocusIndex: 0, setupTrail: [], setupTv: null, setupToast: null });
+  if (step === 'mode') focusUsage();
   if (step === 'signin') focusLast();
   renderSetupWizard();
   document.getElementById('setupModal')!.classList.add('open');
@@ -55,6 +65,10 @@ function goBack() {
     state.setupStep = state.setupTrail.pop()!;
     state.setupFocusIndex = 0;
     setupDirection = -1;
+    if (state.setupStep === 'mode') {
+      focusUsage();
+      Object.assign(state.globalProfile, savedUsage);
+    }
     renderSetupWizard();
   } else if (state.globalProfile.setup_completed) {
     closeSetupWizard();
@@ -84,6 +98,29 @@ async function choose(choice: SetupChoice | undefined) {
 async function lookForDisplays() {
   await refreshHardware();
   showToast(t('setup.refresh_toast'), false, { kind: 'tv' });
+}
+
+/* Sur quoi joue-t-on ? */
+
+function focusUsage() {
+  state.setupFocusIndex = USAGES.indexOf(usageMode());
+}
+
+function chooseUsage(mode: UsageMode) {
+  const gp = state.globalProfile;
+  // Sans télé, les jeux se lancent toujours ici. En y revenant, Vesper redemande
+  const launchMode = mode !== 'tv' ? 'desktop' : usageMode() === 'tv' ? gp.desktop_launch_mode : 'ask';
+  Object.assign(gp, { desktop_only: mode === 'desktop', handheld_mode: mode === 'handheld', desktop_launch_mode: launchMode });
+  // Une console portable a déjà sa manette
+  if (mode !== 'handheld' && needsPad()) goTo('pad');
+  else startUsage();
+}
+
+/** La suite de la réponse, une fois la manette là */
+export function startUsage() {
+  const mode = usageMode();
+  if (mode === 'tv') goTo('tv');
+  else askComfort(t(`setup.mode.${mode}_toast`));
 }
 
 /* Trouver la télé */
@@ -127,6 +164,7 @@ async function useTv(tv: DisplayInfo) {
       return;
     }
   }
+  savedUsage = usageOf();
   // Double appui : le premier a déjà répondu
   if (state.setupStep !== 'tv') return;
   // Déjà sur une télé, mais pas celle-ci : repasser par le Bureau
@@ -235,6 +273,7 @@ async function answerPower(yes: boolean) {
       showToast(String(err), true);
       return;
     }
+    savedUsage = usageOf();
   }
   await loadSignIn();
   if (yes && !state.signIn.automatic) {
@@ -294,7 +333,6 @@ function guidedChoices() {
             }
           ]
         : []),
-      { title: t('setup.tv.none'), apply: () => goTo('mode') },
       { title: t('setup.manual'), apply: () => goTo('display') }
     ];
   }
@@ -354,34 +392,15 @@ export function getSetupStepChoices() {
   if (isGuided()) return guidedChoices();
   if (state.setupStep === 'signin') return signInChoices();
   const gp = state.globalProfile;
-  // Sans télé : console portable ou bureau
   if (state.setupStep === 'mode') {
-    return [
-      {
-        title: t('setup.mode.handheld_title'),
-        sub: t('setup.mode.handheld_sub'),
-        badge: t('setup.mode.handheld_badge'),
-        badgeOk: true,
-        apply: () => {
-          gp.desktop_only = false;
-          gp.handheld_mode = true;
-          gp.desktop_launch_mode = 'desktop';
-          askComfort(t('setup.mode.handheld_toast'));
-        }
-      },
-      {
-        title: t('setup.mode.desktop_title'),
-        sub: t('setup.mode.desktop_sub'),
-        badge: t('setup.mode.desktop_badge'),
-        badgeOk: false,
-        apply: () => {
-          gp.desktop_only = true;
-          gp.handheld_mode = false;
-          gp.desktop_launch_mode = 'desktop';
-          askComfort(t('setup.mode.desktop_toast'));
-        }
-      }
-    ];
+    const current = gp.setup_completed ? usageMode() : null;
+    return USAGES.map((mode) => ({
+      title: t(`setup.mode.${mode}_title`),
+      sub: t(`setup.mode.${mode}_sub`),
+      badge: mode === current ? t('setup.badge.selected') : '',
+      badgeOk: true,
+      apply: () => chooseUsage(mode)
+    }));
   }
 
   // Choix de l’écran Télé
@@ -577,13 +596,9 @@ function question(): SetupQuestion {
 }
 
 function guidedHtml(choices: SetupChoice[]) {
-  const isFirst = ['pad', 'tv'].includes(state.setupStep);
-  const games = state.games.length;
   const { icon, look = '', name, heading, ways = [], control = '', sub, vars, busy } = question();
   return `
-    <p class="setup-progress">${escapeHtml(
-      games && isFirst ? tCount(games, 'setup.found_one', 'setup.found_many') : t('setup.step0.prog')
-    )}</p>
+    <p class="setup-progress">${escapeHtml(t('setup.step0.prog'))}</p>
     <h1>${escapeHtml(t(heading))}</h1>
     <div class="setup-picture ${look}">${icon}${name ? `<strong>${escapeHtml(name)}</strong>` : ''}</div>
     ${ways.length ? `<dl class="setup-ways">${ways.map(([who, how]) => `<div><dt>${escapeHtml(who)}</dt><dd>${escapeHtml(how)}</dd></div>`).join('')}</dl>` : ''}
@@ -602,6 +617,7 @@ const HEADINGS: Record<string, string> = { mode: 'step0', display: 'step1', reso
 function detailedHtml(choices: SetupChoice[]) {
   const gp = state.globalProfile;
   const step = HEADINGS[state.setupStep];
+  const games = state.games.length;
   const sub =
     state.setupStep === 'mode'
       ? t('setup.welcome.sub_empty')
@@ -615,7 +631,7 @@ function detailedHtml(choices: SetupChoice[]) {
           ].join(' · ')
         : t(state.setupStep === 'signin' && state.signIn.automatic ? 'setup.signin.sub_done' : `setup.${step}.sub`);
   return `
-    <p class="setup-progress">${escapeHtml(t(`setup.${step}.prog`))}</p>
+    <p class="setup-progress">${escapeHtml(games && state.setupStep === 'mode' ? tCount(games, 'setup.found_one', 'setup.found_many') : t(`setup.${step}.prog`))}</p>
     <h1>${escapeHtml(t(`setup.${step}.heading`))}</h1>
     <p class="setup-sub">${escapeHtml(sub)}</p>
     <div class="setup-options">${choices

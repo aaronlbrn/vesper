@@ -23,7 +23,7 @@ import { showToast } from './feedback.js';
 import { capitalize } from './format.js';
 import { getHiddenGames } from './games.js';
 import { t, tCount } from './i18n.js';
-import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './handheld.js';
+import { applyHandheldMode, refreshBrightness, refreshSystemBattery, usageMode } from './handheld.js';
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
@@ -65,9 +65,6 @@ const deskScreensOptions = () => [
 ];
 
 const OFF_TV_NOTES: Record<string, string> = { handheld: 'settings.note.handheld', desktop: 'settings.note.desktop_only' };
-
-const usageMode = () =>
-  state.globalProfile.handheld_mode ? 'handheld' : state.globalProfile.desktop_only ? 'desktop' : 'tv';
 
 const setting = (key: keyof GlobalProfile, rest: SettingsRow): SettingsRow => ({
   value: state.globalProfile[key],

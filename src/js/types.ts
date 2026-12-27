@@ -403,6 +403,9 @@ export interface ConfirmOptions {
 
 /* Assistant du premier démarrage */
 
+/** « Comment allez-vous jouer ? » */
+export type UsageMode = 'desktop' | 'handheld' | 'tv';
+
 export interface SetupChoice {
   title: string;
   sub?: string;

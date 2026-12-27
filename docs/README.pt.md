@@ -45,7 +45,7 @@ No monitor da sua mesa ou na TV da sala: você escolhe.
 - **Os sons, a vibração, a música ambiente** e as imagens em destaque são os mesmos de uma TV.
 - **Assim que o PC liga**, se você quiser, o Vesper abre sozinho.
 
-Suas telas e configurações ficam como estão. Na primeira abertura, responda **"Não tenho TV"** e ela some dos menus. Você sempre pode mudar de ideia nas Configurações.
+Suas telas e configurações ficam como estão. Na primeira abertura, escolha **"PC de mesa"** e a TV some dos menus. Você sempre pode mudar de ideia nas Configurações.
 
 ### E a TV, quando der vontade
 
@@ -97,7 +97,7 @@ Tempo de jogo, duração da história, conquistas, notas, última imagem: o Vesp
 
 1. **[Baixe a versão mais recente](https://github.com/aaronlbrn/vesper/releases/latest)**: o arquivo que termina em `x64-setup.exe`.
 2. **Abra-o.** Ele se instala só na sua conta, sem direitos de administrador.
-3. **Responda às perguntas** da primeira abertura: o controle, a TV se você tiver uma, e se quer que ele abra com o PC.
+3. **Responda às perguntas** da primeira abertura: onde você joga, o controle, a TV se você usar uma, e se quer que ele abra com o PC.
 
 As próximas versões se instalam sozinhas quando você fecha o Vesper.
 

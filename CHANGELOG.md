@@ -13,13 +13,16 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Your own wallpaper** behind the home screen and the library, with Vesper Pro.
 - **Each player keeps their whole look**: covers, outline, frame, background and colors. The evening theme only changes the colors.
 
-### Fixed
-- **The Vesper Pro page lists only what Pro unlocks**: longer clips, 4K, the evening theme, frame styles, screenshot backdrops, row arrangement, the profile banner and its colors were shown as Pro, though everyone has them for free.
+### Changed
+- **The first question is now how you play**: desktop PC, handheld console or TV. Each answer leads only to the questions that matter, and a handheld is no longer asked about a TV.
 
-### Legal
+### Fixed
 - **Vesper opens much sooner when the PC turns on**: Windows starts its startup apps one after the other, and Vesper could wait up to a minute and a half behind them. It now opens as soon as your session does, and stays in front while the other apps load. If you had already turned this on, Vesper switches by itself.
 - **The desktop no longer shows while Vesper opens with Windows**: Vesper's screen covers every display until it is ready. If the TV takes long to wake up, Vesper appears on the current screen meanwhile.
 - **Opening Windows without a password**: the guide now says which account to pick and which password to type. A mistake there made Windows show a duplicate account and keep asking for the password, while Vesper said it was done. Vesper now tells you when Windows kept the wrong account.
+- **The Vesper Pro page lists only what Pro unlocks**: longer clips, 4K, the evening theme, frame styles, screenshot backdrops, row arrangement, the profile banner and its colors were shown as Pro, though everyone has them for free.
+
+### Legal
 - **Privacy policy**: it now covers Amazon Luna, which Vesper only contacts once you turn it on.
 - **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.
 

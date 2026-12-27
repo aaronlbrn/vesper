@@ -36,7 +36,7 @@ async function reachPower(displays = TWO) {
   replies.refresh_hardware = { displays, audio_outputs: [], xinput_controllers: 1 };
   state.hardware.displays = displays as never;
   state.tvStatus = { tv_mode_active: false, notes: [] } as never;
-  openSetupWizard();
+  openSetupWizard('tv');
   await settle();
   await pad('confirm');
   if (displays.length > 1) await pad('confirm'); // « Passer sur la télé »

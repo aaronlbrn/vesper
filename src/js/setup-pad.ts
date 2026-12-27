@@ -2,7 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { feedback, showToast } from './feedback.js';
 import { t } from './i18n.js';
-import { goTo, renderSetupWizard } from './setup.js';
+import { goTo, renderSetupWizard, startUsage } from './setup.js';
 import { state } from './state.js';
 import type { BluetoothDeviceItem } from './backend-types.js';
 import type { SetupQuestion } from './types.js';
@@ -12,17 +12,28 @@ const MAX_SEARCHES = 30;
 
 const look: { found: BluetoothDeviceItem[]; linking: string | null; status: string } = { found: [], linking: null, status: '' };
 let searchId = 0;
+let awaited = false;
 
 /** Une console portable a déjà la sienne, et l'assistant refait plus tard n'a rien à présenter */
 export const needsPad = () =>
   !state.globalProfile.setup_completed && !state.detectedPadBrand && !state.hardware.xinput_controllers;
 
+/** L'assistant s'ouvre : la manette inconnue qui s'annoncera n'aura encore rien choisi */
+export function awaitPad() {
+  awaited = needsPad();
+}
+
 export const isPadStep = () => state.setupOpen && ['pad', 'pair'].includes(state.setupStep);
 
 /** La manette attendue est là. L'appui qui la présente ne choisit rien */
 export function setupPadSeen() {
-  if (!isPadStep()) return false;
-  Object.assign(state, { setupStep: 'tv', setupTrail: [], setupFocusIndex: 0 });
+  const isNew = awaited;
+  awaited = false;
+  if (isPadStep()) {
+    // Elle est là : revenir en arrière mène à la première question, pas à l'attente
+    Object.assign(state, { setupStep: 'mode', setupTrail: [] });
+    startUsage();
+  } else if (!isNew || !state.setupOpen || state.setupStep !== 'mode') return false;
   feedback('confirm');
   renderSetupWizard();
   return true;
@@ -75,7 +86,7 @@ async function link(dev: BluetoothDeviceItem) {
 }
 
 export function padChoices() {
-  const skip = { title: t('setup.pad.skip'), apply: () => goTo('tv') };
+  const skip = { title: t('setup.pad.skip'), apply: startUsage };
   if (state.setupStep === 'pad') {
     return [
       {

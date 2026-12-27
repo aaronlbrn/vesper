@@ -45,7 +45,7 @@ En la pantalla de tu escritorio o en la tele del salón: tú eliges.
 - **Los sonidos, la vibración, la música de ambiente** y las imágenes en grande son los mismos que en una tele.
 - **En cuanto se enciende el PC**, si quieres, Vesper se abre solo.
 
-Tus pantallas y tus ajustes no cambian. En el primer inicio, responde **«No tengo tele»** y desaparecerá de los menús. Siempre puedes cambiar de opinión en los Ajustes.
+Tus pantallas y tus ajustes no cambian. En el primer inicio, elige **«PC de escritorio»** y la tele desaparecerá de los menús. Siempre puedes cambiar de opinión en los Ajustes.
 
 ### Y la tele, cuando te apetezca
 
@@ -97,7 +97,7 @@ Tiempo de juego, duración de la historia, logros, notas, última imagen: Vesper
 
 1. **[Descarga la última versión](https://github.com/aaronlbrn/vesper/releases/latest)**: el archivo que termina en `x64-setup.exe`.
 2. **Ábrelo.** Se instala solo para tu cuenta, sin permisos de administrador.
-3. **Responde a las preguntas** del primer inicio: el mando, la tele si tienes una, y si quieres que se abra con el PC.
+3. **Responde a las preguntas** del primer inicio: dónde juegas, el mando, la tele si usas una, y si quieres que se abra con el PC.
 
 Las versiones siguientes se instalan solas cuando cierras Vesper.
 

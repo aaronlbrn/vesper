@@ -74,7 +74,7 @@ export const state: AppState = {
   },
   hotkeyWarning: null,
   setupOpen: false,
-  setupStep: 'tv', // 'pad' et 'pair' sans manette, 'tv', 'switch', 'sound', 'power' et, si on veut, 'signin' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done' ; sans télé : 'mode'
+  setupStep: 'mode', // la première question, puis 'pad' et 'pair' sans manette, 'tv', 'switch', 'sound', 'power' et, si on veut, 'signin' ; « Régler moi-même » : 'display', 'resolution', 'hz', 'hdr', 'audio', 'done'
   setupFocusIndex: 0,
   setupTrail: [], // étapes déjà passées, pour revenir
   setupTv: null, // écran proposé, quand le premier n'était pas le bon

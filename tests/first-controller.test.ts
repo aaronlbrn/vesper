@@ -14,10 +14,17 @@ const TV = { id: 'LG', name: 'LG TV', label: 'LG TV', is_active: true, current_w
 const DUALSENSE = { address: 'AA:BB', name: 'DualSense', kind: 'gamepad', connected: false, paired: false };
 const HEADSET = { address: 'CC:DD', name: 'Casque', kind: 'audio', connected: false, paired: false };
 
+/** « Télé », déjà choisie, au clavier : aucune manette ne se fait connaître */
+async function chooseTv() {
+  openSetupWizard();
+  setupAction('confirm');
+  await settle();
+}
+
 beforeEach(async () => {
   closeSetupWizard();
   await settle();
-  Object.assign(state.globalProfile, { setup_completed: false, tour_completed: true });
+  Object.assign(state.globalProfile, { setup_completed: false, tour_completed: true, desktop_only: false, handheld_mode: false });
   Object.assign(state.hardware, { displays: [TV], xinput_controllers: 0 });
   replies.refresh_hardware = { displays: [TV], audio_outputs: [], xinput_controllers: 0 };
   replies.bluetooth_scan = { available: true, devices: [] };
@@ -28,7 +35,7 @@ beforeEach(async () => {
 });
 
 test('aucune manette connue : Vesper l’attend, et le premier appui ne fait que la présenter', async () => {
-  openSetupWizard();
+  await chooseTv();
   assert.match(body(), /Allumez votre manette/);
   dispatchControllerAction('confirm', 'playstation');
   await settle();
@@ -36,26 +43,26 @@ test('aucune manette connue : Vesper l’attend, et le premier appui ne fait que
   assert.equal(asked('activate_tv_mode').length, 0, 'cet appui n’a rien choisi');
 });
 
-test('une manette qui se connecte sans appui suffit', () => {
-  openSetupWizard();
+test('une manette qui se connecte sans appui suffit', async () => {
+  await chooseTv();
   assert.equal(state.setupStep, 'pad');
   dispatchControllerAction('connected', 'xbox');
   assert.equal(state.setupStep, 'tv');
 });
 
-test('une manette déjà là, ou l’assistant refait plus tard : rien à attendre', () => {
+test('une manette déjà là, ou l’assistant refait plus tard : rien à attendre', async () => {
   state.hardware.xinput_controllers = 1;
-  openSetupWizard();
+  await chooseTv();
   assert.equal(state.setupStep, 'tv');
   closeSetupWizard();
   state.hardware.xinput_controllers = 0;
   state.globalProfile.setup_completed = true;
-  openSetupWizard();
+  await chooseTv();
   assert.equal(state.setupStep, 'tv');
 });
 
 test('sans manette, on continue au clavier', async () => {
-  openSetupWizard();
+  await chooseTv();
   setupAction('down');
   setupAction('confirm');
   await settle();
@@ -65,7 +72,7 @@ test('sans manette, on continue au clavier', async () => {
 test('manette jamais reliée : Vesper la cherche, seules les manettes sont proposées, un clic la relie', async () => {
   let scans = 0;
   replies.bluetooth_scan = () => ({ available: true, devices: ++scans < 3 ? [HEADSET] : [HEADSET, DUALSENSE] });
-  openSetupWizard();
+  await chooseTv();
   button('pas encore reliée')!.click();
   await settle();
   await settle();
@@ -83,7 +90,7 @@ test('manette jamais reliée : Vesper la cherche, seules les manettes sont propo
 test('une manette refuse de se relier : la recherche reprend', async () => {
   replies.bluetooth_scan = { available: true, devices: [DUALSENSE] };
   replies.bluetooth_pair = () => Promise.reject('refusé');
-  openSetupWizard();
+  await chooseTv();
   button('pas encore reliée')!.click();
   await settle();
   const before = asked('bluetooth_scan').length;
@@ -95,7 +102,7 @@ test('une manette refuse de se relier : la recherche reprend', async () => {
 
 test('sans Bluetooth, il reste le câble : la recherche ne tourne pas pour rien', async () => {
   replies.bluetooth_scan = { available: false, devices: [] };
-  openSetupWizard();
+  await chooseTv();
   button('pas encore reliée')!.click();
   await settle();
   assert.match(body(), /pas de Bluetooth/);
@@ -105,7 +112,7 @@ test('sans Bluetooth, il reste le câble : la recherche ne tourne pas pour rien'
 test('la recherche s’arrête en quittant l’étape, et Windows peut prendre le relais', async () => {
   let found!: (reply: unknown) => void;
   replies.bluetooth_scan = () => new Promise((resolve) => (found = resolve));
-  openSetupWizard();
+  await chooseTv();
   button('pas encore reliée')!.click();
   await settle();
   button('Bluetooth de Windows')!.click();

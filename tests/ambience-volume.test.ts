@@ -67,9 +67,10 @@ test('premier démarrage : sans musique à entendre, rien à régler', async () 
 });
 
 test('premier démarrage : sans télé non plus, la musique se règle, et le message de fin reste', async () => {
-  await reachSound();
-  await pad('cancel');
-  await pad('right', 'confirm', 'confirm', 'confirm');
+  openSetupWizard();
+  await settle();
+  await pad('down', 'confirm'); // « PC Bureau »
+  await pad('confirm');
   assert.equal(state.setupStep, 'music');
   const toast = state.setupToast;
   assert.ok(toast);

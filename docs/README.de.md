@@ -45,7 +45,7 @@ Auf dem Monitor am Schreibtisch oder auf dem Fernseher im Wohnzimmer: Du entsche
 - **Klänge, Vibration, Hintergrundmusik** und große Bilder sind dieselben wie auf einem Fernseher.
 - **Sobald der PC angeht**, öffnet sich Vesper auf Wunsch von selbst.
 
-Deine Bildschirme und Einstellungen bleiben, wie sie sind. Antworte beim ersten Start **„Ich habe keinen Fernseher“**, und er verschwindet aus den Menüs. In den Einstellungen kannst du es dir jederzeit anders überlegen.
+Deine Bildschirme und Einstellungen bleiben, wie sie sind. Wähle beim ersten Start **„Desktop-PC“**, und der Fernseher verschwindet aus den Menüs. In den Einstellungen kannst du es dir jederzeit anders überlegen.
 
 ### Und der Fernseher, wann immer du Lust hast
 
@@ -97,7 +97,7 @@ Spielzeit, Länge der Geschichte, Erfolge, Notizen, letztes Bild: Vesper zeigt d
 
 1. **[Lade die neueste Version herunter](https://github.com/aaronlbrn/vesper/releases/latest)**: die Datei, die auf `x64-setup.exe` endet.
 2. **Öffne sie.** Vesper wird nur für dein Konto installiert, ohne Administratorrechte.
-3. **Beantworte die Fragen** beim ersten Start: Controller, Fernseher (falls du einen hast) und ob Vesper mit dem PC starten soll.
+3. **Beantworte die Fragen** beim ersten Start: worauf du spielst, Controller, Fernseher (falls du einen nutzt) und ob Vesper mit dem PC starten soll.
 
 Spätere Versionen installieren sich von selbst, wenn du Vesper beendest.
 

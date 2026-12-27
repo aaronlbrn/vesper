@@ -45,7 +45,7 @@ Sullo schermo della scrivania o sulla TV del salotto: scegli tu.
 - **I suoni, la vibrazione, la musica d'ambiente** e le immagini in grande sono gli stessi di una TV.
 - **Appena si accende il PC**, se vuoi, Vesper si apre da solo.
 
-I tuoi schermi e le tue impostazioni restano come sono. Al primo avvio rispondi **«Non ho una TV»** e sparirà dai menu. Puoi sempre cambiare idea nelle Impostazioni.
+I tuoi schermi e le tue impostazioni restano come sono. Al primo avvio scegli **«PC desktop»** e la TV sparirà dai menu. Puoi sempre cambiare idea nelle Impostazioni.
 
 ### E la TV, quando ne hai voglia
 
@@ -97,7 +97,7 @@ Tempo di gioco, durata della storia, obiettivi, note, ultima immagine: Vesper ti
 
 1. **[Scarica l'ultima versione](https://github.com/aaronlbrn/vesper/releases/latest)**: il file che finisce con `x64-setup.exe`.
 2. **Aprilo.** Si installa solo per il tuo account, senza diritti di amministratore.
-3. **Rispondi alle domande** del primo avvio: il controller, la TV se ne hai una, e l'apertura insieme al PC se la vuoi.
+3. **Rispondi alle domande** del primo avvio: dove giochi, il controller, la TV se ne usi una, e l'apertura insieme al PC se la vuoi.
 
 Le versioni successive si installano da sole quando chiudi Vesper.
 

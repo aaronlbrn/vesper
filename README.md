@@ -45,7 +45,7 @@ On your desk monitor or on the living room TV: you choose.
 - **Sounds, vibration, ambient music** and large artwork are the same as on a TV.
 - **As soon as the PC turns on**, if you like, Vesper opens by itself.
 
-Your monitors and settings stay as they are. On first launch, answer **"I don't have a TV"** and it disappears from the menus. You can always change your mind in Settings.
+Your monitors and settings stay as they are. On first launch, choose **"Desktop PC"** and the TV disappears from the menus. You can always change your mind in Settings.
 
 ### And the TV, whenever you feel like it
 
@@ -97,7 +97,7 @@ Playtime, story length, achievements, notes, last picture: Vesper shows you wher
 
 1. **[Download the latest version](https://github.com/aaronlbrn/vesper/releases/latest)**: the file ending in `x64-setup.exe`.
 2. **Open it.** It installs for your account only, without administrator rights.
-3. **Answer the questions** on first launch: the controller, the TV if you have one, and opening with the PC if you want it.
+3. **Answer the questions** on first launch: what you play on, the controller, the TV if you use one, and opening with the PC if you want it.
 
 Later versions install by themselves when you close Vesper.
 

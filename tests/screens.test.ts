@@ -250,6 +250,7 @@ async function firstRun(displays: any, audio_outputs: any[] = []) {
   state.tvStatus = status(false);
   openSetupWizard();
   await settle();
+  await pad('confirm'); // « Télé », déjà choisie
 }
 
 test('premier démarrage : la télé est trouvée, Vesper y passe, et quelques appuis mènent à l’accueil', async () => {
@@ -331,7 +332,7 @@ test('premier démarrage : rester sur le bureau garde la télé choisie et conti
   assert.equal(state.setupStep, 'tv', 'retour en arrière');
   await pad('confirm', 'confirm');
   assert.equal(state.setupStep, 'switch', 'un double appui ne saute pas la question');
-  assert.deepEqual(state.setupTrail, ['tv']);
+  assert.deepEqual(state.setupTrail, ['mode', 'tv']);
   await pad('right', 'confirm');
   assert.equal(state.setupStep, 'reading', 'pas de son à écouter, ni de bords : il est encore au bureau');
   await pad('confirm');
@@ -977,8 +978,8 @@ test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et 
 
   openSetupWizard();
   await settle();
-  // « Je n’ai pas de télé », puis « PC Bureau uniquement »
-  await pad('down', 'confirm', 'down', 'confirm');
+  // « PC Bureau », juste après « Télé »
+  await pad('down', 'confirm');
   assert.equal(state.setupStep, 'reading');
   await pad('confirm');
   assert.equal(state.setupStep, 'power');
@@ -1032,8 +1033,8 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   state.globalProfile.tour_completed = true;
   openSetupWizard();
   await settle();
-  // « Je n’ai pas de télé », puis « Console portable »
-  await pad('down', 'confirm', 'confirm', 'confirm', 'confirm');
+  // « Console portable », juste avant « Télé »
+  await pad('up', 'confirm', 'confirm', 'confirm');
   assert.equal(state.globalProfile.handheld_mode, true);
   assert.ok(document.body.classList.contains('handheld-mode'));
   assert.equal($('btnToggleTvMode')!.hidden, true);

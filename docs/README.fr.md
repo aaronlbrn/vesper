@@ -45,7 +45,7 @@ Sur l'écran de votre bureau ou sur la télé du salon : c'est vous qui choisiss
 - **Les sons, les vibrations, la musique d'ambiance** et les images en grand sont les mêmes que sur une télé.
 - **Dès l'allumage du PC**, si vous le voulez, Vesper s'ouvre tout seul.
 
-Vos écrans et vos réglages ne bougent pas. Au premier démarrage, répondez **« Je n'ai pas de télé »** : elle disparaît des menus. Vous pourrez toujours changer d'avis dans les Réglages.
+Vos écrans et vos réglages ne bougent pas. Au premier démarrage, choisissez **« PC Bureau »** : la télé disparaît des menus. Vous pourrez toujours changer d'avis dans les Réglages.
 
 ### Et la télé, quand vous en avez envie
 
@@ -97,7 +97,7 @@ Temps de jeu, durée de l'histoire, succès, note, dernière image : Vesper mont
 
 1. **[Téléchargez la dernière version](https://github.com/aaronlbrn/vesper/releases/latest)** : le fichier qui finit par `x64-setup.exe`.
 2. **Ouvrez-le.** Il s'installe pour votre compte, sans droits administrateur.
-3. **Répondez aux questions** du premier démarrage : la manette, la télé si vous en avez une, et l'ouverture avec le PC si vous la voulez.
+3. **Répondez aux questions** du premier démarrage : sur quoi vous jouez, la manette, la télé si vous en utilisez une, et l'ouverture avec le PC si vous la voulez.
 
 Les versions suivantes s'installent toutes seules, quand vous quittez Vesper.
 
