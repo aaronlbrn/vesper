@@ -182,7 +182,7 @@ export const state: AppState = {
   who: null, // écran « Qui joue ? » : { index }
   year: null, // bilan de l'année affiché : { index, pages }
   padTest: false, // le test de la manette est ouvert
-  shop: null, // la boutique de thèmes : { index, tried }, voir theme-shop.ts
+  shop: null, // la boutique de thèmes : { index, tried, wall }, voir theme-shop.ts
   themes: [], // son catalogue
   galaxy: null, // « Votre galaxie » : { index }, la planète choisie
   emulation: {

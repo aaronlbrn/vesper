@@ -1885,6 +1885,7 @@ export default {
   "shop.keep": "Оставить",
   "shop.shape": "Обложки: {shape}",
   "shop.home": "Главная: {home}",
+  "shop.backdrop": "Фон",
   "shop.trying": "Вы примеряете «{name}»",
   "shop.kept": "Тема «{name}» установлена",
   "shop.active": "Используется",

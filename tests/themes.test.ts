@@ -9,6 +9,7 @@ import { calls, chosen, emit, errors, press, replies, settle, state } from './he
 const { contrast } = await import('../src/js/accent.js');
 const { getGameSettings } = await import('../src/js/settings-game.js');
 const { renderStage, showScreen } = await import('../src/js/home.js');
+const { cursorTarget } = await import('../src/js/cursor.js');
 const { setLocale } = await import('../src/js/i18n.js');
 const { checkIdle, wakeUp } = await import('../src/js/idle.js');
 const { loadThemes, lookFromPrefs, usualLook } = await import('../src/js/look.js');
@@ -310,6 +311,193 @@ test('sans Vesper Pro, l’accueil Cinéma s’essaie sur un thème gratuit mais
   await press('confirm', 'confirm');
   assert.equal(state.settings.mode, null);
   assert.equal(state.profile.look!.home, 'cinema');
+});
+
+/* Les fonds, pendant l'essai */
+
+const wallNames = () => [...document.querySelectorAll('#themeShop [data-wall]')].map((tile) => tile.getAttribute('aria-label'));
+const wallShown = () => $('#themeShop [data-wall].focused-row')!.getAttribute('aria-label');
+const told = () => $('.shop-tried')!.textContent!;
+
+/** Va jusqu'à ce fond dans la rangée ouverte */
+async function wallAt(name: string) {
+  for (let i = 0; i < wallNames().length && wallShown() !== name; i++) await press('right');
+  assert.equal(wallShown(), name);
+}
+
+test('pendant l’essai, le fond se choisit dans une rangée et se voit tout de suite sur l’accueil', async () => {
+  const [carre, dune] = ['carre', 'dune'].map((id) => CATALOG.find((th) => th.id === id)!);
+  await shopAt('carre');
+  await press('confirm');
+  assert.match($('#themeShop .shop-hints')!.textContent!, /Garder[^]*Fond d’écran[^]*Annuler/);
+  await press('menu');
+  assert.deepEqual(wallNames(), ['Image du jeu', 'Image du jeu adoucie', 'Vos captures', 'Couleurs du thème', 'Corail', 'Dune', 'Aurore', 'Encre', 'Néon', 'Choisir une image…']);
+  assert.equal(wallShown(), 'Couleurs du thème', 'la rangée s’ouvre sur le fond en place');
+  assert.equal(told(), 'Couleurs du thème');
+  assert.equal(cursorTarget().el, $('#themeShop [data-wall].focused-row'), 'le cadre suit le fond, pas la carte cachée derrière');
+  assert.match($('#themeShop .shop-hints')!.textContent!, /Choisir[^]*Annuler/);
+
+  await press('left');
+  assert.equal(prefs.backdrop, 'captures');
+  await press('right', 'right', 'right');
+  await settle();
+  assert.equal(told(), 'Dune');
+  assert.match($('.backdrop-img.active')!.getAttribute('src')!, new RegExp(dune.wallpaper));
+  assert.equal(color('--bg'), carre.bg, 'les couleurs restent celles du thème essayé');
+
+  // Annuler ferme la rangée et remet le fond d'avant, l'essai continue
+  await press('cancel');
+  assert.deepEqual([prefs.backdrop, state.shop!.wall, state.shop!.tried], ['color', null, 'carre']);
+  assert.equal(cursorTarget().el, chosen(), 'et revient sur le jeu');
+  assert.match(told(), /Vous essayez « Carré »/);
+
+  await press('menu');
+  await wallAt('Dune');
+  await press('confirm');
+  assert.deepEqual([state.shop!.wall, state.shop!.tried], [null, 'carre']);
+  assert.equal(called('save_player').length, 0, 'rien n’est enregistré avant « Garder »');
+  await press('confirm');
+  const own = look({ shape: 'square', outline: 'theme', frame: 'flat', backdrop: 'wallpaper', wallpaper: dune.wallpaper, home: 'console', theme: carre });
+  assert.deepEqual(called('save_player').at(-1)!.args.player.look, own);
+
+  // Le thème en place se rouvre avec ce fond, et annuler l'essai le laisse
+  await shopAt('carre');
+  await press('confirm', 'menu');
+  assert.equal(wallShown(), 'Dune');
+  await press('left', 'confirm', 'cancel');
+  assert.deepEqual(lookFromPrefs(), own);
+});
+
+test('sans Vesper Pro, un fond Pro se regarde mais ne se garde pas, sauf s’il est déjà en place', async () => {
+  const [corail, neon] = ['corail', 'neon'].map((id) => CATALOG.find((th) => th.id === id)!);
+  state.pro = { ...FREE };
+  await shopAt('corail');
+  await press('confirm', 'menu');
+  await wallAt('Néon · Pro');
+  assert.equal(prefs.wallpaper, neon.wallpaper);
+  await press('confirm', 'confirm');
+  assert.equal(state.shop, null);
+  assert.equal(state.settings.page, 'pro');
+  assert.deepEqual(lookFromPrefs(), look());
+  assert.equal(called('save_player').length, 0);
+  closeSettings();
+
+  const own = look({ backdrop: 'wallpaper', wallpaper: neon.wallpaper, theme: corail });
+  applyPlayers(settings({ players: [{ ...PLAYERS[0], theme: 'corail', look: own }] }));
+  await shopAt('corail');
+  await press('confirm', 'west', 'confirm');
+  assert.equal(state.settings.mode, null, 'pas de page Pro');
+  assert.deepEqual(state.profile.look, { ...own, shape: 'square' });
+});
+
+test('sa propre image pendant l’essai : enregistrée seulement avec le thème', async () => {
+  let picked: ArrayBuffer | null = new ArrayBuffer(8);
+  replies.pick_picture = () => picked;
+  replies.save_wallpaper_picture = 'abc123';
+  globalThis.createImageBitmap = async () => ({ width: 1920, height: 1080 }) as never;
+  const canvas = window.HTMLCanvasElement.prototype;
+  canvas.getContext = () => ({ drawImage() {} }) as never;
+  canvas.toDataURL = function (this: HTMLCanvasElement) {
+    return `data:image/webp;base64,${this.width}x${this.height}`;
+  } as never;
+  const pickOwn = async () => {
+    await press('menu');
+    await wallAt(wallNames().at(-1)!);
+    await press('confirm');
+    await settle();
+  };
+
+  // Sans Pro, on ne choisit même pas l'image
+  state.pro = { ...FREE };
+  await shopAt('carre');
+  await press('confirm');
+  await pickOwn();
+  assert.equal(state.settings.page, 'pro');
+  assert.equal(called('pick_picture').length, 0);
+  assert.deepEqual(lookFromPrefs(), look());
+  closeSettings();
+
+  // On renonce dans Windows : la rangée reste ouverte
+  state.pro = { ...PRO };
+  picked = null;
+  await shopAt('carre');
+  await press('confirm');
+  await pickOwn();
+  assert.equal(wallShown(), 'Choisir une image…');
+  await press('cancel');
+
+  // Choisie, elle se voit. Annuler l'essai ne laisse rien derrière
+  picked = new ArrayBuffer(8);
+  await pickOwn();
+  assert.equal(state.shop!.wall, null);
+  assert.equal($('.backdrop-img.active')!.getAttribute('src'), 'data:image/webp;base64,1920x1080');
+  await press('menu');
+  assert.equal(wallShown(), 'Votre image');
+  await press('cancel', 'cancel');
+  assert.deepEqual(lookFromPrefs(), look());
+  assert.equal(called('save_wallpaper_picture').length, 0);
+
+  await press('confirm');
+  await pickOwn();
+  await press('confirm');
+  await settle();
+  assert.equal(state.shop, null);
+  assert.equal(called('save_wallpaper_picture').length, 1);
+  const { look: saved } = called('save_player').at(-1)!.args.player;
+  assert.deepEqual([saved.backdrop, saved.wallpaper, saved.picture, saved.theme!.id], ['wallpaper', 'own', 'abc123', 'carre']);
+  assert.match($('.backdrop-img.active')!.getAttribute('src')!, /mine\/abc123-wide/);
+});
+
+test('l’image ne s’enregistre pas : l’essai continue, et rien n’est perdu', async () => {
+  replies.pick_picture = () => new ArrayBuffer(8);
+  replies.save_wallpaper_picture = () => Promise.reject('disque plein');
+  await shopAt('carre');
+  await press('confirm', 'menu');
+  await wallAt('Choisir une image…');
+  await press('confirm');
+  await settle();
+  await press('confirm');
+  await settle();
+  assert.equal(state.shop!.tried, 'carre');
+  assert.equal(prefs.wallpaper, 'own');
+  assert.equal(called('save_player').length, 0);
+  assert.ok(errors.every((line) => line.includes('disque plein')));
+  errors.length = 0;
+  await press('cancel');
+  assert.deepEqual(lookFromPrefs(), look());
+});
+
+test('le bouton PS ou une image arrivée trop tard : la rangée des fonds ne laisse rien', async () => {
+  let give = (_: ArrayBuffer) => {};
+  replies.pick_picture = () => new Promise((ok) => (give = ok));
+  await shopAt('carre');
+  await press('confirm', 'menu');
+  await wallAt('Choisir une image…');
+  await press('confirm', 'confirm', 'left');
+  assert.equal(called('pick_picture').length, 1, 'une seule fenêtre de Windows');
+  assert.equal(wallShown(), 'Choisir une image…');
+  toggleQuickMenu();
+  assert.equal(state.shop, null);
+  give(new ArrayBuffer(8));
+  await settle();
+  assert.deepEqual(lookFromPrefs(), look());
+  assert.ok(!$('#themeShop')!.classList.contains('choosing'));
+  closeQuickMenu();
+});
+
+test('à la souris et au clavier : M ouvre les fonds, cliquer en montre un', async () => {
+  await shopAt('carre');
+  const key = (name: string) => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+  key('Enter');
+  key('m');
+  document.querySelectorAll<HTMLElement>('#themeShop [data-wall]')[1].querySelector<HTMLElement>('.scene')!.click();
+  assert.deepEqual([prefs.backdrop, wallShown()], ['soft', 'Image du jeu adoucie']);
+  key('Enter');
+  assert.deepEqual([state.shop!.wall, prefs.backdrop], [null, 'soft']);
+  key('m');
+  key('ArrowLeft');
+  key('Escape');
+  assert.deepEqual([state.shop!.tried, prefs.backdrop], ['carre', 'soft']);
 });
 
 test('au clavier, F et Y changent les jaquettes et l’accueil', async () => {

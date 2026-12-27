@@ -649,8 +649,8 @@ export interface AppState {
   players: PlayerLooks[];
   who: { index: number } | null;
   year: YearState | null;
-  /** `tried` : le thème qu'on essaie sur l'accueil */
-  shop: { index: number; tried: string | null } | null;
+  /** `tried` : le thème qu'on essaie sur l'accueil. `wall` : le fond choisi, quand leur rangée est ouverte */
+  shop: { index: number; tried: string | null; wall: number | null } | null;
   themes: ShopTheme[];
   galaxy: { index: number } | null;
   padTest: boolean;

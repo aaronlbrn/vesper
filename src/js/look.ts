@@ -104,6 +104,9 @@ export const wallpaperUrl = (name: string) => `http://vesper-art.localhost/wallp
 
 export const hasWallpaper = (name: string) => here.has(name);
 
+/** Vrai quand ce fond n'a pas pu être téléchargé */
+export const isMissingWallpaper = (name: string) => missed.has(name) && !here.has(name);
+
 /** Vrai quand ce fond peut être montré */
 export function bringWallpaper(name: string): Promise<boolean> {
   if (here.has(name)) return Promise.resolve(true);

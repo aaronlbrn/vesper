@@ -1885,6 +1885,7 @@ export default {
   "shop.keep": "使う",
   "shop.shape": "カバーアート：{shape}",
   "shop.home": "ホーム：{home}",
+  "shop.backdrop": "背景",
   "shop.trying": "「{name}」を試しています",
   "shop.kept": "「{name}」に変更しました",
   "shop.active": "使用中",

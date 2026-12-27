@@ -134,8 +134,60 @@ body:has(.tv-stage.cinema) .theme-shop.trying .shop-bar {
   font-weight: 600;
 }
 
+/* Les fonds à choisir, au-dessus de la barre. Le reste de l'écran montre celui qu'on regarde */
+.shop-walls {
+  display: none;
+}
+
+.theme-shop.choosing .shop-bar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 0.4rem;
+  width: 100%;
+}
+
+.theme-shop.choosing .shop-walls {
+  display: flex;
+  flex: 1 0 100%;
+  gap: 0.9rem;
+  min-width: 0;
+  margin-inline: -0.6rem;
+  padding: 0.6rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.shop-wall {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 9.6rem;
+  height: 5.4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.6rem;
+  background: var(--focus-fill);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  scroll-margin-inline: 1rem;
+}
+
+.shop-wall b {
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+/* Le fond seul, sans le petit accueil dessiné dessus */
+.shop-wall .scene i:not(.scene-back) {
+  display: none;
+}
+
 /* Les mêmes boutons font autre chose le temps de l'essai */
-body:has(.theme-shop.trying) :is(#stageHints, .hero-actions, .details-peek, .bumper-hint) {
+body:has(.theme-shop.trying) :is(#stageHints, .hero-actions, .details-peek, .bumper-hint),
+/* Le nom du jeu serait à moitié sous la rangée des fonds */
+body:has(.theme-shop.choosing) .hero {
   visibility: hidden;
 }
 

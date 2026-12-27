@@ -319,13 +319,14 @@ function wallpaperOptions(): SettingsOption[] {
 }
 
 /** Un fond Pro déjà gardé reste au joueur */
-function needsPro(wallpaper: string) {
+export function needsPro(wallpaper: string) {
   const theme = state.themes.find((th) => th.wallpaper === wallpaper);
   const kept = state.profile.look && state.profile.look.theme;
   return Boolean(theme && theme.pro && !isPro() && !(kept && kept.id === theme.id));
 }
 
-function backdropRow(): SettingsRow {
+/** De quoi choisir un fond, dans les Réglages ou la boutique. `show` le met sur l'accueil sans rien enregistrer, `cancel` remet celui d'avant */
+export function backdropChoice() {
   const saved = { backdrop: prefs.backdrop, wallpaper: prefs.wallpaper };
   const show = (value: string) => {
     const usual = ['game', 'soft', 'captures', 'color'].includes(value);
@@ -336,11 +337,16 @@ function backdropRow(): SettingsRow {
     Object.assign(prefs, saved);
     redraw();
   };
+  return { value: saved.backdrop === 'wallpaper' ? saved.wallpaper : saved.backdrop, options: backdropOptions(), show, cancel };
+}
+
+function backdropRow(): SettingsRow {
+  const { value: current, options, show, cancel } = backdropChoice();
   return {
     id: 'backdrop',
     label: t('settings.backdrop'),
-    value: prefs.backdrop === 'wallpaper' ? prefs.wallpaper : prefs.backdrop,
-    options: backdropOptions(),
+    value: current,
+    options,
     live: 'right',
     preview: show,
     cancelPreview: cancel,

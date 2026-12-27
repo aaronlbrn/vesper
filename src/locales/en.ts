@@ -1885,6 +1885,7 @@ export default {
   "shop.keep": "Keep",
   "shop.shape": "Covers: {shape}",
   "shop.home": "Home: {home}",
+  "shop.backdrop": "Background",
   "shop.trying": "You’re trying “{name}”",
   "shop.kept": "“{name}” is now your theme",
   "shop.active": "In use",

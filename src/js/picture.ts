@@ -2,8 +2,15 @@
 import { invokeBackend } from './backend.js';
 import { t } from './i18n.js';
 
+/** Le numéro d'un fond choisi pendant l'essai d'un thème, tant qu'il n'est pas enregistré */
+export const DRAFT = 'draft';
+let draft: { poster: string; wide: string } | null = null;
+
 /** Une image gardée par Vesper. `wide` : son fond plein écran */
-export const ownPicture = (id: string, wide = false) => `http://vesper-art.localhost/mine/${id}${wide ? '-wide' : ''}?v=1`;
+export const ownPicture = (id: string, wide = false) =>
+  id === DRAFT && draft
+    ? `data:image/webp;base64,${wide ? draft.wide : draft.poster}`
+    : `http://vesper-art.localhost/mine/${id}${wide ? '-wide' : ''}?v=1`;
 
 /** Ouvre le sélecteur de Windows. Rien si on renonce */
 async function pickPicture() {
@@ -111,8 +118,8 @@ export async function pickCover() {
   return { poster: toBase64(poster), wide: toBase64(drawWide(image, poster, logo)) };
 }
 
-/** Choisit et enregistre un fond d'écran : l'image entière, et une petite pour les menus. Renvoie son numéro, ou null si on renonce */
-export async function importWallpaper() {
+/** Un fond d'écran : l'image entière, et une petite pour les menus. Null si on renonce */
+async function pickWallpaper() {
   const image = await pickPicture();
   if (!image) return null;
   const drawn = (width: number, height: number) => {
@@ -127,7 +134,27 @@ export async function importWallpaper() {
   };
   // Une image plus petite que l'écran n'est pas agrandie ici : Windows le fait aussi bien, sans rien peser
   const wide = Math.min(2560, Math.max(960, Math.round(Math.min(image.width, (image.height * 16) / 9))));
-  return invokeBackend('save_wallpaper_picture', { picture: { poster: drawn(480, 270), wide: drawn(wide, Math.round((wide * 9) / 16)) } });
+  return { poster: drawn(480, 270), wide: drawn(wide, Math.round((wide * 9) / 16)) };
+}
+
+/** Choisit et enregistre un fond d'écran. Renvoie son numéro, ou null si on renonce */
+export async function importWallpaper() {
+  const picture = await pickWallpaper();
+  return picture && invokeBackend('save_wallpaper_picture', { picture });
+}
+
+/** Choisit un fond sans l'enregistrer : `DRAFT` le montre. Faux si on renonce */
+export async function draftWallpaper() {
+  const picture = await pickWallpaper();
+  if (picture) draft = picture;
+  return Boolean(picture);
+}
+
+/** Enregistre le fond choisi pendant l'essai. Renvoie son numéro */
+export const saveDraft = () => invokeBackend('save_wallpaper_picture', { picture: draft! });
+
+export function forgetDraft() {
+  draft = null;
 }
 
 /** Choisit et enregistre une photo de profil, carrée. Renvoie son numéro, ou null si on renonce */

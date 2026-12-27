@@ -17,7 +17,8 @@ export function cursorTarget() {
   const keys = document.querySelector<HTMLElement>('.vesper-keyboard.open');
   if (keys) return { el: keys.querySelector<HTMLElement>('.vk-key.focused-row'), layer: keys };
   const layer = openLayer();
-  // Pendant l'essai d'un thème, c'est l'accueil qu'on regarde
+  // Pendant l'essai d'un thème, c'est l'accueil qu'on regarde, ou la rangée des fonds quand elle est ouverte
+  if (layer && layer.classList.contains('choosing')) return { el: layer.querySelector<HTMLElement>('.shop-wall.focused-row'), layer: 'walls' };
   if (layer && !layer.classList.contains('trying')) return { el: layer.querySelector<HTMLElement>('.who-card.focused-row .settings-avatar, .focused-row:not(.who-card)'), layer };
   if (root.classList.contains('over-game')) return { el: null, layer: null };
   const stage = document.querySelector<HTMLElement>('.tv-stage');

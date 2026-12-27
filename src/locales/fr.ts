@@ -1885,6 +1885,7 @@ export default {
   "shop.keep": "Garder",
   "shop.shape": "Jaquettes : {shape}",
   "shop.home": "Accueil : {home}",
+  "shop.backdrop": "Fond d’écran",
   "shop.trying": "Vous essayez « {name} »",
   "shop.kept": "« {name} » est en place",
   "shop.active": "En place",

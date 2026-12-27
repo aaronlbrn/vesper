@@ -1885,6 +1885,7 @@ export default {
   "shop.keep": "Manter",
   "shop.shape": "Capas: {shape}",
   "shop.home": "Início: {home}",
+  "shop.backdrop": "Fundo",
   "shop.trying": "Você está experimentando “{name}”",
   "shop.kept": "“{name}” agora é o seu tema",
   "shop.active": "Em uso",
