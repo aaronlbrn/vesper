@@ -50,4 +50,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: cargo install cargo-audit --locked
-      - run: cargo audit --file src-tauri/Cargo.lock
+      # RUSTSEC-2026-0724 is in zbus, which tauri-plugin-single-instance uses on Linux only: it is not in
+      # the Windows app. Remove this exception once the plugin moves to zbus 6.9.0 or later
+      - run: cargo audit --file src-tauri/Cargo.lock --ignore RUSTSEC-2026-0724
