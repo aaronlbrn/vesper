@@ -62,7 +62,7 @@ PlayStation 按 **Options + 圆圈**，Xbox 按**菜单 + B**：画面和声音�
 
 ### 所有游戏，一个游戏库
 
-Steam、Epic Games、Xbox 与 Game Pass、GOG、EA、Ubisoft、Battle.net、Riot、Rockstar、你的模拟器，以及你手动添加的游戏。Netflix、YouTube、Plex 等也有专属页面，你可以**添加自己的网站**，并隐藏用不到的内容。
+Steam、Epic Games、Xbox 与 Game Pass、Amazon Luna、GOG、EA、Ubisoft、Battle.net、Riot、Rockstar、你的模拟器，以及你手动添加的游戏。Netflix、YouTube、Plex 等也有专属页面，你可以**添加自己的网站**，并隐藏用不到的内容。
 
 ![游戏库：来自所有商店的封面](images/library.jpg)
 

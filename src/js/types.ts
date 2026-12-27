@@ -4,7 +4,7 @@ import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
-  Look, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
+  Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
@@ -90,6 +90,13 @@ export interface PassEntry extends Game {
   pass: PassGame;
 }
 
+/** Un jeu d'Amazon Luna, joué sans l'installer */
+export interface LunaEntry extends Game {
+  luna: LunaGame;
+  /** Il l'est aussi sur ce PC */
+  installed: boolean;
+}
+
 interface ShownGame<K extends string, G extends Game> {
   kind: K;
   game: G;
@@ -97,8 +104,8 @@ interface ShownGame<K extends string, G extends Game> {
   hero: string | null;
 }
 
-/** 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass */
-export type GameItem = ShownGame<'game', Game> | ShownGame<'owned', MissingGame> | ShownGame<'pass', PassEntry>;
+/** 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass ; 'luna' : sur Amazon Luna */
+export type GameItem = ShownGame<'game', Game> | ShownGame<'owned', MissingGame> | ShownGame<'pass', PassEntry> | ShownGame<'luna', LunaEntry>;
 
 export interface SeeAllItem {
   kind: 'see-all';
@@ -598,6 +605,7 @@ export interface AppState {
   libraryFilters: LibraryFilters;
   storage: StorageState;
   passFilters: { show: string; genre: string };
+  lunaFilters: { show: string };
   ownedStore: string;
   filterDrawer: { open: boolean; focusIndex: number; picker: { rowId: string; index: number } | null };
   batchMode: boolean;
@@ -625,6 +633,7 @@ export interface AppState {
   profile: PlayerLooks;
   passPlan: string | null;
   passGames: PassGame[];
+  lunaGames: LunaGame[];
   ownedGames: OwnedGame[];
   achievements: Overview | null;
   retroAccount: RetroAccount;

@@ -62,7 +62,7 @@ En quittant, chaque écran et chaque réglage du Bureau retrouve sa place. Et su
 
 ### Tous vos jeux, une seule bibliothèque
 
-Steam, Epic Games, Xbox et Game Pass, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page, où vous pouvez **ajouter vos propres sites** et masquer ce qui ne vous sert pas.
+Steam, Epic Games, Xbox et Game Pass, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page, où vous pouvez **ajouter vos propres sites** et masquer ce qui ne vous sert pas.
 
 ![La bibliothèque : les jaquettes de toutes les boutiques](images/bibliotheque.jpg)
 

@@ -395,6 +395,7 @@ export interface GlobalTvProfile {
   tv_margin: number;
   moments_enabled: boolean;
   show_game_pass: boolean;
+  show_luna: boolean;
   clips_enabled: boolean;
   clips_seconds: number;
   clips_height: number;
@@ -501,6 +502,17 @@ export interface Look {
   accent: string;
   home: string;
   theme: ShopTheme | null;
+}
+
+/** luna.rs */
+export interface LunaGame {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  cover: string | null;
+  hero: string | null;
+  tiny: string | null;
 }
 
 /** lyrics.rs */
@@ -1095,11 +1107,13 @@ export interface Commands {
   installed_launchers: { args: undefined; result: string[] };
   keep_tv_settings: { args: undefined; result: null };
   launch_installed_game: { args: { gameId: string; targetMode?: string | null; closeRunning?: boolean | null }; result: LibraryPayload };
+  launch_luna_game: { args: { gameId: string; closeRunning: boolean }; result: null };
   launch_media_app: { args: { appId: string }; result: string };
   leave_launch: { args: undefined; result: null };
   list_sgdb_artworks: { args: { gameId: string }; result: SgdbChoicesPayload };
   log_frontend_error: { args: { message: string }; result: null };
   look_for_games: { args: undefined; result: LibraryPayload };
+  luna_games: { args: undefined; result: LunaGame[] };
   media_apps_list: { args: undefined; result: MediaAppItem[] };
   music_control: { args: { action: string }; result: MusicState };
   music_lyrics: { args: { title: string; artist: string; album: string; durationMs: number }; result: LyricsResult };
@@ -1162,7 +1176,7 @@ export interface Commands {
   save_epic_account: { args: { accountId: string }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_gesture' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_luna' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_gesture' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };
@@ -1187,7 +1201,7 @@ export interface Commands {
   set_opens_at_once: { args: { enabled: boolean }; result: null };
   set_pointer: { args: { on: boolean }; result: boolean };
   set_power_timer: { args: { action: string; until: string; minutes?: number | null; warning: Warning }; result: null };
-  show_launcher: { args: undefined; result: null };
+  show_launcher: { args: undefined; result: boolean };
   sign_in_state: { args: undefined; result: SignIn };
   sound_app_mute: { args: { id: string }; result: AppSound };
   sound_app_volume: { args: { id: string; delta: number }; result: AppSound };

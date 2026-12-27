@@ -23,7 +23,7 @@ export const onPassTab = () => state.screen === 'library' && state.activeFilter 
 
 // « Call of Duty®: WWII (Windows) », « Avowed Standard Edition » : les autres boutiques n'écrivent pas tout ça
 const EXTRA_WORDS = /\([^)]*\)\s*$|\b(?:for |pour |para |fur |per )?(?:windows(?: 1[01])?|pc)\b|\b(?:standard|edition|edicion|edicao|edizione)\b/g;
-const plainName = (title: string) => sameName(normalizeText(title).replace(EXTRA_WORDS, ' '));
+export const plainName = (title: string) => sameName(normalizeText(title).replace(EXTRA_WORDS, ' '));
 
 let known: { from: PassGame[] | null; games: Game[] | null; owned: OwnedGame[] | null; plan: string | null; list: PassEntry[] } = { from: null, games: null, owned: null, plan: null, list: [] };
 

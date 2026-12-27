@@ -10,6 +10,7 @@ import { mosaicRoom } from './navigation.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { prefs } from './prefs.js';
 import { filteredPassGames, getPassGames, leavingPassGames, newPassGames, onPassTab } from './game-pass.js';
+import { filteredLunaGames, getLunaGames, onLunaTab } from './luna.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, storeNames } from './owned.js';
 import { OWNER, state } from './state.js';
 import type { Game, GameItem, HomeRow, MissingGame, SeeAllItem, VisibleItem } from './types.js';
@@ -234,6 +235,7 @@ export function hasActiveLibraryFilters() {
 export function resetLibraryFilters() {
   state.libraryFilters = { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false };
   state.passFilters = { show: '', genre: '' };
+  state.lunaFilters = { show: '' };
   state.selectedIndex = 0;
 }
 
@@ -285,7 +287,7 @@ function matchesLibraryFilters(game: Game) {
 
 // Une recherche a son propre ordre ; nouveautés et derniers jours du Game Pass sont par date
 export const isSortedByName = () =>
-  !getSearchWords().length && (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab());
+  !getSearchWords().length && (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab() || onLunaTab());
 
 function sortLibrary(list: Game[]) {
   if (state.librarySort === 'name') return list.slice().sort(byTitle);
@@ -293,7 +295,7 @@ function sortLibrary(list: Game[]) {
   return list;
 }
 
-// 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass
+// 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass ; 'luna' : sur Amazon Luna
 const itemOf = (kind: GameItem['kind'], game: Game) => ({
   kind,
   game,
@@ -312,6 +314,7 @@ export function getVisibleItems(): VisibleItem[] {
     return missing().filter(({ game }) => !store || game.copies!.some((c) => c.store_id === store.id));
   }
   if (onPassTab()) return searchGames(filteredPassGames(), words).map((g) => itemOf('pass', g));
+  if (onLunaTab()) return searchGames(filteredLunaGames(), words).map((g) => itemOf('luna', g));
   let list = visible;
   let seeAll: SeeAllItem | null = null;
   let kind: GameItem['kind'] = 'game';
@@ -343,6 +346,8 @@ export function getVisibleItems(): VisibleItem[] {
     items.push(...missing());
     // Un jeu déjà acheté ailleurs est au-dessus : pas deux fois
     items.push(...searchGames(getPassGames().filter((g) => !g.copies.length), words).map((g) => itemOf('pass', g)));
+    // Installé, il est déjà en haut
+    items.push(...searchGames(getLunaGames().filter((g) => !g.installed), words).map((g) => itemOf('luna', g)));
   }
   return items;
 }

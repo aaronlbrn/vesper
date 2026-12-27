@@ -47,7 +47,7 @@ pub(crate) use crate::switcher::pids_where;
 pub use native::{
     active_monitor_origin, covers_screen, cover_everything, exclusive_fullscreen, front_pid,
     front_window, fill_screen, framed_window, is_covered_by_other_window, is_out_of_sight, is_too_small, monitor_of,
-    owns_front, process_path, put_behind, put_in_front, remove_frame, stop_covering,
+    owns_front, process_path, put_behind, put_in_front, remove_frame, stop_covering, window_title,
 };
 
 /// Often in fullscreen, without being games

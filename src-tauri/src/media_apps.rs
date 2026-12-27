@@ -311,6 +311,13 @@ fn pick_browser(
         .or_else(|| edge.iter().chain(CHROME).chain(OTHER_CHROMIUM).find_map(|path| find(path)))
 }
 
+/// Luna plays in Chrome and Edge: Edge is on every PC, whatever the default browser is.
+fn pick_chromium(default: Option<PathBuf>, mut find: impl FnMut(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    default
+        .filter(|exe| matches!(browser_name(exe).as_str(), "msedge" | "chrome"))
+        .or_else(|| EDGE.iter().chain(CHROME).chain(OTHER_CHROMIUM).find_map(|path| find(path)))
+}
+
 /// Browsers cannot read each other's profiles. The plain name goes to the browser Vesper always used before
 /// it followed the default one, so that its sign-ins are still there.
 fn profile_name(app_id: &str, tv_user_agent: bool, browser: &Path) -> String {
@@ -687,6 +694,20 @@ pub fn launch_media_app_process(
     })
 }
 
+/// Opens a page that handles the controller itself, in full screen, with a profile that keeps its sign-in.
+/// `name` is the one told in an error.
+pub fn open_game_page(profile: &str, name: &str, url: &str) -> Result<(u32, String), String> {
+    let browser = pick_chromium(default_browser(), |path| find_native_exe(&[path]))
+        .ok_or_else(|| tr!("Microsoft Edge ou Chrome est requis pour ouvrir les applications web en plein écran."))?;
+    let folder = media_profiles().join(profile_name(profile, false, &browser));
+    let _ = std::fs::create_dir_all(&folder);
+    let child = site_command(&browser, &sanitize_media_url(url)?, &folder)
+        .arg("--autoplay-policy=no-user-gesture-required") // the game starts without a click, and its sound with it
+        .spawn()
+        .map_err(|e| tr!("Impossible d’ouvrir {app} : {e}", app = name, e))?;
+    Ok((child.id(), browser.to_string_lossy().into_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -769,6 +790,20 @@ mod tests {
         assert_eq!(chosen(false, Some("openwith"), &["msedge", "chrome"]).as_deref(), Some("msedge"));
         assert_eq!(chosen(false, None, &["chrome"]).as_deref(), Some("chrome"));
         assert_eq!(chosen(false, None, &[]), None);
+    }
+
+    #[test]
+    fn luna_opens_in_edge_or_chrome_only() {
+        let chosen = |default: &str, installed: &[&str]| {
+            let found = pick_chromium(Some(PathBuf::from(format!(r"D:\Mine\{default}.exe"))), |path| {
+                installed.iter().any(|name| path.ends_with(&format!("\\{name}.exe"))).then(|| PathBuf::from(path))
+            })?;
+            Some(crate::launch::stem(&found.to_string_lossy()))
+        };
+        assert_eq!(chosen("chrome", &["msedge"]).as_deref(), Some("chrome"));
+        assert_eq!(chosen("firefox", &["chrome", "msedge"]).as_deref(), Some("msedge"));
+        assert_eq!(chosen("firefox", &["brave"]).as_deref(), Some("brave"));
+        assert_eq!(chosen("firefox", &[]), None);
     }
 
     #[test]

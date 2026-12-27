@@ -131,14 +131,17 @@ pub(crate) fn leave_launch(app: AppHandle) {
     }
 }
 
-/// Shows the game or the launcher that waits for an answer.
+/// Shows the game or the launcher that waits for an answer. True when the buttons of the mouse are already told.
 #[tauri::command(async)]
-pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub(crate) fn show_launcher(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     let target = state.launch_target.lock().ok().and_then(|t| t.clone());
+    if target.as_ref().is_some_and(pointer::is_stream) && bring_game_back(&app) {
+        return pointer::drive_stream(&app).map(|_| true);
+    }
     if launch::show_what_waits(target) {
         // Refused when it is the game itself
         let _ = pointer::set_active(&app, true);
-        Ok(())
+        Ok(false)
     } else {
         Err(tr!("Aucune fenêtre à afficher pour le moment."))
     }
@@ -321,13 +324,13 @@ fn close_running(watchdog: &switcher::WatchdogState, force: bool) -> Result<bool
 }
 
 /// The running game makes way for the next one. Given up when no launch follows: the home screen is back.
-struct Replacing<'a> {
+pub(crate) struct Replacing<'a> {
     app: &'a AppHandle,
-    done: bool,
+    pub(crate) done: bool,
 }
 
 impl<'a> Replacing<'a> {
-    fn close(app: &'a AppHandle) -> Result<Self, String> {
+    pub(crate) fn close(app: &'a AppHandle) -> Result<Self, String> {
         let state = app.state::<AppState>();
         let title = state.active_game_title.lock().ok().and_then(|t| t.clone());
         state.watchdog.set_replaced(true);
@@ -339,12 +342,12 @@ impl<'a> Replacing<'a> {
     }
 }
 
-fn still_open(title: &str) -> String {
+pub(crate) fn still_open(title: &str) -> String {
     tr!("{title} est toujours ouvert : il attend peut-être une réponse de votre part.", title)
 }
 
 /// Same for a game or an application that the TV does not follow: on the desktop, or opened without Vesper.
-fn close_unfollowed(state: &AppState) -> Result<(), String> {
+pub(crate) fn close_unfollowed(state: &AppState) -> Result<(), String> {
     let Some((title, target, _)) = active_game_info(state) else {
         return Ok(());
     };

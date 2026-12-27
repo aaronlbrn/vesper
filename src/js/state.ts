@@ -51,6 +51,7 @@ export const state: AppState = {
     message_scale: 100,
     tv_margin: 0,
     show_game_pass: true, // le catalogue, pour un abonné
+    show_luna: false, // rien ne dit qui est abonné : à demander
     menu_sounds: true,
     menu_vibrations: true,
     dualsense_effects: true,
@@ -138,6 +139,7 @@ export const state: AppState = {
   brightness: { supported: false, percent: 100 },
   libraryFilters: { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false },
   storage: { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 },
+  lunaFilters: { show: '' }, // onglet « Amazon Luna » ; show : '' | 'favorites'
   passFilters: { show: '', genre: '' }, // onglet « Game Pass » ; show : '' | 'new' | 'leaving'
   ownedStore: '', // boutique affichée dans « À installer », '' : toutes
   filterDrawer: { open: false, focusIndex: 0, picker: null }, // picker : { rowId, index }, liste de choix ouverte
@@ -166,6 +168,7 @@ export const state: AppState = {
   profile: loadProfile(),
   passPlan: null, // abonnement Game Pass lu dans l'application Xbox : 'pc' | 'essential' | 'premium' | 'ultimate'
   passGames: [], // catalogue du Game Pass, voir game-pass.ts
+  lunaGames: [], // jeux d'Amazon Luna, voir luna.ts
   ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.ts
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },

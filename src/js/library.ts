@@ -12,6 +12,7 @@ import { getStoreFilters, renderAddGameBadge, renderStage, slideIn } from './hom
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { loadPassGames } from './game-pass.js';
+import { loadLunaGames } from './luna.js';
 import { loadOwnedGames } from './owned.js';
 import { prefersReducedMotion } from './prefs.js';
 import { closeSettings, renderSettings } from './settings.js';
@@ -90,6 +91,7 @@ export async function rescanAllStores() {
     applyBootstrap(payload);
     loadOwnedGames();
     loadPassGames();
+    loadLunaGames();
     const count = getVisibleGames().length;
     showToast(
       count

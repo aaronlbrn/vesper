@@ -5,6 +5,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **Amazon Luna**: its games get their own tab in the library, with search and favorites. Off by default, in Settings → Games and storage. Choosing a game opens it full screen in Edge or Chrome and starts it, and the controller goes straight to Luna. You need an Amazon account that includes Luna, and you sign in on Amazon's own page.
 - **Theme shop**, in Settings → Appearance: each theme changes the covers, the background, the outline and the colors at once. Try one and your real home screen puts it on, then keep it or go back. New themes arrive without updating Vesper.
 - **Three new home screens**, in Settings → Appearance. **Console**: one row of covers, with the menus as round icons below. **Grid**: up to 27 games at a glance, the first one large. **Minimal**: the game's picture, its title, and nothing else. All three are free, and a theme can bring its own.
 - **Square covers**: in Settings → Appearance, covers can be square on Home and in the library. With a SteamGridDB key, Vesper looks for a real square image; otherwise it uses the game's large artwork with its title on top.
@@ -16,6 +17,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **The Vesper Pro page lists only what Pro unlocks**: longer clips, 4K, the evening theme, frame styles, screenshot backdrops, row arrangement, the profile banner and its colors were shown as Pro, though everyone has them for free.
 
 ### Legal
+- **Privacy policy**: it now covers Amazon Luna, which Vesper only contacts once you turn it on.
 - **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.
 
 ## [1.1.2] — Clips that always save

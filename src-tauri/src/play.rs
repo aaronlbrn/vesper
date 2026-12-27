@@ -152,6 +152,7 @@ static ACTIVE_GAMES: LazyLock<Mutex<Vec<ActivePlay>>> = LazyLock::new(Default::d
 
 struct Playing {
     game_id: String,
+    target: WatchTarget,
 }
 
 impl Playing {
@@ -169,6 +170,7 @@ impl Playing {
         });
         Self {
             game_id: game_id.to_string(),
+            target: target.clone(),
         }
     }
 }
@@ -179,7 +181,7 @@ impl Drop for Playing {
         ACTIVE_GAMES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .retain(|g| g.game_id != self.game_id);
+            .retain(|g| g.game_id != self.game_id || g.target != self.target);
     }
 }
 
@@ -418,10 +420,11 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
         }
         return; // nothing tells what the game is
     }
+    let key = follow_key(&game_id, &target);
     let is_new = FOLLOWED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(game_id.clone());
+        .insert(key.clone());
     if !is_new {
         return;
     }
@@ -434,8 +437,16 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
         FOLLOWED
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&game_id);
+            .remove(&key);
     });
+}
+
+/// Each Luna page is its own window: one closed then opened again at once is a new game, not the one that just ended.
+fn follow_key(game_id: &str, target: &WatchTarget) -> String {
+    match target {
+        WatchTarget::Process { pid, .. } if game_id.starts_with(crate::luna::PREFIX) => format!("{game_id}#{pid}"),
+        _ => game_id.to_string(),
+    }
 }
 
 /// Whoever plays when the game starts.
@@ -533,6 +544,14 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget, conso
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_luna_page_opened_again_at_once_is_a_new_game() {
+        let page = |pid| WatchTarget::Process { pid, exe: "msedge.exe".to_string() };
+        assert_ne!(follow_key("luna:B0A", &page(1)), follow_key("luna:B0A", &page(2)));
+        assert_eq!(follow_key("luna:B0A", &page(1)), follow_key("luna:B0A", &page(1)));
+        assert_eq!(follow_key("steam:1", &page(1)), follow_key("steam:1", &page(2)), "any other game started twice is counted once");
+    }
 
     fn session(start: u64, seconds: u64) -> Session {
         Session {

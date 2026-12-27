@@ -762,6 +762,15 @@ html.size-large .library-mode:has(.library-search.typing) .game-rail {
   transition: opacity 0.2s var(--ease);
 }
 
+/* L'image entière, au milieu de la jaquette */
+.poster-wide {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  transform: translateY(-50%);
+}
+
 .poster-img.is-loading {
   opacity: 0;
 }

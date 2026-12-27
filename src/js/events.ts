@@ -77,6 +77,7 @@ import { musicCommand, runApplePlayerAction } from './music.js';
 import { loadMediaApps, mediaNorth, mediaWest } from './media-apps.js';
 import { loadOwnedGames } from './owned.js';
 import { checkPassPlan, loadPassGames } from './game-pass.js';
+import { loadLunaGames } from './luna.js';
 import { loadPlayTime } from './play-time.js';
 import {
   closeDesktopOverlayFromBackend,
@@ -353,6 +354,7 @@ export function bindEvents() {
         const key = rem.getAttribute('data-remove-filter');
         if (key === 'store') state.ownedStore = '';
         else if (key!.startsWith('pass-')) state.passFilters[key!.slice(5) as keyof typeof state.passFilters] = '';
+        else if (key === 'luna-show') state.lunaFilters.show = '';
         else (state.libraryFilters as unknown as Record<string, string | boolean>)[key!] = key === 'unplayed' ? false : '';
         state.selectedIndex = 0;
         renderStage();
@@ -769,6 +771,7 @@ export function bindEvents() {
     renderStage();
     loadOwnedGames();
     loadPassGames();
+    loadLunaGames();
     if (state.settings.mode) renderSettings();
     if (state.gameHub.open) renderGameHub();
     if (state.quickMenu.open) renderQuickMenu();

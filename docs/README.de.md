@@ -62,7 +62,7 @@ Beim Verlassen kehren alle Bildschirme und Desktop-Einstellungen an ihren Platz 
 
 ### Alle deine Spiele in einer Bibliothek
 
-Steam, Epic Games, Xbox und Game Pass, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, deine Emulatoren und die Spiele, die du selbst hinzufügst. Auch Netflix, YouTube, Plex und andere haben ihre eigene Seite, auf der du **eigene Websites hinzufügen** und Unnötiges ausblenden kannst.
+Steam, Epic Games, Xbox und Game Pass, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, deine Emulatoren und die Spiele, die du selbst hinzufügst. Auch Netflix, YouTube, Plex und andere haben ihre eigene Seite, auf der du **eigene Websites hinzufügen** und Unnötiges ausblenden kannst.
 
 ![Die Bibliothek: Cover aus allen Shops](images/library.jpg)
 

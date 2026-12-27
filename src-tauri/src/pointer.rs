@@ -44,6 +44,9 @@ pub enum PointerProfile {
     /// Stremio: right stick = cursor, left stick = wheel, D-pad = arrows, Circle = Backspace (Escape would
     /// leave its full screen), Triangle = F. Cross clicks, or validates when the D-pad was used last.
     AppRemote = 4,
+    /// Page of a streamed game (Luna), which reads the controller too: only what it does not use in its menus.
+    /// Right stick = cursor, R2 = click, L2 = page before. For the sign-in, and off by itself after it.
+    StreamMouse = 5,
 }
 
 impl PointerProfile {
@@ -53,13 +56,14 @@ impl PointerProfile {
             2 => Self::MediaRemote,
             3 => Self::TvRemote,
             4 => Self::AppRemote,
+            5 => Self::StreamMouse,
             _ => Self::Standard,
         }
     }
 
     /// These belong to one media app, and last as long as it does.
     fn is_media(self) -> bool {
-        matches!(self, Self::MediaRemote | Self::TvRemote | Self::AppRemote)
+        matches!(self, Self::MediaRemote | Self::TvRemote | Self::AppRemote | Self::StreamMouse)
     }
 
     /// Directions and Circle are tapped by `RemoteTaps`
@@ -339,6 +343,17 @@ fn read_button_states_for(pad: &PadButtons, profile: PointerProfile) -> [bool; 1
             pad.west,                 // Square / X -> Space (play / pause)
             pad.north,                // Triangle / Y -> F (fullscreen toggle)
         ],
+        PointerProfile::StreamMouse => {
+            let mut states = [false; 12];
+            for (state, button) in states.iter_mut().zip(ALL_BUTTONS) {
+                *state = match button {
+                    PointerButton::LeftClick => pad.rt > VOLUME_TRIGGER,
+                    PointerButton::BrowserBack => pad.lt > VOLUME_TRIGGER,
+                    _ => false,
+                };
+            }
+            states
+        }
         // Directions and Circle are not held but tapped, see `RemoteTaps`
         PointerProfile::TvRemote | PointerProfile::AppRemote => {
             let mut states = [false; 12];
@@ -692,7 +707,7 @@ fn profile_name(profile: PointerProfile) -> &'static str {
     match profile {
         PointerProfile::Standard => "standard",
         PointerProfile::Dialog => "dialog",
-        PointerProfile::MediaRemote => "media",
+        PointerProfile::MediaRemote | PointerProfile::StreamMouse => "media",
         PointerProfile::TvRemote | PointerProfile::AppRemote => "remote",
     }
 }
@@ -769,6 +784,54 @@ pub fn drive_media(app: &AppHandle, pid: u32, profile: PointerProfile) -> Result
     *LAST_MEDIA.lock().unwrap_or_else(|e| e.into_inner()) = Some((pid, profile));
     crate::app_keyboard::prepare(app);
     set_active_with_profile(app, true, profile, pid)
+}
+
+/// Process of the page a game is streamed in, 0 for none
+static STREAM: AtomicU32 = AtomicU32::new(0);
+
+/// A streamed game reads the controller itself: whatever drove another app stops.
+pub fn stream_opened(pid: u32) {
+    STREAM.store(pid, Ordering::SeqCst);
+    ACTIVE.store(false, Ordering::SeqCst);
+    *LAST_MEDIA.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub fn is_stream(target: &WatchTarget) -> bool {
+    matches!(target, WatchTarget::Process { pid, .. } if *pid == STREAM.load(Ordering::SeqCst))
+}
+
+/// The mouse in the page of a streamed game, until its sign-in is done.
+pub fn drive_stream(app: &AppHandle) -> Result<(), String> {
+    crate::app_keyboard::prepare(app);
+    set_active_with_profile(app, true, PointerProfile::StreamMouse, STREAM.load(Ordering::SeqCst))?;
+    crate::overlay::notify(
+        app,
+        crate::overlay::OverlayNotification::new("pad", tr!("Souris pour la connexion"))
+            .body(tr!("Stick D : curseur · R2 : clic · L2 : page préc. · R3 : clavier. Elle s’arrête une fois connecté."))
+            .duration_ms(9000),
+    );
+    Ok(())
+}
+
+/// Amazon signs in on a page of its own site. Back on Luna, the mouse has nothing more to do, and would act in
+/// the game at the same time as the controller.
+#[derive(Debug, Default)]
+struct SignIn {
+    seen: bool,
+}
+
+impl SignIn {
+    fn is_over(&mut self, title: Option<&str>) -> bool {
+        match title {
+            Some(title) if title.contains("Luna") => self.seen,
+            // A page still loading shows its address
+            Some(title) if !title.contains("luna.amazon") => {
+                self.seen = true;
+                false
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Puts an app that always opens in a window in full screen, with its own keys. They do nothing until its
@@ -894,6 +957,7 @@ fn pointer_loop(
     let mut left_app_at: Option<Instant> = None;
     let mut last_owner_check = Instant::now();
     let mut paused = false;
+    let mut sign_in = SignIn::default();
 
     let release_inputs = loop {
         thread::sleep(if paused { PAUSED_INTERVAL } else { LOOP_INTERVAL });
@@ -902,6 +966,12 @@ fn pointer_loop(
             if !crate::switcher::is_pid_alive(owner) {
                 crate::app_keyboard::discard(&app);
                 break true;
+            }
+            if profile == PointerProfile::StreamMouse && crate::running_game::front_pid() == owner {
+                let title = crate::running_game::window_title(crate::running_game::front_window());
+                if sign_in.is_over(title.as_deref()) {
+                    break true;
+                }
             }
         }
 
@@ -979,7 +1049,7 @@ fn pointer_loop(
 
                 let screen_h = native::cursor_monitor_height();
                 let mut button_events = held.update(&pad);
-                if profile.is_media() {
+                if profile.is_media() && profile != PointerProfile::StreamMouse {
                     if let Some(key) = volume.update(&pad, now) {
                         button_events.extend([ButtonEvent::Down(key), ButtonEvent::Up(key)]);
                     }
@@ -995,6 +1065,10 @@ fn pointer_loop(
                     let (fx, fy) = pointer_delta(pad.rx, pad.ry, screen_h, dt);
                     let (dx, dy) = pixels.accumulate(fx, fy);
                     (dx, dy, scroll.accumulate(pad.ly, dt))
+                } else if profile == PointerProfile::StreamMouse {
+                    let (fx, fy) = pointer_delta(pad.rx, pad.ry, screen_h, dt);
+                    let (dx, dy) = pixels.accumulate(fx, fy);
+                    (dx, dy, 0)
                 } else {
                     let (fx, fy) = pointer_delta(pad.lx, pad.ly, screen_h, dt);
                     let (dx, dy) = pixels.accumulate(fx, fy);
@@ -1736,11 +1810,41 @@ mod tests {
     }
 
     #[test]
+    fn the_mouse_of_a_streamed_game_leaves_its_buttons_alone() {
+        let mut held = HeldInputs::with_profile(PointerProfile::StreamMouse);
+        assert!(held.update(&pad()).is_empty());
+        // Luna reads all of these: one press must not count twice
+        let menus = PadButtons {
+            confirm: true, cancel: true, west: true, north: true, menu: true, lb: true, rb: true, dpad_down: true, lx: 1.0, ..pad()
+        };
+        assert!(held.update(&menus).is_empty());
+        assert_eq!(held.update(&PadButtons { rt: 1.0, ..pad() }), [ButtonEvent::Down(PointerButton::LeftClick)]);
+        assert_eq!(
+            held.update(&PadButtons { lt: 1.0, ..pad() }),
+            [ButtonEvent::Up(PointerButton::LeftClick), ButtonEvent::Down(PointerButton::BrowserBack)]
+        );
+    }
+
+    #[test]
+    fn the_mouse_stops_once_signed_in_and_not_before() {
+        let mut sign_in = SignIn::default();
+        let luna = Some("Jouer à Alan Wake 2 | Amazon Luna");
+        assert!(!sign_in.is_over(luna), "the button to sign in is still to be pressed");
+        assert!(!sign_in.is_over(Some("luna.amazon.fr/game/alan-wake-2")));
+        assert!(!sign_in.is_over(None));
+        assert!(!sign_in.is_over(luna), "nothing but Luna was seen");
+        assert!(!sign_in.is_over(Some("Connexion Amazon")));
+        assert!(!sign_in.is_over(None));
+        assert!(sign_in.is_over(luna));
+    }
+
+    #[test]
     fn every_media_profile_survives_its_number() {
         for profile in [
             PointerProfile::MediaRemote,
             PointerProfile::TvRemote,
             PointerProfile::AppRemote,
+            PointerProfile::StreamMouse,
         ] {
             assert_eq!(PointerProfile::from_u8(profile as u8), profile);
             assert!(profile.is_media());

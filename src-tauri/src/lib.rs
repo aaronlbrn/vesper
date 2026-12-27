@@ -28,6 +28,7 @@ pub mod hotkeys;
 pub mod http;
 pub mod launch;
 pub mod logs;
+pub mod luna;
 pub mod lyrics;
 pub mod media;
 pub mod media_apps;
@@ -1494,6 +1495,8 @@ pub fn run() {
             commands::library::game_pass_plan,
             commands::library::game_pass_games,
             commands::library::open_game_pass_page,
+            commands::luna::luna_games,
+            commands::luna::launch_luna_game,
             commands::library::pick_game_file,
             commands::library::pick_cover_image,
             commands::library::pick_watched_folder,

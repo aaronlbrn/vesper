@@ -47,6 +47,7 @@ import {
   switchStoreFilter
 } from './library.js';
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
+import { getLunaGames, isLunaRunning, LUNA_TAB, lunaLine, onLunaTab } from './luna.js';
 import { momentHtml, momentOf, openMoment } from './moments.js';
 import { loopStep, nextCardIndex, nextInMosaic } from './navigation.js';
 import { chooseMediaApp, launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
@@ -474,6 +475,7 @@ export function getStoreFilters() {
   const favorites = visible.filter((g) => isFavorite(g.id)).length;
   const missing = getMissingGames().length;
   const pass = getPassGames().length;
+  const luna = getLunaGames().length;
   return [
     { id: 'all', label: t('home.filter_all_count', { count: groupMinecraft(visible).length }) },
     { id: 'favorites', label: t('home.filter_favorites_count', { count: favorites }) },
@@ -481,7 +483,8 @@ export function getStoreFilters() {
       .filter((s) => s.count > 0 || s.id === state.activeFilter)
       .map((s) => ({ id: s.id, label: `${s.name} (${s.count})` })),
     ...(missing ? [{ id: OWNED_TAB, label: t('owned.tab_count', { count: missing }) }] : []),
-    ...(pass ? [{ id: PASS_TAB, label: t('pass.tab', { count: pass }) }] : [])
+    ...(pass ? [{ id: PASS_TAB, label: t('pass.tab', { count: pass }) }] : []),
+    ...(luna ? [{ id: LUNA_TAB, label: `Amazon Luna (${luna})` }] : [])
   ];
 }
 
@@ -637,7 +640,8 @@ function viewKey() {
     f.controller,
     f.unplayed,
     state.passFilters.show,
-    state.passFilters.genre
+    state.passFilters.genre,
+    state.lunaFilters.show
   ].join('|');
 }
 
@@ -992,7 +996,7 @@ function emptyState(): EmptyState {
       ]
     };
   }
-  if (state.screen === 'library' && (onPassTab() || hasActiveLibraryFilters())) {
+  if (state.screen === 'library' && (onPassTab() || onLunaTab() || hasActiveLibraryFilters())) {
     return {
       title: t('home.empty.filters_title'),
       actions: [{ label: t('home.empty.clear_filters'), run: clearLibraryFilters }]
@@ -1194,6 +1198,7 @@ export function editMomentNote() {
 /** Le jeu choisi est celui qui est ouvert : Reprendre et Fermer vont ensemble */
 export function isChosenOpen() {
   const current = getVisibleItems()[state.selectedIndex];
+  if (current && current.kind === 'luna') return isLunaRunning(current.game);
   return Boolean(current && current.kind === 'game' && isRunning(current.game));
 }
 
@@ -1202,6 +1207,19 @@ export function isChosenOpen() {
 function replay(el: HTMLElement, name: string) {
   el.classList.add(name);
   el.classList.toggle('replay');
+}
+
+function renderFavoriteButton({ id }: Game) {
+  const button = (document.getElementById('btnGameFavorite') as HTMLButtonElement | null);
+  if (!button) return;
+  const fav = isFavorite(id);
+  button.style.display = '';
+  button.classList.toggle('is-fav', fav);
+  button.setAttribute('aria-pressed', String(fav));
+  const star = button.querySelector<HTMLElement>('.btn-fav-star');
+  if (star) star.setAttribute('fill', fav ? 'currentColor' : 'none');
+  const label = document.getElementById('btnGameFavoriteLabel');
+  if (label) label.textContent = t('hero.favorite');
 }
 
 function renderHero(current: VisibleItem | undefined) {
@@ -1245,8 +1263,24 @@ function renderHero(current: VisibleItem | undefined) {
     renderDetailsPeek();
     return;
   }
-  const favBtnEl = (document.getElementById('btnGameFavorite') as HTMLButtonElement | null);
-  if (favBtnEl) favBtnEl.style.display = '';
+  if (current!.kind === 'luna') {
+    const { game } = current!;
+    logo!.hidden = true;
+    logo!.removeAttribute('src');
+    title!.hidden = false;
+    title!.textContent = game.title;
+    store!.textContent = lunaLine(game);
+    document.getElementById('heroOverrideTag')!.hidden = true;
+    const starting = Boolean(state.launching && state.launching.app && state.launching.app.id === game.id);
+    document.getElementById('btnPlayLabel')!.textContent = t(starting ? 'home.play_starting' : isLunaRunning(game) ? 'home.play_resume' : 'hero.play');
+    (document.getElementById('btnPlay') as HTMLButtonElement).classList.toggle('starting', starting);
+    for (const id of ['btnGameOptions', 'btnGameHub']) document.getElementById(id)!.style.display = 'none';
+    renderFavoriteButton(game);
+    renderHeroDetails();
+    renderHeroUpdate();
+    renderDetailsPeek();
+    return;
+  }
   const hubBtnEl = (document.getElementById('btnGameHub') as HTMLButtonElement | null);
   // À l'accueil habituel, la Fiche s'ouvre vers le bas : la ligne sous le jeu le dit déjà
   const look = homeLook();
@@ -1275,16 +1309,7 @@ function renderHero(current: VisibleItem | undefined) {
       ? t('home.play_resume')
       : t('hero.play');
   (document.getElementById('btnPlay') as HTMLButtonElement).classList.toggle('starting', Boolean(starting));
-  const favBtn = (document.getElementById('btnGameFavorite') as HTMLButtonElement | null);
-  if (favBtn) {
-    const fav = isFavorite(current!.game.id);
-    favBtn.classList.toggle('is-fav', fav);
-    favBtn.setAttribute('aria-pressed', String(fav));
-    const star = favBtn.querySelector<HTMLElement>('.btn-fav-star');
-    if (star) star.setAttribute('fill', fav ? 'currentColor' : 'none');
-    const lbl = document.getElementById('btnGameFavoriteLabel');
-    if (lbl) lbl.textContent = t('hero.favorite');
-  }
+  renderFavoriteButton(current!.game);
   (document.getElementById('btnGameOptions') as HTMLButtonElement).style.display = '';
   const heroMain = document.querySelector<HTMLElement>('.hero-main');
   if (heroMain && lastHeroGameId !== current!.game.id) {
@@ -1330,12 +1355,13 @@ export function renderStageHints() {
   } else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
     const owned = Boolean(current && current.kind !== 'game');
+    const luna = Boolean(current && current.kind === 'luna'); // ni Fiche ni options, mais un favori
     // À la manette, les boutons du jeu ne sont écrits qu'ici ; ailleurs, ils sont juste au-dessus
     const alone = state.usingPad && !state.batchMode;
     const play = state.batchMode ? t('home.hint.select') : escapeHtml(document.getElementById('btnPlayLabel')!.textContent);
     hints = [
       ['confirm', play],
-      ...(alone && !owned ? [['west', t(isChosenOpen() ? 'common.close' : 'hero.favorite')]] : []),
+      ...(alone && (!owned || luna) ? [['west', t(isChosenOpen() ? 'common.close' : 'hero.favorite')]] : []),
       ...(owned ? [] : [['view', t('hero.hub')]]),
       ...(alone && !owned ? [['north', t('hero.options')]] : []),
       ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),
@@ -1401,6 +1427,7 @@ export function refreshGameFacts() {
   const current = items[state.selectedIndex];
   if (!renderedCards || !current) return;
   if (current.kind === 'game') document.getElementById('heroStore')!.textContent = storeLine(current.game);
+  else if (current.kind === 'luna') document.getElementById('heroStore')!.textContent = lunaLine(current.game);
   renderHeroNote(current);
   renderHeroDetails();
   renderCards(document.getElementById('gameRail')!, items);
@@ -1408,7 +1435,7 @@ export function refreshGameFacts() {
 
 function renderHeroDetails() {
   const current = getVisibleItems()[state.selectedIndex];
-  const game = current && (current.kind === 'game' || current.kind === 'pass') ? current.game : null;
+  const game = current && (current.kind === 'game' || current.kind === 'pass' || current.kind === 'luna') ? current.game : null;
   const info = prefs.home_info;
   const el = document.getElementById('heroDetails')!;
   el.dataset.info = info;
@@ -1682,6 +1709,15 @@ function cardPicture({ game, cover }: GameItem) {
   return cover ? image(cover) : '';
 }
 
+const favoriteStar = ({ id }: Game) =>
+  isFavorite(id)
+    ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
+    : '';
+
+/** Luna n'a que des images larges, leur titre dessiné au milieu : entières, sur leur propre flou */
+const widePicture = ({ tiny, cover }: { tiny: string | null; cover: string | null }) =>
+  cover ? `${tiny ? `<img class="poster-img" src="${escapeHtml(tiny)}" alt="" loading="lazy" decoding="async" />` : ''}<img class="poster-wide" src="${escapeHtml(cover)}" alt="" loading="lazy" decoding="async" />` : '';
+
 function cardHtml(item: VisibleItem, idx: number) {
   if (item.kind === 'see-all') {
     return `<button type="button" class="poster poster-see-all" data-idx="${idx}" data-see-all="${escapeHtml(item.rowId)}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('home.see_all_aria', { count: item.count }))}"><span class="see-all-count mono">+${item.more}</span><span class="see-all-label">${escapeHtml(t('home.see_all_btn'))}</span></button>`;
@@ -1689,7 +1725,7 @@ function cardHtml(item: VisibleItem, idx: number) {
   const { versions } = item.game;
   const count = versions && t('minecraft.versions', { count: versions.length });
   const name = versions ? `Minecraft, ${count}` : item.game.title;
-  const shown = cardPicture(item);
+  const shown = item.kind === 'luna' ? widePicture(item.game.luna) : cardPicture(item);
   const fallback = !shown;
   const fallbackStyle = fallback ? ` style="--poster-hue:${fallbackHue(name)}"` : '';
   const storeTag = fallback && item.game.store_name ? `<small class="poster-fallback-store">${escapeHtml(item.game.store_name)}</small>` : '';
@@ -1702,9 +1738,11 @@ function cardHtml(item: VisibleItem, idx: number) {
     const mark = until || (onPassTab() || state.screen === 'home' ? '' : 'Game Pass');
     return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('pass.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge is-kept">${escapeHtml(mark)}</span></span>`}</button>`;
   }
-  const star = isFavorite(item.game.id)
-    ? `<svg class="poster-fav" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="${escapeHtml(t('hero.favorite'))}"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"></path></svg>`
-    : '';
+  const star = favoriteStar(item.game);
+  if (item.kind === 'luna') {
+    const mark = onLunaTab() ? (item.game.installed ? t('luna.installed') : '') : 'Luna';
+    return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('luna.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge is-kept">${escapeHtml(mark)}</span></span>`}${star}</button>`;
+  }
   const marks = posterBadgesHtml(item.game);
   const minecraft = !fallback && minecraftVersion(item.game);
   const label = versions ? `<b>${escapeHtml(count)}</b>` : minecraft && `<b>${escapeHtml(minecraft.version)}</b><span>${minecraft.launcher}</span>`;
@@ -1768,7 +1806,7 @@ function renderLibraryTools(items: VisibleItem[]) {
     el.hidden = true;
     return;
   }
-  const f: Partial<LibraryFilters> = onOwnedTab() || onPassTab() ? {} : state.libraryFilters || {};
+  const f: Partial<LibraryFilters> = onOwnedTab() || onPassTab() || onLunaTab() ? {} : state.libraryFilters || {};
   const durLabels: Record<string, string> = durationFilterLabels();
   const ctrlLabels: Record<string, string> = controllerFilterLabels();
   const chips: { key: string; label: string }[] = [];
@@ -1779,6 +1817,7 @@ function renderLibraryTools(items: VisibleItem[]) {
     if (show) chips.push({ key: 'pass-show', label: t(`pass.show_${show}`) });
     if (genre) chips.push({ key: 'pass-genre', label: t('home.chip.genre', { value: genre }) });
   }
+  if (onLunaTab() && state.lunaFilters.show) chips.push({ key: 'luna-show', label: t('luna.show_favorites') });
   if (f.status) {
     const st = GAME_STATUSES.find((s) => s.id === f.status);
     chips.push({ key: 'status', label: t('home.chip.status', { value: st ? st.label : f.status }) });
@@ -1939,6 +1978,24 @@ function passFilterRows(): FilterRow[] {
   ];
 }
 
+function lunaFilterRows(): FilterRow[] {
+  return [
+    {
+      id: 'show',
+      label: t('pass.show'),
+      options: [
+        { value: '', label: t('pass.show_all') },
+        { value: 'favorites', label: t('luna.show_favorites') }
+      ],
+      value: state.lunaFilters.show,
+      set: (value: SettingValue) => {
+        state.lunaFilters.show = value;
+      }
+    },
+    searchFilterRow()
+  ];
+}
+
 const searchFilterRow = () => ({
   id: 'search',
   label: t('home.drawer.search_game'),
@@ -1952,6 +2009,7 @@ const searchFilterRow = () => ({
 function getFilterDrawerRows(): FilterRow[] {
   if (onOwnedTab()) return ownedFilterRows();
   if (onPassTab()) return passFilterRows();
+  if (onLunaTab()) return lunaFilterRows();
   const f = state.libraryFilters || {};
   const genres = getAvailableGenres();
   const filter = (id: keyof LibraryFilters, label: string, options: SettingsOption[]) => ({

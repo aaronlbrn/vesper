@@ -160,6 +160,9 @@ pub struct GlobalTvProfile {
     /// Game Pass catalogue, for a subscriber only (gamepass.rs)
     #[serde(default = "default_true")]
     pub show_game_pass: bool,
+    /// Amazon Luna catalogue (luna.rs): nothing on the PC tells who has a subscription, so off until asked for
+    #[serde(default)]
+    pub show_luna: bool,
     /// Keeps the last seconds of each game, to save them as a clip
     #[serde(default)]
     pub clips_enabled: bool,
@@ -268,6 +271,7 @@ impl Default for GlobalTvProfile {
             tv_margin: 0,
             moments_enabled: true,
             show_game_pass: true,
+            show_luna: false,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),

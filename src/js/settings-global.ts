@@ -27,6 +27,7 @@ import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './ha
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
+import { loadLunaGames } from './luna.js';
 import { forgetMoments } from './moments.js';
 import { getSpotifyPage, loadMusicAccount, spotifyText } from './music.js';
 import { openPadTest } from './pad-test.js';
@@ -273,6 +274,18 @@ function gamePassRow(): SettingsRow {
   };
 }
 
+/** Rien sur le PC ne dit qui est abonné : à chacun de le demander */
+function lunaRow(): SettingsRow {
+  const row = setting('show_luna', { id: 'luna', label: 'Amazon Luna', hint: t('settings.luna_hint'), toggle: true });
+  return {
+    ...row,
+    set: (on: boolean) => {
+      row.set!(on);
+      loadLunaGames(true);
+    }
+  };
+}
+
 /** Ce que les amis voient. Pendant un jeu PC, Vesper se retire : Discord, ou le jeu, le montre mieux */
 function discordRow(): SettingsRow {
   const gp = state.globalProfile;
@@ -311,6 +324,7 @@ function gamesRows(): SettingsRow[] {
     pageRow('collections', t('settings.collections_note')),
     pageRow('clips', t('settings.clips.enabled_hint')),
     gamePassRow(),
+    lunaRow(),
     discordRow(),
     {
       ...moments,

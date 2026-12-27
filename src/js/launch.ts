@@ -15,6 +15,7 @@ import { t } from './i18n.js';
 import { momentOf } from './moments.js';
 import { loopStep } from './navigation.js';
 import { openPassPage } from './game-pass.js';
+import { isLunaRunning, lunaTitle } from './luna.js';
 import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
 import { prefersReducedMotion } from './prefs.js';
@@ -23,7 +24,7 @@ import { pointerHelpText } from './quick-menu.js';
 import { openSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
-import type { AppToLaunch, Game, LaunchModal, LaunchingState, MissingGame } from './types.js';
+import type { AppToLaunch, Game, LaunchModal, LaunchingState, LunaEntry, MissingGame } from './types.js';
 import type { LaunchEvent } from './backend-types.js';
 
 // Le jeu ouvert depuis Vesper : le choisir y ramène
@@ -33,20 +34,30 @@ export function isRunning(game: Game) {
 }
 
 // Un seul jeu à la fois, sauf au Bureau : deux jeux en plein écran se disputent l'image et la manette
-function otherMayRun(g: Game) {
+function otherMayRun(g: Pick<Game, 'title'>) {
   const { tv_mode_active: tv, active_game_title: title } = state.tvStatus || {};
   return Boolean(hasTauri && (tv || state.globalProfile.handheld_mode) && title && title !== g.title);
 }
 
 async function executeLaunchGame(g: Game, targetMode: string | null) {
   // Sans autre jeu ouvert, rien à demander : l'écran de lancement s'ouvre dans l'appui
+  const running = otherMayRun(g) ? await runningBeside(g) : null;
+  if (!running) return startGame(g, targetMode);
+  askToClose(running, g.title, () => startGame(g, targetMode, true));
+}
+
+/** Le titre de l'autre jeu ouvert, s'il y en a un à fermer d'abord */
+async function runningBeside(g: Pick<Game, 'title'>) {
   const running = otherMayRun(g) ? await invokeBackend('resumable_game').catch(() => null) : null;
-  if (!running || running === g.title) return startGame(g, targetMode);
+  return running === g.title ? null : running;
+}
+
+function askToClose(running: string, title: string, onConfirm: () => unknown) {
   openConfirmModal({
     title: t('launch.close_other_title', { title: running }),
-    message: t('launch.close_other_message', { title: g.title }),
+    message: t('launch.close_other_message', { title }),
     confirmLabel: t('launch.close_other_confirm'),
-    onConfirm: () => startGame(g, targetMode, true)
+    onConfirm
   });
 }
 
@@ -107,6 +118,19 @@ async function startGame(g: Game, targetMode: string | null | undefined, closeRu
       showToast(message);
     } else launchFailed(message);
   }
+}
+
+/** Un jeu d'Amazon Luna : sa page s'ouvre là où est Vesper, comme une application */
+export async function playOnLuna(g: LunaEntry) {
+  if (state.batchMode) return;
+  if (!hasTauri) return showToast(t('media.preview_open', { name: g.title }));
+  const open = (closeRunning: boolean) =>
+    launchApp({ id: g.id, title: g.title, image: g.hero_data_url || '', poster: g.cover_data_url || '' }, () =>
+      invokeBackend('launch_luna_game', { gameId: g.id, closeRunning })
+    );
+  const other = isLunaRunning(g) ? null : await runningBeside({ title: lunaTitle(g) });
+  if (!other) return open(false);
+  askToClose(other, g.title, () => open(true));
 }
 
 /* Écran de lancement : du bouton Jouer jusqu'au jeu affiché */
@@ -220,7 +244,7 @@ let drawn: { game: string; body: string } | null = null; // ce que montre l'écr
 const gameOf = ({ app, id }: Pick<LaunchingState, 'app' | 'id'>): AppToLaunch | Game | undefined =>
   app || state.games.find((g) => g.id === id);
 const launchPoster = ({ app }: Pick<LaunchingState, 'app'>, game: AppToLaunch | Game) =>
-  app ? posterFrom('#mediaRail', app.poster) : posterOf(game);
+  app ? posterFrom(app.id.startsWith('luna:') ? '#gameRail' : '#mediaRail', app.poster) : posterOf(game);
 
 function renderLaunchScreen() {
   const { launching } = state;
@@ -639,6 +663,7 @@ export async function activatePrimaryAction() {
 
   if (current.kind === 'owned') await installMissingGame(current.game);
   else if (current.kind === 'pass') await openPassPage(current.game);
+  else if (current.kind === 'luna') await playOnLuna(current.game);
   else if (current.game!.versions && !isRunning(current.game!)) openLaunchModeModal('version', current.game);
   else await launchGame(current.game!);
 }

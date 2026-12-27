@@ -62,7 +62,7 @@ PlayStation なら **OPTIONS + ○**、Xbox なら**メニュー + B**。映像�
 
 ### すべてのゲームを、ひとつのライブラリに
 
-Steam、Epic Games、Xbox と Game Pass、GOG、EA、Ubisoft、Battle.net、Riot、Rockstar、エミュレーター、そして自分で追加したゲーム。Netflix、YouTube、Plex などにも専用のページがあり、**好きなサイトを追加**したり、使わないものを隠したりできます。
+Steam、Epic Games、Xbox と Game Pass、Amazon Luna、GOG、EA、Ubisoft、Battle.net、Riot、Rockstar、エミュレーター、そして自分で追加したゲーム。Netflix、YouTube、Plex などにも専用のページがあり、**好きなサイトを追加**したり、使わないものを隠したりできます。
 
 ![ライブラリ：すべてのストアのジャケット](images/library.jpg)
 

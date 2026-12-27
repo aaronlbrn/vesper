@@ -72,7 +72,7 @@ export const lastPlayed = (game: Game) =>
 // Les noms courts des boutiques dont le temps s'additionne
 const STORE_NAMES: Record<string, string> = {
   steam: 'Steam', epic: 'Epic', gog: 'GOG', xbox: 'Xbox', ubisoft: 'Ubisoft', ea: 'EA', rockstar: 'Rockstar', battlenet: 'Battle.net',
-  riot: 'Riot', amazon: 'Amazon', itch: 'itch.io', hoyoplay: 'HoYoPlay', heroic: 'Heroic', prism: 'Prism', lunar: 'Lunar'
+  riot: 'Riot', amazon: 'Amazon', itch: 'itch.io', hoyoplay: 'HoYoPlay', heroic: 'Heroic', prism: 'Prism', lunar: 'Lunar', luna: 'Luna'
 };
 // Vendus aussi par Steam et Epic, leurs jeux passent toujours par eux : ce sont les mêmes heures
 const RESOLD = ['steam', 'epic'];
@@ -81,7 +81,8 @@ const NOTHING: StorePlay = { total: 0, parts: [] };
 
 const storeOf = (gameId: string) => gameId.split(':')[0];
 // Un jeu émulé n'est pas forcément celui qui porte le même nom sur PC
-const gameKey = (id: string, title: string) => (storeOf(id) === 'emu' ? id : sameName(title));
+// Une partie sur Luna se nomme « Alan Wake 2 (Luna) », voir luna.ts
+const gameKey = (id: string, title: string) => (storeOf(id) === 'emu' ? id : sameName(storeOf(id) === 'luna' ? title.replace(/ \(Luna\)$/, '') : title));
 
 function addStores(times: Map<string, number>): StorePlay {
   const sum = (parts: StorePart[]) => parts.reduce((all, p) => all + p.seconds, 0);

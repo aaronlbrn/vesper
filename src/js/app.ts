@@ -26,6 +26,7 @@ import { loadPlayTime } from './play-time.js';
 import { loadPowerTimer } from './power-timer.js';
 import { loadOwnedGames } from './owned.js';
 import { loadPassGames } from './game-pass.js';
+import { loadLunaGames } from './luna.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadThemes } from './look.js';
@@ -198,6 +199,7 @@ export async function startLibrary() {
   loadOwnedGames();
   loadThemes();
   afterBoot(loadPassGames);
+  afterBoot(loadLunaGames);
   fillDurations();
   if (!polling) {
     polling = true;
@@ -207,6 +209,7 @@ export async function startLibrary() {
     }, 60000);
     // Vesper reste souvent ouvert plusieurs jours. Le moteur ne relit les listes que deux fois par jour
     setInterval(loadPassGames, 6 * 3600000);
+    setInterval(loadLunaGames, 6 * 3600000);
   }
   // Un échec est déjà dans le journal : les jeux, eux, sont là
   applyUpdates((await invokeBackend('game_updates').catch(() => null)) || []);
