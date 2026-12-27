@@ -4,9 +4,12 @@
 ; removes this one first, runs it from here (`_?=`): what the games were allowed must stay.
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
-  ${AndIf} $PassiveMode <> 1
-  ${AndIfNot} ${Silent}
   ${AndIf} $EXEDIR != $INSTDIR
-    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall'
+    ${If} $PassiveMode = 1
+    ${OrIf} ${Silent}
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-quiet'
+    ${Else}
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall'
+    ${EndIf}
   ${EndIf}
 !macroend

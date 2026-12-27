@@ -1,7 +1,8 @@
 /* Démarrage : les étoiles paraissent, l'ours s'éveille, le nom apparaît, puis l'accueil */
+import { invokeBackend } from './backend.js';
 import { openBootSky } from './boot-planets.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
-import { state } from './state.js';
+import { hasTauri, state } from './state.js';
 import { areVesperSoundsMuted } from './theme.js';
 import type { BootSky } from './boot-planets.js';
 
@@ -157,10 +158,15 @@ export function startBoot() {
       }, UNFOCUSED_MS);
     }
   };
-  look();
-  window.addEventListener('focus', look);
-  window.addEventListener('resize', look); // ouverte en plein écran sans avoir la main
-  document.addEventListener('visibilitychange', look);
+  const begin = () => {
+    look();
+    window.addEventListener('focus', look);
+    window.addEventListener('resize', look); // ouverte en plein écran sans avoir la main
+    document.addEventListener('visibilitychange', look);
+  };
+  // Derrière l'écran d'attente, l'animation se jouerait sans être vue
+  if (hasTauri) invokeBackend('until_uncovered').catch(() => {}).then(begin);
+  else begin();
   warmSounds();
 }
 

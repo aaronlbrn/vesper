@@ -80,7 +80,7 @@ export const state: AppState = {
   setupTv: null, // écran proposé, quand le premier n'était pas le bon
   setupOnTv: false,
   setupToast: null, // à dire une fois l'assistant fini
-  signIn: { automatic: false, hello_only: false, at_once: false }, // ouverture de session, voir power-on.ts
+  signIn: { automatic: false, wrong_account: null, hello_only: false, at_once: false, queued: false }, // ouverture de session, voir power-on.ts
   tvStatus: {
     tv_mode_active: false,
     stream_mode_active: false,

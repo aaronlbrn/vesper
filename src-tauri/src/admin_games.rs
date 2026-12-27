@@ -20,7 +20,7 @@ pub struct AdminAccess {
 const FOLDER: &str = r"\Vesper";
 
 /// Stable from one version to the next, unlike the hasher of the standard library (FNV-1a).
-fn hash(text: &str) -> u64 {
+pub(crate) fn hash(text: &str) -> u64 {
     text.bytes()
         .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
@@ -43,7 +43,7 @@ fn removal_command(schtasks: &str, tasks: &[String]) -> Option<String> {
     (!orders.is_empty()).then(|| format!(r#"/c "{}""#, orders.join(" & ")))
 }
 
-fn xml_text(text: &str) -> String {
+pub(crate) fn xml_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -59,7 +59,7 @@ fn xml_text(text: &str) -> String {
 }
 
 /// The Task Scheduler replaces %NAME% and $(Arg0): the game would not start as written.
-fn is_literal(text: &str) -> bool {
+pub(crate) fn is_literal(text: &str) -> bool {
     !text.contains('%') && !text.contains("$(")
 }
 
@@ -112,6 +112,8 @@ fn manifest_asks(manifest: &[u8]) -> bool {
 
 #[cfg(windows)]
 pub use native::{access, allow, elevated, forget, forget_all, run, stop, system_tool, TaskRun};
+#[cfg(windows)]
+pub(crate) use native::{find_task, service, user, Com};
 
 #[cfg(windows)]
 mod native {
@@ -144,10 +146,10 @@ mod native {
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GetForegroundWindow, ASFW_ANY, SW_HIDE};
 
-    struct Com(bool);
+    pub(crate) struct Com(bool);
 
     impl Com {
-        fn start() -> Self {
+        pub(crate) fn start() -> Self {
             // Refused when this thread already uses the other model, which suits the Task Scheduler as well
             Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
         }
@@ -165,12 +167,12 @@ mod native {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    fn user() -> String {
+    pub(crate) fn user() -> String {
         let name = |key: &str| std::env::var(key).unwrap_or_default();
         format!(r"{}\{}", name("USERDOMAIN"), name("USERNAME"))
     }
 
-    fn service() -> windows::core::Result<ITaskService> {
+    pub(crate) fn service() -> windows::core::Result<ITaskService> {
         unsafe {
             let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
             let none = VARIANT::default();
@@ -179,7 +181,7 @@ mod native {
         }
     }
 
-    fn find_task(path: &str) -> windows::core::Result<IRegisteredTask> {
+    pub(crate) fn find_task(path: &str) -> windows::core::Result<IRegisteredTask> {
         unsafe { service()?.GetFolder(&BSTR::from(r"\"))?.GetTask(&BSTR::from(path.trim_start_matches('\\'))) }
     }
 

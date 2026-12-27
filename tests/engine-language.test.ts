@@ -19,7 +19,8 @@ const SEARCHED = ['Pokémon Pokopia', 'Pokémon Pokopia Co-op',
 // Écrits dans les journaux par une fonction qui les reçoit
 const JOURNAL = [
   'Un écran du bureau a été éteint ou rallumé', 'Télé laissée éteinte', 'Bureau complété',
-  'La Télé n’affiche plus rien, elle est rallumée…', 'Son : en attente de la sortie de la télé'
+  'La Télé n’affiche plus rien, elle est rallumée…', 'Son : en attente de la sortie de la télé',
+  'le chemin de Vesper contient un signe que Windows remplacerait', 'la tâche relue n’est pas celle demandée'
 ];
 
 const files = (dir: string): string[] =>

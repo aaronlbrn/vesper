@@ -900,8 +900,10 @@ export interface ShopTheme {
 /** sign_in.rs */
 export interface SignIn {
   automatic: boolean;
+  wrong_account: string | null;
   hello_only: boolean;
   at_once: boolean;
+  queued: boolean;
   asks_on_waking: boolean | null;
 }
 
@@ -1224,6 +1226,7 @@ export interface Commands {
   toggle_mute: { args: undefined; result: VolumeState };
   unhide_all_games: { args: undefined; result: LibrarySettingsUpdate };
   uninstall_game: { args: { gameId: string }; result: Opened };
+  until_uncovered: { args: undefined; result: null };
   update_manual_game: { args: { id: string; input: WithDefaults<ManualGameInput, 'arguments' | 'working_dir' | 'cover_path' | 'install_dir'> }; result: LibrarySettingsUpdate };
   want_square_covers: { args: { on: boolean }; result: null };
 }

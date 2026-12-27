@@ -5,14 +5,19 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct SignIn {
     /// Windows opens the session without asking for anything
     pub automatic: bool,
+    /// Windows was told to open the session of this other account, or of one that does not exist: it fails, shows a
+    /// second account on the sign-in page and asks for the password again
+    pub wrong_account: Option<String>,
     /// Only Windows Hello is accepted: Windows then hides the box that has to be unticked
     pub hello_only: bool,
     /// Windows opens the applications of the session without waiting
     pub at_once: bool,
+    /// Vesper waits behind the other applications of the session
+    pub queued: bool,
     /// The PC wakes up on the sign-in page, where a controller is of no use. `None` when unknown
     pub asks_on_waking: Option<bool>,
 }
@@ -32,11 +37,89 @@ pub fn state() -> SignIn {
     use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     const LOGON: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
     const HELLO: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device";
+    let read = |name: &str| read_string(HKEY_LOCAL_MACHINE, LOGON, name);
+    let on = read("AutoAdminLogon").as_deref() == Some("1");
+    let wrong_account = on
+        .then(|| read("DefaultUserName").unwrap_or_default())
+        .filter(|name| is_wrong(name, whose(&full_name(&read("DefaultDomainName").unwrap_or_default(), name))));
     SignIn {
-        automatic: read_string(HKEY_LOCAL_MACHINE, LOGON, "AutoAdminLogon").as_deref() == Some("1"),
+        automatic: on && wrong_account.is_none(),
+        wrong_account,
         hello_only: read_dword(HKEY_LOCAL_MACHINE, HELLO, "DevicePasswordLessBuildVersion") == Some(2),
         at_once: crate::autostart::opens_at_once(),
+        queued: crate::autostart::is_queued(),
         asks_on_waking: asks_on_waking(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// This session
+    Mine,
+    Another,
+    Nobody,
+    /// Windows could not say, as for a company account away from its network
+    Unknown,
+}
+
+/// As Windows writes it. A dot or nothing stands for this PC.
+fn full_name(domain: &str, name: &str) -> String {
+    if domain.is_empty() || domain == "." || name.contains('\\') {
+        name.to_string()
+    } else {
+        format!(r"{domain}\{name}")
+    }
+}
+
+/// Only when it is certain: an e-mail address can open a Microsoft account without Windows naming it here.
+fn is_wrong(name: &str, whose: Whose) -> bool {
+    match whose {
+        Whose::Another => true,
+        Whose::Nobody => !name.contains('@'),
+        Whose::Mine | Whose::Unknown => false,
+    }
+}
+
+#[cfg(windows)]
+fn whose(account: &str) -> Whose {
+    use windows::core::{HSTRING, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, ERROR_NONE_MAPPED, HANDLE};
+    use windows::Win32::Security::{
+        EqualSid, GetTokenInformation, LookupAccountNameW, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    if account.is_empty() {
+        return Whose::Nobody;
+    }
+    // Aligned for the structures Windows writes there
+    let (mut found, mut mine) = ([0u64; 32], [0u64; 32]);
+    let mut domain = [0u16; 256];
+    let (mut found_size, mut domain_size) = (size_of_val(&found) as u32, domain.len() as u32);
+    let found_sid = PSID(found.as_mut_ptr().cast());
+    unsafe {
+        if let Err(err) = LookupAccountNameW(
+            None,
+            &HSTRING::from(account),
+            Some(found_sid),
+            &mut found_size,
+            Some(PWSTR(domain.as_mut_ptr())),
+            &mut domain_size,
+            &mut SID_NAME_USE::default(),
+        ) {
+            return if err.code() == ERROR_NONE_MAPPED.to_hresult() { Whose::Nobody } else { Whose::Unknown };
+        }
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return Whose::Unknown;
+        }
+        let (room, mut used) = (size_of_val(&mine) as u32, 0);
+        let read = GetTokenInformation(token, TokenUser, Some(mine.as_mut_ptr().cast()), room, &mut used);
+        let _ = CloseHandle(token);
+        if read.is_err() {
+            return Whose::Unknown;
+        }
+        let me = (*mine.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        if EqualSid(found_sid, me).is_ok() { Whose::Mine } else { Whose::Another }
     }
 }
 
@@ -187,6 +270,29 @@ mod tests {
         assert_eq!(read_dword(HKEY_LOCAL_MACHINE, VERSION, "VesperAbsent"), None);
         assert!(read_string(HKEY_LOCAL_MACHINE, VERSION, "ProductName").is_some());
         let _ = state();
+    }
+
+    #[test]
+    fn the_account_windows_opens_is_told_apart_from_the_others() {
+        let me = std::env::var("USERNAME").unwrap();
+        let pc = std::env::var("USERDOMAIN").unwrap();
+        assert_eq!(whose(&full_name(&pc, &me)), Whose::Mine);
+        assert_eq!(whose(&full_name(".", &me)), Whose::Mine);
+        // The PC itself has an identity too, which is no one's session
+        assert_eq!(whose(&format!(r"{pc}\")), Whose::Another);
+        assert_eq!(whose(&full_name(&pc, "vesper absent")), Whose::Nobody);
+        assert_eq!(whose(""), Whose::Nobody);
+    }
+
+    #[test]
+    fn a_wrong_account_is_only_told_when_certain() {
+        assert!(is_wrong("Invité", Whose::Another) && is_wrong("Lea", Whose::Nobody));
+        assert!(!is_wrong("lea@exemple.fr", Whose::Nobody), "un compte Microsoft peut s’ouvrir par son adresse");
+        assert!(is_wrong("lea@exemple.fr", Whose::Another));
+        assert!(!is_wrong("Lea", Whose::Mine) && !is_wrong("Lea", Whose::Unknown));
+        assert_eq!(full_name("PC", "Lea"), r"PC\Lea");
+        assert_eq!(full_name(".", "Lea"), "Lea");
+        assert_eq!(full_name("PC", r"AUTRE\Lea"), r"AUTRE\Lea");
     }
 
     #[test]

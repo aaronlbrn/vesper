@@ -106,7 +106,19 @@ pub(crate) fn open_report_page() -> Result<(), String> {
     report::open_page()
 }
 
+/// Answers once nothing hides Vesper any more: its launch screen would play unseen.
 #[tauri::command]
+pub(crate) async fn until_uncovered() {
+    let _ = tauri::async_runtime::spawn_blocking(|| {
+        while crate::update_screen::is_shown() {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+    })
+    .await;
+}
+
+/// Off the main thread: Windows may look for the account on a network.
+#[tauri::command(async)]
 pub(crate) fn sign_in_state() -> sign_in::SignIn {
     sign_in::state()
 }

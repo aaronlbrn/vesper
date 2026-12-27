@@ -1,7 +1,7 @@
 // Démarrage : version courte, sans son, sans focus, et rejoué depuis les Réglages
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
-import { calls, errors, press, state } from './helpers.js';
+import { calls, errors, press, replies, state } from './helpers.js';
 
 const { afterBoot, endBoot, isBooting, previewBoot } = await import('../src/js/boot.js');
 const { closeSettings, openSettings } = await import('../src/js/settings.js');
@@ -143,6 +143,7 @@ test('visible sans avoir le focus : après 1,5 s l’animation se joue quand mê
   focused = false;
   const boot = await freshBoot('sansfocus');
   boot.startBoot();
+  await soon();
   mock.timers.tick(1499);
   await soon();
   assert.ok(!$('#boot')!.classList.contains('playing'));
@@ -169,6 +170,7 @@ test('lancé caché avec Windows : l’animation attend, puis se joue avec son d
   };
   const boot = await freshBoot('cache');
   boot.startBoot();
+  await soon();
   for (let i = 0; i < 5; i++) {
     mock.timers.tick(60000);
     await soon();
@@ -181,6 +183,26 @@ test('lancé caché avec Windows : l’animation attend, puis se joue avec son d
   window.dispatchEvent(new window.Event('focus'));
   assert.ok($('#boot')!.classList.contains('playing'));
   assert.deepEqual(played.filter((name) => name !== 'prépare'), ['boot']);
+  boot.endBoot(true);
+  $('#boot')?.remove();
+});
+
+test('ouvert avec Windows : derrière l’écran d’attente, l’animation ne se joue pas ; elle commence quand il part', async () => {
+  let uncover = () => {};
+  replies.until_uncovered = () => new Promise<null>((done) => (uncover = () => done(null)));
+  const boot = await freshBoot('couvert');
+  boot.startBoot();
+  boot.bootReady();
+  await soon();
+  mock.timers.tick(10000);
+  window.dispatchEvent(new window.Event('focus'));
+  await soon();
+  assert.ok(boot.isBooting() && !$('#boot')!.classList.contains('playing'));
+  uncover();
+  await soon();
+  assert.ok($('#boot')!.classList.contains('playing'));
+  assert.deepEqual(played.filter((name) => name !== 'prépare'), ['boot']);
+  replies.until_uncovered = null;
   boot.endBoot(true);
   $('#boot')?.remove();
 });

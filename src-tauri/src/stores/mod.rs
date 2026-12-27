@@ -692,7 +692,7 @@ pub mod win_reg {
     use windows::Win32::Foundation::ERROR_SUCCESS;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegQueryValueExW, HKEY, KEY_READ, REG_SZ,
-        REG_EXPAND_SZ, RRF_RT_REG_DWORD,
+        REG_EXPAND_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
     };
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -728,6 +728,28 @@ pub mod win_reg {
             )
         };
         (status == ERROR_SUCCESS).then_some(value)
+    }
+
+    /// Up to 64 bytes.
+    pub fn read_binary(root: HKEY, subkey: &str, value_name: &str) -> Option<Vec<u8>> {
+        let (sub_w, val_w) = (to_wide(subkey), to_wide(value_name));
+        let mut value = vec![0u8; 64];
+        let mut size = value.len() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                PCWSTR(sub_w.as_ptr()),
+                PCWSTR(val_w.as_ptr()),
+                RRF_RT_REG_BINARY,
+                None,
+                Some(value.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        (status == ERROR_SUCCESS).then(|| {
+            value.truncate(size as usize);
+            value
+        })
     }
 
     pub fn read_string(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {

@@ -17,6 +17,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **The Vesper Pro page lists only what Pro unlocks**: longer clips, 4K, the evening theme, frame styles, screenshot backdrops, row arrangement, the profile banner and its colors were shown as Pro, though everyone has them for free.
 
 ### Legal
+- **Vesper opens much sooner when the PC turns on**: Windows starts its startup apps one after the other, and Vesper could wait up to a minute and a half behind them. It now opens as soon as your session does, and stays in front while the other apps load. If you had already turned this on, Vesper switches by itself.
+- **The desktop no longer shows while Vesper opens with Windows**: Vesper's screen covers every display until it is ready. If the TV takes long to wake up, Vesper appears on the current screen meanwhile.
+- **Opening Windows without a password**: the guide now says which account to pick and which password to type. A mistake there made Windows show a duplicate account and keep asking for the password, while Vesper said it was done. Vesper now tells you when Windows kept the wrong account.
 - **Privacy policy**: it now covers Amazon Luna, which Vesper only contacts once you turn it on.
 - **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.
 

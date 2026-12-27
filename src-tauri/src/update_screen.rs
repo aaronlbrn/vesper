@@ -3,6 +3,8 @@
 //! Vesper cannot replace itself while it is open. Just before leaving, it copies itself next to the installer and
 //! starts this copy, which covers the screen, runs the installer, and leaves once the new Vesper is behind it.
 //! The bear sleeps where the launch screen of Vesper wakes it up.
+//!
+//! The same screen covers the desk while Vesper opens with Windows (`cover_the_opening`). No copy is needed then.
 
 use crate::logs;
 use base64::Engine;
@@ -133,13 +135,57 @@ pub fn run_if_asked(args: &[String]) -> bool {
 /// Told by the new Vesper once it can be seen.
 pub fn dismiss() {
     if Signal::set_existing(LEAVE) {
-        logs::info("Écran de mise à jour : Vesper est là");
+        logs::info("Écran d’attente : Vesper est là");
     }
 }
 
-/// Whether this Vesper opens behind an update screen.
+/// Whether this Vesper opens behind an update screen, or behind its own.
 pub fn is_shown() -> bool {
     Signal::exists(LEAVE)
+}
+
+/// If Vesper never shows itself, the desk is given back
+const COVER_PATIENCE: Duration = Duration::from_secs(45);
+
+/// Vesper opens with Windows: every screen is covered at once, usually before the desk is there, until `dismiss`.
+pub fn cover_the_opening() {
+    // After an update, or from a second Vesper which only hands its arguments over
+    if is_shown() || is_vesper_open() {
+        return;
+    }
+    let leave = match Signal::create(LEAVE) {
+        Ok(leave) => leave,
+        Err(err) => return logs::error(format!("Ouverture à découvert : {err}")),
+    };
+    std::thread::spawn(move || cover(leave, COVER_PATIENCE));
+}
+
+fn cover(leave: Signal, patience: Duration) {
+    let stage = AtomicU8::new(INSTALLING);
+    std::thread::scope(|scope| {
+        let stage = &stage;
+        scope.spawn(move || {
+            if !leave.wait(patience) {
+                logs::error("Vesper ne s’est pas montré : le bureau est rendu");
+            }
+            stage.store(LEAVING, Ordering::SeqCst);
+        });
+        if let Err(err) = window::show(None, None, stage) {
+            logs::error(format!("Ouverture à découvert : {err}"));
+        }
+    });
+}
+
+/// The lock of `tauri-plugin-single-instance`, for the identifier of `tauri.conf.json`.
+fn is_vesper_open() -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("com.vesper.tv-sim")) }
+        .map(|lock| {
+            let _ = unsafe { CloseHandle(lock) };
+        })
+        .is_ok()
 }
 
 const INSTALLING: u8 = 0;
@@ -159,7 +205,7 @@ fn run(order: Order) {
             }
             stage.store(LEAVING, Ordering::SeqCst);
         });
-        if let Err(err) = window::show(&order.version, order.area, stage) {
+        if let Err(err) = window::show(Some(&order.version), order.area, stage) {
             logs::error(format!("Écran de mise à jour : {err}"));
         }
     });
@@ -286,13 +332,14 @@ mod window {
     use super::{Area, Signal, FAILED, LEAVING, SHOWN};
     use std::sync::atomic::{AtomicU8, Ordering};
     use std::time::{Duration, Instant};
-    use windows::core::w;
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ValidateRect, HMONITOR, MONITORINFO,
+        CreateSolidBrush, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, UpdateWindow, ValidateRect, HMONITOR, MONITORINFO,
         MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::SystemInformation::GetLocalTime;
     use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -316,6 +363,60 @@ mod window {
         }
     }
 
+    /// Same, but Windows paints it: one plain color.
+    unsafe extern "system" fn on_plain_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match msg {
+            WM_ERASEBKGND | WM_PAINT => DefWindowProcW(hwnd, msg, wparam, lparam),
+            _ => on_message(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    pub(super) const PLAIN: PCWSTR = w!("VesperPlainScreen");
+
+    /// Every screen at once.
+    pub(super) fn everywhere() -> Area {
+        let size = |index| unsafe { GetSystemMetrics(index) };
+        Area {
+            x: size(SM_XVIRTUALSCREEN),
+            y: size(SM_YVIRTUALSCREEN),
+            width: size(SM_CXVIRTUALSCREEN),
+            height: size(SM_CYVIRTUALSCREEN),
+        }
+    }
+
+    /// The sky of the bear without the bear, for all the screens.
+    unsafe fn plain_window(instance: HINSTANCE) -> windows::core::Result<HWND> {
+        let sky = super::painting::sky_at(GetLocalTime().wHour).base;
+        // Windows writes its colors the other way around
+        let color = COLORREF((sky & 0xff) << 16 | (sky & 0xff00) | sky >> 16);
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(on_plain_message),
+            hInstance: instance,
+            lpszClassName: PLAIN,
+            hbrBackground: CreateSolidBrush(color),
+            ..Default::default()
+        });
+        let at = everywhere();
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            PLAIN,
+            w!("Vesper"),
+            WS_POPUP,
+            at.x,
+            at.y,
+            at.width,
+            at.height,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ = UpdateWindow(hwnd);
+        Ok(hwnd)
+    }
+
     fn area_of(monitor: HMONITOR) -> Option<Area> {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool().then(|| {
@@ -331,14 +432,18 @@ mod window {
         coming * leaving
     }
 
-    /// Returns once the work is over and the screen has faded away.
-    pub fn show(version: &str, area: Option<Area>, stage: &AtomicU8) -> Result<(), String> {
+    /// Returns once the work is over and the screen has faded away. Without a version, Vesper opens with Windows:
+    /// nothing is written, and the desk must not be seen for an instant, on any screen.
+    pub fn show(version: Option<&str>, area: Option<Area>, stage: &AtomicU8) -> Result<(), String> {
         unsafe { show_window(version, area, stage) }.map_err(|e| e.to_string())
     }
 
-    unsafe fn show_window(version: &str, area: Option<Area>, stage: &AtomicU8) -> windows::core::Result<()> {
+    unsafe fn show_window(version: Option<&str>, area: Option<Area>, stage: &AtomicU8) -> windows::core::Result<()> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = GetModuleHandleW(None)?;
+        let opening = version.is_none();
+        // First: the bear takes a moment to be drawn
+        let plain = if opening { Some(plain_window(instance.into())?) } else { None };
         let class = w!("VesperUpdateScreen");
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(on_message),
@@ -366,7 +471,7 @@ mod window {
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA)?;
         let artist = Artist::new()?;
         let mut canvas = artist.canvas(hwnd, area.width, area.height)?;
-        let installing = tr!("Installation de Vesper {version}…", version);
+        let installing = version.map(|version| tr!("Installation de Vesper {version}…", version)).unwrap_or_default();
         let failed = tr!("La mise à jour n’a pas pu s’installer. Vesper se rouvre…");
 
         let since = Instant::now();
@@ -385,12 +490,19 @@ mod window {
                 leaving = Some(Instant::now());
             }
             // The TV may change its resolution when the new Vesper takes it back
-            if last_look.elapsed() > Duration::from_millis(200) {
+            if last_look.elapsed() > Duration::from_millis(if opening { 50 } else { 200 }) {
                 last_look = Instant::now();
                 if let Some(now) = area_of(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)).filter(|now| *now != area) {
                     area = now;
                     SetWindowPos(hwnd, Some(HWND_TOPMOST), now.x, now.y, now.width, now.height, SWP_NOACTIVATE)?;
                     canvas = artist.canvas(hwnd, now.width, now.height)?;
+                }
+                if let Some(plain) = plain {
+                    // The taskbar arrives meanwhile, and wants to be above everything too
+                    let stay = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, stay);
+                    let at = everywhere();
+                    let _ = SetWindowPos(plain, Some(hwnd), at.x, at.y, at.width, at.height, SWP_NOACTIVATE);
                 }
             }
             let text = if stage == FAILED { &failed } else { &installing };
@@ -401,6 +513,9 @@ mod window {
             }
             let opacity = opacity(since.elapsed(), leaving.map(|t| t.elapsed()));
             SetLayeredWindowAttributes(hwnd, COLORREF(0), (opacity * 255.0) as u8, LWA_ALPHA)?;
+            if let (Some(plain), Some(_)) = (plain, leaving) {
+                SetLayeredWindowAttributes(plain, COLORREF(0), (opacity * 255.0) as u8, LWA_ALPHA)?;
+            }
             if !told && since.elapsed() >= APPEAR {
                 told = true;
                 Signal::set_existing(SHOWN);
@@ -411,12 +526,15 @@ mod window {
             // Drawing waits for the screen; this one is for when it does not
             std::thread::sleep(Duration::from_millis(4));
         }
+        if let Some(plain) = plain {
+            let _ = DestroyWindow(plain);
+        }
         DestroyWindow(hwnd)
     }
 
     impl Artist {
         fn canvas(&self, hwnd: HWND, width: i32, height: i32) -> windows::core::Result<Canvas> {
-            let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour;
+            let hour = unsafe { GetLocalTime() }.wHour;
             Canvas::new(self, self.window_target(hwnd, width as u32, height as u32)?, width as f32, height as f32, hour)
         }
     }
@@ -458,7 +576,7 @@ mod painting {
 
     /// The sky of the launch screen at an hour: `.boot[data-sky]` in styles.css.
     pub(super) struct Sky {
-        base: u32,
+        pub(super) base: u32,
         light: u32,
         strength: f32,
         /// Center, radii and end of the light, as parts of the screen
@@ -913,6 +1031,58 @@ mod tests {
         assert_eq!(window::opacity(ms(0), None), 0.0);
         assert_eq!(window::opacity(ms(9000), None), 1.0);
         assert_eq!(window::opacity(ms(9000), Some(ms(5000))), 0.0);
+    }
+
+    /// On a desk of its own, which nobody sees: the screens of this PC are not covered.
+    #[test]
+    #[ignore = "ouvre de vraies fenêtres, sur un bureau invisible"]
+    fn every_screen_is_covered_until_vesper_is_there() {
+        use windows::core::{w, PCWSTR};
+        use windows::Win32::Foundation::{HWND, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        #[link(name = "user32")]
+        extern "system" {
+            fn CreateDesktopW(name: PCWSTR, device: usize, mode: usize, flags: u32, access: u32, security: usize) -> isize;
+            fn SetThreadDesktop(desk: isize) -> i32;
+        }
+        const ALL: u32 = 0x1000_0000;
+        let desk = unsafe { CreateDesktopW(w!("VesperTestCover"), 0, 0, 0, ALL, 0) };
+        assert_ne!(desk, 0);
+        let name = format!("Local\\VesperTestCover{}", std::process::id());
+        let leave = Signal::create(&name).unwrap();
+        let screen = std::thread::spawn(move || {
+            assert_ne!(unsafe { SetThreadDesktop(desk) }, 0);
+            cover(leave, Duration::from_secs(20));
+        });
+        let seen = std::thread::spawn(move || unsafe {
+            SetThreadDesktop(desk);
+            let find = |class: PCWSTR| FindWindowW(class, PCWSTR::null()).ok();
+            let since = Instant::now();
+            while find(window::PLAIN).is_none() && since.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let covered_in = since.elapsed();
+            std::thread::sleep(Duration::from_millis(1500));
+            let (plain, bear) = (find(window::PLAIN).expect("plain"), find(w!("VesperUpdateScreen")).expect("bear"));
+            let look = |hwnd: HWND| {
+                let (mut r, mut alpha) = (RECT::default(), 0u8);
+                GetWindowRect(hwnd, &mut r).unwrap();
+                GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), None).unwrap();
+                let on_top = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+                (Area { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }, alpha, on_top)
+            };
+            let above = GetWindow(bear, GW_HWNDNEXT).ok() == Some(plain);
+            (covered_in, look(plain), look(bear), above)
+        })
+        .join();
+        assert!(Signal::set_existing(&name));
+        let since = Instant::now();
+        screen.join().unwrap();
+        let (covered_in, plain, bear, above) = seen.unwrap();
+        println!("couvert en {covered_in:?}, {:?}, ours {:?}, parti en {:?}", plain.0, bear.0, since.elapsed());
+        assert_eq!(plain, (window::everywhere(), 255, true));
+        assert!(bear.1 == 255 && bear.2 && above, "l’ours est devant");
+        assert!(since.elapsed() < Duration::from_secs(2));
     }
 
     /// Draws the screen in a picture, to look at it without covering anything: `VESPER_PICTURE=folder`.

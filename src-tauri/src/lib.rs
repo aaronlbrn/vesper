@@ -291,6 +291,52 @@ pub(crate) fn show_vesper_fullscreen(app: &AppHandle, force_foreground: bool) {
     }
 }
 
+/// The desk and its taskbar are there. Opened by its task, Vesper can come before them.
+fn is_desk_there() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::core::{w, PCWSTR};
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+        unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.is_ok()
+    }
+    #[cfg(not(windows))]
+    true
+}
+
+/// Some PCs have no taskbar at all: Vesper does not wait for it any longer
+const DESK_PATIENCE: Duration = Duration::from_secs(10);
+
+/// The other applications of the session open after Vesper, sometimes over it, where a controller is of no use.
+/// Vesper comes back in front, until someone does something or a minute has passed.
+fn stay_in_front_while_the_session_opens(app: &AppHandle) {
+    const WHILE: Duration = Duration::from_secs(60);
+    /// An application that insists wins
+    const RETURNS: u8 = 6;
+    let since = std::time::Instant::now();
+    let mut input = gamepad::last_other_input();
+    let mut returns = 0;
+    while since.elapsed() < WHILE && returns < RETURNS {
+        std::thread::sleep(Duration::from_secs(1));
+        let shown = app
+            .get_webview_window("tv")
+            .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));
+        let used = gamepad::last_other_input() != input || gamepad::pad_used_within(since.elapsed());
+        if !shown || used || play::is_playing() {
+            return;
+        }
+        let busy = app.state::<AppState>().transition_in_progress.load(Ordering::SeqCst);
+        // 0: Windows is asking something itself, or nothing is in front yet
+        if busy || foreground::current() == 0 || gamepad::is_vesper_foreground() {
+            continue;
+        }
+        returns += 1;
+        bring_vesper_to_front(app);
+        // Coming to the front takes a few tries, which Windows may count as a key press
+        std::thread::sleep(Duration::from_millis(800));
+        input = gamepad::last_other_input();
+    }
+}
+
 static OPENING: AtomicBool = AtomicBool::new(false);
 
 /// Opened with Windows: Vesper covers the desk at once, then goes to the TV as soon as Windows sees it.
@@ -298,7 +344,8 @@ fn open_on_tv(app: AppHandle) {
     /// A TV that is still waking up is not listed yet
     const PATIENCE: Duration = Duration::from_secs(20);
 
-    if OPENING.swap(true, Ordering::SeqCst) {
+    // Windows can open Vesper a second time, late (`autostart::DESK_BACK`): a game may already be there
+    if play::is_playing() || OPENING.swap(true, Ordering::SeqCst) {
         return;
     }
     show_vesper_fullscreen(&app, true);
@@ -313,6 +360,7 @@ fn open_on_tv(app: AppHandle) {
         let since = std::time::Instant::now();
         let waiting = || {
             state.transition_in_progress.load(Ordering::SeqCst)
+                || (since.elapsed() < DESK_PATIENCE && !is_desk_there())
                 || (!profile.desktop_only
                     && !profile.handheld_mode
                     && switcher::tv_sight(&profile) == switcher::TvSight::Gone)
@@ -332,20 +380,25 @@ fn open_on_tv(app: AppHandle) {
             }
         }
         OPENING.store(false, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(800));
+        stay_in_front_while_the_session_opens(&app);
     });
 }
 
 static PAGE_LOADED: AtomicBool = AtomicBool::new(false);
 
-/// Opened by an update: its screen leaves once Vesper is behind it, on the right display.
+/// Opened by an update or with Windows: the screen above leaves once Vesper is behind it, on the right display.
 fn relieve_update_screen(app: AppHandle) {
+    /// A TV can take long to wake up: Vesper is then shown where it is
+    const PATIENCE: Duration = Duration::from_secs(8);
     if !update_screen::is_shown() {
         return;
     }
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
+        let since = std::time::Instant::now();
         while !PAGE_LOADED.load(Ordering::SeqCst)
-            || OPENING.load(Ordering::SeqCst)
+            || (OPENING.load(Ordering::SeqCst) && since.elapsed() < PATIENCE)
             || state.transition_in_progress.load(Ordering::SeqCst)
         {
             std::thread::sleep(Duration::from_millis(50));
@@ -1101,10 +1154,13 @@ pub(crate) mod foreground {
 
 /// Given by the uninstaller (installer-hooks.nsh), which cannot remove what needs administrator rights.
 const UNINSTALL: &str = "--uninstall";
+/// The same without anyone in front of the screen: only what Windows removes without asking.
+const UNINSTALL_QUIET: &str = "--uninstall-quiet";
 
 /// Removes what Vesper left in Windows outside its own folder. Its entry in `Run` is known to the uninstaller.
 fn leave_this_pc() {
     let _ = autostart::give_desk_back_at_next_start(false);
+    autostart::forget();
     quiet_windows::give_back_now();
     if let Err(err) = admin_games::forget_all() {
         logs::error(format!("Autorisations des jeux non retirées : {err}"));
@@ -1121,7 +1177,14 @@ pub fn run() {
         leave_this_pc();
         return;
     }
+    if cli_args.iter().any(|arg| arg == UNINSTALL_QUIET) {
+        autostart::forget();
+        return;
+    }
     let initial_cli = parse_cli_action(&cli_args).at_session_start(autostart::current_mode);
+    if matches!(initial_cli, CliAction::Tv | CliAction::Foreground) {
+        update_screen::cover_the_opening();
+    }
     let start_in_tray = matches!(initial_cli, CliAction::Tray | CliAction::Desktop);
     let (mut persisted, loaded_from) = load_state();
     official::set_language(match persisted.language.as_str() {
@@ -1235,7 +1298,12 @@ pub fn run() {
                 if start_foreground {
                     // During Windows login, Explorer and other startup apps can briefly steal focus.
                     let fg_app = app.handle().clone();
+                    OPENING.store(true, Ordering::SeqCst);
                     std::thread::spawn(move || {
+                        let since = std::time::Instant::now();
+                        while since.elapsed() < DESK_PATIENCE && !is_desk_there() {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
                         for delay_ms in [350u64, 900u64] {
                             std::thread::sleep(Duration::from_millis(delay_ms));
                             if play::is_playing() {
@@ -1250,6 +1318,9 @@ pub fn run() {
                             }
                             show_vesper_fullscreen(&fg_app, true);
                         }
+                        OPENING.store(false, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(800));
+                        stay_in_front_while_the_session_opens(&fg_app);
                     });
                 }
             }
@@ -1264,6 +1335,7 @@ pub fn run() {
                     let _ = restore_desktop_internal(&app_handle, true);
                 });
             }
+            std::thread::spawn(autostart::leave_the_queue);
             relieve_update_screen(app.handle().clone());
             gamepad::spawn_gamepad_listener(app.handle().clone());
             hotkeys::start(app.handle().clone(), hotkeys_enabled);
@@ -1457,6 +1529,7 @@ pub fn run() {
             commands::system::pro_deactivate,
             commands::system::problem_report,
             commands::system::open_report_page,
+            commands::system::until_uncovered,
             commands::system::sign_in_state,
             commands::system::open_sign_in,
             commands::system::set_opens_at_once,

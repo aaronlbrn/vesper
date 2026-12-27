@@ -18,7 +18,7 @@ const $ = (id: string) => document.getElementById(id);
 const last = (cmd: string) => calls.findLast((c) => c.cmd === cmd)?.args;
 const screen = (id: string, extra?: object) => ({ id, name: id, label: id, is_active: true, current_width: 3840, current_height: 2160, current_hz: 60, resolutions: ['3840x2160'], refresh_rates: [60], ...extra });
 const TWO = [screen('Dell', { is_primary: true }), screen('LG TV')];
-const signIn = (extra?: object) => ({ automatic: false, hello_only: true, at_once: false, ...extra });
+const signIn = (extra?: object) => ({ automatic: false, wrong_account: null, hello_only: true, at_once: false, queued: false, ...extra });
 
 beforeEach(() => {
   closeSettings();
@@ -97,6 +97,22 @@ test('réglages : le guide ouvre les fenêtres de Windows et suit ce qui est fai
   assert.equal(state.tour.open, false);
 });
 
+test('réglages : Windows a retenu un autre compte, le guide le dit et l’étape reste à faire', async () => {
+  state.globalProfile.setup_completed = true;
+  replies.sign_in_state = signIn({ hello_only: false, wrong_account: 'Invité' });
+  openSetupWizard('signin');
+  await settle();
+  const accounts = () => [...document.querySelectorAll<HTMLElement>('#setupBody .pick-option')][1].textContent;
+  assert.match(accounts(), /« Invité »/);
+  assert.match(accounts(), /double/);
+  assert.match(accounts(), /À faire/);
+  replies.sign_in_state = signIn({ hello_only: false, automatic: true });
+  window.dispatchEvent(new window.Event('focus'));
+  await settle();
+  assert.match(accounts(), /Fait/);
+  assert.match(accounts(), /pas le code PIN/);
+});
+
 test('réglages : le guide dit si Windows redemande la connexion au réveil', async () => {
   state.globalProfile.setup_completed = true;
   replies.sign_in_state = signIn({ asks_on_waking: true });
@@ -121,13 +137,15 @@ test('réglages : un seul choix pour l’allumage, éteint par défaut', async (
   const powerOn = () => rows()[row('power_on')];
   assert.equal(powerOn().value, 'off');
   assert.deepEqual(powerOn().options!.map((o) => o.value), ['off', 'tray', 'here', 'tv']);
-  assert.equal(row('at_once'), -1, 'rien à accélérer tant que Vesper ne s’ouvre pas');
+  assert.equal(row('at_once'), -1, 'rien à accélérer');
   for (const mode of ['tray', 'here', 'tv', 'off']) {
     powerOn().set!(mode);
     assert.equal(powerOnMode(), mode);
   }
   powerOn().set!('here');
-  replies.sign_in_state = signIn({ at_once: true });
+  assert.equal(row('at_once'), -1, 'Vesper n’attend déjà plus');
+  state.signIn = signIn({ queued: true });
+  replies.sign_in_state = signIn({ queued: true, at_once: true });
   await activateSettingsRow(row('at_once'));
   assert.deepEqual(last('set_opens_at_once'), { enabled: true });
   assert.equal(rows()[row('at_once')].value, true);

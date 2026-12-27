@@ -254,17 +254,17 @@ async function afterPower() {
 
 /** Windows garde ses propres fenêtres : Vesper les ouvre et regarde ce qui est fait */
 function signInChoices(): SetupChoice[] {
-  const { automatic, hello_only: helloOnly, asks_on_waking: asksOnWaking } = state.signIn;
-  const step = (id: string, page: Step, done: boolean | null) => ({
+  const { automatic, hello_only: helloOnly, asks_on_waking: asksOnWaking, wrong_account: wrong } = state.signIn;
+  const step = (id: string, page: Step, done: boolean | null, sub = t(`setup.signin.${id}_sub`)) => ({
     title: t(`setup.signin.${id}_title`),
-    sub: t(`setup.signin.${id}_sub`),
+    sub,
     badge: done == null ? '' : t(done ? 'setup.signin.done' : 'setup.signin.todo'),
     badgeOk: Boolean(done),
     apply: () => openSignIn(page).catch((err) => showToast(String(err), true))
   });
   return [
     step('hello', 'options', automatic || !helloOnly),
-    step('accounts', 'accounts', automatic),
+    step('accounts', 'accounts', automatic, wrong == null ? undefined : t('setup.signin.accounts_wrong', { name: wrong })),
     step('wake', 'options', asksOnWaking == null ? null : !asksOnWaking),
     {
       title: t(automatic ? 'setup.signin.finish' : 'setup.later'),

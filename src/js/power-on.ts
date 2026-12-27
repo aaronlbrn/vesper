@@ -90,7 +90,8 @@ export function getPowerOnRows(openGuide: () => unknown): SettingsRow[] {
       ],
       set: (value) => setPowerOnMode(value)
     },
-    ...(mode === 'here' || mode === 'tv' || state.signIn.at_once
+    // Vesper s'ouvre déjà sans attendre, sauf si Windows a refusé sa tâche
+    ...(state.signIn.queued || state.signIn.at_once
       ? [
           {
             id: 'at_once',
