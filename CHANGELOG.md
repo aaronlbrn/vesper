@@ -12,6 +12,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Your own wallpaper** behind the home screen and the library, with Vesper Pro.
 - **Each player keeps their whole look**: covers, outline, frame, background and colors. The evening theme only changes the colors.
 
+### Fixed
+- **The Vesper Pro page lists only what Pro unlocks**: longer clips, 4K, the evening theme, frame styles, screenshot backdrops, row arrangement, the profile banner and its colors were shown as Pro, though everyone has them for free.
+
 ### Legal
 - **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.
 

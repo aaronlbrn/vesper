@@ -178,7 +178,7 @@ The full history is in the [CHANGELOG](CHANGELOG.md).
 ## Free & Vesper Pro
 
 - **Free forever:** Desk, TV and handheld modes (touch included), all PC stores, emulation, Control Center, Your Galaxy, playtime, achievements and all accessibility features.
-- **Vesper Pro (one-time purchase, verified offline):** Cinema home screen, custom themes and accents, Nightfall & Nightlight, unlimited collections, Year in Review, Clips Pro (long/4K/trim), Streaming mode, per-game launch options and full export/import.
+- **Vesper Pro (one-time purchase, verified offline):** Cinema home screen, exclusive themes and your own wallpaper, Nightfall & Nightlight, unlimited collections, Year in Review, clip trimming, Streaming mode, per-game launch options and full export/import.
 
 [Privacy Policy](PRIVACY.md) · [Security Policy](SECURITY.md) · [License](LICENSE)
 

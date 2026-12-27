@@ -178,7 +178,7 @@ La cronologia completa è nel [CHANGELOG](../CHANGELOG.md) (in inglese).
 ## Gratuito e Vesper Pro
 
 - **Gratuito per sempre:** modalità Desktop, TV e portatile (touch incluso), tutti i negozi PC, emulazione, Centro di controllo, La tua Galassia, tempo di gioco, obiettivi e tutta l'accessibilità.
-- **Vesper Pro (acquisto unico, verificato offline):** Home Cinema, temi e colori personalizzati, Crepuscolo e Luce notturna, raccolte illimitate, Riepilogo dell'anno, Clip Pro (lunghe/4K/taglio), modalità Streaming, opzioni di avvio per gioco ed esportazione/importazione complete.
+- **Vesper Pro (acquisto unico, verificato offline):** Home Cinema, temi esclusivi e il tuo sfondo personale, Scende la sera e Lucina notturna, raccolte illimitate, Riepilogo dell'anno, taglio delle clip, modalità Streaming, opzioni di avvio per gioco ed esportazione/importazione complete.
 
 [Privacy](../PRIVACY.md) · [Sicurezza](../SECURITY.md) · [Licenza](../LICENSE)
 

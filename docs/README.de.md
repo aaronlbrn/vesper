@@ -178,7 +178,7 @@ Der vollständige Verlauf steht im [CHANGELOG](../CHANGELOG.md) (auf Englisch).
 ## Kostenlos & Vesper Pro
 
 - **Für immer kostenlos:** Desktop-, TV- und Handheld-Modus (inkl. Touch), alle PC-Shops, Emulation, Kontrollzentrum, Deine Galaxie, Spielzeit, Erfolge und alle Barrierefreiheitsfunktionen.
-- **Vesper Pro (Einmalkauf, offline geprüft):** Kino-Startseite, eigene Designs und Akzentfarben, Abenddämmerung & Nachtlicht, unbegrenzte Sammlungen, Jahresrückblick, Clips Pro (lang/4K/Schnitt), Streaming-Modus, Startoptionen pro Spiel und vollständiger Export/Import.
+- **Vesper Pro (Einmalkauf, offline geprüft):** Kino-Startseite, exklusive Themes und eigenes Hintergrundbild, Abendstimmung & Nachtlicht, unbegrenzte Sammlungen, Jahresrückblick, Clips schneiden, Streaming-Modus, Startoptionen pro Spiel und vollständiger Export/Import.
 
 [Datenschutz](../PRIVACY.md) · [Sicherheit](../SECURITY.md) · [Lizenz](../LICENSE)
 
