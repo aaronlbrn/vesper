@@ -355,7 +355,7 @@ pub(crate) fn renew_library(state: &AppState) -> Result<LibraryPayload, String> 
     let settings = || state.persisted.lock().map_err(|_| "State lock poisoned".to_string());
     let mut persisted = settings()?.clone();
     loop {
-        let found = scan_all_stores(
+        let mut found = scan_all_stores(
             &persisted.local_last_played,
             persisted.global_profile.custom_playnite_path.as_deref(),
             &persisted.manual_games,
@@ -368,6 +368,7 @@ pub(crate) fn renew_library(state: &AppState) -> Result<LibraryPayload, String> 
             persisted = now.clone();
             continue;
         }
+        stores::arrivals::note(&mut found);
         let mut named = found.clone();
         apply_custom_titles(&mut named, &now.custom_titles);
         *state.library.lock().map_err(|_| "Library lock poisoned".to_string())? = named.clone();
@@ -378,11 +379,24 @@ pub(crate) fn renew_library(state: &AppState) -> Result<LibraryPayload, String> 
 }
 
 /// The same search, quietly: a game may have been installed or removed outside Vesper.
+/// Asked every half minute. Pictures and watched folders are only looked at again when the games have changed,
+/// or every ten minutes.
 #[tauri::command]
 pub(crate) async fn look_for_games(app: AppHandle) -> Result<LibraryPayload, String> {
+    static LAST_FULL: Mutex<Option<Instant>> = Mutex::new(None);
+    const FULL_EVERY: Duration = Duration::from_secs(10 * 60);
+
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        let ids = |library: &LibraryPayload| library.games.iter().map(|g| g.id.clone()).collect::<std::collections::HashSet<_>>();
+        let before = ids(&*state.library.lock().map_err(|_| "Library lock poisoned".to_string())?);
         let library = renew_library(&state)?;
+        let mut last_full = LAST_FULL.lock().unwrap_or_else(|e| e.into_inner());
+        if ids(&library) == before && last_full.is_some_and(|at| at.elapsed() < FULL_EVERY) {
+            return Ok(library);
+        }
+        *last_full = Some(Instant::now());
+        drop(last_full);
         spawn_watched_candidates_scan(&app);
         let key = state
             .persisted

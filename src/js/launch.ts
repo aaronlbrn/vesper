@@ -18,6 +18,7 @@ import { openPassPage } from './game-pass.js';
 import { isLunaRunning, lunaTitle } from './luna.js';
 import { chosenOwnedStore, installOwnedGame, onOwnedTab, storeCopies } from './owned.js';
 import { lastPlayed, playedSeconds } from './play-time.js';
+import { receiveArrivals } from './arrivals.js';
 import { prefersReducedMotion } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { pointerHelpText } from './quick-menu.js';
@@ -103,6 +104,7 @@ async function startGame(g: Game, targetMode: string | null | undefined, closeRu
     launching.pending = false;
     if (updatedLib && Array.isArray(updatedLib.games)) {
       state.games = updatedLib.games;
+      receiveArrivals(updatedLib);
       // Le jeu lancé passe en tête des récents : il reste choisi, l'autre écran repart du début
       forgetPlaces();
       forgetHomeRows();

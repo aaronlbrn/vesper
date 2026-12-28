@@ -483,6 +483,7 @@ export interface LibraryPayload {
   stores: StoreSummary[];
   playnite_installed: boolean;
   playnite_path: string | null;
+  arrivals: Record<string, number>;
 }
 
 /** lib.rs */

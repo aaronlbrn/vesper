@@ -5,6 +5,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **New games show up by themselves**: install a game from any store while Vesper is open and it lands first in "Continue", in front of you, with a "New" tag until you start it. No restart, no "Refresh". If you are playing or in another screen, it waits for you to come back to the home screen.
 - **Amazon Luna**: its games get their own tab in the library, with search and favorites. Off by default, in Settings → Games and storage. Choosing a game opens it full screen in Edge or Chrome and starts it, and the controller goes straight to Luna. You need an Amazon account that includes Luna, and you sign in on Amazon's own page.
 - **Theme shop**, in Settings → Appearance: each theme changes the covers, the background, the outline and the colors at once. Try one and your real home screen puts it on. While you try it, one button switches between vertical and square covers, another goes through the home screens, Cinema included, and a third opens every background: the game's picture, your screenshots, plain colors, the ones from the other themes, or your own image with Vesper Pro. Then keep it or go back. New themes arrive without updating Vesper.
 - **Three new home screens**, in Settings → Appearance. **Console**: one row of covers, with the menus as round icons below. **Grid**: up to 27 games at a glance, the first one large. **Minimal**: the game's picture, its title, and nothing else. All three are free, and a theme can bring its own.

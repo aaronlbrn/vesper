@@ -37,16 +37,37 @@ test('de retour devant Vesper, le jeu installé est là et le choix ne bouge pas
   showScreen('home', { fresh: true });
 });
 
-test('au plus une recherche toutes les dix minutes', async () => {
+test('au plus une recherche toutes les dix secondes', async () => {
   await lookForGames(clock);
-  await lookForGames(clock + 9 * MINUTE);
+  await lookForGames(clock + 9000);
   assert.equal(looked(), 1);
-  await lookForGames(clock + 11 * MINUTE);
+  await lookForGames(clock + 11000);
   assert.equal(looked(), 2);
-  clock += 11 * MINUTE;
+  clock += 11000;
+});
+
+test('devant Vesper, la recherche se fait chaque demi-minute, sans rien toucher', async (t) => {
+  const { hasFocus } = document;
+  t.after(() => (document.hasFocus = hasFocus));
+  document.hasFocus = () => true;
+  checkWake(clock);
+  await settle();
+  checkWake(clock + MINUTE / 2);
+  await settle();
+  assert.equal(looked(), 2);
+  assert.ok(state.games.some((g) => g.id === 'gog:20'));
+  // Une autre fenêtre est devant : la boutique travaille, Vesper attend
+  document.hasFocus = () => false;
+  checkWake(clock + MINUTE);
+  await settle();
+  assert.equal(looked(), 2);
+  clock += MINUTE;
 });
 
 test('le retour de la fenêtre et le réveil du PC lancent la recherche', async (t) => {
+  const { hasFocus } = document;
+  t.after(() => (document.hasFocus = hasFocus));
+  document.hasFocus = () => false;
   t.mock.timers.enable({ apis: ['Date'], now: clock });
   back();
   await Promise.resolve();

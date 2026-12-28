@@ -583,6 +583,8 @@ export interface AppState {
   gameLaunch: (GameLaunchInfo & { id: string }) | null;
   adminAccess: { id: string; needed?: boolean; allowed?: boolean; possible?: boolean } | null;
   arrange: ArrangeState | null;
+  /** Jeux installés et pas encore lancés : la date de leur arrivée, voir arrivals.ts */
+  arrivals: Record<string, number>;
   watchedFolders: string[];
   watchedCandidates: WatchedCandidates;
   busyMessage: string | null;

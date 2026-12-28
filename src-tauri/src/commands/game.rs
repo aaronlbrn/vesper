@@ -840,11 +840,13 @@ pub(crate) async fn launch_installed_game(
             persisted.local_last_played.insert(game_id.clone(), now);
             let _ = save_state(&persisted);
         }
+        stores::arrivals::launched(&game_id);
 
         let mut lib = state
             .library
             .lock()
             .map_err(|_| "Library lock poisoned".to_string())?;
+        lib.arrivals.remove(&game_id);
         if let Some(g) = lib.games.iter_mut().find(|g| g.id == game_id) {
             g.last_played_unix = now;
         }

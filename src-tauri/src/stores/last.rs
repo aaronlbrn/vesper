@@ -89,7 +89,12 @@ fn save_to(path: &Path, library: &LibraryPayload) -> std::io::Result<()> {
         playnite_installed: library.playnite_installed,
         playnite_path: library.playnite_path.clone(),
     };
-    crate::settings::write_atomic(path, &serde_json::to_string(&kept)?)
+    let json = serde_json::to_string(&kept)?;
+    // Looked for every half minute: most of the time, nothing has changed
+    if std::fs::read_to_string(path).is_ok_and(|now| now == json) {
+        return Ok(());
+    }
+    crate::settings::write_atomic(path, &json)
 }
 
 fn load_from(path: &Path, persisted: &PersistedState) -> Option<LibraryPayload> {
@@ -110,6 +115,7 @@ fn load_from(path: &Path, persisted: &PersistedState) -> Option<LibraryPayload> 
         stores: kept.stores,
         playnite_installed: kept.playnite_installed,
         playnite_path: kept.playnite_path,
+        arrivals: super::arrivals::current(),
     };
     recompute_store_summaries(&mut library);
     apply_custom_titles(&mut library, &persisted.custom_titles);
@@ -156,6 +162,7 @@ mod tests {
             ],
             playnite_installed: true,
             playnite_path: Some(r"C:\Playnite".into()),
+            arrivals: Default::default(),
         };
         save_to(&path, &library).unwrap();
 

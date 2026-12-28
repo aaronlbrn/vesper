@@ -1,6 +1,7 @@
 /* Ajout, modification et masquage des jeux, dossiers surveillés */
 import { keepInPage } from './page-store.js';
 import { applyBootstrap } from './app.js';
+import { receiveArrivals } from './arrivals.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
@@ -111,6 +112,7 @@ export function applyLibrarySettingsUpdate(update: Partial<LibrarySettingsUpdate
   if (!update) return;
   if (update.library) {
     state.games = update.library.games || [];
+    receiveArrivals(update.library);
     state.stores = update.library.stores || [];
     state.playniteInstalled = Boolean(update.library.playnite_installed);
     state.playnitePath = update.library.playnite_path || null;

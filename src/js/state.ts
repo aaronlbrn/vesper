@@ -96,6 +96,7 @@ export const state: AppState = {
   gameLaunch: null, // arguments et programmes du dernier jeu regardé, voir game-launch.ts
   adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.ts
   arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }
+  arrivals: {},
   watchedFolders: [],
   watchedCandidates: { count: 0, candidates: [], truncated: false },
   busyMessage: null,

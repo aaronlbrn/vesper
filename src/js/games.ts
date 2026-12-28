@@ -1,4 +1,5 @@
 /* Jeux affichés : rangées, filtres, recherche et tri */
+import { continuedAt, isWaiting } from './arrivals.js';
 import { inOrder } from './arrange.js';
 import { durationsOf } from './durations.js';
 import { normalizeText } from './format.js';
@@ -172,8 +173,13 @@ function buildHomeRows() {
   const main = groupMinecraft(games);
   // La Grille montre tout d'un coup : ce qui tient à l'écran, et rien qui défile
   const room = prefs.home_look === 'grid' && !state.arrange && !state.tour.open ? mosaicRoom(homeColumns()) : 0;
-  const recent = main.filter((g) => lastPlayed(g) > 0).slice(0, room || HOME_RECENT);
-  const others = main.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
+  // Un jeu tout juste installé n'est là qu'à partir de son entrée, voir arrivals.ts
+  const settled = main.filter((g) => !isWaiting(g));
+  const recent = settled
+    .filter((g) => continuedAt(g) > 0)
+    .sort((a, b) => continuedAt(b) - continuedAt(a))
+    .slice(0, room || HOME_RECENT);
+  const others = settled.filter((g) => !isEmulated(g) && !recent.includes(g)).sort(byTitle);
   const pc = (list: Game[]) => ({ id: 'main', games: byChoice('main', list) });
   const localCoop = games.filter((g) => Boolean(g.details && g.details.local_coop)).sort(byTitle);
   const first =
@@ -183,7 +189,7 @@ function buildHomeRows() {
           { ...pc([...recent, ...others]), label: t('home.row.main') }
         ]
       : [
-          { id: 'recent', label: t('home.row.continue'), games: recent, total: main.length },
+          { id: 'recent', label: t('home.row.continue'), games: recent, total: settled.length },
           { ...pc(main.filter((g) => !isEmulated(g)).sort(byTitle)), label: t('home.row.pc') }
         ];
   const raw: RawRow[] = [

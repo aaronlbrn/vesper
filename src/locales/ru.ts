@@ -295,6 +295,7 @@ export default {
   "home.badge.completed": "Пройдено",
   "home.badge.completed_100_aria": "Пройдено на 100 %",
   "home.badge.playing": "Играю",
+  "home.badge.new": "Новинка",
   "home.batch.done": "Готово",
   "home.batch.hidden_toast_one": "Скрыто игр: {count}.",
   "home.batch.hidden_toast_many": "Скрыто игр: {count}.",

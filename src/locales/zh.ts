@@ -295,6 +295,7 @@ export default {
   "home.badge.completed": "已通关",
   "home.badge.completed_100_aria": "100% 完成",
   "home.badge.playing": "游玩中",
+  "home.badge.new": "新安装",
   "home.batch.done": "完成",
   "home.batch.hidden_toast_one": "已隐藏 {count} 款游戏。",
   "home.batch.hidden_toast_many": "已隐藏 {count} 款游戏。",

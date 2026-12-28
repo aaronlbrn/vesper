@@ -1260,6 +1260,7 @@ pub fn run() {
                 stores: Vec::new(),
                 playnite_installed: false,
                 playnite_path: None,
+                arrivals: Default::default(),
             })),
             library_ready: Arc::new(OnceLock::new()),
             library_scanned: Arc::new(OnceLock::new()),

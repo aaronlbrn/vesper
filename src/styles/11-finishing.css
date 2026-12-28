@@ -279,6 +279,12 @@ html.has-game-accent .btn-play {
   color: #b7d7ff;
 }
 
+.poster-badge.is-new {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--bg);
+}
+
 .poster-badge.is-done {
   background: rgba(16, 48, 37, 0.88);
   border-color: rgba(56, 178, 135, 0.55);

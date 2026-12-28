@@ -326,6 +326,14 @@
       air(ctx, noise, bus, t + 0.05, 0.25, 0.3, 0.9, 1200, 380, 1.0, 0.045);
       return { wet: 0.58, seconds: 1.8, own: true };
     },
+    // Un jeu installé prend sa place : un souffle, puis deux notes quand la jaquette se pose
+    arrive(ctx: BaseAudioContext, noise: AudioBuffer, bus: AudioNode, t: number) {
+      air(ctx, noise, bus, t, 0.16, 0.08, 0.34, 700, 2200, 1.0, 0.06);
+      tone(ctx, bus, 'sine', 196.0, 196.0, t + 0.24, 0.02, 0.09, 0.34, 0.1, 0);
+      tone(ctx, bus, 'sine', 587.33, 587.33, t + 0.24, 0.012, 0.14, 0.5, 0.09, 2200);
+      tone(ctx, bus, 'sine', 880.0, 880.0, t + 0.36, 0.014, 0.2, 0.75, 0.075, 2600);
+      return { wet: 0.5, seconds: 1.3, own: true };
+    },
     // Manette connectée : quinte douce montante (Ré5 → La5)
     padConnect(ctx: BaseAudioContext, _noise: AudioBuffer, bus: AudioNode, t: number) {
       tone(ctx, bus, 'sine', 587.33, 587.33, t, 0.005, 0.06, 0.24, 0.13, 2600);

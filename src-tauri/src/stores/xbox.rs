@@ -228,6 +228,22 @@ pub struct ParsedUwpGame {
 
 /// Derives `PackageFamilyName` (`<Name>_<PublisherId>`) from an Appx `PackageFullName`
 /// such as `Microsoft.MinecraftUWP_1.26.7101.0_x64__8wekyb3d8bbwe`.
+#[cfg(windows)]
+const PACKAGES_KEY: &str =
+    r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+
+/// Windows knows the game only once it can be started: its files are there long before.
+#[cfg(windows)]
+pub fn is_registered(game_id: &str) -> bool {
+    use super::win_reg::list_subkeys;
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+
+    let package = format!("{}_", game_id.trim_start_matches("xbox:")).to_ascii_lowercase();
+    list_subkeys(HKEY_CURRENT_USER, PACKAGES_KEY)
+        .iter()
+        .any(|name| name.to_ascii_lowercase().starts_with(&package))
+}
+
 pub fn package_family_from_full_name(full_name: &str) -> Option<String> {
     let first_sep = full_name.find('_')?;
     let last_sep = full_name.rfind('_')?;
@@ -376,9 +392,6 @@ fn find_uwp_asset(root: &Path, rel: &str) -> Option<PathBuf> {
 fn scan_uwp_xbox_games() -> Vec<DetectedGame> {
     use super::win_reg::{list_subkeys, read_string};
     use windows::Win32::System::Registry::HKEY_CURRENT_USER;
-
-    const PACKAGES_KEY: &str =
-        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
     let mut games = Vec::new();
     for pkg_full_name in list_subkeys(HKEY_CURRENT_USER, PACKAGES_KEY) {

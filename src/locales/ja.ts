@@ -295,6 +295,7 @@ export default {
   "home.badge.completed": "クリア済み",
   "home.badge.completed_100_aria": "100%コンプリート",
   "home.badge.playing": "プレイ中",
+  "home.badge.new": "新着",
   "home.batch.done": "完了",
   "home.batch.hidden_toast_one": "{count}本のゲームを非表示にしました。",
   "home.batch.hidden_toast_many": "{count}本のゲームを非表示にしました。",

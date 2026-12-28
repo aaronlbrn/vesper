@@ -295,6 +295,7 @@ export default {
   "home.badge.completed": "Beendet",
   "home.badge.completed_100_aria": "Zu 100 % abgeschlossen",
   "home.badge.playing": "Aktuell",
+  "home.badge.new": "Neu",
   "home.batch.done": "Fertig",
   "home.batch.hidden_toast_one": "{count} Spiel ausgeblendet.",
   "home.batch.hidden_toast_many": "{count} Spiele ausgeblendet.",

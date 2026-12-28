@@ -56,6 +56,7 @@ import { lastPlayed, playedByStore, playedSeconds } from './play-time.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
 import { achievementsOfGame } from './profile.js';
 import { expectChange } from './new-games.js';
+import { isNew } from './arrivals.js';
 import { hasTauri, state } from './state.js';
 import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
@@ -659,7 +660,7 @@ function keepChoice(items: VisibleItem[]) {
 
 let lastMove = -1000;
 let previousMove = -2000;
-const isMovingFast = () => lastMove - previousMove < 200 && performance.now() - lastMove < 200;
+export const isMovingFast = () => lastMove - previousMove < 200 && performance.now() - lastMove < 200;
 
 const SLIDE_MS = 220;
 const SCREEN_PARTS: Record<string, string[]> = {
@@ -1586,16 +1587,26 @@ export function placeCards(rail: HTMLElement, cards: Element[]) {
   });
 }
 
-// Faux si ce ne sont pas exactement les mêmes jeux
-function moveCards(rail: HTMLElement, keys: string[]) {
-  if (!renderedCards || renderedCards.virtual || renderedCards.keys.length !== keys.length) return false;
-  const from = keys.map((key) => renderedCards!.keys.indexOf(key));
-  if (from.includes(-1) || new Set(from).size !== keys.length || rail.children.length !== keys.length) return false;
+function cardFrom(html: string) {
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  return box.firstElementChild as HTMLElement;
+}
+
+// Dans la même rangée, seuls les jeux arrivés ou partis changent. Faux si la rangée n'est plus la même
+function moveCards(rail: HTMLElement, keys: string[], cards: string[]) {
+  const before = renderedCards;
+  if (!before || before.virtual || rail.children.length !== before.keys.length || new Set(keys).size !== keys.length) return false;
+  const from = keys.map((key) => before.keys.indexOf(key));
+  const isSame = before.keys.length === keys.length && !from.includes(-1);
+  if (!isSame && (before.view !== shownChoice.view || from.every((i) => i < 0))) return false;
   const old = [...rail.children] as HTMLElement[];
   const numbered = (html: string, idx: number) => html.replace(/ data-idx="\d+"/, ` data-idx="${idx}"`);
-  placeCards(rail, from.map((i) => old[i]));
-  from.forEach((i, idx) => (old[i].dataset.idx = String(idx)));
-  renderedCards.cards = from.map((i, idx) => numbered(renderedCards!.cards[i], idx));
+  const now = from.map((i, idx) => (i < 0 ? cardFrom(cards[idx]) : old[i]));
+  old.forEach((card, i) => from.includes(i) || card.remove());
+  placeCards(rail, now);
+  now.forEach((card, idx) => (card.dataset.idx = String(idx)));
+  before.cards = from.map((i, idx) => (i < 0 ? cards[idx] : numbered(before.cards[i], idx)));
   return true;
 }
 
@@ -1628,7 +1639,7 @@ function drawCards(rail: HTMLElement, items: VisibleItem[], { virtual = false, f
   const cards = items.map((item, i) => cardHtml(item, first + i));
   const keys = items.map((item) => (item.game ? `${item.kind}:${item.game.id}` : item.rowId));
   const frame = [virtual, first, topPx, bottomPx, ...keys].join('|');
-  if (renderedCards && (renderedCards.frame === frame || (!virtual && moveCards(rail, keys)))) {
+  if (renderedCards && (renderedCards.frame === frame || (!virtual && moveCards(rail, keys, cards)))) {
     cards.forEach((html, i) => {
       if (html !== renderedCards!.cards[i]) cardAt(first + i)!.outerHTML = html;
     });
@@ -1676,7 +1687,9 @@ function posterBadgesHtml(game: Game) {
   const progress = achievementsOfGame(game.id);
   const is100 = status.id === 'platinum' || Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
   let badge = '';
-  if (is100) {
+  // Écrit en entier sur toutes les jaquettes, pas seulement sur celle qu'on choisit
+  if (isNew(game)) badge = `<span class="poster-badge is-new is-kept">${escapeHtml(t('home.badge.new'))}</span>`;
+  else if (is100) {
     badge = badgeHtml('is-gold mono', '100\u00a0%', CUP_SIGN, ` aria-label="${escapeHtml(t('home.badge.completed_100_aria'))}"`);
   } else if (status.id === 'playing') badge = badgeHtml('is-playing', t('home.badge.playing'));
   else if (status.id === 'completed') badge = badgeHtml('is-done', t('home.badge.completed'), CHECK_SIGN);
@@ -1685,7 +1698,7 @@ function posterBadgesHtml(game: Game) {
   const goal = times ? times.main || times.extra || 0 : 0;
   const left = goal - played;
   // Le temps qu'il reste dit déjà que le jeu est en cours : une seule étiquette par jaquette
-  if ((!badge || status.id === 'playing') && !is100 && played >= 300 && left >= 1800 && !minecraftVersion(game)) {
+  if ((!badge || status.id === 'playing') && !is100 && !isNew(game) && played >= 300 && left >= 1800 && !minecraftVersion(game)) {
     badge = badgeHtml('mono', `~${formatAbout(left)}`);
   }
   return badge;

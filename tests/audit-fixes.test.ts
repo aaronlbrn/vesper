@@ -72,16 +72,22 @@ test('Stockage : Triangle désinstalle après confirmation, et ouvre le dossier 
   delete replies.storage_overview;
 });
 
-test('après une désinstallation, le retour dans Vesper cherche sans attendre dix minutes', async () => {
-  const { expectChange, lookForGames } = await js('new-games');
+test('après une désinstallation, Vesper regarde même quand la boutique est devant', async (t) => {
+  const { checkWake, expectChange } = await js('new-games');
+  const { hasFocus } = document;
+  t.after(() => (document.hasFocus = hasFocus));
+  document.hasFocus = () => false;
   const now = Date.now() + 60 * 60000;
   const looked = () => calls.filter((c) => c.cmd === 'look_for_games').length;
-  await lookForGames(now);
+  checkWake(now); // le PC a dormi
+  await settle();
   const before = looked();
-  await lookForGames(now + 60000);
+  checkWake(now + 30000);
+  await settle();
   assert.equal(looked(), before);
   expectChange(now);
-  await lookForGames(now + 60000);
+  checkWake(now + 60000);
+  await settle();
   assert.equal(looked(), before + 1);
 });
 

@@ -1,4 +1,5 @@
 pub mod amazon;
+pub mod arrivals;
 pub mod battlenet;
 pub mod ea;
 pub mod epic;
@@ -38,7 +39,7 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -162,6 +163,9 @@ pub struct LibraryPayload {
     pub stores: Vec<StoreSummary>,
     pub playnite_installed: bool,
     pub playnite_path: Option<String>,
+    /// Games installed and not started since, with the date they came. See `arrivals`.
+    #[serde(default)]
+    pub arrivals: HashMap<String, u64>,
 }
 
 /// Trait implemented by every store integration (Steam, Epic Games, Xbox, GOG, etc.).
@@ -412,13 +416,17 @@ pub fn scan_all_stores(
     stores.extend(consoles);
 
     sort_games_in_place(&mut all_games);
-    crate::logs::info(format!(
-        "{} jeux trouvés en {} ms ; le plus long : {} ({} ms)",
-        all_games.len(),
-        started.elapsed().as_millis(),
-        slowest.1,
-        slowest.0.as_millis()
-    ));
+    // Looked for every half minute: only a change is worth a line in the journal
+    static LAST_COUNT: AtomicUsize = AtomicUsize::new(usize::MAX);
+    if LAST_COUNT.swap(all_games.len(), Ordering::Relaxed) != all_games.len() {
+        crate::logs::info(format!(
+            "{} jeux trouvés en {} ms ; le plus long : {} ({} ms)",
+            all_games.len(),
+            started.elapsed().as_millis(),
+            slowest.1,
+            slowest.0.as_millis()
+        ));
+    }
 
     let playnite_path = playnite::detect_playnite_fullscreen(custom_playnite_path);
     LibraryPayload {
@@ -426,6 +434,7 @@ pub fn scan_all_stores(
         stores,
         playnite_installed: playnite_path.is_some(),
         playnite_path,
+        arrivals: HashMap::new(),
     }
 }
 
@@ -668,6 +677,12 @@ pub fn path_mtime_unix(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+/// `None` when the folder is unknown or gone.
+pub fn path_created_unix(path: &Path) -> Option<u64> {
+    let created = fs::metadata(path).ok()?.created().ok()?;
+    Some(created.duration_since(UNIX_EPOCH).ok()?.as_secs())
+}
+
 pub fn image_file_to_data_url(path: &Path) -> Option<String> {
     let meta = fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_COVER_BYTES {
@@ -891,6 +906,7 @@ mod tests {
             ],
             playnite_installed: false,
             playnite_path: None,
+            arrivals: HashMap::new(),
         };
 
         apply_hidden_ids(&mut lib, &["steam:1".to_string(), "manual:celeste-1".to_string()]);
@@ -937,6 +953,7 @@ mod tests {
             stores: Vec::new(),
             playnite_installed: false,
             playnite_path: None,
+            arrivals: HashMap::new(),
         };
         library.games[0].title = "POKEMON_B".to_string();
         let named = |title: &str| HashMap::from([("test:renamed".to_string(), title.to_string())]);
@@ -1021,6 +1038,7 @@ mod tests {
             stores: Vec::new(),
             playnite_installed: false,
             playnite_path: None,
+            arrivals: HashMap::new(),
         };
         // Twice: nothing must be listed two times
         refresh_emulated(&mut lib, &persisted);

@@ -734,6 +734,20 @@ html.size-large .library-mode:has(.library-search.typing) .game-rail {
   }
 }
 
+/* Un jeu vient d'être installé : posé, sa jaquette accroche la lumière une fois (arrivals.ts) */
+.poster.is-arriving {
+  z-index: 4;
+}
+
+html .game-rail .poster.is-arriving:not(.selected) {
+  filter: none;
+}
+
+.poster.is-arriving::after {
+  opacity: 1;
+  animation: poster-sheen 0.85s var(--ease) 0.5s both;
+}
+
 .poster.selected,
 .poster:focus-visible {
   outline: var(--focus-width) solid var(--focus-line);

@@ -1,4 +1,5 @@
 /* Démarrage de l’interface */
+import { receiveArrivals } from './arrivals.js';
 import { applyAppUpdateStatus, refreshAppUpdateStatus } from './app-update.js';
 import { invokeBackend, logError } from './backend.js';
 import { BROWSER_DEMO_GAMES } from './constants.js';
@@ -43,6 +44,7 @@ export function applyBootstrap(payload: BootstrapPayload | null) {
   if (!payload) return;
   if (payload.library) {
     state.games = payload.library.games || [];
+    receiveArrivals(payload.library);
     state.stores = payload.library.stores || [];
     state.playniteInstalled = Boolean(payload.library.playnite_installed);
     state.playnitePath = payload.library.playnite_path || null;
@@ -224,7 +226,7 @@ async function init() {
   initModalA11y();
   loadNight();
   setInterval(checkNight, 60000);
-  setInterval(() => checkWake(), 60000);
+  setInterval(() => checkWake(), 30000);
   loadPowerTimer();
   applyDocumentLocale();
   applyTheme();
