@@ -77,6 +77,8 @@ export const SETTINGS_KEYS: Record<string, string> = {
   e: 'rb',
   ']': 'rb'
 };
+/** Seules touches qui agissent encore tant qu'on les garde enfoncées : elles font défiler */
+export const REPEATING_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Tab']);
 export const PROFILE_KEY = 'vesper.profile';
 export const GAME_HUB_META_KEY = 'vesper.game.meta';
 

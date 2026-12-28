@@ -21,7 +21,17 @@ import { hasTauri, state } from './state.js';
 import type { Game } from './types.js';
 import type { LibrarySettingsUpdate, WatchedCandidates } from './backend-types.js';
 
+/** L2 / R2 maintenu fait le tour des boutiques, assez lentement pour les lire au passage */
+const HELD_TAB_MS = 300;
+let tabChangedAt = 0;
+
 export function switchStoreFilter(delta: number) {
+  const now = performance.now();
+  if (state.held && now - tabChangedAt < HELD_TAB_MS) {
+    claimFeedback(); // rien n'a bougé : ni son ni vibration
+    return;
+  }
+  tabChangedAt = now;
   const filters = getStoreFilters().map((f) => f.id);
   const idx = filters.indexOf(state.activeFilter);
   state.activeFilter = filters[(idx + delta + filters.length) % filters.length];

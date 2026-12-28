@@ -7,7 +7,7 @@ import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from 
 import { clipSaved, viewerAction } from './clips.js';
 import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
-import { SETTINGS_KEYS } from './constants.js';
+import { REPEATING_KEYS, SETTINGS_KEYS } from './constants.js';
 import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
 import { hidePointer, playSound, setBusy, setUsingPad, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
@@ -415,14 +415,30 @@ export function bindEvents() {
     e.stopPropagation();
   });
 
+  // Windows renvoie sans cesse une touche gardée enfoncée : sans ce tri, Échap ouvrirait et fermerait le menu en boucle
+  let heldFrom: Element | null = null;
+  const ignoresRepeat = (e: KeyboardEvent) => {
+    if (!e.repeat || REPEATING_KEYS.has(e.key)) return false;
+    // Dans un champ, le texte se répète, sauf si la touche était un raccourci qui vient de l'ouvrir
+    const field = document.activeElement;
+    const typing = field?.tagName === 'INPUT' && field === heldFrom;
+    return !typing || e.key === 'Escape' || e.key === 'Enter';
+  };
+
   // Le vrai clavier prend le relais de celui à l'écran, sans perdre le texte
   window.addEventListener(
     'keydown',
     (e) => {
       setUsingPad(false);
+      if (!e.repeat) heldFrom = document.activeElement;
       const skipped = isBooting();
       endBoot();
       if (wakeBy(!skipped && !e.repeat && e.key.toLowerCase() === 'y' ? 'north' : null) || skipped) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (ignoresRepeat(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -435,6 +451,7 @@ export function bindEvents() {
         document.body.classList.remove('keyboard-open');
         input.classList.remove('typing');
         input.focus();
+        heldFrom = input;
       }
       if (e.key === 'Escape') {
         e.preventDefault();

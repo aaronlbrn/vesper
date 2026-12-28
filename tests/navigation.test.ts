@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { calls, chosen, COLUMNS, dispatchControllerAction, emit, errors, format, nextCardIndex, press, replies, settle, state } from './helpers.js';
+import { calls, chosen, COLUMNS, dispatchControllerAction, emit, errors, format, nextCardIndex, press, replies, settle, state, tap } from './helpers.js';
 
 // L'horloge et la batterie tournent sans fin
 after(() => setTimeout(() => process.exit(), 50));
@@ -85,6 +85,72 @@ test('au clavier : Q / E pour l’écran, Page pour l’onglet', () => {
   assert.equal(state.activeFilter, 'all');
   key('q');
   assert.equal(state.screen, 'home');
+});
+
+const hold = (k: string, times = 8) => {
+  for (let i = 0; i < times; i++) {
+    (document.activeElement || document.body).dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, repeat: i > 0 }));
+  }
+};
+
+test('touche maintenue : Échap, Q, E et les raccourcis n’agissent qu’une fois', async () => {
+  hold('e');
+  assert.equal(state.screen, 'library');
+  hold('q');
+  assert.equal(state.screen, 'home');
+
+  state.selectedIndex = 0; // sinon Échap revient d'abord au premier jeu
+  hold('Escape');
+  assert.equal(state.quickMenu.open, true, 'le menu s’ouvre et reste ouvert');
+  hold('Escape');
+  assert.equal(state.quickMenu.open, false, 'le menu se ferme et reste fermé');
+
+  calls.length = 0;
+  replies.set_game_favorite = { favorite_game_ids: ['steam:3'] };
+  hold('f');
+  assert.equal(calls.filter((c) => c.cmd === 'set_game_favorite').length, 1, 'le favori ne clignote pas');
+  await settle();
+  delete replies.set_game_favorite;
+});
+
+test('touche ou gâchette maintenue : les flèches défilent, les onglets font le tour sans s’emballer', async () => {
+  state.selectedIndex = 0;
+  hold('ArrowRight', 4);
+  assert.equal(state.selectedIndex, 4);
+  hold('e');
+  const tabs = [...document.querySelectorAll<HTMLElement>('#storeTabList [data-filter]')].map((tab) => tab.dataset.filter);
+  assert.equal(state.activeFilter, tabs[0]);
+  hold('PageDown', 40);
+  assert.equal(state.activeFilter, tabs[1], 'une rafale ne passe qu’un onglet');
+  for (let i = 2; i <= tabs.length; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 310));
+    for (let n = 0; n < 10; n++) dispatchControllerAction('rt', 'playstation', true);
+    assert.equal(state.activeFilter, tabs[i % tabs.length], 'un onglet à la fois, puis retour au premier');
+  }
+  tap('rt');
+  tap('rt');
+  assert.equal(state.activeFilter, tabs[2], 'des appuis rapides comptent tous');
+  tap('lt');
+  tap('lt');
+  hold('q');
+  assert.equal(state.screen, 'home');
+});
+
+test('touche maintenue dans la recherche : le texte se répète, pas le raccourci qui l’a ouverte', () => {
+  const search = document.getElementById('librarySearch') as HTMLInputElement;
+  const repeats = (k: string, first: boolean) => {
+    if (first) hold(k, 1);
+    return search.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, repeat: true }));
+  };
+  hold('/', 1);
+  assert.equal(document.activeElement, search);
+  assert.equal(repeats('/', false), false, 'le raccourci encore enfoncé n’écrit rien');
+  assert.equal(repeats('Backspace', true), true, 'effacer en continu marche toujours');
+  assert.equal(repeats('a', true), true);
+  hold('Escape');
+  assert.equal(state.quickMenu.open, false, 'Échap quitte la recherche sans enchaîner sur le menu');
+  assert.equal(state.screen, 'library');
+  hold('q');
 });
 
 test('bouton maintenu : il s’arrête au bout de la rangée', async () => {
