@@ -7,6 +7,8 @@ const { finishedForGalaxy } = await import('../src/js/planets.js');
 const { finishedGames, openPick } = await import('../src/js/profile-home.js');
 const { getPlayTimeRows, playedSeconds } = await import('../src/js/play-time.js');
 const { getProfileSettings } = await import('../src/js/profile.js');
+const { formatDay, parseDay } = await import('../src/js/format.js');
+const { getGameSettings } = await import('../src/js/settings-game.js');
 const { activateSettingsRow, closeSettings, openSettings, showSettingsCategory } = await import('../src/js/settings.js');
 const { saveGameMeta } = await import('../src/js/game-meta.js');
 
@@ -21,6 +23,17 @@ const pad = async (...actions: string[]) => {
   for (const action of actions) tap(action);
   await settle();
 };
+
+const day = (year: number, month: number, date: number) => new Date(year, month - 1, date, 12).getTime() / 1000;
+const isToday = (at: number) => Math.abs(at - Date.now() / 1000) < 60;
+
+/** La date demandée, écrite puis validée avec le bouton Menu */
+async function answerDay(text: string) {
+  const input = document.querySelector<HTMLInputElement>('#settingsInput');
+  assert.ok(input, 'la date est demandée');
+  input.value = text;
+  await pad('menu');
+}
 
 async function openWall() {
   openSettings('profile');
@@ -57,8 +70,10 @@ test('un jeu pas installé se choisit comme fini, le plus joué d’abord', asyn
   assert.deepEqual(tiles().map((el) => el.querySelector('.game-tile-name')!.textContent), ['Fortnite', 'Marvel’s Spider-Man Remastered', 'Pentiment', 'Dead by Daylight']);
   assert.match(tiles()[1].textContent!, /30 h · Pas installé/);
   await pad('right', 'confirm');
+  assert.deepEqual(wallTitles(), [], 'rien n’est enregistré avant la date');
+  await answerDay('15/09/2023');
 
-  assert.deepEqual(saved(), { playerId: 'owner', gameId: SPIDER, meta: { status: 'completed', title: 'Marvel’s Spider-Man Remastered' } }, 'aucune date inventée');
+  assert.deepEqual(saved(), { playerId: 'owner', gameId: SPIDER, meta: { status: 'completed', completed_at: day(2023, 9, 15), title: 'Marvel’s Spider-Man Remastered' } });
   assert.deepEqual(wallTitles(), ['Marvel’s Spider-Man Remastered']);
   assert.match(tiles()[0].textContent!, /30 h · Pas installé/);
   assert.equal(tiles()[0].querySelector('img')!.getAttribute('src'), 'https://cdn.test/epic:be23.jpg');
@@ -67,20 +82,25 @@ test('un jeu pas installé se choisit comme fini, le plus joué d’abord', asyn
 });
 
 test('il a sa planète, avec ses heures', async () => {
-  await saveGameMeta(SPIDER, { status: 'completed', completed_at: 0, title: 'Spider-Man' });
+  await saveGameMeta(SPIDER, { status: 'completed', completed_at: day(2023, 9, 15), title: 'Spider-Man' });
   const [planet] = finishedForGalaxy();
-  assert.deepEqual([planet.title, planet.game, planet.seconds, planet.dated], ['Marvel’s Spider-Man Remastered', null, 30 * HOUR, false]);
+  assert.deepEqual([planet.title, planet.game, planet.seconds, planet.dated], ['Marvel’s Spider-Man Remastered', null, 30 * HOUR, true]);
 });
 
 test('sur le mur, il s’installe ou se retire', async () => {
-  await saveGameMeta(SPIDER, { status: 'completed', completed_at: 0, title: 'Spider-Man' });
+  await saveGameMeta(SPIDER, { status: 'completed', completed_at: day(2023, 9, 15), title: 'Spider-Man' });
   await openWall();
   await activateSettingsRow(1);
-  assert.deepEqual(options(), ['InstallerEpic Games', 'InstallerSteam', 'Retirer du mur']);
+  assert.deepEqual(options(), ['InstallerEpic Games', 'InstallerSteam', 'Changer la date de fin15 sept. 2023', 'Retirer du mur']);
   await pad('down', 'confirm');
   assert.equal(calls.find((c) => c.cmd === 'install_owned_game')!.args.gameId, 'steam:817');
   await activateSettingsRow(1);
   await pad('down', 'down', 'confirm');
+  await answerDay('01/02/2024');
+  assert.equal(state.gameMeta[SPIDER].completed_at, day(2024, 2, 1));
+  await activateSettingsRow(1);
+  assert.match(options()[2], /1 févr\. 2024/);
+  await pad('down', 'down', 'down', 'confirm');
   assert.deepEqual(wallTitles(), []);
   assert.deepEqual(state.gameMeta, {});
 });
@@ -100,7 +120,9 @@ test('le temps des jeux pas installés se voit dans le profil, et mène au mur',
   await settle();
   assert.deepEqual(options(), ['Mettre sur le mur des jeux finis']);
   await pad('confirm');
+  await answerDay('');
   assert.deepEqual(wallTitles(), ['Pentiment']);
+  assert.ok(isToday(state.gameMeta['xbox:Pentiment'].completed_at!), 'rien d’écrit : aujourd’hui');
 });
 
 test('un jeu fini puis désinstallé reste sur le mur, même oublié par sa boutique', async () => {
@@ -115,7 +137,7 @@ test('un jeu fini puis désinstallé reste sur le mur, même oublié par sa bout
 });
 
 test('fini dans une boutique et installé par une autre, il n’est qu’une fois sur le mur', async () => {
-  await saveGameMeta(SPIDER, { status: 'completed', completed_at: 0, title: 'Marvel’s Spider-Man Remastered' });
+  await saveGameMeta(SPIDER, { status: 'completed', completed_at: day(2023, 9, 15), title: 'Marvel’s Spider-Man Remastered' });
   state.games = [...state.games, { id: 'steam:817', store_id: 'steam', store_name: 'Steam', title: 'Marvel’s Spider-Man Remastered', hidden: false }];
   await saveGameMeta('steam:817', { status: 'completed' });
   assert.equal(finishedGames().length, 1);
@@ -124,7 +146,7 @@ test('fini dans une boutique et installé par une autre, il n’est qu’une foi
 
 test('à 100 % sur le compte, il n’est compté qu’une fois', async () => {
   state.achievements = { games: [{ key: 'steam:817', title: 'Marvel’s Spider-Man Remastered', source: 'steam', total: 10, unlocked: 10, last_unlock: 1000, image: null, library_id: null }], recent: [] } as never;
-  await saveGameMeta(SPIDER, { status: 'completed', completed_at: 0, title: 'x' });
+  await saveGameMeta(SPIDER, { status: 'completed', completed_at: day(2023, 9, 15), title: 'x' });
   assert.equal(finishedGames()[0].platinum, true);
   assert.equal(finishedForGalaxy().length, 1);
   openSettings('profile');
@@ -137,4 +159,36 @@ test('le temps des boutiques reste celui du premier joueur', () => {
   assert.equal(playedSeconds(SPIDER), 0);
   assert.deepEqual(getPlayTimeRows(), []);
   state.profile.id = 'owner';
+});
+
+test('une date se lit de plusieurs façons, jamais dans le futur', () => {
+  const now = new Date(2026, 11, 29, 9);
+  for (const text of ['15/09/2023', '15 9 23', '15.09.2023', '15092023', '2023-09-15']) assert.equal(parseDay(text, now), day(2023, 9, 15), text);
+  for (const text of ['', 'hier', '2023', '09/2023', '31/02/2023', '15/13/2023', '30/12/2026', '15/09/202', '01/01/1950']) assert.equal(parseDay(text, now), 0, text);
+  assert.equal(parseDay('29/12/2026', now), now.getTime() / 1000, 'aujourd’hui, jamais plus tard que maintenant');
+  assert.equal(formatDay(day(2023, 9, 15)), '15/09/2023');
+});
+
+test('une date incomprise est redemandée ; Retour ne met rien sur le mur', async () => {
+  await openWall();
+  openPick('finished');
+  await pad('confirm');
+  await answerDay('45/45/2023');
+  assert.match(document.getElementById('toast')!.textContent!, /n’a pas compris cette date/);
+  assert.ok(document.getElementById('settingsInput'));
+  await pad('cancel');
+  assert.deepEqual(state.gameMeta, {});
+  assert.equal(state.settings.pick?.kind, 'finished');
+});
+
+test('installé, la date se change dans ses options, une fois le jeu fini', async () => {
+  const row = () => getGameSettings(state.games[0]).flatMap((c) => c.rows).find((r) => r.id === 'finish-day');
+  assert.equal(row(), undefined);
+  await saveGameMeta('epic:Fortnite', { status: 'completed' });
+  assert.ok(isToday(state.gameMeta['epic:Fortnite'].completed_at!));
+  openSettings('game');
+  row()!.run!();
+  await answerDay('03/04/2022');
+  assert.equal(state.gameMeta['epic:Fortnite'].completed_at, day(2022, 4, 3));
+  assert.match(row()!.text!, /3 avr\. 2022/);
 });

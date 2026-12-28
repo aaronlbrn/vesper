@@ -45,11 +45,40 @@ export function formatClipLength(seconds: number | null | undefined) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** L'anglais de Windows (États-Unis, Royaume-Uni…) décide de l'heure et de l'ordre des dates */
+const regionalLocale = () => (navigator.languages || []).find((l) => l.split('-')[0] === getLocale()) || getIntlLocale();
+
 /** 21:05, ou 9:05 PM pour qui compte sur 12 heures : l'anglais de Windows (États-Unis, Royaume-Uni…) décide */
 export function formatTime(date: Date) {
-  const locale = (navigator.languages || []).find((l) => l.split('-')[0] === getLocale()) || getIntlLocale();
+  const locale = regionalLocale();
   const { hour12 } = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions();
   return date.toLocaleTimeString(locale, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit' });
+}
+
+const DAY_SIZE: Record<string, number> = { day: 2, month: 2, year: 4 };
+const dayFormat = () => new Intl.DateTimeFormat(regionalLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+/** 25/12/2025, dans l'ordre du pays */
+export const formatDay = (unix: number) => dayFormat().format(new Date(unix * 1000));
+
+/** « 25/12/2025 », « 25 12 25 », « 25122025 » ou « 2025-12-25 », en secondes. 0 si ce n'est pas un jour passé */
+export function parseDay(text: string, now = new Date()) {
+  const order = dayFormat().formatToParts(now).map((part) => part.type as string).filter((type) => type in DAY_SIZE);
+  let numbers: string[] = text.match(/\d+/g) || [];
+  if (numbers.length === 1 && numbers[0].length === 8) {
+    const [digits] = numbers;
+    let from = 0;
+    numbers = order.map((type) => digits.slice(from, (from += DAY_SIZE[type])));
+  }
+  if (numbers.length !== 3) return 0;
+  const types = numbers[0].length === 4 ? ['year', 'month', 'day'] : order;
+  const [day, month, yearText] = ['day', 'month', 'year'].map((type) => numbers[types.indexOf(type)]);
+  const year = yearText.length === 2 ? 2000 + Number(yearText) : Number(yearText);
+  const date = new Date(year, Number(month) - 1, Number(day));
+  const isReal = date.getFullYear() === year && date.getMonth() === Number(month) - 1 && date.getDate() === Number(day);
+  if (!isReal || year <= 1970 || date > now) return 0;
+  // À midi, il reste le même jour si le PC change de fuseau
+  return Math.floor(Math.min(date.setHours(12), now.getTime()) / 1000);
 }
 
 /** Le logo PEGI de l'âge conseillé en Europe. '!' : accord parental */

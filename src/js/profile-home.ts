@@ -2,7 +2,7 @@
 import { saveLayout } from './arrange.js';
 import { awayGame, awayGames } from './away.js';
 import { showToast } from './feedback.js';
-import { capitalize, escapeHtml, formatPlayed, formatWhen, nameKey, safeColor } from './format.js';
+import { capitalize, escapeHtml, formatDay, formatPlayed, formatUnlockDate, formatWhen, nameKey, parseDay, safeColor } from './format.js';
 import { openGalaxy } from './galaxy.js';
 import { openGameHub } from './game-hub.js';
 import { getGameRating, isFinished, renderStarsText, saveGameMeta } from './game-meta.js';
@@ -203,13 +203,15 @@ const PICKS: Record<PickKind, PickConfig> = {
     },
     choose: (game) => {
       if (!game) return;
-      markFinished(game);
-      refreshGameFacts();
-      leaveSettings();
-      const row = finishedGames().findIndex((f) => f.game.id === game.id);
-      if (row >= 0) state.settings.row = row + 1; // la première ligne est le bouton
-      renderSettings();
-      showToast(t('profile.wall_added', { game: game.title }), false, { kind: 'success' });
+      askFinishDay(game.title, 0, (at) => {
+        markFinished(game, at);
+        refreshGameFacts();
+        leaveSettings();
+        const row = finishedGames().findIndex((f) => f.game.id === game.id);
+        if (row >= 0) state.settings.row = row + 1; // la première ligne est le bouton
+        renderSettings();
+        showToast(t('profile.wall_added', { game: game.title }), false, { kind: 'success' });
+      });
     }
   },
   banner: {
@@ -312,9 +314,33 @@ function finishing(game: Game) {
 
 const isInstalled = (game: Game) => state.games.some((g) => g.id === game.id);
 
-/** Pas installé, il a été fini on ne sait quand : aucun jour n'est inventé */
-const markFinished = (game: Game) =>
-  saveGameMeta(game.id, isInstalled(game) ? { status: 'completed' } : { status: 'completed', completed_at: 0, title: game.title });
+const markFinished = (game: Game, at: number) => saveGameMeta(game.id, { status: 'completed', completed_at: at, title: game.title });
+
+/** Le jour où un jeu a été fini. Rien d'écrit : aujourd'hui */
+export function askFinishDay(title: string, current: number, save: (at: number) => unknown) {
+  const example = formatDay(new Date(new Date().getFullYear() - 1, 11, 25).getTime() / 1000);
+  askInSettings({
+    label: title,
+    input: {
+      current: current ? formatDay(current) : '',
+      maxLength: 10,
+      note: t('profile.finish_day_ask', { date: example }),
+      save: (text) => {
+        const at = text ? parseDay(text) : Math.floor(Date.now() / 1000);
+        if (at) return save(at);
+        showToast(t('profile.finish_day_invalid', { date: example }), true);
+        askFinishDay(title, current, save);
+      }
+    }
+  });
+}
+
+/** Change le jour d'un jeu déjà fini, dans toutes ses boutiques */
+export const changeFinishDay = (title: string, ids: string[], current: number) =>
+  askFinishDay(title, current, (at) => {
+    ids.forEach((id) => saveGameMeta(id, { completed_at: at }));
+    showToast(t('galaxy.finished_on', { date: formatUnlockDate(at) }), false, { kind: 'success' });
+  });
 
 /** Finis sans être sur ce PC : le statut reste, le nom vient de la boutique ou de ce que Vesper a gardé */
 function finishedAway(): FinishedGame[] {
@@ -344,6 +370,7 @@ export function askAway(game: Game) {
     label: game.title,
     options: [
       ...copies.map((copy) => ({ value: copy.id, label: t('owned.install'), sub: copy.store_name })),
+      ...(done.length ? [{ value: 'day', label: t('profile.finish_day_change'), sub: done[0].at ? formatUnlockDate(done[0].at) : null }] : []),
       { value: 'wall', label: t(done.length ? 'profile.wall_remove' : 'profile.wall_put') }
     ],
     choose: async (value) => {
@@ -352,10 +379,20 @@ export function askAway(game: Game) {
         await installOwnedGame(copy);
         return;
       }
-      if (done.length) done.forEach((f) => saveGameMeta(f.game.id, { status: '' }));
-      else markFinished(game);
-      renderSettings();
-      showToast(t(done.length ? 'profile.wall_removed' : 'profile.wall_added', { game: game.title }), false, { kind: 'success' });
+      const say = (key: string) => {
+        renderSettings();
+        showToast(t(key, { game: game.title }), false, { kind: 'success' });
+      };
+      if (value === 'day') changeFinishDay(game.title, done.map((f) => f.game.id), done[0].at);
+      else if (done.length) {
+        done.forEach((f) => saveGameMeta(f.game.id, { status: '' }));
+        say('profile.wall_removed');
+      } else {
+        askFinishDay(game.title, 0, (at) => {
+          markFinished(game, at);
+          say('profile.wall_added');
+        });
+      }
     }
   });
 }

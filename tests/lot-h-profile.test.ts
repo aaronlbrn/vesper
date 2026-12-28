@@ -58,8 +58,9 @@ test('Mur des jeux finis vide : le bouton choisit un jeu, le marque Terminé et 
   assert.equal(state.settings.pick?.kind, 'finished');
   assert.equal(document.querySelectorAll('#settingsRows .game-tile').length, 4);
 
-  // Choisir le premier jeu -> marqué Terminé et affiché sur le mur
+  // Choisir le premier jeu, sans écrire de date -> marqué Terminé et affiché sur le mur
   await pad('confirm');
+  await pad('menu');
   assert.equal(state.settings.pick, undefined);
   assert.equal(state.gameMeta['steam:1']?.status, 'completed');
   assert.ok(document.querySelector('#settingsRows .profile-wall'));

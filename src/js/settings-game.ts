@@ -14,9 +14,9 @@ import { DURATION_KINDS, durationsOf, igdbReady, saveOwnTime } from './durations
 import { saveEmulation } from './emulation.js';
 import { getGameCollectionSettings } from './collections.js';
 import { sayDone, showToast } from './feedback.js';
-import { formatPlayed, formatRes } from './format.js';
+import { formatPlayed, formatRes, formatUnlockDate } from './format.js';
 import { getGameMeta, getGameStatus, openGameHub, saveGameNote, setGameStatus } from './game-hub.js';
-import { getGameRating, setGameRating } from './game-meta.js';
+import { getGameRating, isFinished, setGameRating } from './game-meta.js';
 import { invalidateGameThemeCache, refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
 import { prefs } from './prefs.js';
@@ -29,6 +29,7 @@ import {
   setGameFavorite
 } from './library.js';
 import { achievementsOfGame, openAchievements } from './profile.js';
+import { changeFinishDay } from './profile-home.js';
 import { changeSetting, closeSettings, openSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
 import type { Game, SettingsCategory, SettingsOption, SettingsRow, ArtworkKind, ArtworkSpec, SettingValue } from './types.js';
@@ -59,7 +60,7 @@ export const EMPTY_OVERRIDE = {
 
 // Ce que chacun note de sa partie : la Fiche le montre, c'est ici que ça se change
 function playthroughRows(game: Game): SettingsRow[] {
-  const { note, times: own = {} } = getGameMeta(game.id);
+  const { note, times: own = {}, status, completed_at: finishedAt } = getGameMeta(game.id);
   const times = durationsOf(game) || ({} as Partial<Record<DurationKind, number>>);
   const redraw = () => state.settings.mode && renderSettings();
   return [
@@ -73,6 +74,16 @@ function playthroughRows(game: Game): SettingsRow[] {
         redraw();
       }
     },
+    ...(isFinished(status)
+      ? [
+          {
+            id: 'finish-day',
+            label: t('profile.finish_day'),
+            text: finishedAt ? formatUnlockDate(finishedAt) : t('settings.unset'),
+            run: () => changeFinishDay(game.title, [game.id], finishedAt || 0)
+          }
+        ]
+      : []),
     {
       id: 'note',
       label: t('hub.note'),

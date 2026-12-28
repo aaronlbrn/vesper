@@ -100,7 +100,7 @@ export async function saveGameMeta(gameId: string, changes: GameMeta) {
   if (changes && 'status' in changes) {
     if (isFinished(changes.status)) {
       next.title = state.games.find((g) => g.id === gameId)?.title || next.title;
-      if (!next.completed_at && !('completed_at' in changes)) next.completed_at = Math.floor(Date.now() / 1000);
+      if (!next.completed_at) next.completed_at = Math.floor(Date.now() / 1000);
     } else if (!('completed_at' in changes)) {
       next.completed_at = 0;
     }
@@ -108,7 +108,7 @@ export async function saveGameMeta(gameId: string, changes: GameMeta) {
   const entry = cleanEntry(next);
   if (Object.keys(entry).length) state.gameMeta[gameId] = entry;
   else delete state.gameMeta[gameId];
-  if ('status' in changes) refreshSky();
+  if ('status' in changes || 'completed_at' in changes) refreshSky();
   try {
     if (hasTauri) await invokeBackend('save_game_meta', { playerId: state.profile.id, gameId, meta: entry });
     else localStorage.setItem(localKey(state.profile.id), JSON.stringify(state.gameMeta));
