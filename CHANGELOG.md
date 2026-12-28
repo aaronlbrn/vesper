@@ -4,7 +4,11 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [1.2.0] — Theme shop and three new home screens
+
 ### New
+- **Theme shop**, in Settings → Appearance: each theme changes the covers, the background, the outline and the colors at once. Try one and your real home screen puts it on. While you try it, one button switches between vertical and square covers, another goes through the home screens, Cinema included, and a third opens every background: the game's picture, your screenshots, plain colors, the ones from the other themes, or your own image with Vesper Pro. Then keep it or go back. New themes arrive without updating Vesper.
+- **Three new home screens**, in Settings → Appearance. **Console**: one row of covers, with the menus as round icons below. **Grid**: up to 27 games at a glance, the first one large. **Minimal**: the game's picture, its title, and nothing else. All three are free, and a theme can bring its own.
 - **New games show up by themselves**: install a game from any store while Vesper is open and it lands first in "Continue", in front of you, with a "New" tag until you start it. No restart, no "Refresh". If you are playing or in another screen, it waits for you to come back to the home screen.
 - **EA achievements**: connect your EA account in Profile → Accounts to see the achievements of your EA games, installed or not, and get a notification when you unlock one. You sign in on EA's own page, so Vesper never sees your password. EA offers no official access to them: they may stop showing if EA changes its service.
 - **Epic Games achievements without typing your account ID**: Vesper finds the account in the Epic launcher and follows it when you switch. Your Epic profile must be public. You can still type another ID, or stop reading them, in Profile → Accounts.
@@ -12,8 +16,6 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Choose the day you finished a game**: Vesper asks when you put it on your wall, and leaving it empty means today. You can change it later in the game's options, or from the wall for a game that is not installed.
 - **Playtime of games that are not installed**: the hours counted by Steam, Epic Games, GOG Galaxy, Xbox and Playnite now show in your profile and in the "To install" tab.
 - **Amazon Luna**: its games get their own tab in the library, with search and favorites. Off by default, in Settings → Games and storage. Choosing a game opens it full screen in Edge or Chrome and starts it, and the controller goes straight to Luna. You need an Amazon account that includes Luna, and you sign in on Amazon's own page.
-- **Theme shop**, in Settings → Appearance: each theme changes the covers, the background, the outline and the colors at once. Try one and your real home screen puts it on. While you try it, one button switches between vertical and square covers, another goes through the home screens, Cinema included, and a third opens every background: the game's picture, your screenshots, plain colors, the ones from the other themes, or your own image with Vesper Pro. Then keep it or go back. New themes arrive without updating Vesper.
-- **Three new home screens**, in Settings → Appearance. **Console**: one row of covers, with the menus as round icons below. **Grid**: up to 27 games at a glance, the first one large. **Minimal**: the game's picture, its title, and nothing else. All three are free, and a theme can bring its own.
 - **Square covers**: in Settings → Appearance, covers can be square on Home and in the library. With a SteamGridDB key, Vesper looks for a real square image; otherwise it uses the game's large artwork with its title on top.
 - **Outline color**: the frame around whatever you select can follow the theme or the game, or keep a color you choose.
 - **Your own wallpaper** behind the home screen and the library, with Vesper Pro.
