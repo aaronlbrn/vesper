@@ -16,9 +16,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-const SIGN_IN: &str =
-    "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest";
-const ACCOUNTS: &str = "https://accounts.ea.com";
+/// The account page of EA's site, which asks to sign in first and comes back once it is done. EA signs nobody in for the client of `TOKEN` ("Service limitations apply" after the
+/// password), but still lends that access to someone signed in here.
+const SIGN_IN: &str = "https://myaccount.ea.com/am/ui/account-information";
+const TOKEN: &str = "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token\
+     &redirect_uri=nucleus:rest&prompt=none";
+/// Where the session is sent: its cookies are only given for this path, not for the root of the site
+const ACCOUNTS: &str = "https://accounts.ea.com/connect/auth";
 const GRAPHQL: &str = "https://service-aggregation-layer.juno.ea.com/graphql";
 /// Cookies that hold the session, `remid` being the one that lasts
 const COOKIES: [&str; 2] = ["remid", "sid"];
@@ -83,7 +87,7 @@ fn renewed(session: &str, set_cookies: &[String]) -> String {
 
 fn ask_token(agent: &ureq::Agent, session: &str) -> Result<(String, String, Duration), FetchError> {
     let mut resp = agent
-        .get(&format!("{SIGN_IN}&prompt=none"))
+        .get(TOKEN)
         .header("Cookie", session)
         .call()
         .map_err(|_| FetchError::Unreachable)?;
@@ -93,10 +97,23 @@ fn ask_token(agent: &ureq::Agent, session: &str) -> Result<(String, String, Dura
         .iter()
         .filter_map(|v| v.to_str().ok().map(str::to_string))
         .collect();
-    let body = resp.body_mut().read_to_string().map_err(|_| FetchError::Unreachable)?;
-    let json: Value = serde_json::from_str(&body).map_err(|_| FetchError::Unreachable)?;
+    let sent_to = resp.headers().get("location").and_then(|v| v.to_str().ok()).and_then(answer_in_address);
+    let json = match sent_to {
+        Some(json) => json,
+        None => {
+            let body = resp.body_mut().read_to_string().map_err(|_| FetchError::Unreachable)?;
+            serde_json::from_str(&body).map_err(|_| FetchError::Unreachable)?
+        }
+    };
     let (token, lasts) = read_token(&json)?;
     Ok((token, renewed(session, &set), lasts))
+}
+
+/// EA answers on its page, or in the address it redirects to: "nucleus:rest#access_token=…&expires_in=…".
+fn answer_in_address(address: &str) -> Option<Value> {
+    let (_, answer) = address.strip_prefix("nucleus:rest")?.split_once(['#', '?'])?;
+    let fields = answer.split('&').filter_map(|pair| pair.split_once('='));
+    Some(Value::Object(fields.map(|(name, value)| (name.to_string(), value.into())).collect()))
 }
 
 fn read_token(json: &Value) -> Result<(String, Duration), FetchError> {
@@ -176,6 +193,11 @@ fn open_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     builder.build().map_err(crate::lang::technical)
 }
 
+/// The account page itself, which EA only shows once signed in.
+fn is_signed_in_page(url: &tauri::Url) -> bool {
+    url.host_str() == Some("myaccount.ea.com") && url.path().starts_with("/am/ui/")
+}
+
 /// Opens EA's page and waits for the player to sign in. `None` when the window was closed before.
 pub(crate) fn sign_in(app: &AppHandle) -> Result<Option<EaAccount>, String> {
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -192,6 +214,7 @@ pub(crate) fn sign_in(app: &AppHandle) -> Result<Option<EaAccount>, String> {
     let accounts = ACCOUNTS.parse::<tauri::Url>().map_err(crate::lang::technical)?;
     let start = Instant::now();
     let mut refused = String::new();
+    let mut failures = 0;
     while start.elapsed() < SIGN_IN_TIME {
         std::thread::sleep(LOOK);
         if app.get_webview_window(LABEL).is_none() {
@@ -199,20 +222,37 @@ pub(crate) fn sign_in(app: &AppHandle) -> Result<Option<EaAccount>, String> {
         }
         let Ok(cookies) = window.cookies_for_url(accounts.clone()) else { continue };
         let session = session_of(cookies.iter().map(|c| (c.name(), c.value())));
-        // EA comes back to this address once the player is signed in
-        let back = window.url().is_ok_and(|url| url.host_str() == accounts.host_str());
-        if session.is_empty() || session == refused || !(back || session.contains("remid=")) {
+        let signed_in = window.url().is_ok_and(|url| is_signed_in_page(&url));
+        if !signed_in && (!session.contains("remid=") || session == refused) {
             continue;
         }
-        match identify(&session) {
-            Ok(account) => {
-                let _ = window.destroy();
-                return Ok(Some(account));
+        let problem = if session.is_empty() {
+            "no session"
+        } else {
+            match identify(&session) {
+                Ok(account) => {
+                    let _ = window.destroy();
+                    return Ok(Some(account));
+                }
+                Err(FetchError::Refused) => "refused",
+                Err(FetchError::Unreachable) => "no answer",
             }
-            Err(FetchError::Refused) => refused = session,
-            // Tried again a little later
-            Err(FetchError::Unreachable) => std::thread::sleep(LOOK * 4),
+        };
+        // Names only: the values open the account
+        let names: Vec<&str> = cookies.iter().map(|c| c.name()).collect();
+        crate::logs::info(format!("EA : {problem}, page du compte={signed_in}, cookies={names:?}"));
+        if signed_in {
+            failures += 1;
         }
+        if failures >= 4 {
+            let _ = window.destroy();
+            return Err(tr!("EA a bien ouvert votre compte, mais ne donne pas accès à vos succès. Réessayez plus tard."));
+        }
+        if problem == "refused" {
+            refused = session;
+        }
+        // Tried again a little later
+        std::thread::sleep(LOOK * 4);
     }
     let _ = window.destroy();
     Ok(None)
@@ -549,6 +589,32 @@ mod tests {
         assert_eq!(once[0].library_id.as_deref(), Some("ea:7"));
     }
 
+    #[test]
+    fn reads_the_answer_in_the_address_too() {
+        let read = |address: &str| read_token(&answer_in_address(address).unwrap());
+        let (token, lasts) = read("nucleus:rest#access_token=QVQx&token_type=Bearer&expires_in=3720").ok().unwrap();
+        assert_eq!((token.as_str(), lasts.as_secs()), ("QVQx", 3600));
+        assert!(matches!(read("nucleus:rest?error=login_required"), Err(FetchError::Refused)));
+        assert!(answer_in_address("https://signin.ea.com/p/juno/login?fid=x").is_none());
+    }
+
+    #[test]
+    fn knows_when_the_sign_in_is_over() {
+        let past = |url: &str| is_signed_in_page(&url.parse().unwrap());
+        for signing in [
+            "https://myaccount.ea.com/am/callback/authorization?code=abc&state=x",
+            "https://accounts.ea.com/connect/auth?client_id=AM_SERVER_WEB_APP",
+            "https://signin.ea.com/p/juno/login?fid=abc",
+            "https://www.ea.com/",
+            "https://notmyaccount.ea.com/am/ui/account-information",
+            "about:blank",
+        ] {
+            assert!(!past(signing), "{signing}");
+        }
+        assert!(past(SIGN_IN));
+        assert!(past("https://myaccount.ea.com/am/ui/account-information?lang=fr"));
+    }
+
     /// Opens EA's page for a few seconds, without signing in: `cargo test -- --ignored the_real_window`
     #[cfg(windows)]
     #[test]
@@ -571,7 +637,9 @@ mod tests {
                 let window = open_window(&app).unwrap();
                 let accounts: tauri::Url = ACCOUNTS.parse().unwrap();
                 std::thread::sleep(Duration::from_secs(8));
-                let host = window.url().unwrap().host_str().unwrap_or_default().to_string();
+                let url = window.url().unwrap();
+                assert!(!url.as_str().contains("ORIGIN_JS_SDK"), "EA signs nobody in for this client");
+                let host = url.host_str().unwrap_or_default().to_string();
                 let cookies = window.cookies_for_url(accounts).unwrap();
                 let names: Vec<String> = cookies.iter().map(|c| c.name().to_string()).collect();
                 let session = session_of(cookies.iter().map(|c| (c.name(), c.value())));
