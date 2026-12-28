@@ -174,7 +174,7 @@ export const state: AppState = {
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
   xboxAccount: { api_key: '' },
-  epicAccount: { account_id: '' },
+  epicAccount: { account_id: '', off: false },
   eaAccount: { name: '', player: '', session: '' },
   igdb: { client_id: '', client_secret: '' },
   durations: {}, // jeu -> { main, extra, full } en secondes (durations.rs)

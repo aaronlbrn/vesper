@@ -391,7 +391,10 @@ pub struct XboxAccount {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EpicAccount {
+    /// Typed by hand. Empty: the account of the Epic launcher, see `or_launcher`
     pub account_id: String,
+    /// The player does not want Epic achievements
+    pub off: bool,
 }
 
 /// EA account, connected on EA's own page. The session opens the account: it never leaves this PC, not even in an export.
@@ -452,6 +455,15 @@ impl XboxAccount {
 }
 
 impl EpicAccount {
+    /// The account to read: the chosen one, or else the one of the Epic launcher.
+    pub fn or_launcher(&self, found: Option<String>) -> Self {
+        let mut account = self.clone();
+        if !account.off && !account.is_complete() {
+            account.account_id = found.unwrap_or_default();
+        }
+        account
+    }
+
     pub fn is_complete(&self) -> bool {
         !self.account_id.trim().is_empty()
     }
@@ -1226,6 +1238,19 @@ mod tests {
         assert!(!migrate_profile(&mut p, |_| tv()));
         assert_eq!(p.multi_monitor_mode, "extend");
         assert_eq!(p.button_style, "xbox");
+    }
+
+    #[test]
+    fn epic_uses_the_account_of_its_launcher_unless_told_otherwise() {
+        let found = || Some("a".repeat(32));
+        let id = |account: &EpicAccount| account.or_launcher(found()).account_id;
+        // Settings from before: no ID means that nothing was chosen
+        let before: EpicAccount = serde_json::from_str(r#"{"account_id":""}"#).unwrap();
+        assert_eq!(id(&before), "a".repeat(32));
+        assert!(!before.or_launcher(None).is_complete());
+
+        assert_eq!(id(&EpicAccount { account_id: "b".repeat(32), off: false }), "b".repeat(32), "typed by hand");
+        assert!(!EpicAccount { off: true, ..Default::default() }.or_launcher(found()).is_complete(), "signed out");
     }
 
     #[test]

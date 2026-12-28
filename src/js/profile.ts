@@ -218,15 +218,28 @@ function getAccountRows(): SettingsRow[] {
 
 const eaStatus = () => (state.eaAccount.session ? state.eaAccount.name || t('profile.connected') : t('profile.not_connected'));
 
+/** Celui qu'on a choisi, sinon celui du lanceur Epic, trouvé sans rien demander */
+function epicStatus() {
+  const { account_id: typed, off } = state.epicAccount;
+  const { epic_launcher_id: launcher, epic_error: error } = state.achievements || ({} as Partial<Overview>);
+  const id = off ? '' : typed || launcher || '';
+  return {
+    id,
+    text: id ? `${id.slice(0, 8)}…` : t('profile.not_connected'),
+    hint: error || t(id && id === launcher ? 'profile.epic_found_hint' : 'profile.epic_hint'),
+    canUseLauncher: Boolean(launcher && id !== launcher)
+  };
+}
+
 /** Une ligne par service qui demande un compte : elle dit à quoi il sert, et sa page demande la clé */
 export function getAchievementServiceRows(): SettingsRow[] {
   const data = state.achievements || ({} as Partial<Overview>);
   const { user, api_key: key } = state.retroAccount;
-  const epicId = state.epicAccount?.account_id || '';
+  const epic = epicStatus();
   const row = (id: string, label: string, hint: string, text: string): SettingsRow => ({ id, label, hint, text, run: () => openSettingsPage(id) });
   return [
     row('service-xbox', 'Xbox', data.xbox_error || t('services.xbox'), data.xbox_gamertag || (state.xboxAccount?.api_key ? t('profile.key_saved') : t('profile.not_connected'))),
-    row('service-epic', 'Epic Games', data.epic_error || t('profile.epic_hint'), epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected')),
+    row('service-epic', 'Epic Games', epic.hint, epic.text),
     row('service-ea', 'EA', data.ea_error || t('profile.ea_hint'), eaStatus()),
     row('service-retro', 'RetroAchievements', data.retro_error || t('profile.retro_hint'), user && key ? user : t('profile.not_connected'))
   ];
@@ -236,7 +249,7 @@ export function getAchievementServicePages(): SettingsCategory[] {
   const data = state.achievements || ({} as Partial<Overview>);
   const { user, api_key: key } = state.retroAccount;
   const xboxKey = state.xboxAccount?.api_key || '';
-  const epicId = state.epicAccount?.account_id || '';
+  const epic = epicStatus();
   return [
     {
       id: 'service-xbox',
@@ -255,11 +268,13 @@ export function getAchievementServicePages(): SettingsCategory[] {
       label: 'Epic Games',
       rows: [
         {
-          label: 'Epic Games',
-          hint: data.epic_error || t('profile.epic_hint'),
-          text: epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected'),
-          input: { current: epicId, maxLength: 32, note: t('profile.epic_note'), save: (value) => saveEpicAccount(value) }
-        }
+          label: t('profile.epic_id'),
+          hint: epic.hint,
+          text: epic.text,
+          input: { current: epic.id, maxLength: 32, note: t('profile.epic_note'), save: (value) => saveEpicAccount(value) }
+        },
+        ...(epic.canUseLauncher ? [{ label: t('profile.epic_use_launcher'), run: () => changeEpicAccount(null) }] : []),
+        ...(epic.id ? [{ label: t('profile.epic_sign_out'), danger: true, run: () => changeEpicAccount('') }] : [])
       ]
     },
     {
@@ -312,11 +327,20 @@ async function saveXboxAccount(apiKey: string) {
   loadAchievements();
 }
 
-async function saveEpicAccount(accountId: string) {
-  const account = await invokeBackend('save_epic_account', { accountId });
-  state.epicAccount = account || { account_id: accountId };
-  showToast(accountId ? t('profile.epic_saved') : t('profile.epic_disconnected'), false, { kind: 'success' });
+/** `null` : celui du lanceur Epic. Vide : aucun */
+async function saveEpicAccount(accountId: string | null) {
+  state.epicAccount = (await invokeBackend('save_epic_account', { accountId })) || state.epicAccount;
+  showToast(state.epicAccount.off ? t('profile.epic_disconnected') : t('profile.epic_saved'), false, { kind: 'success' });
   loadAchievements();
+}
+
+async function changeEpicAccount(accountId: string | null) {
+  try {
+    await saveEpicAccount(accountId);
+    refreshSettings();
+  } catch (err) {
+    showToast(String(err), true);
+  }
 }
 
 // EA demande le mot de passe sur sa propre page, dans une fenêtre à part

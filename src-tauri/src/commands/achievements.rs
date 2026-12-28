@@ -3,6 +3,7 @@
 use crate::*;
 
 pub(crate) fn achievement_accounts(state: &AppState) -> Result<achievements::AchievementAccounts, String> {
+    let epic_launcher = stores::owned::epic_account();
     let guard = state
         .persisted
         .lock()
@@ -10,7 +11,8 @@ pub(crate) fn achievement_accounts(state: &AppState) -> Result<achievements::Ach
     Ok(achievements::AchievementAccounts {
         retro: guard.retro_account.clone(),
         xbox: guard.xbox_account.clone(),
-        epic: guard.epic_account.clone(),
+        epic: guard.epic_account.or_launcher(epic_launcher.clone()),
+        epic_launcher,
         ea: guard.ea_account.clone(),
     })
 }
@@ -139,19 +141,25 @@ pub(crate) async fn save_xbox_account(
     .map_err(crate::lang::technical)?
 }
 
-/// Validates and saves the 32-char Epic Account ID for native Epic Games achievements.
+/// Epic account whose achievements are read: a 32-character ID, nothing for none, `None` for the one of the
+/// Epic launcher.
 #[tauri::command]
 pub(crate) async fn save_epic_account(
-    account_id: String,
+    account_id: Option<String>,
     app: AppHandle,
 ) -> Result<settings::EpicAccount, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut account = settings::EpicAccount {
-            account_id: account_id.trim().to_string(),
+            off: account_id.as_deref().is_some_and(|id| id.trim().is_empty()),
+            account_id: account_id.unwrap_or_default(),
         };
         if account.is_complete() {
             account.account_id = achievements::check_epic_account(&account)?;
+            // The one Vesper found, confirmed: it keeps following the launcher
+            if stores::owned::epic_account().as_ref() == Some(&account.account_id) {
+                account.account_id.clear();
+            }
         }
         let mut guard = state
             .persisted

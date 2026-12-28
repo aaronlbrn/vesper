@@ -136,6 +136,8 @@ pub struct AchievementAccounts {
     pub retro: RetroAccount,
     pub xbox: XboxAccount,
     pub epic: EpicAccount,
+    /// Account of the Epic launcher, used or not
+    pub epic_launcher: Option<String>,
     pub ea: EaAccount,
 }
 
@@ -157,6 +159,8 @@ pub struct Overview {
     pub xbox_gamerscore: u64,
     pub xbox_error: Option<String>,
     pub epic_connected: bool,
+    /// Account found in the Epic launcher, used or not
+    pub epic_launcher_id: Option<String>,
     pub epic_error: Option<String>,
     pub ea_error: Option<String>,
 }
@@ -279,6 +283,7 @@ fn build_overview(
     }
 
     // Native Epic Games (GraphQL for installed Epic games)
+    out.epic_launcher_id = accounts.epic_launcher.clone();
     if accounts.epic.is_complete() {
         let same_account = |d: &EpicData| d.account_id.eq_ignore_ascii_case(&accounts.epic.account_id);
         let fresh = cache
@@ -2379,15 +2384,13 @@ fn parse_epic_achievements(def_json: &Value, unlocked_map: &HashMap<String, u64>
 }
 
 fn fetch_epic_game(account: &EpicAccount, sandbox_id: &str) -> Result<Vec<Achievement>, String> {
-    if let Some(cached) = load_cache()
-        .epic
-        .and_then(|e| e.by_sandbox.get(sandbox_id).cloned())
-    {
-        return Ok(cached);
-    }
     let account_id = check_epic_account(account)?;
     if account_id.is_empty() {
         return Err(tr!("Ajoutez votre ID de compte Epic dans votre profil."));
+    }
+    let kept = load_cache().epic.filter(|d| d.account_id == account_id);
+    if let Some(list) = kept.and_then(|d| d.by_sandbox.get(sandbox_id).cloned()) {
+        return Ok(list);
     }
     fetch_epic_sandbox(&agent(), &account_id, sandbox_id)
         .and_then(|(list, hidden)| hidden.map_or(Ok(list), Err))
@@ -2845,8 +2848,8 @@ mod tests {
         );
         assert_eq!(elist.len(), 1);
         assert_eq!((elist[0].title.as_str(), elist[0].unlocked, elist[0].points), ("Victoire", true, Some(50)));
-        assert!(check_epic_account(&EpicAccount { account_id: "0123456789abcdef0123456789abcdef".into() }).is_ok());
-        assert!(check_epic_account(&EpicAccount { account_id: "not-valid".into() }).is_err());
+        assert!(check_epic_account(&EpicAccount { account_id: "0123456789abcdef0123456789abcdef".into(), off: false }).is_ok());
+        assert!(check_epic_account(&EpicAccount { account_id: "not-valid".into(), off: false }).is_err());
     }
 
     #[test]

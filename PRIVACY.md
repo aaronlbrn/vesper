@@ -21,6 +21,7 @@ To display artwork, game details, lyrics, and app updates, Vesper makes direct r
 - **Microsoft Store / Xbox Game Pass catalog** (`catalog.gamepass.com`, `store-images.s-microsoft.com`): fetches public artwork and Game Pass catalog entries.
 - **Microsoft Store catalog** (`displaycatalog.mp.microsoft.com`): looks up some games by title to find their public artwork and details (sends the game's title, and your language and region).
 - **Image servers of your stores** (such as Epic Games, GOG, Xbox, and itch.io): loads the cover art and achievement icons of your games, from the addresses given by those stores.
+- **Epic Games** (`store.epicgames.com`): reads the achievements of your installed Epic games, if you use Epic on this PC. Vesper finds your Epic account ID in the files of the Epic launcher and sends only that ID, the game, and your language: no password, no sign-in. To stop it, choose "Stop reading Epic achievements" in Profile → Accounts, or enter another account ID there.
 - **LRCLIB** (`lrclib.net`): fetches synchronized lyrics for the track currently playing when you open the Music view (sends only track title, artist, album, and duration).
 
 ## Optional services (off unless you set them up)
@@ -31,7 +32,6 @@ These services are never contacted unless you explicitly enter your own credenti
 - **IGDB / Twitch** (`igdb.com`, `id.twitch.tv`): fetches game details, genres, and release dates using your own Client ID and Secret.
 - **RetroAchievements** (`retroachievements.org`): reads your achievements for emulated games using your own username and API key.
 - **OpenXBL** (`xbl.io`): reads your Xbox achievements using your own API key. OpenXBL is an independent service, not run by Microsoft.
-- **Epic Games** (`store.epicgames.com`): reads your achievements for installed Epic games using the Epic account ID you enter.
 - **EA** (`accounts.ea.com`, `signin.ea.com`, `service-aggregation-layer.juno.ea.com`): reads the list of your EA games and their achievements once you connect your account. You sign in on EA's own page, in a separate window: Vesper never sees your password. It only keeps the cookies that hold your sign-in, encrypted on your PC and never included in an export of your settings. Signing out in Vesper deletes them.
 - **Spotify** (`accounts.spotify.com`, `api.spotify.com`): connects to your Spotify account via OAuth using your own Client ID to browse playlists and control playback.
 - **Amazon Luna** (`luna.amazon.com` and its country sites, `m.media-amazon.com`): when turned on in Settings, reads the public list of Luna games and their pictures. No account is used for this. Starting a game opens its page in Edge or Chrome, in a browser profile kept for Luna: you sign in with Amazon there, and Vesper never reads your account or your password. What you do on that page is covered by Amazon's own privacy policy.

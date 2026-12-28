@@ -7,6 +7,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ### New
 - **New games show up by themselves**: install a game from any store while Vesper is open and it lands first in "Continue", in front of you, with a "New" tag until you start it. No restart, no "Refresh". If you are playing or in another screen, it waits for you to come back to the home screen.
 - **EA achievements**: connect your EA account in Profile → Accounts to see the achievements of your EA games, installed or not, and get a notification when you unlock one. You sign in on EA's own page, so Vesper never sees your password. EA offers no official access to them: they may stop showing if EA changes its service.
+- **Epic Games achievements without typing your account ID**: Vesper finds the account in the Epic launcher and follows it when you switch. Your Epic profile must be public. You can still type another ID, or stop reading them, in Profile → Accounts.
 - **Finished games you no longer have installed**: "Choose a Completed Game" on your wall now also offers the games you own or have played in your stores, installed or not, the most played first. They join your wall and your galaxy, and selecting one lets you install it again or take it off. A game you finished stays on the wall after you uninstall it.
 - **Choose the day you finished a game**: Vesper asks when you put it on your wall, and leaving it empty means today. You can change it later in the game's options, or from the wall for a game that is not installed.
 - **Playtime of games that are not installed**: the hours counted by Steam, Epic Games, GOG Galaxy, Xbox and Playnite now show in your profile and in the "To install" tab.
@@ -32,6 +33,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Music screen when nothing is playing**: the text and the "Open Spotify" button no longer touch the artwork, and the help sentence shows in full.
 
 ### Legal
+- **Privacy policy**: it now says that Vesper reads your Epic achievements with the account found in the Epic launcher, and how to stop it.
 - **Privacy policy**: it now covers EA, which Vesper only contacts once you connect your account.
 - **Privacy policy**: it now covers Amazon Luna, which Vesper only contacts once you turn it on.
 - **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.

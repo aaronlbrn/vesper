@@ -99,15 +99,50 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-/// Library of the account in use: the launcher keeps one file per account, and only refreshes this one.
-fn epic_library(data_dir: &Path) -> Option<Vec<EpicItem>> {
+/// Folder name and library of the account in use: the launcher keeps one file per account, and only
+/// refreshes this one.
+fn newest_epic_library(data_dir: &Path) -> Option<(String, Value)> {
     let accounts = data_dir.join("cache").join("prod").join("account");
-    let newest = fs::read_dir(accounts)
+    fs::read_dir(accounts)
         .ok()?
         .flatten()
-        .filter_map(|account| read_json(&account.path().join("library-cache.json")))
-        .filter(|library| library["items"].is_array())
-        .max_by_key(|library| library["cachedAt"].as_u64().unwrap_or(0))?;
+        .filter_map(|account| {
+            let library = read_json(&account.path().join("library-cache.json"))?;
+            Some((account.file_name().to_string_lossy().into_owned(), library))
+        })
+        .filter(|(_, library)| library["items"].is_array())
+        .max_by_key(|(_, library)| library["cachedAt"].as_u64().unwrap_or(0))
+}
+
+/// ID of the Epic account this PC uses, without asking for anything: the launcher names a folder after it.
+/// The registry also knows it, with the old launcher too.
+pub(crate) fn epic_account() -> Option<String> {
+    let in_registry = || {
+        #[cfg(windows)]
+        return super::win_reg::read_string(
+            windows::Win32::System::Registry::HKEY_CURRENT_USER,
+            "Software\\Epic Games\\Unreal Engine\\Identifiers",
+            "AccountId",
+        )
+        .and_then(|id| as_epic_account(&id));
+        #[cfg(not(windows))]
+        None
+    };
+    epic_launcher::locate_data_dir()
+        .and_then(|dir| epic_account_in(&dir))
+        .or_else(in_registry)
+}
+
+fn epic_account_in(data_dir: &Path) -> Option<String> {
+    newest_epic_library(data_dir).and_then(|(id, _)| as_epic_account(&id))
+}
+
+fn as_epic_account(id: &str) -> Option<String> {
+    (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_ascii_lowercase())
+}
+
+fn epic_library(data_dir: &Path) -> Option<Vec<EpicItem>> {
+    let (_, newest) = newest_epic_library(data_dir)?;
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
     Some(
         newest["items"]
@@ -366,6 +401,25 @@ mod tests {
             games[0].cover_data_url.as_deref(),
             Some("https://cdn1.epicgames.com/tall%20one.jpg?w=600&resize=1")
         );
+    }
+
+    #[test]
+    fn epic_tells_which_account_is_in_use() {
+        let (mine, other) = ("0123456789abcdef0123456789ABCDEF", "f".repeat(32));
+        let library = |at: u64| json!({"cachedAt": at, "items": []});
+        let dir = Folder::new("epic-account");
+        assert_eq!(epic_account_in(&dir.0), None);
+        dir.write("cache/prod/account/not-an-id/library-cache.json", &library(5));
+        assert_eq!(epic_account_in(&dir.0), None, "a folder that is not an account ID");
+        dir.write(&format!("cache/prod/account/{other}/library-cache.json"), &library(10));
+        dir.write(&format!("cache/prod/account/{mine}/library-cache.json"), &library(20));
+        assert_eq!(epic_account_in(&dir.0).as_deref(), Some(mine.to_ascii_lowercase().as_str()));
+    }
+
+    #[test]
+    #[ignore = "needs the Epic launcher, signed in"]
+    fn finds_the_epic_account_of_this_pc() {
+        assert!(epic_account().is_some());
     }
 
     #[test]
