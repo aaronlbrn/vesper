@@ -21,6 +21,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **The desktop no longer shows while Vesper opens with Windows**: Vesper's screen covers every display until it is ready. If the TV takes long to wake up, Vesper appears on the current screen meanwhile.
 - **Opening Windows without a password**: the guide now says which account to pick and which password to type. A mistake there made Windows show a duplicate account and keep asking for the password, while Vesper said it was done. Vesper now tells you when Windows kept the wrong account.
 - **The Vesper Pro page lists only what Pro unlocks**: longer clips, 4K, the evening theme, frame styles, screenshot backdrops, row arrangement, the profile banner and its colors were shown as Pro, though everyone has them for free.
+- **Music screen when nothing is playing**: the text and the "Open Spotify" button no longer touch the artwork, and the help sentence shows in full.
 
 ### Legal
 - **Privacy policy**: it now covers Amazon Luna, which Vesper only contacts once you turn it on.

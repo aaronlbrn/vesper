@@ -301,18 +301,20 @@ export function applePlayerHtml() {
   if (!now) {
     return `
       <div class="apple-player empty">
-        <div class="apple-art">${MUSIC_ICONS.note}</div>
-        <div class="apple-info">
-          <span class="apple-source">${escapeHtml(t('music.player_fallback'))}</span>
-          <h3 class="apple-title">${escapeHtml(t('music.nothing_playing'))}</h3>
-          <p class="apple-artist">${escapeHtml(t('music.empty_desc'))}</p>
-          ${
-            hasSpotify || state.music.installed
-              ? `<div class="apple-empty-actions">
-                  <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">${escapeHtml(t('music.open_spotify'))}</button>
-                </div>`
-              : ''
-          }
+        <div class="apple-deck">
+          <div class="apple-art">${MUSIC_ICONS.note}</div>
+          <div class="apple-info">
+            <span class="apple-source">${escapeHtml(t('music.player_fallback'))}</span>
+            <h3 class="apple-title">${escapeHtml(t('music.nothing_playing'))}</h3>
+            <p class="apple-artist">${escapeHtml(t('music.empty_desc'))}</p>
+            ${
+              hasSpotify || state.music.installed
+                ? `<div class="apple-empty-actions">
+                    <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">${escapeHtml(t('music.open_spotify'))}</button>
+                  </div>`
+                : ''
+            }
+          </div>
         </div>
       </div>`;
   }

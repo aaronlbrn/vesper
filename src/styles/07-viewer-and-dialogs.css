@@ -1097,6 +1097,12 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+/* Rien en lecture : une phrase d'aide, à lire en entier */
+.apple-player.empty .apple-artist {
+  line-height: 1.45;
+  white-space: normal;
+}
+
 .apple-album {
   margin: 0.25rem 0 0;
   font-size: 1.05rem;

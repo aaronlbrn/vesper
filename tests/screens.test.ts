@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { calls, dispatchControllerAction, emit, errors, press, replies, settle, state, tap } from './helpers.js';
 import type { Loose } from './helpers.js';
+import { css } from './css.js';
 
 const $ = (id: string) => document.getElementById(id);
 const toast = () => $('toast')!.textContent;
@@ -1068,6 +1069,11 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   assert.match(applePlayerHtml(), /Apple Music/);
 
   state.music.now = null;
+  // Rien en lecture : même conteneur qu'un morceau (c'est lui qui écarte la pochette du texte), et la phrase d'aide passe à la ligne
+  const empty = document.createElement('div');
+  empty.innerHTML = applePlayerHtml();
+  assert.deepEqual([...empty.querySelector('.apple-player.empty > .apple-deck')!.children].map((el) => el.className), ['apple-art', 'apple-info']);
+  assert.match(css, /\.apple-player\.empty \.apple-artist \{[^}]*white-space: normal;/);
   state.globalProfile.handheld_mode = prevHandheld;
   state.globalProfile.desktop_only = prevDesktopOnly;
   document.body.classList.toggle('handheld-mode', Boolean(prevHandheld));
