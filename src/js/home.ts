@@ -60,7 +60,7 @@ import { isNew } from './arrivals.js';
 import { hasTauri, state } from './state.js';
 import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
-import type { Game, GameItem, HomeRow, LibraryFilters, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
+import type { Game, GameItem, HomeRow, LibraryFilters, MissingGame, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
 import type { Commands } from './backend-types.js';
 import type { HomeLook } from './home-looks.js';
 
@@ -1097,6 +1097,12 @@ function playedLine(game: Game) {
   ];
 }
 
+/** « 30 h de jeu · Epic Games · Pas installé » */
+function ownedLine(game: MissingGame) {
+  const played = playedSeconds(game.id);
+  return [played >= 60 && t('home.played_time', { time: formatPlayed(played) }), storeNames(game), t('owned.not_installed')].filter(Boolean).join(' · ');
+}
+
 /** Pied de la Bibliothèque : « 48 h de jeu · Hier · Epic Games ». Les versions de Minecraft comptent ensemble */
 function libraryLine(game: Game) {
   const times = new Set((game.versions || [game]).map((g) => playedByStore(g.id)));
@@ -1254,7 +1260,7 @@ function renderHero(current: VisibleItem | undefined) {
     logo!.removeAttribute('src');
     title!.hidden = false;
     title!.textContent = current!.game.title;
-    store!.textContent = pass ? passLine(current!.game) : `${storeNames(current!.game)} · ${t('owned.not_installed')}`;
+    store!.textContent = pass ? passLine(current!.game) : ownedLine(current!.game);
     document.getElementById('heroOverrideTag')!.hidden = true;
     document.getElementById('btnPlayLabel')!.textContent = t('owned.install');
     (document.getElementById('btnPlay') as HTMLButtonElement).classList.remove('starting');

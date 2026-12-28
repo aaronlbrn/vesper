@@ -123,6 +123,9 @@ function save() {
   keepInPage(KEY, JSON.stringify(saved));
 }
 
+/** Le nom d'un jeu qui a déjà sa planète */
+export const planetTitle = (id: string) => read().games[id]?.[0] || '';
+
 /** Celles du démarrage, la dernière née à la fin */
 export const skyPlanets = () => read().sky;
 
@@ -141,15 +144,9 @@ export function finishedForGalaxy(): Finished[] {
     return found && found.unlocked >= found.total ? found.last_unlock : 0;
   };
 
-  for (const { game, platinum, at } of finishedGames()) {
-    if (!game.hidden) add(game.id, game.title, game, platinum, at || lastUnlock(game.id), game.cover_data_url || game.hero_data_url || null);
-  }
-  // Désinstallés : le statut reste, le titre vient de la planète ou des parties
-  const installed = new Set(state.games.map((g) => g.id));
-  for (const [id, { status, completed_at: at }] of Object.entries(state.gameMeta)) {
-    if ((status !== 'completed' && status !== 'platinum') || installed.has(id) || state.hiddenGameIds.includes(id)) continue;
-    const title = read().games[id]?.[0] || sessions.get(id)?.title;
-    if (title) add(id, title, null, status === 'platinum', at || 0, null);
+  for (const { game, platinum, at, away } of finishedGames()) {
+    if (away) add(game.id, game.title, null, platinum, at, game.cover_data_url || null);
+    else if (!game.hidden) add(game.id, game.title, game, platinum, at || lastUnlock(game.id), game.cover_data_url || game.hero_data_url || null);
   }
   // Finis à 100 % sur le compte, sans être sur ce PC. Les comptes sont ceux du premier joueur
   const names = new Set([...state.games, ...list].map((g) => nameKey(g.title)));

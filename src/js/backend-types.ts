@@ -319,6 +319,7 @@ export interface GameMeta {
   times?: Record<string, number>;
   rating?: number | null;
   completed_at?: number | null;
+  title?: string;
 }
 
 /** achievements.rs */
@@ -795,6 +796,7 @@ export interface PickedSettings {
 export interface PlayTime {
   sessions: Session[];
   shops: Record<string, StoreTimes>;
+  names?: Record<string, string>;
   playnite: Session[];
 }
 

@@ -615,6 +615,9 @@ pub struct GameMeta {
     /// Unix timestamp when marked completed / platinum
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<u64>,
+    /// Kept with a finished game, which stays on the wall once it is not on this PC
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
 }
 
 impl GameMeta {
@@ -624,6 +627,7 @@ impl GameMeta {
         self.times.retain(|kind, seconds| matches!(kind.as_str(), "main" | "extra" | "full") && *seconds > 0);
         self.rating = self.rating.filter(|&r| (1..=5).contains(&r));
         self.completed_at = self.completed_at.filter(|&t| t > 0);
+        self.title = self.title.trim().chars().take(200).collect();
         self
     }
 
@@ -1127,6 +1131,9 @@ mod tests {
         ]));
         assert_eq!(s.game_meta[OWNER]["steam:1"].note, "ici");
         assert_eq!(s.game_meta[OWNER]["steam:2"].times, HashMap::from([("main".to_string(), 3600)]));
+        let away = GameMeta { status: "completed".into(), title: " Spider-Man ".into(), ..Default::default() };
+        s.set_game_meta(OWNER, "epic:be23", away).unwrap();
+        assert_eq!(s.game_meta[OWNER]["epic:be23"].title, "Spider-Man");
         assert!(s.game_meta["p2"].is_empty() && !s.game_meta.contains_key("nobody"));
 
         // Read back from the file, and still there while someone else plays

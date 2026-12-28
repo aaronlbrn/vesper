@@ -1,4 +1,5 @@
 /* Temps de jeu */
+import { awayGame, playedAway } from './away.js';
 import { invokeBackend } from './backend.js';
 import { formatMoment, formatPlayed } from './format.js';
 import { renderGameHub } from './game-hub.js';
@@ -7,7 +8,7 @@ import { t } from './i18n.js';
 import { sameName } from './owned.js';
 import { refreshSettings } from './settings.js';
 import { OWNER, state } from './state.js';
-import type { PlayTime, Session } from './backend-types.js';
+import type { OwnedGame, PlayTime, Session } from './backend-types.js';
 import type { Game } from './types.js';
 
 /* Temps de jeu (play.rs) */
@@ -40,16 +41,17 @@ interface MergedPlay {
   play: PlayTime | null;
   player: string | null;
   games: Game[] | null;
+  owned: OwnedGame[] | null;
   list: Session[];
   last: Map<string, Session>;
   times: Map<string, StorePlay>;
 }
 
-let merged: MergedPlay = { play: null, player: null, games: null, list: [], last: new Map(), times: new Map() };
+let merged: MergedPlay = { play: null, player: null, games: null, owned: null, list: [], last: new Map(), times: new Map() };
 
 // Les parties de Vesper et celles notées par Playnite, rattachées au même jeu, sans compter deux fois la même
 function mergedPlay() {
-  if (merged.play === state.play && merged.games === state.games && merged.player === state.profile.id) return merged;
+  if (merged.play === state.play && merged.games === state.games && merged.owned === state.ownedGames && merged.player === state.profile.id) return merged;
   const ids = new Map<string, string>(state.games.map((g) => [sameName(g.title), g.id]));
   const own = state.play.sessions.filter((s) => (s.player || OWNER) === state.profile.id);
   const others = ((isOwner() && state.play.playnite) || [])
@@ -58,7 +60,7 @@ function mergedPlay() {
   const list = [...own, ...others].sort((a, b) => a.start - b.start);
   const last = new Map<string, Session>();
   list.forEach((s) => last.set(s.game_id, s));
-  merged = { play: state.play, player: state.profile.id, games: state.games, list, last, times: timesByGame(list) };
+  merged = { play: state.play, player: state.profile.id, games: state.games, owned: state.ownedGames, list, last, times: timesByGame(list) };
   return merged;
 }
 
@@ -101,6 +103,9 @@ function addStores(times: Map<string, number>): StorePlay {
 // Le même jeu dans deux boutiques n'a qu'un temps, le même pour ses deux exemplaires
 function timesByGame(list: Session[]): Map<string, StorePlay> {
   const keys = new Map<string, string>(list.map((s) => [s.game_id, gameKey(s.game_id, s.title)]));
+  // Pas installés : possédés, ou connus par le temps qu'une boutique a compté
+  Object.entries(playedAway()).forEach(([id, title]) => keys.set(id, gameKey(id, title)));
+  state.ownedGames.forEach((g) => keys.set(g.id, gameKey(g.id, g.title)));
   state.games.forEach((g) => keys.set(g.id, gameKey(g.id, g.title)));
   const shops = isOwner() ? state.play.shops : {};
   Object.keys(shops).forEach((id) => keys.has(id) || keys.set(id, id));
@@ -160,8 +165,11 @@ export function getPlayTimeRows() {
   const { last } = mergedPlay();
   // Un jeu désinstallé garde son temps de jeu
   const gone = [...last.values()].filter((s) => !state.games.some((g) => g.id === s.game_id));
-  const rows = new Map<string, { game: Pick<Game, 'id' | 'title' | 'cover_data_url'>; session: Session | undefined }>();
-  for (const game of [...state.games, ...gone.map((s) => ({ id: s.game_id, title: s.title }))]) {
+  const away = [...gone.map((s) => [s.game_id, s.title]), ...Object.entries(playedAway())].map(
+    ([id, title]): Game => ({ store_id: storeOf(id), store_name: '', title, ...awayGame(id), id })
+  );
+  const rows = new Map<string, { game: Game; session: Session | undefined }>();
+  for (const game of [...state.games, ...away]) {
     const key = gameKey(game.id, game.title);
     const session = last.get(game.id);
     const row = rows.get(key);
@@ -174,7 +182,13 @@ export function getPlayTimeRows() {
     .sort((a, b) => b.seconds - a.seconds)
     .map(({ game, session, seconds }) => ({
       label: game.title,
-      hint: session ? t('playtime.last_session', { duration: formatPlayed(session.seconds), moment: formatMoment(session.start) }) : '',
+      game,
+      hint: [
+        !state.games.includes(game) && t('owned.not_installed'),
+        session && t('playtime.last_session', { duration: formatPlayed(session.seconds), moment: formatMoment(session.start) })
+      ]
+        .filter(Boolean)
+        .join(' · '),
       poster: game.cover_data_url || '',
       text: formatPlayed(seconds)
     }));

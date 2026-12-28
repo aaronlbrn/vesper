@@ -19,6 +19,7 @@ import {
   lookRows,
   overviewCategory,
   pickCategory,
+  askAway,
   playSomethingRow,
   showcaseHtml,
   wallCategory
@@ -79,12 +80,15 @@ function achievementGameRow(progress: GameProgress): SettingsRow {
   };
 }
 
-/** Le temps d'un jeu ouvre sa Fiche, s'il est encore installé */
+/** Le temps d'un jeu ouvre sa Fiche. Pas installé, il n'en a pas : on peut l'installer ou le mettre sur le mur */
 const openHubFrom = (row: SettingsRow): SettingsRow => ({
   ...row,
   run: () => {
-    const game = state.games.find((g) => g.title === row.label);
-    if (!game) return;
+    const game = row.game!;
+    if (!state.games.includes(game)) {
+      askAway(game);
+      return;
+    }
     closeSettings();
     openGameHub(game.id);
   }

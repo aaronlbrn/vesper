@@ -11,9 +11,11 @@ import type { GameMeta, PersistedState } from './backend-types.js';
 const IMPORTED_KEY = `${GAME_HUB_META_KEY}.imported`;
 const localKey = (id: string) => (id === OWNER ? GAME_HUB_META_KEY : `${GAME_HUB_META_KEY}.${id}`);
 
+export const isFinished = (status: string | undefined) => status === 'completed' || status === 'platinum';
+
 /** Tout est vérifié ici : ce qui a été gardé peut avoir été abîmé */
 function cleanEntry(raw: unknown): GameMeta {
-  const { status, note, times, rating, completed_at: completedAt } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
+  const { status, note, times, rating, title, completed_at: completedAt } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
   const entry: GameMeta = {};
   if (status && GAME_STATUSES.some((s) => s.id === status)) entry.status = status;
   if (typeof note === 'string' && note.trim()) entry.note = note.trim().slice(0, 240);
@@ -31,6 +33,8 @@ function cleanEntry(raw: unknown): GameMeta {
   }
   const doneAt = Math.round(Number(completedAt));
   if (Number.isFinite(doneAt) && doneAt > 0) entry.completed_at = doneAt;
+  // Désinstallé, un jeu fini garde sa place sur le mur : il lui faut son nom
+  if (typeof title === 'string' && title.trim() && isFinished(entry.status)) entry.title = title.trim().slice(0, 200);
   return entry;
 }
 
@@ -94,8 +98,9 @@ export async function saveGameMeta(gameId: string, changes: GameMeta) {
   const prev = state.gameMeta[gameId] || {};
   const next = { ...prev, ...changes };
   if (changes && 'status' in changes) {
-    if (changes.status === 'completed' || changes.status === 'platinum') {
-      if (!next.completed_at) next.completed_at = Math.floor(Date.now() / 1000);
+    if (isFinished(changes.status)) {
+      next.title = state.games.find((g) => g.id === gameId)?.title || next.title;
+      if (!next.completed_at && !('completed_at' in changes)) next.completed_at = Math.floor(Date.now() / 1000);
     } else if (!('completed_at' in changes)) {
       next.completed_at = 0;
     }

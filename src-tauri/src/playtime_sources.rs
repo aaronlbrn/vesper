@@ -16,7 +16,7 @@
 use crate::stores::{epic_launcher, DetectedGame};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,6 +46,15 @@ pub struct ExternalPlaytime {
 
 /// Store id -> seconds, for one game.
 pub type StoreTimes = BTreeMap<String, u64>;
+
+/// What the launchers counted.
+#[derive(Debug, Default)]
+pub struct LauncherTimes {
+    /// Game id -> store -> seconds
+    pub shops: HashMap<String, StoreTimes>,
+    /// Game id -> title, for the games of `shops` that are not on this PC
+    pub names: HashMap<String, String>,
+}
 
 type Fingerprint = (u64, u64);
 type CachedEntries = Option<(Fingerprint, Vec<ExternalPlaytime>)>;
@@ -147,8 +156,8 @@ fn cached_read(
 }
 
 /// Collects playtimes across Steam and all detected local launchers/emulators,
-/// mapped onto Vesper game IDs (`game.id -> store -> seconds`).
-pub fn collect_launcher_playtimes(games: &[DetectedGame]) -> HashMap<String, StoreTimes> {
+/// mapped onto Vesper game IDs, installed or not.
+pub fn collect_launcher_playtimes(games: &[DetectedGame]) -> LauncherTimes {
     let steam = crate::stores::steam::play_time();
 
     let mut entries = steam_entries(&steam, &crate::stores::steam_owned::known_names());
@@ -160,12 +169,13 @@ pub fn collect_launcher_playtimes(games: &[DetectedGame]) -> HashMap<String, Sto
     entries.extend(read_retroarch_playtimes());
     entries.extend(read_prism_playtimes());
 
-    let mut times = match_playtimes(games, &entries);
-    // A Steam game no longer installed keeps its time
+    let mut found = away_playtimes(games, &entries);
+    found.shops.extend(match_playtimes(games, &entries));
+    // Steam also counts games whose name is not known here
     for (game_id, seconds) in steam.into_iter().filter(|(_, seconds)| *seconds > 0) {
-        keep_longest(times.entry(game_id).or_default(), "steam", seconds);
+        keep_longest(found.shops.entry(game_id).or_default(), "steam", seconds);
     }
-    times
+    found
 }
 
 /// Several programs may know the time of one store: they count the same hours.
@@ -229,6 +239,10 @@ pub(crate) fn read_epic_from_dir(data_dir: &Path) -> Vec<ExternalPlaytime> {
     let mut names: HashMap<&str, &str> = HashMap::new();
     for cached in catalogue["items"].as_object().into_iter().flat_map(|items| items.values()) {
         let item = &cached["item"];
+        // The hours of "Fortnite Battle Royale" are already those of Fortnite: without a name, it is not a game
+        if crate::stores::owned::is_epic_addon(item) {
+            continue;
+        }
         let Some(title) = item["title"].as_str().filter(|t| !t.trim().is_empty()) else {
             continue;
         };
@@ -1036,6 +1050,47 @@ pub(crate) fn match_playtimes(
     out
 }
 
+/// Times of the games that are not on this PC, under the id they would have once installed.
+/// A record without a title is left out: nothing could be shown for it.
+fn away_playtimes(games: &[DetectedGame], entries: &[ExternalPlaytime]) -> LauncherTimes {
+    let installed: Vec<(&str, &str)> = games
+        .iter()
+        .map(|g| (g.store_id.as_str(), g.id.split_once(':').map_or(g.id.as_str(), |(_, rest)| rest)))
+        .collect();
+    let titles: HashSet<String> = games.iter().map(|g| title_key(&g.title)).collect();
+
+    // Playnite also names the parts of an Epic game, left without a name above
+    let nameless: HashSet<&str> = entries
+        .iter()
+        .filter(|e| e.title.is_none() && e.store.as_deref() == Some("epic"))
+        .filter_map(|e| e.raw_id.as_deref())
+        .collect();
+
+    let mut out = LauncherTimes::default();
+    for entry in entries.iter().filter(|e| e.seconds > 0) {
+        let Some(title) = entry.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
+            continue;
+        };
+        let Some(raw_id) = entry.raw_id.as_deref().filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        let key = title_key(title);
+        if (key.len() >= 2 && titles.contains(&key)) || installed.iter().any(|(store, id)| id_matches(store, id, entry)) {
+            continue;
+        }
+        let store = entry.store.as_deref().unwrap_or(UNKNOWN_STORE);
+        if store == "epic" && nameless.contains(raw_id) {
+            continue;
+        }
+        // `xbox:<IdentityName>`, without the publisher, as once installed
+        let raw_id = if store == "xbox" { raw_id.split('_').next().unwrap_or(raw_id) } else { raw_id };
+        let id = format!("{store}:{raw_id}");
+        keep_longest(out.shops.entry(id.clone()).or_default(), store, entry.seconds);
+        out.names.entry(id).or_insert_with(|| title.to_string());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1311,6 +1366,66 @@ mod tests {
     }
 
     #[test]
+    fn a_game_that_is_not_installed_keeps_its_name_and_its_time() {
+        let entry = |store: Option<&str>, id: Option<&str>, title: Option<&str>, seconds| ExternalPlaytime {
+            store: store.map(str::to_string),
+            raw_id: id.map(str::to_string),
+            title: title.map(str::to_string),
+            seconds,
+        };
+        let games = [
+            fake_game("epic:Fortnite", "epic", "Fortnite"),
+            fake_game("xbox:Microsoft.MinecraftUWP", "xbox", "Minecraft for Windows"),
+        ];
+        let found = away_playtimes(
+            &games,
+            &[
+                entry(Some("epic"), Some("be23"), Some("Marvel's Spider-Man Remastered"), 107_640),
+                // GOG Galaxy or Playnite know the same hours
+                entry(Some("epic"), Some("be23"), Some("Marvel’s Spider-Man Remastered"), 90_000),
+                entry(Some("xbox"), Some("Studio.Pentiment_8wekyb3d8bbwe"), Some("Pentiment"), 7200),
+                entry(None, Some("0100"), Some("Mario Kart 8 Deluxe"), 600),
+                // On this PC: by its id, or by its name in another store
+                entry(Some("xbox"), Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe"), Some("Minecraft"), 600),
+                entry(Some("xbox"), Some("267695549"), Some("Fortnite"), 600),
+                // Nothing to show
+                entry(Some("epic"), Some("afdb"), None, 4000),
+                entry(Some("epic"), Some("afdb"), Some("Fortnite Battle Royale"), 4000),
+                entry(Some("epic"), None, Some("Sans numéro"), 4000),
+                entry(Some("epic"), Some("never"), Some("Jamais lancé"), 0),
+            ],
+        );
+        assert_eq!(found.shops.len(), 3);
+        assert_eq!(found.names.len(), 3);
+        assert_eq!(found.shops["epic:be23"], StoreTimes::from([("epic".to_string(), 107_640)]));
+        assert_eq!(found.names["epic:be23"], "Marvel's Spider-Man Remastered");
+        assert_eq!(found.names["xbox:Studio.Pentiment"], "Pentiment");
+        assert_eq!(found.shops["other:0100"], StoreTimes::from([("other".to_string(), 600)]));
+    }
+
+    #[test]
+    fn the_parts_of_an_epic_game_are_not_games() {
+        let dir = temp_test_dir("epic-addon");
+        let prod = dir.join("cache").join("prod");
+        fs::create_dir_all(prod.join("account").join("a")).unwrap();
+        fs::write(
+            prod.join("account").join("a").join("playtime-cache.json"),
+            r#"{"items":[{"artifactId":"Fortnite","totalTime":9000},{"artifactId":"br","totalTime":4000}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            prod.join("catalog-cache.json"),
+            r#"{"items":{"x":{"item":{"title":"Fortnite","categories":[{"path":"games"}],"releaseInfo":[{"appId":"Fortnite"}]}},
+                "y":{"item":{"title":"Fortnite Battle Royale","categories":[{"path":"addons"}],"mainGameItem":{"id":"x"},"releaseInfo":[{"appId":"br"}]}}}}"#,
+        )
+        .unwrap();
+        let found = away_playtimes(&[], &read_epic_from_dir(&dir));
+        assert_eq!(found.names, HashMap::from([("epic:Fortnite".to_string(), "Fortnite".to_string())]));
+        assert_eq!(found.shops.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn steam_hours_reach_the_copy_of_another_store() {
         let steam = HashMap::from([("steam:252950".to_string(), 7200), ("steam:10".to_string(), 60)]);
         let names = HashMap::from([("252950".to_string(), "Rocket League®".to_string())]);
@@ -1378,7 +1493,11 @@ mod tests {
         ];
         let found = collect_launcher_playtimes(&games);
         for game in &games {
-            println!("{}: {:?}", game.title, found.get(&game.id));
+            println!("{}: {:?}", game.title, found.shops.get(&game.id));
+        }
+        println!("Not on this PC:");
+        for (id, title) in &found.names {
+            println!("{title} ({id}): {:?}", found.shops[id]);
         }
     }
 }

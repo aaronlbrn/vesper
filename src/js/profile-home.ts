@@ -1,17 +1,20 @@
 /* Le profil : son résumé, le mur des jeux finis, la bannière et les jeux préférés */
 import { saveLayout } from './arrange.js';
+import { awayGame, awayGames } from './away.js';
 import { showToast } from './feedback.js';
-import { capitalize, escapeHtml, formatPlayed, formatWhen, safeColor } from './format.js';
+import { capitalize, escapeHtml, formatPlayed, formatWhen, nameKey, safeColor } from './format.js';
 import { openGalaxy } from './galaxy.js';
 import { openGameHub } from './game-hub.js';
-import { getGameRating, renderStarsText, saveGameMeta } from './game-meta.js';
+import { getGameRating, isFinished, renderStarsText, saveGameMeta } from './game-meta.js';
 import { compareText, getVisibleGames } from './games.js';
 import { refreshGameFacts, showScreen } from './home.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
-import { allSessions, playedSeconds } from './play-time.js';
+import { installOwnedGame, storeCopies } from './owned.js';
+import { planetTitle } from './planets.js';
+import { allSessions, lastSession, playedSeconds } from './play-time.js';
 import { achievementsOfGame, getProfileSettings, openAchievements } from './profile.js';
-import { closeSettings, leaveSettings, renderSettings, settingsHeadHtml, showSettingsCategory } from './settings.js';
-import { hasTauri, state } from './state.js';
+import { askInSettings, closeSettings, leaveSettings, renderSettings, settingsHeadHtml, showSettingsCategory } from './settings.js';
+import { OWNER, hasTauri, state } from './state.js';
 import { SHARP_WIDTH, openYear } from './year.js';
 import type { Game, SettingsCategory, SettingsPickState, SettingsRow } from './types.js';
 
@@ -26,6 +29,8 @@ export interface FinishedGame {
   rating: number;
   at: number;
   played: number;
+  /** Pas installé */
+  away: boolean;
 }
 
 /* Des tuiles à la place des lignes : ce sont toujours des lignes de Réglages, dessinées autrement */
@@ -192,10 +197,13 @@ interface PickConfig {
 const PICKS: Record<PickKind, PickConfig> = {
   finished: {
     note: 'profile.wall_pick',
-    games: () => getVisibleGames().filter((g) => !finishing(g)).sort(byPlayed),
+    games: () => {
+      const done = new Set(finishedAway().map((f) => nameKey(f.game.title)));
+      return [...getVisibleGames().filter((g) => !finishing(g)), ...awayGames().filter((g) => !done.has(nameKey(g.title)))].sort(byPlayed);
+    },
     choose: (game) => {
       if (!game) return;
-      saveGameMeta(game.id, { status: 'completed' });
+      markFinished(game);
       refreshGameFacts();
       leaveSettings();
       const row = finishedGames().findIndex((f) => f.game.id === game.id);
@@ -259,7 +267,7 @@ export function pickCategory(): SettingsCategory {
   const { kind, ids } = state.settings.pick!;
   const { note, choose } = PICKS[kind];
   const showcase = showcaseGames();
-  const known = new Map(state.games.map((g) => [g.id, g]));
+  const known = new Map([...(kind === 'finished' ? awayGames() : []), ...state.games].map((g) => [g.id, g]));
   // Demandée plusieurs fois par appui, avec toute la bibliothèque : seul ce qui se lit est calculé
   const rows: SettingsRow[] = ids
     .map((id) => known.get(id))
@@ -269,7 +277,7 @@ export function pickCategory(): SettingsCategory {
       return {
         label: game.title,
         get hint() {
-          return playedText(game.id);
+          return [playedText(game.id), !isInstalled(game) && t('owned.not_installed')].filter(Boolean).join(' · ');
         },
         poster: game.cover_data_url || '',
         badge: place >= 0 ? String(place + 1) : '',
@@ -302,6 +310,56 @@ function finishing(game: Game) {
   return platinum || status === 'completed' ? { platinum } : null;
 }
 
+const isInstalled = (game: Game) => state.games.some((g) => g.id === game.id);
+
+/** Pas installé, il a été fini on ne sait quand : aucun jour n'est inventé */
+const markFinished = (game: Game) =>
+  saveGameMeta(game.id, isInstalled(game) ? { status: 'completed' } : { status: 'completed', completed_at: 0, title: game.title });
+
+/** Finis sans être sur ce PC : le statut reste, le nom vient de la boutique ou de ce que Vesper a gardé */
+function finishedAway(): FinishedGame[] {
+  const complete = new Set(
+    ((state.profile.id === OWNER && state.achievements?.games) || []).filter((p) => p.total && p.unlocked >= p.total).map((p) => nameKey(p.title))
+  );
+  const installed = new Set(state.games.map((g) => g.id));
+  const done: FinishedGame[] = [];
+  for (const [id, meta] of Object.entries(state.gameMeta || {})) {
+    if (!isFinished(meta.status) || installed.has(id) || state.hiddenGameIds.includes(id)) continue;
+    const known = awayGame(id);
+    const title = known?.title || meta.title || planetTitle(id) || lastSession(id)?.title;
+    if (!title) continue;
+    const game: Game = { store_id: id.split(':')[0], store_name: '', ...known, id, title };
+    const platinum = meta.status === 'platinum' || complete.has(nameKey(title));
+    done.push({ game, platinum, rating: getGameRating(id), at: Number(meta.completed_at) || 0, played: playedSeconds(id), away: true });
+  }
+  return done;
+}
+
+/** Il n'a pas de fiche : l'installer, le mettre sur le mur ou l'en retirer */
+export function askAway(game: Game) {
+  const name = nameKey(game.title);
+  const done = finishedAway().filter((f) => nameKey(f.game.title) === name);
+  const copies = storeCopies({ copies: game.copies || [] });
+  askInSettings({
+    label: game.title,
+    options: [
+      ...copies.map((copy) => ({ value: copy.id, label: t('owned.install'), sub: copy.store_name })),
+      { value: 'wall', label: t(done.length ? 'profile.wall_remove' : 'profile.wall_put') }
+    ],
+    choose: async (value) => {
+      const copy = copies.find((c) => c.id === value);
+      if (copy) {
+        await installOwnedGame(copy);
+        return;
+      }
+      if (done.length) done.forEach((f) => saveGameMeta(f.game.id, { status: '' }));
+      else markFinished(game);
+      renderSettings();
+      showToast(t(done.length ? 'profile.wall_removed' : 'profile.wall_added', { game: game.title }), false, { kind: 'success' });
+    }
+  });
+}
+
 /** Les plus beaux d'abord : à 100 %, les mieux notés, puis les derniers finis */
 export function finishedGames(): FinishedGame[] {
   const done: FinishedGame[] = [];
@@ -309,7 +367,14 @@ export function finishedGames(): FinishedGame[] {
     const finish = finishing(game);
     if (!finish) continue;
     const { completed_at: at } = (state.gameMeta && state.gameMeta[game.id]) || {};
-    done.push({ game, ...finish, rating: getGameRating(game.id), at: Number(at) || 0, played: playedSeconds(game.id) });
+    done.push({ game, ...finish, rating: getGameRating(game.id), at: Number(at) || 0, played: playedSeconds(game.id), away: false });
+  }
+  // Fini dans une boutique et installé par une autre : une seule fois
+  const names = new Set(done.map((f) => nameKey(f.game.title)));
+  for (const finish of finishedAway()) {
+    const name = nameKey(finish.game.title);
+    if (!names.has(name)) done.push(finish);
+    names.add(name);
   }
   return done.sort(
     (a, b) =>
@@ -336,14 +401,18 @@ export function wallCategory(): SettingsCategory {
   const add: SettingsRow = { id: 'wall-add', label: t('profile.wall_add'), hint: t('profile.wall_add_hint'), run: () => openPick('finished') };
   const done = finishedGames();
   if (!done.length) return emptyCategory(wall, t('profile.wall_empty'), add);
-  const games: SettingsRow[] = done.map(({ game, platinum, rating }) => ({
+  const games: SettingsRow[] = done.map(({ game, platinum, rating, away }) => ({
     label: game.title,
     get hint() {
-      return [renderStarsText(rating), playedText(game.id)].filter(Boolean).join(' · ');
+      return [renderStarsText(rating), playedText(game.id), away && t('owned.not_installed')].filter(Boolean).join(' · ');
     },
     poster: game.cover_data_url || '',
     badge: platinum ? t('profile.badge_100') : '',
     run: () => {
+      if (away) {
+        askAway(game);
+        return;
+      }
       closeSettings();
       openGameHub(game.id);
     }
@@ -408,7 +477,8 @@ function countsHtml() {
   const unlocked = data.games.reduce((sum, g) => sum + g.unlocked, 0);
   const played = data.games.filter((g) => g.unlocked).length;
   // Comme au Mur, plus ce qui est fini sur les comptes sans être sur ce PC
-  const away = data.games.filter((g) => !g.library_id && g.total && g.unlocked >= g.total).length;
+  const onWall = new Set(done.map((f) => nameKey(f.game.title)));
+  const away = data.games.filter((g) => !g.library_id && g.total && g.unlocked >= g.total && !onWall.has(nameKey(g.title))).length;
   const complete = done.filter((g) => g.platinum).length + away;
   const finished = done.length + away;
   return [

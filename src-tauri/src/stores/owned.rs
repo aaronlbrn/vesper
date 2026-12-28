@@ -150,9 +150,18 @@ fn is_epic_game(item: &Value) -> bool {
         .flatten()
         .filter_map(|category| category["path"].as_str())
         .collect();
-    categories.contains(&"games")
-        && !categories.iter().any(|path| path.starts_with("addons"))
-        && item["mainGameItem"].is_null()
+    categories.contains(&"games") && !is_epic_addon(item)
+}
+
+/// Add-ons, and the parts a game is made of: "Fortnite Battle Royale".
+pub(crate) fn is_epic_addon(item: &Value) -> bool {
+    !item["mainGameItem"].is_null()
+        || item["categories"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|category| category["path"].as_str())
+            .any(|path| path.starts_with("addons"))
 }
 
 /// Tall picture, asked at the size of a poster: the original weighs ten times more.

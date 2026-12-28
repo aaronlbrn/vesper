@@ -340,14 +340,19 @@ pub struct PlayTime {
     pub sessions: Vec<Session>,
     /// Game id -> shop -> seconds it counted itself, also knowing what was played without Vesper
     pub shops: HashMap<String, crate::playtime_sources::StoreTimes>,
+    /// Game id -> title, for those of `shops` that are not on this PC
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub names: HashMap<String, String>,
     /// Sessions noted by the Playnite extension "Game Activity", for the review of the year
     pub playnite: Vec<Session>,
 }
 
 pub fn play_time(games: &[crate::stores::DetectedGame]) -> PlayTime {
+    let launchers = crate::playtime_sources::collect_launcher_playtimes(games);
     PlayTime {
         sessions: sessions(),
-        shops: crate::playtime_sources::collect_launcher_playtimes(games),
+        shops: launchers.shops,
+        names: launchers.names,
         playnite: playnite_sessions(),
     }
 }

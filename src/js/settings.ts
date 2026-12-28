@@ -376,7 +376,7 @@ export function markMore() {
 // Un écran, une sortie audio ou un raccourci a changé : garder le choix en cours et la saisie
 export function refreshSettings() {
   const { picker, row } = state.settings;
-  const options = () => getSettingsRows()[row].options || [];
+  const options = () => ((picker && picker.asked) || getSettingsRows()[row]).options || [];
   renderSettings();
   if (!picker || picker.kind !== 'list') return;
   picker.index = Math.min(picker.index, options().length - 1);
