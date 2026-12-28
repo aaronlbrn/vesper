@@ -212,6 +212,8 @@ function getAccountRows(): SettingsRow[] {
   return [...rows, ...getAchievementServiceRows().map((row, i) => (i ? row : { ...row, group: t('settings.cat.services') }))];
 }
 
+const eaStatus = () => (state.eaAccount.session ? state.eaAccount.name || t('profile.connected') : t('profile.not_connected'));
+
 /** Une ligne par service qui demande un compte : elle dit à quoi il sert, et sa page demande la clé */
 export function getAchievementServiceRows(): SettingsRow[] {
   const data = state.achievements || ({} as Partial<Overview>);
@@ -221,6 +223,7 @@ export function getAchievementServiceRows(): SettingsRow[] {
   return [
     row('service-xbox', 'Xbox', data.xbox_error || t('services.xbox'), data.xbox_gamertag || (state.xboxAccount?.api_key ? t('profile.key_saved') : t('profile.not_connected'))),
     row('service-epic', 'Epic Games', data.epic_error || t('profile.epic_hint'), epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected')),
+    row('service-ea', 'EA', data.ea_error || t('profile.ea_hint'), eaStatus()),
     row('service-retro', 'RetroAchievements', data.retro_error || t('profile.retro_hint'), user && key ? user : t('profile.not_connected'))
   ];
 }
@@ -253,6 +256,15 @@ export function getAchievementServicePages(): SettingsCategory[] {
           text: epicId ? `${epicId.slice(0, 8)}…` : t('profile.not_connected'),
           input: { current: epicId, maxLength: 32, note: t('profile.epic_note'), save: (value) => saveEpicAccount(value) }
         }
+      ]
+    },
+    {
+      id: 'service-ea',
+      label: 'EA',
+      note: t('profile.ea_note'),
+      rows: [
+        { label: t('profile.ea_sign_in'), hint: data.ea_error || t('profile.ea_sign_in_hint'), text: eaStatus(), run: signInToEa },
+        ...(state.eaAccount.session ? [{ label: t('profile.ea_sign_out'), danger: true, run: signOutOfEa }] : [])
       ]
     },
     {
@@ -301,6 +313,32 @@ async function saveEpicAccount(accountId: string) {
   state.epicAccount = account || { account_id: accountId };
   showToast(accountId ? t('profile.epic_saved') : t('profile.epic_disconnected'), false, { kind: 'success' });
   loadAchievements();
+}
+
+// EA demande le mot de passe sur sa propre page, dans une fenêtre à part
+async function signInToEa() {
+  try {
+    const account = await invokeBackend('ea_sign_in');
+    if (!account) return; // fenêtre fermée avant la fin
+    state.eaAccount = account;
+    showToast(t('profile.ea_connected'), false, { kind: 'success' });
+    refreshSettings();
+    loadAchievements();
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+async function signOutOfEa() {
+  try {
+    await invokeBackend('ea_sign_out');
+    state.eaAccount = { name: '', player: '', session: '' };
+    showToast(t('profile.ea_disconnected'), false, { kind: 'success' });
+    refreshSettings();
+    loadAchievements();
+  } catch (err) {
+    showToast(String(err), true);
+  }
 }
 
 // Tous les succès d'un jeu ; Retour ramène à l'écran d'où l'on vient

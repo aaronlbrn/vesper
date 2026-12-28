@@ -394,6 +394,16 @@ pub struct EpicAccount {
     pub account_id: String,
 }
 
+/// EA account, connected on EA's own page. The session opens the account: it never leaves this PC, not even in an export.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EaAccount {
+    pub name: String,
+    /// Identifier EA wants to give achievements
+    pub player: String,
+    pub session: String,
+}
+
 /// Marker sent to the WebView so it knows a secret is stored without ever seeing the plaintext value.
 pub const SECRET_SET_MARKER: &str = "__VESPER_SECRET_SET__";
 
@@ -444,6 +454,20 @@ impl XboxAccount {
 impl EpicAccount {
     pub fn is_complete(&self) -> bool {
         !self.account_id.trim().is_empty()
+    }
+}
+
+impl EaAccount {
+    pub fn is_complete(&self) -> bool {
+        !self.player.is_empty() && !self.session.is_empty()
+    }
+
+    pub fn redacted(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            player: String::new(),
+            session: redact_secret(&self.session),
+        }
     }
 }
 
@@ -651,6 +675,8 @@ pub struct PersistedState {
     #[serde(default)]
     pub epic_account: EpicAccount,
     #[serde(default)]
+    pub ea_account: EaAccount,
+    #[serde(default)]
     pub igdb: IgdbAccount,
     #[serde(default)]
     pub collections: Vec<Collection>,
@@ -682,6 +708,7 @@ impl PersistedState {
             .iter_mut()
             .chain(std::iter::once(&mut self.retro_account.api_key))
             .chain(std::iter::once(&mut self.xbox_account.api_key))
+            .chain(std::iter::once(&mut self.ea_account.session))
             .chain(std::iter::once(&mut self.igdb.client_secret))
             .filter(|key| !key.is_empty())
     }
@@ -712,6 +739,7 @@ impl PersistedState {
             .map(|_| SECRET_SET_MARKER.to_string());
         out.retro_account = out.retro_account.redacted();
         out.xbox_account = out.xbox_account.redacted();
+        out.ea_account = out.ea_account.redacted();
         out.igdb = out.igdb.redacted();
         out.page.clear(); // the page already has it
         out
@@ -1233,6 +1261,7 @@ mod tests {
         let mut state = PersistedState::default();
         state.global_profile.steamgriddb_api_key = Some("sgdb-secret".to_string());
         state.retro_account.api_key = "retro-secret".to_string();
+        state.ea_account.session = "ea-secret".to_string();
         // File of an earlier version
         write_atomic(&path, &serde_json::to_string(&state).unwrap()).unwrap();
 
@@ -1241,6 +1270,7 @@ mod tests {
             assert_eq!(from, LoadedFrom::File);
             assert_eq!(loaded.global_profile.steamgriddb_api_key.as_deref(), Some("sgdb-secret"));
             assert_eq!(loaded.retro_account.api_key, "retro-secret");
+            assert_eq!(loaded.ea_account.session, "ea-secret");
             for file in [&path, &backup_path(&path)] {
                 assert!(!fs::read_to_string(file).unwrap().contains("-secret"));
             }

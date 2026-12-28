@@ -207,6 +207,13 @@ export interface DriveSummary {
   games_bytes: number;
 }
 
+/** settings.rs */
+export interface EaAccount {
+  name: string;
+  player: string;
+  session: string;
+}
+
 /** emulation.rs */
 export interface EmulationSettings {
   emulators: Record<string, string>;
@@ -644,6 +651,7 @@ export interface Overview {
   xbox_error: string | null;
   epic_connected: boolean;
   epic_error: string | null;
+  ea_error: string | null;
 }
 
 /** stores/steam_owned.rs */
@@ -756,6 +764,7 @@ export interface PersistedState {
   retro_account: RetroAccount;
   xbox_account: XboxAccount;
   epic_account: EpicAccount;
+  ea_account: EaAccount;
   igdb: IgdbAccount;
   collections: Collection[];
   layout: Layout;
@@ -1084,6 +1093,8 @@ export interface Commands {
   dismiss_desktop_overlay: { args: undefined; result: boolean };
   drive_space: { args: undefined; result: DriveSpace[] };
   durations_known: { args: undefined; result: Record<string, GameDuration> };
+  ea_sign_in: { args: undefined; result: EaAccount | null };
+  ea_sign_out: { args: undefined; result: null };
   emulation_search: { args: undefined; result: LibrarySettingsUpdate };
   export_settings: { args: { page: Page; password: string; day: string }; result: boolean };
   forget_moments: { args: undefined; result: null };

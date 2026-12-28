@@ -175,6 +175,7 @@ export const state: AppState = {
   retroAccount: { user: '', api_key: '' },
   xboxAccount: { api_key: '' },
   epicAccount: { account_id: '' },
+  eaAccount: { name: '', player: '', session: '' },
   igdb: { client_id: '', client_secret: '' },
   durations: {}, // jeu -> { main, extra, full } en secondes (durations.rs)
   collections: [], // { id, name, game_ids }

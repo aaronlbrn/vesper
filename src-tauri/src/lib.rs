@@ -17,6 +17,7 @@ pub mod covers;
 pub mod discord_rpc;
 pub mod displays;
 pub mod durations;
+mod ea_account;
 pub mod emulation;
 pub mod game_exit;
 pub mod gamepad;
@@ -1587,6 +1588,8 @@ pub fn run() {
             commands::achievements::save_retro_account,
             commands::achievements::save_xbox_account,
             commands::achievements::save_epic_account,
+            commands::achievements::ea_sign_in,
+            commands::achievements::ea_sign_out,
             commands::library::unhide_all_games,
             commands::library::add_watched_folder,
             commands::library::remove_watched_folder,

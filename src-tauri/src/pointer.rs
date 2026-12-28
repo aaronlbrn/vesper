@@ -743,6 +743,15 @@ pub struct DialogPointerGuard {
 
 impl DialogPointerGuard {
     pub fn enter(app: &AppHandle) -> Self {
+        Self::enter_with(
+            app,
+            tr!("Sélecteur Windows à la manette"),
+            tr!("Stick gauche : curseur · Valider : clic · Retour : annuler"),
+        )
+    }
+
+    /// `title` and `help` are shown to whoever holds a controller.
+    pub fn enter_with(app: &AppHandle, title: String, help: String) -> Self {
         if is_active() {
             return Self {
                 app: app.clone(),
@@ -753,8 +762,8 @@ impl DialogPointerGuard {
         if enabled_here && crate::gamepad::poll_all_controllers().connected {
             crate::overlay::notify(
                 app,
-                crate::overlay::OverlayNotification::new("pad", tr!("Sélecteur Windows à la manette"))
-                    .body(tr!("Stick gauche : curseur · Valider : clic · Retour : annuler"))
+                crate::overlay::OverlayNotification::new("pad", title)
+                    .body(help)
                     .duration_ms(5500),
             );
         }

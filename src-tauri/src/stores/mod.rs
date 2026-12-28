@@ -9,7 +9,7 @@ pub mod heroic;
 pub mod hoyoplay;
 pub mod itch;
 pub mod last;
-mod launcher_common;
+pub(crate) mod launcher_common;
 pub mod lunar;
 pub mod manual;
 pub mod minecraft;

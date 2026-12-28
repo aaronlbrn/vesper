@@ -2,7 +2,7 @@
 import type { YearReview } from './year.js';
 import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
-  Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EpicAccount, Found, FolderScanResult, GameDetails,
+  Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EaAccount, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
   Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
@@ -644,6 +644,7 @@ export interface AppState {
   retroAccount: RetroAccount;
   xboxAccount: XboxAccount;
   epicAccount: EpicAccount;
+  eaAccount: EaAccount;
   igdb: IgdbAccount;
   durations: Record<string, GameDuration>;
   collections: Collection[];

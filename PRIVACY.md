@@ -9,7 +9,7 @@ Vesper stores its data locally in `%APPDATA%\com.vesper.tv\` (and your clips/scr
 - Your detected games, collections, favorites, custom artwork, playtime history, notes, and ratings.
 - Your display, audio, controller, theme, and accessibility settings.
 - Diagnostic logs (`%APPDATA%\com.vesper.tv\logs`), which never leave your PC unless you share them.
-- Optional third-party API keys and tokens (SteamGridDB, IGDB, RetroAchievements, OpenXBL, Spotify), encrypted locally using Windows DPAPI.
+- Optional third-party API keys and tokens (SteamGridDB, IGDB, RetroAchievements, OpenXBL, Spotify) and your EA sign-in, encrypted locally using Windows DPAPI.
 
 ## What Vesper connects to automatically
 
@@ -31,7 +31,8 @@ These services are never contacted unless you explicitly enter your own credenti
 - **IGDB / Twitch** (`igdb.com`, `id.twitch.tv`): fetches game details, genres, and release dates using your own Client ID and Secret.
 - **RetroAchievements** (`retroachievements.org`): reads your achievements for emulated games using your own username and API key.
 - **OpenXBL** (`xbl.io`): reads your Xbox achievements using your own API key. OpenXBL is an independent service, not run by Microsoft.
-- **Epic Games** (`graphql.epicgames.com`): reads your achievements for installed Epic games using the Epic account ID you enter.
+- **Epic Games** (`store.epicgames.com`): reads your achievements for installed Epic games using the Epic account ID you enter.
+- **EA** (`accounts.ea.com`, `signin.ea.com`, `service-aggregation-layer.juno.ea.com`): reads the list of your EA games and their achievements once you connect your account. You sign in on EA's own page, in a separate window: Vesper never sees your password. It only keeps the cookies that hold your sign-in, encrypted on your PC and never included in an export of your settings. Signing out in Vesper deletes them.
 - **Spotify** (`accounts.spotify.com`, `api.spotify.com`): connects to your Spotify account via OAuth using your own Client ID to browse playlists and control playback.
 - **Amazon Luna** (`luna.amazon.com` and its country sites, `m.media-amazon.com`): when turned on in Settings, reads the public list of Luna games and their pictures. No account is used for this. Starting a game opens its page in Edge or Chrome, in a browser profile kept for Luna: you sign in with Amazon there, and Vesper never reads your account or your password. What you do on that page is covered by Amazon's own privacy policy.
 - **Discord Rich Presence**: talks locally to the Discord desktop app on your PC when enabled in Settings.

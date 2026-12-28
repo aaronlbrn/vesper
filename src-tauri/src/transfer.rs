@@ -59,6 +59,8 @@ struct Keys {
 impl Keys {
     /// Leaves the settings without any key.
     fn take_from(settings: &mut PersistedState) -> Self {
+        // Opens the whole EA account: not written in a file, even locked
+        settings.ea_account = Default::default();
         Self {
             steamgriddb: settings.global_profile.steamgriddb_api_key.take().unwrap_or_default(),
             retroachievements: std::mem::take(&mut settings.retro_account.api_key),
@@ -84,6 +86,7 @@ impl Keys {
         if settings.xbox_account.api_key.is_empty() {
             settings.xbox_account = here.xbox_account.clone();
         }
+        settings.ea_account = here.ea_account.clone();
         settings.igdb.client_secret = self.igdb;
         if settings.igdb.client_secret.is_empty() && here.igdb.is_complete() {
             settings.igdb = here.igdb.clone();
@@ -609,6 +612,22 @@ mod tests {
         let new = adopt(&file, &here, PASSWORD).unwrap();
         assert_eq!(new.global_profile.steamgriddb_api_key.as_deref(), Some("clé-sgdb"));
         assert_eq!(new.retro_account.api_key, "clé-retro");
+    }
+
+    #[test]
+    fn the_ea_account_never_travels() {
+        let ea = |session: &str| crate::settings::EaAccount { name: "n".into(), player: "p".into(), session: session.into() };
+        let mut there = from_another_pc();
+        there.ea_account = ea("session-ea");
+        let text = export_with(&there, Page::new(), Vec::new(), "mot de passe", 0, |_| None).unwrap();
+        assert!(!text.contains("session-ea"));
+        assert_eq!(read(&text).unwrap().settings.ea_account, Default::default());
+
+        let (mut settings, mut here) = (there, PersistedState::default());
+        here.ea_account = ea("ici");
+        let keys = Keys::take_from(&mut settings);
+        keys.put_in(&mut settings, &here);
+        assert_eq!(settings.ea_account, here.ea_account);
     }
 
     #[test]

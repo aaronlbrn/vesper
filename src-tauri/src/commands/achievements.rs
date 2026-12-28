@@ -11,7 +11,17 @@ pub(crate) fn achievement_accounts(state: &AppState) -> Result<achievements::Ach
         retro: guard.retro_account.clone(),
         xbox: guard.xbox_account.clone(),
         epic: guard.epic_account.clone(),
+        ea: guard.ea_account.clone(),
     })
+}
+
+/// EA renews its session from time to time: the old one would no longer open anything at the next start.
+pub(crate) fn keep_ea_session(state: &AppState) {
+    let Ok(mut guard) = state.persisted.lock() else { return };
+    if let Some(session) = ea_account::renewed_session(&guard.ea_account) {
+        guard.ea_account.session = session;
+        let _ = save_state(&guard);
+    }
 }
 
 #[tauri::command]
@@ -28,7 +38,9 @@ pub(crate) async fn achievements_overview(
             .map_err(|_| "Library lock poisoned".to_string())?
             .games
             .clone();
-        Ok(achievements::overview(&games, &accounts, online))
+        let overview = achievements::overview(&games, &accounts, online);
+        keep_ea_session(&state);
+        Ok(overview)
     })
     .await
     .map_err(crate::lang::technical)?
@@ -40,8 +52,10 @@ pub(crate) async fn game_achievements(
     app: AppHandle,
 ) -> Result<Vec<achievements::Achievement>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let accounts = achievement_accounts(&app.state::<AppState>())?;
-        achievements::game_achievements(&key, &accounts)
+        let state = app.state::<AppState>();
+        let list = achievements::game_achievements(&key, &achievement_accounts(&state)?);
+        keep_ea_session(&state);
+        list
     })
     .await
     .map_err(crate::lang::technical)?
@@ -146,6 +160,34 @@ pub(crate) async fn save_epic_account(
         guard.epic_account = account.clone();
         save_state(&guard)?;
         Ok(account)
+    })
+    .await
+    .map_err(crate::lang::technical)?
+}
+
+/// Opens EA's sign-in page. `None` when the player closed it without signing in.
+#[tauri::command]
+pub(crate) async fn ea_sign_in(app: AppHandle) -> Result<Option<settings::EaAccount>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(account) = ea_account::sign_in(&app)? else { return Ok(None) };
+        let state = app.state::<AppState>();
+        let mut guard = state.persisted.lock().map_err(|_| "State lock poisoned".to_string())?;
+        guard.ea_account = account.clone();
+        save_state(&guard)?;
+        Ok(Some(account.redacted()))
+    })
+    .await
+    .map_err(crate::lang::technical)?
+}
+
+#[tauri::command]
+pub(crate) async fn ea_sign_out(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut guard = state.persisted.lock().map_err(|_| "State lock poisoned".to_string())?;
+        guard.ea_account = Default::default();
+        ea_account::forget();
+        save_state(&guard)
     })
     .await
     .map_err(crate::lang::technical)?

@@ -6,6 +6,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### New
 - **New games show up by themselves**: install a game from any store while Vesper is open and it lands first in "Continue", in front of you, with a "New" tag until you start it. No restart, no "Refresh". If you are playing or in another screen, it waits for you to come back to the home screen.
+- **EA achievements**: connect your EA account in Profile → Accounts to see the achievements of your EA games, installed or not, and get a notification when you unlock one. You sign in on EA's own page, so Vesper never sees your password. EA offers no official access to them: they may stop showing if EA changes its service.
 - **Amazon Luna**: its games get their own tab in the library, with search and favorites. Off by default, in Settings → Games and storage. Choosing a game opens it full screen in Edge or Chrome and starts it, and the controller goes straight to Luna. You need an Amazon account that includes Luna, and you sign in on Amazon's own page.
 - **Theme shop**, in Settings → Appearance: each theme changes the covers, the background, the outline and the colors at once. Try one and your real home screen puts it on. While you try it, one button switches between vertical and square covers, another goes through the home screens, Cinema included, and a third opens every background: the game's picture, your screenshots, plain colors, the ones from the other themes, or your own image with Vesper Pro. Then keep it or go back. New themes arrive without updating Vesper.
 - **Three new home screens**, in Settings → Appearance. **Console**: one row of covers, with the menus as round icons below. **Grid**: up to 27 games at a glance, the first one large. **Minimal**: the game's picture, its title, and nothing else. All three are free, and a theme can bring its own.
@@ -18,6 +19,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **The first question is now how you play**: desktop PC, handheld console or TV. Each answer leads only to the questions that matter, and a handheld is no longer asked about a TV.
 
 ### Fixed
+- **Epic Games achievements** show up again: Epic had closed the address Vesper used. Vesper now also tells you when the account ID is wrong or when your Epic profile is private.
+- **Xbox achievements**: Vesper said "OpenXBL rejects this Xbox API key" even when the key was good, because it could not read OpenXBL's answer. It now reads it, and only blames the key when OpenXBL really refuses it.
 - **Vesper opens much sooner when the PC turns on**: Windows starts its startup apps one after the other, and Vesper could wait up to a minute and a half behind them. It now opens as soon as your session does, and stays in front while the other apps load. If you had already turned this on, Vesper switches by itself.
 - **The desktop no longer shows while Vesper opens with Windows**: Vesper's screen covers every display until it is ready. If the TV takes long to wake up, Vesper appears on the current screen meanwhile.
 - **Opening Windows without a password**: the guide now says which account to pick and which password to type. A mistake there made Windows show a duplicate account and keep asking for the password, while Vesper said it was done. Vesper now tells you when Windows kept the wrong account.
@@ -25,6 +28,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Music screen when nothing is playing**: the text and the "Open Spotify" button no longer touch the artwork, and the help sentence shows in full.
 
 ### Legal
+- **Privacy policy**: it now covers EA, which Vesper only contacts once you connect your account.
 - **Privacy policy**: it now covers Amazon Luna, which Vesper only contacts once you turn it on.
 - **Privacy policy**: it now says that the theme shop reads its list and its backgrounds from GitHub, only when you open the shop or when the background you chose is missing from your PC.
 

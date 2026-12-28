@@ -2,13 +2,14 @@
 //! - Steam keeps them in its own files (no account or key needed, uninstalled games included);
 //! - GOG Galaxy 2.0 keeps GOG, Xbox, Epic, EA… achievements locally in `galaxy-2.0.db`;
 //! - OpenXBL (`xbl.io`) and Epic Games GraphQL read Xbox and Epic achievements directly;
+//! - the service of the EA app gives those of EA, see `ea_account.rs`;
 //! - the Playnite extension "Playnite Achievements" collects those of Epic, EA, Xbox or GOG;
 //! - RetroAchievements has a web API for emulated games.
 //!
 //! What comes from the network is kept in `achievements.json`, so that the profile opens offline.
 
 use crate::covers::{normalize_alnum, url_encode};
-use crate::settings::{data_dir, write_atomic, EpicAccount, RetroAccount, XboxAccount};
+use crate::settings::{data_dir, write_atomic, EaAccount, EpicAccount, RetroAccount, XboxAccount};
 use crate::stores::{epic::installed_manifests, image_file_to_data_url, steam::locate_steam_root, DetectedGame};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -25,7 +26,7 @@ use tauri::{AppHandle, Emitter, Manager};
 const RA_API: &str = "https://retroachievements.org/API";
 const RA_MEDIA: &str = "https://media.retroachievements.org";
 const XBL_API: &str = "https://xbl.io/api/v2";
-const EPIC_GRAPHQL: &str = "https://graphql.epicgames.com/graphql";
+const EPIC_GRAPHQL: &str = "https://store.epicgames.com/graphql";
 const STEAM_ICONS: &str = "https://cdn.steamstatic.com/steamcommunity/public/images/apps";
 const STEAM_ASSETS: &str = "https://shared.fastly.steamstatic.com/store_item_assets";
 const PLAYNITE_DATA: &str = r"Playnite\ExtensionsData\e6aad2c9-6e06-4d8d-ac55-ac3b252b5f7b";
@@ -106,6 +107,15 @@ pub struct EpicData {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EaData {
+    player: String,
+    pub games: Vec<GameProgress>,
+    pub by_offer: BTreeMap<String, Vec<Achievement>>,
+    fetched_at: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct SteamApp {
     name: String,
     poster: Option<String>,
@@ -118,6 +128,7 @@ struct Cache {
     retro: Option<RetroData>,
     xbox: Option<XboxData>,
     epic: Option<EpicData>,
+    ea: Option<EaData>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -125,6 +136,7 @@ pub struct AchievementAccounts {
     pub retro: RetroAccount,
     pub xbox: XboxAccount,
     pub epic: EpicAccount,
+    pub ea: EaAccount,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -146,6 +158,7 @@ pub struct Overview {
     pub xbox_error: Option<String>,
     pub epic_connected: bool,
     pub epic_error: Option<String>,
+    pub ea_error: Option<String>,
 }
 
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
@@ -181,7 +194,7 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
-/// `online` also refreshes RetroAchievements, Xbox, Epic and the names of the Steam games.
+/// `online` also refreshes RetroAchievements, Xbox, Epic, EA and the names of the Steam games.
 pub fn overview(
     library: &[DetectedGame],
     accounts: &AchievementAccounts,
@@ -285,6 +298,34 @@ fn build_overview(
             out.epic_connected = true;
             out.games.extend(data.games);
             out.recent.extend(data.recent);
+        }
+    }
+
+    if accounts.ea.is_complete() {
+        let same_player = |d: &EaData| d.player == accounts.ea.player;
+        let fresh = cache
+            .ea
+            .as_ref()
+            .is_some_and(|d| same_player(d) && now().saturating_sub(d.fetched_at) < REMOTE_TTL_SECS);
+        if online && !fresh {
+            match fetch_ea(&accounts.ea, library) {
+                Ok(data) => {
+                    cache.ea = Some(data);
+                    changed = true;
+                }
+                Err(e) => out.ea_error = Some(e),
+            }
+        }
+        if let Some(data) = cache.ea.clone().filter(same_player) {
+            for game in data.games {
+                let list = game.key.strip_prefix("ea:").and_then(|offer| data.by_offer.get(offer));
+                out.recent.extend(list.into_iter().flatten().filter(|a| a.unlocked_at > 0).map(|a| RecentUnlock {
+                    game_key: game.key.clone(),
+                    game_title: game.title.clone(),
+                    achievement: a.clone(),
+                }));
+                out.games.push(game);
+            }
         }
     }
 
@@ -415,6 +456,7 @@ pub fn game_achievements(key: &str, accounts: &AchievementAccounts) -> Result<Ve
         "retro" => fetch_retro_game(&accounts.retro, id)?,
         "xbox" => fetch_xbox_game(&accounts.xbox, id)?,
         "epic" => fetch_epic_game(&accounts.epic, id)?,
+        "ea" => fetch_ea_game(&accounts.ea, id)?,
         "galaxy" => {
             let db = GalaxyDb::open().ok_or_else(|| tr!("Les succès de ce jeu ne sont pas lisibles."))?;
             db.read_game(id)
@@ -444,6 +486,7 @@ pub fn game_achievements(key: &str, accounts: &AchievementAccounts) -> Result<Ve
 /// - Steam writes local stats files on this PC;
 /// - GOG Galaxy 2.0 writes `galaxy-2.0.db` (GOG + synced providers);
 /// - Xbox polls OpenXBL lightly (or falls back to GOG Galaxy);
+/// - EA is asked like Xbox, once connected;
 /// - RetroAchievements answers for emulated games.
 pub struct Watch {
     /// Dropped with the game: the search ends
@@ -467,11 +510,16 @@ enum Live {
         title_id: Option<String>,
         game_title: String,
     },
+    Ea {
+        account: EaAccount,
+        offer: String,
+    },
     Retro(RetroAccount),
 }
 
 impl Live {
-    fn of(game_id: &str, game_title: &str, retro: &RetroAccount, xbox: &XboxAccount) -> Option<Self> {
+    fn of(game_id: &str, game_title: &str, accounts: &AchievementAccounts) -> Option<Self> {
+        let AchievementAccounts { retro, xbox, ea, .. } = accounts;
         if let Some(appid) = game_id.strip_prefix("steam:") {
             return Some(Self::Steam(appid.to_string()));
         }
@@ -500,6 +548,11 @@ impl Live {
                 });
             }
         }
+        if game_id.starts_with("ea:") && ea.is_complete() {
+            if let Some(offer) = cached_ea_offer(&load_cache(), game_id, game_title) {
+                return Some(Self::Ea { account: ea.clone(), offer });
+            }
+        }
         if game_id.starts_with("emu") && retro.is_complete() {
             return Some(Self::Retro(retro.clone()));
         }
@@ -522,7 +575,7 @@ impl Live {
         match self {
             Self::Steam(_) => Duration::from_secs(10),
             Self::Gog { .. } => Duration::from_secs(12),
-            Self::Xbox { .. } => Duration::from_secs(30),
+            Self::Xbox { .. } | Self::Ea { .. } => Duration::from_secs(30),
             Self::Retro(_) => Duration::from_secs(45),
         }
     }
@@ -587,6 +640,14 @@ impl Live {
                 let unlocked = all.into_iter().filter(|a| a.unlocked).collect();
                 Some(LiveSnapshot { unlocked, total })
             }
+            Self::Ea { account, offer } => {
+                let mut all = crate::ea_account::fetch_one(account, offer).ok()?;
+                // The notification counts in Gamerscore, which these points are not
+                all.iter_mut().for_each(|a| a.points = None);
+                let total = all.len();
+                let unlocked = all.into_iter().filter(|a| a.unlocked).collect();
+                Some(LiveSnapshot { unlocked, total })
+            }
             Self::Retro(account) => {
                 let list = retro_call(&agent(), account, "GetUserRecentAchievements", "&m=60").ok()?;
                 let unlocked: Vec<Achievement> = retro_recent(&list)
@@ -597,6 +658,17 @@ impl Live {
             }
         }
     }
+}
+
+fn cached_ea_offer(cache: &Cache, game_id: &str, game_title: &str) -> Option<String> {
+    let wanted = normalize_alnum(game_title);
+    let games = &cache.ea.as_ref()?.games;
+    games
+        .iter()
+        .find(|g| g.library_id.as_deref() == Some(game_id))
+        .or_else(|| games.iter().find(|g| !wanted.is_empty() && normalize_alnum(&g.title) == wanted))
+        .and_then(|g| g.key.strip_prefix("ea:"))
+        .map(str::to_string)
 }
 
 fn resolve_cached_xbox_title_id(game_id: &str, game_title: &str) -> Option<String> {
@@ -665,13 +737,9 @@ fn trophy_text(a: &Achievement) -> String {
 
 impl Watch {
     pub fn start(app: &AppHandle, game_id: &str, game_title: &str) -> Self {
-        let (retro, xbox) = app
-            .state::<crate::AppState>()
-            .persisted
-            .lock()
-            .map(|p| (p.retro_account.clone(), p.xbox_account.clone()))
-            .unwrap_or_default();
-        let Some(mut live) = Live::of(game_id, game_title, &retro, &xbox) else {
+        let accounts =
+            crate::commands::achievements::achievement_accounts(&app.state::<crate::AppState>()).unwrap_or_default();
+        let Some(mut live) = Live::of(game_id, game_title, &accounts) else {
             return Self { _stop: None };
         };
         let (stop, stopped) = channel();
@@ -680,7 +748,11 @@ impl Watch {
         std::thread::spawn(move || {
             let mut seen = Seen::default();
             loop {
-                if let Some(snap) = live.poll() {
+                let snap = live.poll();
+                if matches!(live, Live::Ea { .. }) {
+                    crate::commands::achievements::keep_ea_session(&app.state::<crate::AppState>());
+                }
+                if let Some(snap) = snap {
                     let (mut new, just_platinum) = seen.new_ones(snap.unlocked, snap.total);
                     if let (Live::Steam(appid), false) = (&live, new.is_empty()) {
                         add_steam_rarity(appid, &mut new);
@@ -1002,7 +1074,7 @@ fn add_steam_rarity(appid: &str, list: &mut [Achievement]) {
 /* ----------------------------- RetroAchievements ----------------------------- */
 
 #[derive(Debug, PartialEq)]
-enum FetchError {
+pub(crate) enum FetchError {
     Refused,
     Unreachable,
 }
@@ -1174,7 +1246,7 @@ fn retro_game_achievements(game: &Value) -> Vec<Achievement> {
 }
 
 /// These sites send numbers as numbers or as text.
-fn number(value: &Value) -> Option<f64> {
+pub(crate) fn number(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_str()?.trim().parse().ok())
 }
 
@@ -1839,7 +1911,22 @@ fn xbl_get_json(agent: &ureq::Agent, api_key: &str, path: &str) -> Result<Value,
             _ => FetchError::Unreachable,
         })?;
     let body = resp.body_mut().read_to_string().map_err(|_| FetchError::Unreachable)?;
-    serde_json::from_str(&body).map_err(|_| FetchError::Unreachable)
+    serde_json::from_str(&body)
+        .map_err(|_| FetchError::Unreachable)
+        .and_then(open_xbl_envelope)
+}
+
+/// OpenXBL puts Xbox's own answer in an envelope: `{"content": …, "code": 200}`.
+/// `code` is Xbox's status: it can be an error while OpenXBL itself answers 200.
+fn open_xbl_envelope(mut json: Value) -> Result<Value, FetchError> {
+    let Some(content) = json.get_mut("content").map(Value::take) else {
+        return Ok(json);
+    };
+    match json["code"].as_u64().unwrap_or(200) {
+        401 | 403 => Err(FetchError::Refused),
+        400.. => Err(FetchError::Unreachable),
+        _ => Ok(content),
+    }
 }
 
 fn xbl_error_message(err: FetchError) -> String {
@@ -1856,7 +1943,9 @@ pub fn check_xbox_account(account: &XboxAccount) -> Result<String, String> {
         return Ok(String::new());
     }
     let json = xbl_get_json(&agent(), key, "/account").map_err(xbl_error_message)?;
-    parse_xbox_gamertag(&json).ok_or_else(|| xbl_error_message(FetchError::Refused))
+    // The key was accepted: do not blame it for an answer Vesper cannot read.
+    parse_xbox_gamertag(&json)
+        .ok_or_else(|| tr!("OpenXBL accepte cette clé, mais Vesper n’a pas trouvé le compte Xbox."))
 }
 
 fn parse_xbox_gamertag(json: &Value) -> Option<String> {
@@ -1906,17 +1995,23 @@ fn parse_xbox_titles(json: &Value) -> (Vec<GameProgress>, u64) {
         let Some(name) = t["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             continue;
         };
+        // Counts ready-made, or the achievements themselves, as in OpenXBL's documentation.
         let ach = &t["achievement"];
-        let unlocked = number(&ach["currentAchievements"]).unwrap_or(0.0) as u32;
-        let total = number(&ach["totalAchievements"]).unwrap_or(0.0) as u32;
-        let current_gs = number(&ach["currentGamerscore"]).unwrap_or(0.0) as u64;
+        let list = parse_xbox_game_achievements(t);
+        let unlocked = number(&ach["currentAchievements"])
+            .map_or_else(|| list.iter().filter(|a| a.unlocked).count() as u32, |n| n as u32);
+        let total = number(&ach["totalAchievements"]).map_or(list.len() as u32, |n| n as u32);
+        let current_gs = number(&ach["currentGamerscore"])
+            .or_else(|| number(&t["currentGamerscore"]))
+            .unwrap_or(0.0) as u64;
         gamerscore = gamerscore.saturating_add(current_gs);
         if total == 0 && unlocked == 0 {
             continue;
         }
-        let last_unlock = t["titleHistory"]["lastTimePlayed"]
-            .as_str()
-            .map_or(0, parse_date);
+        let last_unlock = t["titleHistory"]["lastTimePlayed"].as_str().map_or_else(
+            || list.iter().map(|a| a.unlocked_at).max().unwrap_or(0),
+            parse_date,
+        );
         let image = t["displayImage"]
             .as_str()
             .filter(|s| s.starts_with("http"))
@@ -1957,7 +2052,8 @@ fn parse_xbox_game_achievements(json: &Value) -> Vec<Achievement> {
             let title = a["name"].as_str()?.trim().to_string();
             let unlocked = a["progressState"]
                 .as_str()
-                .is_some_and(|s| s.eq_ignore_ascii_case("Achieved"));
+                .is_some_and(|s| s.eq_ignore_ascii_case("Achieved"))
+                || a["isUnlocked"].as_bool() == Some(true);
             let desc = if unlocked {
                 a["description"].as_str().or_else(|| a["lockedDescription"].as_str())
             } else {
@@ -1969,6 +2065,7 @@ fn parse_xbox_game_achievements(json: &Value) -> Vec<Achievement> {
             let unlocked_at = if unlocked {
                 a["progression"]["timeUnlocked"]
                     .as_str()
+                    .or_else(|| a["timeUnlocked"].as_str())
                     .map_or(0, parse_date)
             } else {
                 0
@@ -1988,6 +2085,7 @@ fn parse_xbox_game_achievements(json: &Value) -> Vec<Achievement> {
                         .or_else(|| arr.first())
                 })
                 .and_then(|r| number(&r["value"]))
+                .or_else(|| number(&a["gamerscore"]))
                 .map(|v| v.max(0.0) as u32);
             Some(Achievement {
                 api_id: a["id"].as_str().unwrap_or_default().to_string(),
@@ -2066,6 +2164,7 @@ fn epic_graphql(agent: &ureq::Agent, payload: &Value) -> Result<Value, FetchErro
 const EPIC_GAME_QUERY: &str = r#"query Achievement($sandboxId: String!, $locale: String!) {
   Achievement {
     productAchievementsRecordBySandbox(sandboxId: $sandboxId, locale: $locale) {
+      productId
       achievements {
         achievement {
           name
@@ -2084,15 +2183,21 @@ const EPIC_GAME_QUERY: &str = r#"query Achievement($sandboxId: String!, $locale:
   }
 }"#;
 
-const EPIC_PLAYER_QUERY: &str = r#"query PlayerAchievement($epicAccountId: String!, $sandboxId: String!) {
-  PlayerAchievement {
-    playerAchievementGameRecordsBySandbox(epicAccountId: $epicAccountId, sandboxId: $sandboxId) {
-      records {
-        playerAchievements {
-          playerAchievement {
-            achievementName
-            unlocked
-            unlockDate
+/// Answered without signing in, as long as the profile is public.
+const EPIC_PLAYER_QUERY: &str = r#"query playerProfileAchievementsByProductId($epicAccountId: String!, $productId: String!) {
+  PlayerProfile {
+    playerProfile(epicAccountId: $epicAccountId) {
+      productAchievements(productId: $productId) {
+        __typename
+        ... on PlayerProductAchievementsResponseSuccess {
+          data {
+            playerAchievements {
+              playerAchievement {
+                achievementName
+                unlocked
+                unlockDate
+              }
+            }
           }
         }
       }
@@ -2100,38 +2205,82 @@ const EPIC_PLAYER_QUERY: &str = r#"query PlayerAchievement($epicAccountId: Strin
   }
 }"#;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EpicRefusal {
+    Unreachable,
+    /// No account has this ID
+    Unknown,
+    /// Private profile, or nothing unlocked in this game: Epic answers the same
+    Hidden,
+}
+
+impl EpicRefusal {
+    fn message(self) -> String {
+        match self {
+            Self::Unreachable => tr!("Epic Games ne répond pas."),
+            Self::Unknown => tr!("Epic Games ne connaît pas cet ID de compte."),
+            Self::Hidden => tr!("Epic Games ne montre pas vos succès : rendez votre profil public dans les réglages de confidentialité de votre compte Epic."),
+        }
+    }
+}
+
+/// Epic only knows some languages with their country.
+fn epic_locale() -> &'static str {
+    match crate::official::current_language() {
+        "es" => "es-ES",
+        "pt" => "pt-BR",
+        "zh" => "zh-CN",
+        language => language,
+    }
+}
+
+/// The achievements of a game, then those of the player. A game without achievements gives an empty list.
+fn fetch_epic_sandbox(
+    agent: &ureq::Agent,
+    account_id: &str,
+    sandbox_id: &str,
+) -> Result<(Vec<Achievement>, Option<EpicRefusal>), EpicRefusal> {
+    let ask = |query: &str, variables: Value| {
+        epic_graphql(agent, &serde_json::json!({ "query": query, "variables": variables }))
+            .map_err(|_| EpicRefusal::Unreachable)
+    };
+    let game = ask(EPIC_GAME_QUERY, serde_json::json!({ "sandboxId": sandbox_id, "locale": epic_locale() }))?;
+    let record = &game["data"]["Achievement"]["productAchievementsRecordBySandbox"];
+    let (Some(product), true) = (record["productId"].as_str(), record["achievements"][0].is_object()) else {
+        return Ok((Vec::new(), None));
+    };
+    let player = ask(EPIC_PLAYER_QUERY, serde_json::json!({ "epicAccountId": account_id, "productId": product }))?;
+    match parse_epic_progress(&player) {
+        Ok(unlocked) => Ok((parse_epic_achievements(&game, &unlocked), None)),
+        Err(EpicRefusal::Hidden) => Ok((parse_epic_achievements(&game, &HashMap::new()), Some(EpicRefusal::Hidden))),
+        Err(refusal) => Err(refusal),
+    }
+}
+
 fn fetch_epic(account: &EpicAccount, library: &[DetectedGame]) -> Result<EpicData, String> {
     let account_id = check_epic_account(account)?;
     let agent = agent();
-    let sandboxes = installed_epic_sandboxes(library);
-    let mut games = Vec::new();
-    let mut recent = Vec::new();
-    let mut by_sandbox = BTreeMap::new();
-    let mut any_ok = false;
+    let mut data = EpicData { account_id: account_id.clone(), fetched_at: now(), ..Default::default() };
+    let mut readable = false;
+    let mut problem = None;
 
-    let epic_locale = crate::official::current_language();
-    for (sandbox_id, lib_id, title) in sandboxes {
-        let def_payload = serde_json::json!({
-            "query": EPIC_GAME_QUERY,
-            "variables": { "sandboxId": sandbox_id, "locale": epic_locale }
-        });
-        let Ok(def_json) = epic_graphql(&agent, &def_payload) else {
-            continue;
+    for (sandbox_id, lib_id, title) in installed_epic_sandboxes(library) {
+        let list = match fetch_epic_sandbox(&agent, &account_id, &sandbox_id) {
+            Err(EpicRefusal::Unknown) => return Err(EpicRefusal::Unknown.message()),
+            Err(refusal) => {
+                problem = Some(refusal);
+                continue;
+            }
+            Ok((list, _)) if list.is_empty() => continue,
+            Ok((list, hidden)) => {
+                readable |= hidden.is_none();
+                problem = problem.or(hidden);
+                list
+            }
         };
-        let prog_payload = serde_json::json!({
-            "query": EPIC_PLAYER_QUERY,
-            "variables": { "epicAccountId": account_id, "sandboxId": sandbox_id }
-        });
-        let prog_json = epic_graphql(&agent, &prog_payload).unwrap_or(Value::Null);
-        any_ok = true;
-
-        let list = parse_epic_achievements(&def_json, &prog_json);
-        if list.is_empty() {
-            continue;
-        }
         let unlocked = list.iter().filter(|a| a.unlocked).count() as u32;
         let key = format!("epic:{sandbox_id}");
-        recent.extend(
+        data.recent.extend(
             list.iter()
                 .filter(|a| a.unlocked && a.unlocked_at > 0)
                 .map(|a| RecentUnlock {
@@ -2140,7 +2289,7 @@ fn fetch_epic(account: &EpicAccount, library: &[DetectedGame]) -> Result<EpicDat
                     achievement: a.clone(),
                 }),
         );
-        games.push(GameProgress {
+        data.games.push(GameProgress {
             key,
             title,
             source: "Epic Games".to_string(),
@@ -2150,40 +2299,38 @@ fn fetch_epic(account: &EpicAccount, library: &[DetectedGame]) -> Result<EpicDat
             image: None,
             library_id: Some(lib_id),
         });
-        by_sandbox.insert(sandbox_id, list);
+        data.by_sandbox.insert(sandbox_id, list);
     }
 
-    if !any_ok && !installed_epic_sandboxes(library).is_empty() {
-        return Err(tr!("Epic Games ne répond pas ou votre profil Epic est privé."));
+    // Better nothing than every game at zero
+    match problem {
+        Some(refusal) if !readable => Err(refusal.message()),
+        _ => Ok(data),
     }
-
-    Ok(EpicData {
-        account_id,
-        games,
-        recent,
-        by_sandbox,
-        fetched_at: now(),
-    })
 }
 
-fn parse_epic_achievements(def_json: &Value, prog_json: &Value) -> Vec<Achievement> {
-    let mut unlocked_map: HashMap<String, u64> = HashMap::new();
-    for rec in prog_json["data"]["PlayerAchievement"]["playerAchievementGameRecordsBySandbox"]["records"]
+/// Name of the unlocked achievements -> when.
+fn parse_epic_progress(json: &Value) -> Result<HashMap<String, u64>, EpicRefusal> {
+    let profile = &json["data"]["PlayerProfile"]["playerProfile"];
+    if profile.is_null() {
+        let missing = json["errors"][0]["status"].as_u64() == Some(404);
+        return Err(if missing { EpicRefusal::Unknown } else { EpicRefusal::Unreachable });
+    }
+    let found = &profile["productAchievements"];
+    if found["__typename"].as_str() != Some("PlayerProductAchievementsResponseSuccess") {
+        return Err(EpicRefusal::Hidden);
+    }
+    Ok(found["data"]["playerAchievements"]
         .as_array()
         .into_iter()
         .flatten()
-    {
-        for entry in rec["playerAchievements"].as_array().into_iter().flatten() {
-            let pa = &entry["playerAchievement"];
-            if pa["unlocked"].as_bool().unwrap_or(false) {
-                if let Some(name) = pa["achievementName"].as_str() {
-                    let ts = pa["unlockDate"].as_str().map_or(0, parse_date);
-                    unlocked_map.insert(name.to_string(), ts);
-                }
-            }
-        }
-    }
+        .map(|entry| &entry["playerAchievement"])
+        .filter(|a| a["unlocked"].as_bool().unwrap_or(false))
+        .filter_map(|a| Some((a["achievementName"].as_str()?.to_string(), a["unlockDate"].as_str().map_or(0, parse_date))))
+        .collect())
+}
 
+fn parse_epic_achievements(def_json: &Value, unlocked_map: &HashMap<String, u64>) -> Vec<Achievement> {
     def_json["data"]["Achievement"]["productAchievementsRecordBySandbox"]["achievements"]
         .as_array()
         .into_iter()
@@ -2242,30 +2389,92 @@ fn fetch_epic_game(account: &EpicAccount, sandbox_id: &str) -> Result<Vec<Achiev
     if account_id.is_empty() {
         return Err(tr!("Ajoutez votre ID de compte Epic dans votre profil."));
     }
-    let agent = agent();
-    let def_json = epic_graphql(
-        &agent,
-        &serde_json::json!({
-            "query": EPIC_GAME_QUERY,
-            "variables": { "sandboxId": sandbox_id, "locale": crate::official::current_language() }
-        }),
-    )
-    .map_err(|_| tr!("Les succès de ce jeu ne sont pas lisibles."))?;
-    let prog_json = epic_graphql(
-        &agent,
-        &serde_json::json!({
-            "query": EPIC_PLAYER_QUERY,
-            "variables": { "epicAccountId": account_id, "sandboxId": sandbox_id }
-        }),
-    )
-    .unwrap_or(Value::Null);
-    Ok(parse_epic_achievements(&def_json, &prog_json))
+    fetch_epic_sandbox(&agent(), &account_id, sandbox_id)
+        .and_then(|(list, hidden)| hidden.map_or(Ok(list), Err))
+        .map_err(EpicRefusal::message)
+}
+
+/* ----------------------------- EA ----------------------------- */
+
+fn ea_error_message(err: FetchError) -> String {
+    match err {
+        FetchError::Refused => tr!("La connexion à EA a expiré : reconnectez votre compte."),
+        FetchError::Unreachable => tr!("EA ne répond pas."),
+    }
+}
+
+fn fetch_ea(account: &EaAccount, library: &[DetectedGame]) -> Result<EaData, String> {
+    let found = crate::ea_account::fetch(account, library).map_err(ea_error_message)?;
+    let mut data = EaData { player: account.player.clone(), fetched_at: now(), ..Default::default() };
+    for game in found {
+        data.games.push(GameProgress {
+            key: format!("ea:{}", game.offer),
+            title: game.title,
+            source: "EA".to_string(),
+            total: game.list.len() as u32,
+            unlocked: game.list.iter().filter(|a| a.unlocked).count() as u32,
+            last_unlock: last_unlock(&game.list),
+            image: None,
+            library_id: game.library_id,
+        });
+        data.by_offer.insert(game.offer, game.list);
+    }
+    Ok(data)
+}
+
+fn fetch_ea_game(account: &EaAccount, offer: &str) -> Result<Vec<Achievement>, String> {
+    if !account.is_complete() {
+        return Err(tr!("Connectez votre compte EA dans votre profil."));
+    }
+    let kept = load_cache().ea.filter(|d| d.player == account.player);
+    if let Some(list) = kept.and_then(|d| d.by_offer.get(offer).cloned()) {
+        return Ok(list);
+    }
+    crate::ea_account::fetch_one(account, offer).map_err(ea_error_message)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ea_games_come_from_the_cache_for_the_connected_player_only() {
+        let list = vec![
+            Achievement { title: "Joueur suprême".into(), unlocked: true, unlocked_at: 1_798_117_949, ..Default::default() },
+            Achievement { title: "Secret".into(), ..Default::default() },
+        ];
+        let mut cache = Cache {
+            ea: Some(EaData {
+                player: "42".into(),
+                games: vec![GameProgress {
+                    key: "ea:Origin.SFT.1".into(),
+                    title: "Vesper EA Test".into(),
+                    source: "EA".into(),
+                    total: 2,
+                    unlocked: 1,
+                    library_id: Some("ea:16425884".into()),
+                    ..Default::default()
+                }],
+                by_offer: [("Origin.SFT.1".to_string(), list)].into(),
+                fetched_at: 0,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(cached_ea_offer(&cache, "ea:16425884", "").as_deref(), Some("Origin.SFT.1"));
+        assert_eq!(cached_ea_offer(&cache, "ea:9", "Vesper: EA test").as_deref(), Some("Origin.SFT.1"));
+        assert_eq!(cached_ea_offer(&cache, "ea:9", ""), None);
+
+        let of = |cache: &mut Cache, player: &str| {
+            let ea = EaAccount { name: "a".into(), player: player.into(), session: "s".into() };
+            let accounts = AchievementAccounts { ea, ..Default::default() };
+            let (out, _) = build_overview(cache, &[], &accounts, false);
+            let games = out.games.iter().filter(|g| g.key == "ea:Origin.SFT.1").count();
+            (games, out.recent.iter().any(|r| r.achievement.title == "Joueur suprême"))
+        };
+        assert_eq!(of(&mut cache, "42").0, 1);
+        assert_eq!(of(&mut cache, "7"), (0, false));
+    }
 
     enum V {
         N(Vec<(&'static str, V)>),
@@ -2517,6 +2726,79 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The examples of OpenXBL's own documentation (api.xbl.io/docs).
+    #[test]
+    fn reads_openxbl_answers_inside_their_envelope() {
+        let open = |json| open_xbl_envelope(json).ok().unwrap();
+        let account = open(json!({"content": {"profileUsers": [{"id": "2533274792093122", "settings": [
+            {"id": "Gamerscore", "value": "45678"},
+            {"id": "Gamertag", "value": "ExamplePlayer"}
+        ]}]}, "code": 200}));
+        assert_eq!(parse_xbox_gamertag(&account).as_deref(), Some("ExamplePlayer"));
+
+        let list = open(json!({"content": {"titles": [{
+            "titleId": "1810924247", "name": "Halo Infinite",
+            "currentGamerscore": 450, "maxGamerscore": 1000,
+            "achievements": [
+                {"id": "1", "name": "Legendary Warrior", "isUnlocked": true,
+                 "timeUnlocked": "2024-01-15T18:30:00.0000000Z", "gamerscore": 100},
+                {"id": "2", "name": "Not yet", "isUnlocked": false, "gamerscore": 50}
+            ]
+        }]}, "code": 200}));
+        let (titles, gamerscore) = parse_xbox_titles(&list);
+        assert_eq!((titles.len(), gamerscore), (1, 450));
+        assert_eq!((titles[0].unlocked, titles[0].total), (1, 2));
+        assert!(titles[0].last_unlock > 0);
+
+        let game = open(json!({"content": {"achievements": [
+            {"id": "1", "name": "First Step", "progressState": "Achieved"}
+        ]}, "code": 200}));
+        assert_eq!(parse_xbox_game_achievements(&game).len(), 1);
+
+        // Without an envelope, as before.
+        let bare = open(json!({"titles": [], "code": 200}));
+        assert!(bare["titles"].is_array());
+    }
+
+    #[test]
+    fn an_error_inside_the_openxbl_envelope_is_an_error() {
+        let read = |code: u64| open_xbl_envelope(json!({"content": null, "code": code}));
+        assert!(matches!(read(401), Err(FetchError::Refused)));
+        assert!(matches!(read(403), Err(FetchError::Refused)));
+        assert!(matches!(read(429), Err(FetchError::Unreachable)));
+        assert!(matches!(read(500), Err(FetchError::Unreachable)));
+    }
+
+    #[test]
+    fn tells_why_epic_shows_no_progress() {
+        let profile = |found: Value| json!({"data": {"PlayerProfile": {"playerProfile": {"productAchievements": found}}}});
+        let read = parse_epic_progress(&profile(json!({
+            "__typename": "PlayerProductAchievementsResponseSuccess",
+            "data": {"playerAchievements": [
+                {"playerAchievement": {"achievementName": "E1", "unlocked": true, "unlockDate": "2026-08-15T10:30:00.000Z"}},
+                {"playerAchievement": {"achievementName": "E2", "unlocked": false, "unlockDate": null}}
+            ]}
+        })));
+        assert_eq!(read, Ok([("E1".to_string(), parse_date("2026-08-15T10:30:00"))].into()));
+        // What Epic really answers for a private profile, then for an ID nobody has
+        assert_eq!(parse_epic_progress(&profile(json!({"__typename": "ServiceError"}))), Err(EpicRefusal::Hidden));
+        let nobody = json!({"errors": [{"status": 404}], "data": {"PlayerProfile": {"playerProfile": null}}});
+        assert_eq!(parse_epic_progress(&nobody), Err(EpicRefusal::Unknown));
+        assert_eq!(parse_epic_progress(&json!({"errors": [{"status": 500}], "data": null})), Err(EpicRefusal::Unreachable));
+    }
+
+    #[test]
+    #[ignore = "asks Epic, without an account; read-only"]
+    fn epic_still_answers_these_questions() {
+        const ROCKET_LEAGUE: &str = "9773aa1aa54f4f7b80e44bef04986cea";
+        let agent = agent();
+        let query = json!({"query": EPIC_GAME_QUERY, "variables": {"sandboxId": ROCKET_LEAGUE, "locale": epic_locale()}});
+        let game = epic_graphql(&agent, &query).ok().expect("Epic answers");
+        let list = parse_epic_achievements(&game, &HashMap::new());
+        assert!(list.len() > 50 && list[0].icon.is_some(), "{}", list.len());
+        assert_eq!(fetch_epic_sandbox(&agent, &"0".repeat(32), ROCKET_LEAGUE), Err(EpicRefusal::Unknown));
+    }
+
     #[test]
     fn parses_xbox_openxbl_and_epic_graphql_responses() {
         let gt = parse_xbox_gamertag(&json!({
@@ -2559,11 +2841,7 @@ mod tests {
                     "hidden": false, "XP": 50, "rarity": {"percent": 18.2}
                 }}
             ]}}}}),
-            &json!({"data": {"PlayerAchievement": {"playerAchievementGameRecordsBySandbox": {"records": [{
-                "playerAchievements": [{"playerAchievement": {
-                    "achievementName": "E1", "unlocked": true, "unlockDate": "2026-08-15T10:30:00Z"
-                }}]
-            }]}}}}),
+            &[("E1".to_string(), parse_date("2026-08-15T10:30:00Z"))].into(),
         );
         assert_eq!(elist.len(), 1);
         assert_eq!((elist[0].title.as_str(), elist[0].unlocked, elist[0].points), ("Victoire", true, Some(50)));

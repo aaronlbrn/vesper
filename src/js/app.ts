@@ -67,6 +67,7 @@ export function applyBootstrap(payload: BootstrapPayload | null) {
     state.retroAccount = payload.settings.retro_account || state.retroAccount;
     state.xboxAccount = payload.settings.xbox_account || state.xboxAccount;
     state.epicAccount = payload.settings.epic_account || state.epicAccount;
+    state.eaAccount = payload.settings.ea_account || state.eaAccount;
     applyEmulation(payload.settings);
   }
   if (payload.emulation_systems) state.emulation.systems = payload.emulation_systems;
