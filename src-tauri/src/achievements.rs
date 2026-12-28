@@ -2793,7 +2793,7 @@ mod tests {
         const ROCKET_LEAGUE: &str = "9773aa1aa54f4f7b80e44bef04986cea";
         let agent = agent();
         let query = json!({"query": EPIC_GAME_QUERY, "variables": {"sandboxId": ROCKET_LEAGUE, "locale": epic_locale()}});
-        let game = epic_graphql(&agent, &query).ok().expect("Epic answers");
+        let game = epic_graphql(&agent, &query).expect("Epic answers");
         let list = parse_epic_achievements(&game, &HashMap::new());
         assert!(list.len() > 50 && list[0].icon.is_some(), "{}", list.len());
         assert_eq!(fetch_epic_sandbox(&agent, &"0".repeat(32), ROCKET_LEAGUE), Err(EpicRefusal::Unknown));
