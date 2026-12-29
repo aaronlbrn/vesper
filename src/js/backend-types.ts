@@ -330,6 +330,7 @@ export interface GameProgress {
   source: string;
   total: number;
   unlocked: number;
+  percent: number | null;
   last_unlock: number;
   image: string | null;
   library_id: string | null;

@@ -54,7 +54,7 @@ import { chooseMediaApp, launchMediaApp, loadMediaApps, mediaHints, moveMediaSel
 import { chosenOwnedStore, getMissingGames, onOwnedTab, OWNED_TAB, ownedStores, renderOwnedNote, storeNames } from './owned.js';
 import { lastPlayed, playedByStore, playedSeconds } from './play-time.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
-import { achievementsOfGame } from './profile.js';
+import { achievementsOfGame, isPlatinumProgress } from './profile.js';
 import { expectChange } from './new-games.js';
 import { isNew } from './arrivals.js';
 import { hasTauri, state } from './state.js';
@@ -1516,9 +1516,12 @@ function detailsHtml(game: Game) {
   const pills = [status, stars, pad, coop, metacritic, steam].filter(Boolean);
   const pillsHtml = pills.length ? `<div class="hero-badges-row">${pills.join('')}</div>` : '';
   const gaugeHtml = durationGaugeHtml(game, played);
-  const achievements = progress
-    ? `<p class="details-sub">${escapeHtml(t('home.achievements_of', { unlocked: progress.unlocked, total: progress.total }))}</p>`
-    : '';
+  const achievements =
+    progress && progress.total > 0
+      ? `<p class="details-sub">${escapeHtml(t('home.achievements_of', { unlocked: progress.unlocked, total: progress.total }))}</p>`
+      : progress && progress.unlocked > 0 && progress.percent != null
+        ? `<p class="details-sub">${escapeHtml(t('hub.ach_percent', { pct: progress.percent }))}</p>`
+        : '';
   if (!game.details) return `${pillsHtml}${gaugeHtml}${achievements}`;
   const line = [...(d.genres || []), d.year].filter(Boolean).join(' · ');
   const notices = [
@@ -1691,7 +1694,7 @@ function posterBadgesHtml(game: Game) {
   if (prefs.poster_badges === false || state.batchMode) return '';
   const status = getGameStatus(game.id);
   const progress = achievementsOfGame(game.id);
-  const is100 = status.id === 'platinum' || Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
+  const is100 = status.id === 'platinum' || isPlatinumProgress(progress);
   let badge = '';
   // Écrit en entier sur toutes les jaquettes, pas seulement sur celle qu'on choisit
   if (isNew(game)) badge = `<span class="poster-badge is-new is-kept">${escapeHtml(t('home.badge.new'))}</span>`;

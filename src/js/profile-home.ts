@@ -12,7 +12,7 @@ import { getIntlLocale, t, tCount } from './i18n.js';
 import { installOwnedGame, storeCopies } from './owned.js';
 import { planetTitle } from './planets.js';
 import { allSessions, lastSession, playedSeconds } from './play-time.js';
-import { achievementsOfGame, getProfileSettings, openAchievements } from './profile.js';
+import { achievementsOfGame, getProfileSettings, isPlatinumProgress, openAchievements } from './profile.js';
 import { askInSettings, closeSettings, leaveSettings, renderSettings, settingsHeadHtml, showSettingsCategory } from './settings.js';
 import { OWNER, hasTauri, state } from './state.js';
 import { SHARP_WIDTH, openYear } from './year.js';
@@ -308,7 +308,7 @@ export function pickCategory(): SettingsCategory {
 function finishing(game: Game) {
   const { status } = (state.gameMeta && state.gameMeta[game.id]) || {};
   const progress = achievementsOfGame(game.id);
-  const platinum = status === 'platinum' || Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
+  const platinum = status === 'platinum' || isPlatinumProgress(progress);
   return platinum || status === 'completed' ? { platinum } : null;
 }
 
@@ -345,7 +345,7 @@ export const changeFinishDay = (title: string, ids: string[], current: number) =
 /** Finis sans être sur ce PC : le statut reste, le nom vient de la boutique ou de ce que Vesper a gardé */
 function finishedAway(): FinishedGame[] {
   const complete = new Set(
-    ((state.profile.id === OWNER && state.achievements?.games) || []).filter((p) => p.total && p.unlocked >= p.total).map((p) => nameKey(p.title))
+    ((state.profile.id === OWNER && state.achievements?.games) || []).filter(isPlatinumProgress).map((p) => nameKey(p.title))
   );
   const installed = new Set(state.games.map((g) => g.id));
   const done: FinishedGame[] = [];
@@ -399,21 +399,34 @@ export function askAway(game: Game) {
 
 /** Les plus beaux d'abord : à 100 %, les mieux notés, puis les derniers finis */
 export function finishedGames(): FinishedGame[] {
-  const done: FinishedGame[] = [];
+  const byName = new Map<string, FinishedGame>();
   for (const game of state.games) {
     const finish = finishing(game);
     if (!finish) continue;
     const { completed_at: at } = (state.gameMeta && state.gameMeta[game.id]) || {};
-    done.push({ game, ...finish, rating: getGameRating(game.id), at: Number(at) || 0, played: playedSeconds(game.id), away: false });
+    const entry: FinishedGame = { game, ...finish, rating: getGameRating(game.id), at: Number(at) || 0, played: playedSeconds(game.id), away: false };
+    const name = nameKey(game.title);
+    const prev = byName.get(name);
+    if (!prev) {
+      byName.set(name, entry);
+    } else {
+      // Le même jeu installé dans deux boutiques n'apparaît qu'une fois sur le mur
+      const pick = Number(entry.platinum) > Number(prev.platinum) || entry.rating > prev.rating ? entry : prev;
+      byName.set(name, {
+        ...pick,
+        platinum: prev.platinum || entry.platinum,
+        rating: Math.max(prev.rating, entry.rating),
+        at: Math.max(prev.at, entry.at),
+        played: Math.max(prev.played, entry.played)
+      });
+    }
   }
   // Fini dans une boutique et installé par une autre : une seule fois
-  const names = new Set(done.map((f) => nameKey(f.game.title)));
   for (const finish of finishedAway()) {
     const name = nameKey(finish.game.title);
-    if (!names.has(name)) done.push(finish);
-    names.add(name);
+    if (!byName.has(name)) byName.set(name, finish);
   }
-  return done.sort(
+  return [...byName.values()].sort(
     (a, b) =>
       Number(b.platinum) - Number(a.platinum) || b.rating - a.rating || b.at - a.at || b.played - a.played || compareText(a.game.title, b.game.title)
   );
@@ -515,7 +528,13 @@ function countsHtml() {
   const played = data.games.filter((g) => g.unlocked).length;
   // Comme au Mur, plus ce qui est fini sur les comptes sans être sur ce PC
   const onWall = new Set(done.map((f) => nameKey(f.game.title)));
-  const away = data.games.filter((g) => !g.library_id && g.total && g.unlocked >= g.total && !onWall.has(nameKey(g.title))).length;
+  const awayKeys = new Set<string>();
+  for (const g of data.games) {
+    if (g.library_id || !isPlatinumProgress(g) || state.hiddenGameIds.includes(g.key)) continue;
+    const key = nameKey(g.title);
+    if (!onWall.has(key)) awayKeys.add(key);
+  }
+  const away = awayKeys.size;
   const complete = done.filter((g) => g.platinum).length + away;
   const finished = done.length + away;
   return [

@@ -31,7 +31,7 @@ import { markLogSeen, readLog, unreadCount } from './notif-log.js';
 import { clearNotifs, getNotifItems, notifSubtitle } from './notif-page.js';
 import { prefersReducedMotion } from './prefs.js';
 import { lastPlayed, playedSeconds, playedThisWeek } from './play-time.js';
-import { achievementsOfGame, nextAchievements, openAchievements } from './profile.js';
+import { achievementsOfGame, isPlatinumProgress, nextAchievements, openAchievements } from './profile.js';
 import { keepOverGameUntil, setOverGame } from './over-game.js';
 import { closeSettings, openSettings } from './settings.js';
 import { getOutputItems, getSoundItems, loadSound } from './sound.js';
@@ -869,7 +869,7 @@ let sessionTicker: ReturnType<typeof setTimeout> | null = null;
 function loadNextAchievementsFor(title: string, menu: QuickMenuState) {
   const game = findGameByTitle(title);
   const progress = game ? achievementsOfGame(game.id) : null;
-  if (!progress || progress.unlocked >= progress.total) return;
+  if (!progress || isPlatinumProgress(progress)) return;
   if (menu.nextAchievements && menu.nextAchievements.gameKey === progress.key) return;
   nextAchievements(progress.key).then((list) => {
     if (state.quickMenu !== menu || !menu.open || !list.length) return;

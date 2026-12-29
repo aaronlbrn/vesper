@@ -196,6 +196,7 @@ export interface PickerImage {
 export interface ProgressLike {
   unlocked: number;
   total: number;
+  percent?: number | null;
   text?: string;
 }
 

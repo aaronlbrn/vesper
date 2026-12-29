@@ -51,11 +51,32 @@ export async function loadAchievements() {
   refreshSky();
 }
 
+/** Un jeu n'est terminé à 100 % que si son total de succès est connu (> 0) et tous débloqués */
+export const isPlatinumProgress = (progress: Pick<GameProgress, 'unlocked' | 'total'> | null | undefined) =>
+  Boolean(progress && progress.total > 0 && progress.unlocked >= progress.total);
+
+function syncProgressFromList(progress: GameProgress | null | undefined, list: Achievement[]) {
+  if (!progress || !list.length) return;
+  const total = list.length;
+  const unlocked = list.filter((a) => a.unlocked).length;
+  const percent = Math.floor((unlocked * 100) / total);
+  if (progress.total === total && progress.unlocked === unlocked && progress.percent === percent) return;
+  progress.total = total;
+  progress.unlocked = unlocked;
+  progress.percent = percent;
+  refreshGameFacts();
+  if (state.gameHub.open) renderGameHub();
+  refreshGalaxy();
+}
+
 /** Les trois succès les plus faciles qui restent à débloquer. Les secrets le restent */
 export async function nextAchievements(key: string) {
   try {
-    const list = await invokeBackend('game_achievements', { key });
-    return (Array.isArray(list) ? list : [])
+    const raw = await invokeBackend('game_achievements', { key });
+    const list = Array.isArray(raw) ? raw : [];
+    const progress = ((state.achievements && state.achievements.games) || []).find((g) => g.key === key);
+    syncProgressFromList(progress, list);
+    return list
       .filter((a) => !a.unlocked && !a.hidden)
       .sort((a, b) => (b.rarity || 0) - (a.rarity || 0))
       .slice(0, 3);
@@ -65,8 +86,15 @@ export async function nextAchievements(key: string) {
 }
 
 export function achievementsOfGame(gameId: string) {
-  const list = (state.achievements && state.achievements.games) || [];
-  return list.find((g) => g.library_id === gameId) || null;
+  const matches = ((state.achievements && state.achievements.games) || []).filter((g) => g.library_id === gameId);
+  if (matches.length <= 1) return matches[0] || null;
+  return matches.sort(
+    (a, b) =>
+      Number(b.total > 0) - Number(a.total > 0) ||
+      b.unlocked - a.unlocked ||
+      b.total - a.total ||
+      b.last_unlock - a.last_unlock
+  )[0];
 }
 
 function achievementGameRow(progress: GameProgress): SettingsRow {
@@ -386,6 +414,7 @@ export async function openAchievements(progress: GameProgress) {
   document.getElementById('settingsRows')!.scrollTop = 0;
   try {
     view.list = (await invokeBackend('game_achievements', { key: progress.key })) || [];
+    syncProgressFromList(progress, view.list);
   } catch (err) {
     view.list = [];
     view.error = String(err);
@@ -441,7 +470,8 @@ export function profileHeadHtml() {
   `;
 }
 
-export function progressHtml({ unlocked, total, text }: ProgressLike) {
-  const share = total ? Math.min(100, (unlocked * 100) / total) : 0;
-  return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${escapeHtml(text || `${unlocked} / ${total}`)}</span></span>`;
+export function progressHtml({ unlocked, total, text, percent }: ProgressLike) {
+  const share = total > 0 ? Math.min(100, (unlocked * 100) / total) : percent != null ? Math.min(100, Math.max(0, percent)) : 0;
+  const fallback = total > 0 ? `${unlocked} / ${total}` : percent != null ? `${unlocked} · ${percent}\u00a0%` : `${unlocked}`;
+  return `<span class="set-progress"><span class="set-bar"><span style="width:${share}%"></span></span><span class="set-count">${escapeHtml(text || fallback)}</span></span>`;
 }

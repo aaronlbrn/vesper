@@ -12,7 +12,9 @@ const pad = async (...actions: string[]) => {
 
 const { PROFILE_COLORS, inkOn } = await import('../src/js/constants.js');
 const { openSettings, closeSettings, showSettingsCategory, activateSettingsRow } = await import('../src/js/settings.js');
-const { getProfileSettings, profileHeadHtml } = await import('../src/js/profile.js');
+const { achievementsOfGame, getProfileSettings, isPlatinumProgress, openAchievements, profileHeadHtml, progressHtml } = await import('../src/js/profile.js');
+const { finishedGames } = await import('../src/js/profile-home.js');
+const { finishedForGalaxy } = await import('../src/js/planets.js');
 const { applyPlayers, openWho, closeWho } = await import('../src/js/players.js');
 const { SHARP_WIDTH, openYear, closeYear } = await import('../src/js/year.js');
 const { startTour, closeTour, tourAction } = await import('../src/js/tour.js');
@@ -274,4 +276,98 @@ test('Stockage : anneau + liste sans légende en double, disques affichés et pa
   assert.ok($('settingsRows').querySelector('.storage-slice[data-storage-slice="1"]')!.classList.contains('active'));
   closeSettings();
   delete replies.storage_overview;
+});
+
+// 8. Succès Xbox sans total connu (total: 0) et jeux présents sur plusieurs boutiques
+
+test('Un jeu Xbox sans total connu (total: 0) n’est jamais platiné, affiche sa progression et se met à jour à l’ouverture', async () => {
+  state.games = [
+    { id: 'steam:433340', store_id: 'steam', store_name: 'Steam', title: 'Slime Rancher', cover_data_url: 'data:image/png;base64,AA', hero_data_url: 'data:image/png;base64,BB', hidden: false }
+  ];
+  const xboxProgress = {
+    key: 'xbox:625948041',
+    title: 'Slime Rancher',
+    source: 'Xbox',
+    unlocked: 28,
+    total: 0,
+    percent: 45,
+    last_unlock: 1700000000,
+    image: null,
+    library_id: null
+  };
+  const steamProgress = {
+    key: 'steam:433340',
+    title: 'Slime Rancher',
+    source: 'Steam',
+    unlocked: 30,
+    total: 57,
+    percent: 52,
+    last_unlock: 1700000100,
+    image: null,
+    library_id: 'steam:433340'
+  };
+  state.achievements = { games: [steamProgress, xboxProgress], recent: [] } as never;
+
+  assert.equal(isPlatinumProgress(xboxProgress), false);
+  assert.equal(finishedGames().length, 0);
+  assert.equal(finishedForGalaxy().length, 0);
+  assert.ok(progressHtml(xboxProgress).includes('28 · 45\u00a0%'));
+  assert.ok(!progressHtml(xboxProgress).includes('/ 0'));
+
+  // Le résumé du profil ne doit pas compter le jeu Xbox comme terminé à 100 %
+  replies.achievements_overview = state.achievements;
+  openSettings('profile');
+  await settle();
+  assert.ok(!$('settingsRows').textContent!.includes('terminé à 100'));
+
+  // Ouvrir les succès Xbox met à jour le vrai total depuis la liste détaillée
+  replies.game_achievements = [
+    ...Array.from({ length: 28 }, (_, i) => ({ title: `U${i}`, description: '', icon: null, unlocked: true, unlocked_at: 1700000000, rarity: null, points: 15, hidden: false })),
+    ...Array.from({ length: 29 }, (_, i) => ({ title: `L${i}`, description: '', icon: null, unlocked: false, unlocked_at: 0, rarity: null, points: 15, hidden: false }))
+  ];
+  await openAchievements(xboxProgress);
+  assert.equal(xboxProgress.total, 57);
+  assert.equal(xboxProgress.unlocked, 28);
+  assert.equal(isPlatinumProgress(xboxProgress), false);
+  closeSettings();
+  delete replies.achievements_overview;
+  delete replies.game_achievements;
+});
+
+test('Plusieurs instances d’un même jeu : le mur et les succès ne se mélangent pas entre boutiques', () => {
+  state.games = [
+    { id: 'steam:433340', store_id: 'steam', store_name: 'Steam', title: 'Slime Rancher', cover_data_url: '', hero_data_url: '', hidden: false },
+    { id: 'xbox:MonomiPark.SlimeRancher', store_id: 'xbox', store_name: 'Xbox', title: 'Slime Rancher', cover_data_url: '', hero_data_url: '', hidden: false }
+  ];
+  state.gameMeta = {
+    'steam:433340': { status: 'completed', completed_at: 1700000000 },
+    'xbox:MonomiPark.SlimeRancher': { status: 'platinum', completed_at: 1700000500 }
+  };
+  // Même jeu installé sur deux boutiques -> une seule tuile sur le mur, gardant le platine
+  const wall = finishedGames();
+  assert.equal(wall.length, 1);
+  assert.equal(wall[0].platinum, true);
+
+  // Jeu désinstallé marqué terminé ne devient pas platine à cause d’un jeu Xbox sans total connu (total: 0)
+  state.games = [];
+  state.gameMeta = { 'steam:433340': { status: 'completed', title: 'Slime Rancher', completed_at: 1700000000 } };
+  state.achievements = {
+    games: [
+      { key: 'xbox:625948041', title: 'Slime Rancher', source: 'Xbox', unlocked: 28, total: 0, percent: 45, last_unlock: 1700000000, image: null, library_id: null }
+    ],
+    recent: []
+  } as never;
+  const awayWall = finishedGames();
+  assert.equal(awayWall.length, 1);
+  assert.equal(awayWall[0].platinum, false);
+
+  // Si deux entrées de succès partagent un library_id, achievementsOfGame préfère celle au total connu
+  state.achievements = {
+    games: [
+      { key: 'xbox:1', title: 'Slime Rancher', source: 'Xbox', unlocked: 5, total: 0, percent: 10, last_unlock: 1700000100, image: null, library_id: 'xbox:sr' },
+      { key: 'xbox:2', title: 'Slime Rancher', source: 'Xbox', unlocked: 28, total: 57, percent: 49, last_unlock: 1700000000, image: null, library_id: 'xbox:sr' }
+    ],
+    recent: []
+  } as never;
+  assert.equal(achievementsOfGame('xbox:sr')?.key, 'xbox:2');
 });

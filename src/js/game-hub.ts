@@ -21,7 +21,7 @@ import { momentHtml, momentOf, openMoment } from './moments.js';
 import { loopStep } from './navigation.js';
 import { gameSessions, lastDays, lastPlayed, playedSeconds, storeTimesText } from './play-time.js';
 import { prefersReducedMotion } from './prefs.js';
-import { achievementsOfGame, loadAchievements, nextAchievements, openAchievements, progressHtml } from './profile.js';
+import { achievementsOfGame, isPlatinumProgress, loadAchievements, nextAchievements, openAchievements, progressHtml } from './profile.js';
 import { openSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
@@ -366,9 +366,16 @@ function tilesHtml(tiles: string[]) {
 }
 
 function achievementCardHtml(progress: GameProgress | null) {
-  if (!progress || !progress.total) return '';
+  if (!progress || (!progress.total && !progress.unlocked)) return '';
   const next = nextUp && nextUp.key === progress.key ? nextUp.list[0] : null;
-  const done = progress.unlocked >= progress.total;
+  const done = isPlatinumProgress(progress);
+  const summary = done
+    ? t('hub.ach_all')
+    : progress.total > 0
+      ? t('hub.ach_percent', { pct: Math.floor((progress.unlocked * 100) / progress.total) })
+      : progress.percent != null
+        ? t('hub.ach_percent', { pct: progress.percent })
+        : String(progress.unlocked);
   return `<button type="button" class="hub-tile" data-hub-focus data-hub-action="achievements">
       <span class="hub-tile-label">${escapeHtml(done || !next ? t('hub.achievements') : t('hub.next_achievement'))}</span>
       ${
@@ -376,7 +383,7 @@ function achievementCardHtml(progress: GameProgress | null) {
           ? `<span class="hub-next">${next.icon ? `<img src="${escapeHtml(next.icon)}" alt="" />` : ''}<span><strong>${escapeHtml(next.title)}</strong>${
               next.description ? `<small>${escapeHtml(next.description)}</small>` : ''
             }</span></span>`
-          : `<strong class="hub-tile-value">${escapeHtml(done ? t('hub.ach_all') : t('hub.ach_percent', { pct: Math.floor((progress.unlocked * 100) / progress.total) }))}</strong>`
+          : `<strong class="hub-tile-value">${escapeHtml(summary)}</strong>`
       }
       ${progressHtml(progress)}
     </button>`;
@@ -721,7 +728,7 @@ export function renderGameHub() {
 
 // Le prochain succès n'est lu qu'une fois par jeu et par nombre de succès débloqués
 function loadNextUp(progress: GameProgress | null) {
-  if (!hasTauri || !progress || progress.unlocked >= progress.total) return;
+  if (!hasTauri || !progress || isPlatinumProgress(progress)) return;
   if (nextUp && nextUp.key === progress.key && nextUp.unlocked === progress.unlocked) return;
   const asked: NextUp = { key: progress.key, unlocked: progress.unlocked, list: nextUp && nextUp.key === progress.key ? nextUp.list : [] };
   nextUp = asked;

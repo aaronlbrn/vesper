@@ -5,6 +5,7 @@ import { nameKey, normalizeText } from './format.js';
 import { keepInPage } from './page-store.js';
 import { mapsOf } from './planet-painter.js';
 import { allSessions, playedSeconds } from './play-time.js';
+import { isPlatinumProgress } from './profile.js';
 import { finishedGames } from './profile-home.js';
 import { OWNER, hasTauri, state } from './state.js';
 import type { Planet, PlanetKind } from './planet-painter.js';
@@ -140,8 +141,8 @@ export function finishedForGalaxy(): Finished[] {
     list.push({ id, title, game, at, dated: Boolean(day), seconds: playedSeconds(id), ring, image });
   };
   const lastUnlock = (id: string) => {
-    const found = progress.find((p) => p.library_id === id);
-    return found && found.unlocked >= found.total ? found.last_unlock : 0;
+    const found = progress.find((p) => p.library_id === id && isPlatinumProgress(p));
+    return found ? found.last_unlock : 0;
   };
 
   for (const { game, platinum, at, away } of finishedGames()) {
@@ -151,7 +152,7 @@ export function finishedForGalaxy(): Finished[] {
   // Finis à 100 % sur le compte, sans être sur ce PC. Les comptes sont ceux du premier joueur
   const names = new Set([...state.games, ...list].map((g) => nameKey(g.title)));
   for (const p of state.profile.id === OWNER ? progress : []) {
-    if (p.library_id || !p.total || p.unlocked < p.total || state.hiddenGameIds.includes(p.key) || names.has(nameKey(p.title))) continue;
+    if (p.library_id || !isPlatinumProgress(p) || state.hiddenGameIds.includes(p.key) || names.has(nameKey(p.title))) continue;
     names.add(nameKey(p.title));
     add(p.key, p.title, null, true, p.last_unlock, p.image);
   }

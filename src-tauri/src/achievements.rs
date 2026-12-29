@@ -33,6 +33,9 @@ const PLAYNITE_DATA: &str = r"Playnite\ExtensionsData\e6aad2c9-6e06-4d8d-ac55-ac
 const GALAXY_STORAGE: &str = r"GOG.com\Galaxy\storage";
 const REMOTE_TTL_SECS: u64 = 300;
 const RECENT_COUNT: usize = 30;
+const XBOX_CACHE_VERSION: u8 = 2;
+const XBOX_HYDRATE_BUDGET: usize = 10;
+const XBOX_MAX_PAGES: usize = 20;
 /// A failed unlock date is never shown; this one separates Steam account numbers from their 64-bit form.
 const STEAM_ID_BASE: u64 = 76_561_197_960_265_728;
 
@@ -45,6 +48,9 @@ pub struct GameProgress {
     pub source: String,
     pub total: u32,
     pub unlocked: u32,
+    /// 0..=100 progress reported by the shop when `total` is not known yet (e.g. Xbox TitleHub)
+    #[serde(default)]
+    pub percent: Option<u8>,
     pub last_unlock: u64,
     pub image: Option<String>,
     /// Same game in the Vesper library
@@ -87,12 +93,23 @@ pub struct RetroData {
     fetched_at: u64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct XboxTitleStats {
+    pub total: u32,
+    pub unlocked: u32,
+    pub last_unlock: u64,
+    pub total_gamerscore: u64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct XboxData {
+    pub version: u8,
     pub gamertag: String,
     pub gamerscore: u64,
     pub games: Vec<GameProgress>,
+    pub title_stats: BTreeMap<String, XboxTitleStats>,
     fetched_at: u64,
 }
 
@@ -254,6 +271,7 @@ fn build_overview(
             source: "Steam".to_string(),
             total: game.achievements.len() as u32,
             unlocked: game.unlocked(),
+            percent: None,
             last_unlock: last_unlock(&game.achievements),
             image: known.and_then(|a| a.poster.clone()),
             library_id: installed.map(|g| g.id.clone()),
@@ -262,12 +280,23 @@ fn build_overview(
 
     // Native Xbox (OpenXBL)
     if accounts.xbox.is_complete() {
-        let fresh = cache
+        let valid_cache = cache
             .xbox
             .as_ref()
-            .is_some_and(|d| now().saturating_sub(d.fetched_at) < REMOTE_TTL_SECS);
+            .is_some_and(|d| d.version >= XBOX_CACHE_VERSION);
+        let fresh = valid_cache
+            && cache
+                .xbox
+                .as_ref()
+                .is_some_and(|d| now().saturating_sub(d.fetched_at) < REMOTE_TTL_SECS);
         if online && !fresh {
-            match fetch_xbox(&accounts.xbox) {
+            let prev_stats = cache
+                .xbox
+                .as_ref()
+                .filter(|d| d.version >= XBOX_CACHE_VERSION)
+                .map(|d| d.title_stats.clone())
+                .unwrap_or_default();
+            match fetch_xbox(&accounts.xbox, library, prev_stats) {
                 Ok(data) => {
                     cache.xbox = Some(data);
                     changed = true;
@@ -275,7 +304,7 @@ fn build_overview(
                 Err(e) => out.xbox_error = Some(e),
             }
         }
-        if let Some(data) = cache.xbox.clone() {
+        if let Some(data) = cache.xbox.clone().filter(|d| d.version >= XBOX_CACHE_VERSION) {
             out.xbox_gamertag = (!data.gamertag.is_empty()).then_some(data.gamertag);
             out.xbox_gamerscore = data.gamerscore;
             out.games.extend(data.games);
@@ -393,6 +422,18 @@ fn build_overview(
     (out, changed)
 }
 
+fn store_for_source(source: &str) -> Option<&'static str> {
+    match source {
+        "GOG" => Some("gog"),
+        "Xbox" => Some("xbox"),
+        "Epic Games" => Some("epic"),
+        "EA" => Some("ea"),
+        "Ubisoft" => Some("ubisoft"),
+        "Steam" => Some("steam"),
+        _ => None,
+    }
+}
+
 /// Games found by Playnite, GOG Galaxy, Xbox or Epic carry external IDs: link them to installed library entries.
 fn link_to_library(games: &mut [GameProgress], library: &[DetectedGame]) {
     for game in games.iter_mut().filter(|g| g.library_id.is_none()) {
@@ -410,23 +451,18 @@ fn link_to_library(games: &mut [GameProgress], library: &[DetectedGame]) {
         if title.is_empty() {
             continue;
         }
-        let preferred_store = match game.source.as_str() {
-            "GOG" => Some("gog"),
-            "Xbox" => Some("xbox"),
-            "Epic Games" => Some("epic"),
-            "EA" => Some("ea"),
-            "Ubisoft" => Some("ubisoft"),
-            _ => None,
+        // Known PC stores only link to an installed copy from the same store:
+        // e.g. Xbox progress must never attach itself to an Epic, GOG or Steam copy.
+        game.library_id = match store_for_source(&game.source) {
+            Some(store) => library
+                .iter()
+                .find(|g| g.store_id == store && normalize_alnum(&g.title) == title)
+                .map(|g| g.id.clone()),
+            None => library
+                .iter()
+                .find(|g| g.store_id != "steam" && normalize_alnum(&g.title) == title)
+                .map(|g| g.id.clone()),
         };
-        game.library_id = library
-            .iter()
-            .find(|g| preferred_store.is_some_and(|s| g.store_id == s) && normalize_alnum(&g.title) == title)
-            .or_else(|| {
-                library
-                    .iter()
-                    .find(|g| g.store_id != "steam" && normalize_alnum(&g.title) == title)
-            })
-            .map(|g| g.id.clone());
     }
 }
 
@@ -459,7 +495,11 @@ pub fn game_achievements(key: &str, accounts: &AchievementAccounts) -> Result<Ve
             list
         }
         "retro" => fetch_retro_game(&accounts.retro, id)?,
-        "xbox" => fetch_xbox_game(&accounts.xbox, id)?,
+        "xbox" => {
+            let (list, total_records, complete) = fetch_xbox_game_detailed(&accounts.xbox, id)?;
+            update_cached_xbox_game(id, &list, total_records, complete);
+            list
+        }
         "epic" => fetch_epic_game(&accounts.epic, id)?,
         "ea" => fetch_ea_game(&accounts.ea, id)?,
         "galaxy" => {
@@ -630,18 +670,13 @@ impl Live {
                 let tid = match title_id.clone() {
                     Some(id) => id,
                     None => {
-                        let data = fetch_xbox(account).ok()?;
-                        let wanted = normalize_alnum(game_title);
-                        let found = data.games.iter().find(|g| {
-                            !wanted.is_empty() && normalize_alnum(&g.title) == wanted
-                        })?;
-                        let id = found.key.strip_prefix("xbox:")?.to_string();
+                        let id = find_xbox_title_id(account, game_title)?;
                         *title_id = Some(id.clone());
                         id
                     }
                 };
-                let all = fetch_xbox_game(account, &tid).ok()?;
-                let total = all.len();
+                let (all, total_records, complete) = fetch_xbox_game_detailed(account, &tid).ok()?;
+                let total = if complete { all.len() } else { total_records as usize };
                 let unlocked = all.into_iter().filter(|a| a.unlocked).collect();
                 Some(LiveSnapshot { unlocked, total })
             }
@@ -1171,6 +1206,7 @@ fn retro_games(page: &Value) -> Vec<GameProgress> {
                 source: g["ConsoleName"].as_str().unwrap_or("RetroAchievements").to_string(),
                 total: number(&g["MaxPossible"]).unwrap_or(0.0) as u32,
                 unlocked: number(&g["NumAwarded"]).unwrap_or(0.0) as u32,
+                percent: None,
                 last_unlock: g["MostRecentAwardedDate"].as_str().map_or(0, parse_date),
                 image: g["ImageIcon"].as_str().map(|p| format!("{RA_MEDIA}{p}")),
                 library_id: None,
@@ -1361,6 +1397,7 @@ impl PlayniteDb {
                 source: provider,
                 total: list.len() as u32,
                 unlocked,
+                percent: None,
                 last_unlock: last_unlock(&list),
                 image: None,
                 library_id: None,
@@ -1393,11 +1430,12 @@ impl PlayniteDb {
             let Some(db) = &self.db else { return Ok(Vec::new()) };
             let mut query = db.prepare(
                 "SELECT COALESCE(d.DisplayName, d.ApiName), COALESCE(d.Description, ''), d.UnlockedIconPath,
-                        a.Unlocked, COALESCE(a.UnlockTimeUtc, ''), d.GlobalPercentUnlocked, d.Points, d.Hidden
-                 FROM UserAchievements a
-                 JOIN AchievementDefinitions d ON d.Id = a.AchievementDefinitionId
-                 JOIN UserGameProgress p ON p.Id = a.UserGameProgressId
+                        COALESCE(a.Unlocked, 0), COALESCE(a.UnlockTimeUtc, ''), d.GlobalPercentUnlocked, d.Points, d.Hidden
+                 FROM AchievementDefinitions d
+                 JOIN UserGameProgress p ON p.GameId = d.GameId
                  JOIN Users u ON u.Id = p.UserId
+                 LEFT JOIN UserAchievements a
+                   ON a.UserGameProgressId = p.Id AND a.AchievementDefinitionId = d.Id
                  WHERE d.GameId = ?1 AND u.IsCurrentUser = 1",
             )?;
             let rows = query.query_map([id], |r| {
@@ -1591,6 +1629,24 @@ impl GalaxyDb {
         (titles, images)
     }
 
+    fn active_user_id(&self) -> Option<i64> {
+        let db = self.db.as_ref()?;
+        db.query_row(
+            "SELECT userId FROM UserRecentClientLanguages ORDER BY lastUsed DESC LIMIT 1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .ok()
+        .or_else(|| {
+            db.query_row(
+                "SELECT userId FROM UserAchievements ORDER BY unlockTime DESC LIMIT 1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok()
+        })
+    }
+
     fn read_all(
         &self,
         known: &[GameProgress],
@@ -1599,21 +1655,28 @@ impl GalaxyDb {
         let Some(db) = &self.db else {
             return (Vec::new(), Vec::new());
         };
+        let user_id = self.active_user_id();
         let (titles, images) = self.load_titles_and_images();
         let mut games = Vec::new();
         let mut included_keys: HashMap<String, (String, String)> = HashMap::new();
 
+        // Count from Achievements LEFT JOIN UserAchievements so unlocked-only plugins
+        // (or multi-user Galaxy DBs) never report unlocked == total falsely.
         let Ok(mut stmt) = db.prepare(
-            "SELECT gameReleaseKey,
-                    COUNT(*),
-                    SUM(CASE WHEN isUnlocked = 1 THEN 1 ELSE 0 END),
-                    COALESCE(MAX(CASE WHEN isUnlocked = 1 THEN unlockTime ELSE '' END), '')
-             FROM UserAchievements
-             GROUP BY gameReleaseKey",
+            "SELECT a.gameReleaseKey,
+                    COUNT(DISTINCT a.apikey),
+                    COUNT(DISTINCT CASE WHEN ua.isUnlocked = 1 THEN ua.apikey END),
+                    COALESCE(MAX(CASE WHEN ua.isUnlocked = 1 THEN ua.unlockTime ELSE '' END), '')
+             FROM Achievements a
+             LEFT JOIN UserAchievements ua
+               ON ua.gameReleaseKey = a.gameReleaseKey
+              AND ua.apikey = a.apikey
+              AND (?1 IS NULL OR ua.userId = ?1)
+             GROUP BY a.gameReleaseKey",
         ) else {
             return (Vec::new(), Vec::new());
         };
-        let Ok(rows) = stmt.query_map([], |r| {
+        let Ok(rows) = stmt.query_map([user_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
@@ -1637,6 +1700,12 @@ impl GalaxyDb {
                     continue;
                 }
             }
+            if provider.eq_ignore_ascii_case("xboxone") || provider.eq_ignore_ascii_case("xbox") {
+                let xbox_key = format!("xbox:{ext_id}");
+                if known.iter().any(|g| g.key == xbox_key) {
+                    continue;
+                }
+            }
             let source = galaxy_provider_label(provider);
             let title = titles
                 .get(&release_key)
@@ -1657,9 +1726,14 @@ impl GalaxyDb {
                 let gog_id = format!("gog:{ext_id}");
                 library.iter().find(|g| g.id == gog_id)
             } else if !norm_title.is_empty() {
-                library
-                    .iter()
-                    .find(|g| g.store_id != "steam" && normalize_alnum(&g.title) == norm_title)
+                match store_for_source(&source) {
+                    Some(store) => library
+                        .iter()
+                        .find(|g| g.store_id == store && normalize_alnum(&g.title) == norm_title),
+                    None => library
+                        .iter()
+                        .find(|g| g.store_id != "steam" && normalize_alnum(&g.title) == norm_title),
+                }
             } else {
                 None
             };
@@ -1676,17 +1750,22 @@ impl GalaxyDb {
                 source,
                 total: total as u32,
                 unlocked: unlocked.max(0) as u32,
+                percent: None,
                 last_unlock: parse_date(&last_str),
                 image: images.get(&release_key).cloned(),
                 library_id: installed.map(|g| g.id.clone()),
             });
         }
 
-        let recent = self.read_recent(&included_keys);
+        let recent = self.read_recent(&included_keys, user_id);
         (games, recent)
     }
 
-    fn read_recent(&self, included: &HashMap<String, (String, String)>) -> Vec<RecentUnlock> {
+    fn read_recent(
+        &self,
+        included: &HashMap<String, (String, String)>,
+        user_id: Option<i64>,
+    ) -> Vec<RecentUnlock> {
         let Some(db) = &self.db else {
             return Vec::new();
         };
@@ -1698,12 +1777,13 @@ impl GalaxyDb {
              LEFT JOIN Achievements a
                ON a.gameReleaseKey = ua.gameReleaseKey AND a.apikey = ua.apikey
              WHERE ua.isUnlocked = 1 AND ua.unlockTime IS NOT NULL AND ua.unlockTime != ''
+               AND (?1 IS NULL OR ua.userId = ?1)
              ORDER BY ua.unlockTime DESC
              LIMIT 120",
         ) else {
             return Vec::new();
         };
-        let Ok(rows) = stmt.query_map([], |r| {
+        let Ok(rows) = stmt.query_map([user_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -1845,17 +1925,20 @@ impl GalaxyDb {
             }
         }
 
+        let user_id = self.active_user_id();
         let Ok(mut stmt) = db.prepare(
-            "SELECT ua.apikey, ua.isUnlocked, COALESCE(ua.unlockTime, ''),
+            "SELECT a.apikey, COALESCE(ua.isUnlocked, 0), COALESCE(ua.unlockTime, ''),
                     a.imageUnlockedUrl, a.imageLockedUrl, a.rarity, a.isVisible
-             FROM UserAchievements ua
-             LEFT JOIN Achievements a
-               ON a.gameReleaseKey = ua.gameReleaseKey AND a.apikey = ua.apikey
-             WHERE ua.gameReleaseKey = ?1",
+             FROM Achievements a
+             LEFT JOIN UserAchievements ua
+               ON ua.gameReleaseKey = a.gameReleaseKey
+              AND ua.apikey = a.apikey
+              AND (?2 IS NULL OR ua.userId = ?2)
+             WHERE a.gameReleaseKey = ?1",
         ) else {
             return Vec::new();
         };
-        let Ok(rows) = stmt.query_map([release_key], |r| {
+        let Ok(rows) = stmt.query_map(rusqlite::params![release_key, user_id], |r| {
             let unlocked = r.get::<_, i64>(1)? != 0;
             let apikey: String = r.get(0)?;
             let unlock_time: String = r.get(2)?;
@@ -1969,7 +2052,61 @@ fn parse_xbox_gamertag(json: &Value) -> Option<String> {
     None
 }
 
-fn fetch_xbox(account: &XboxAccount) -> Result<XboxData, String> {
+struct ParsedXboxTitle {
+    title_id: String,
+    game: GameProgress,
+    total_gamerscore: u64,
+    has_achievements: bool,
+}
+
+fn find_xbox_title_id(account: &XboxAccount, game_title: &str) -> Option<String> {
+    let wanted = normalize_alnum(game_title);
+    if wanted.is_empty() {
+        return None;
+    }
+    let list = xbl_get_json(&agent(), account.api_key.trim(), "/achievements").ok()?;
+    let (titles, _) = parse_xbox_titles_detailed(&list);
+    titles
+        .into_iter()
+        .find(|t| normalize_alnum(&t.game.title) == wanted)
+        .map(|t| t.title_id)
+}
+
+fn apply_cached_xbox_stats(
+    titles: &mut [ParsedXboxTitle],
+    stats: &BTreeMap<String, XboxTitleStats>,
+) {
+    for entry in titles.iter_mut() {
+        if entry.game.total > 0 {
+            continue;
+        }
+        let Some(cached) = stats.get(&entry.title_id) else {
+            continue;
+        };
+        let gs_matches = entry.total_gamerscore == 0
+            || cached.total_gamerscore == 0
+            || cached.total_gamerscore == entry.total_gamerscore;
+        if cached.total > 0
+            && cached.total >= entry.game.unlocked
+            && cached.unlocked == entry.game.unlocked
+            && gs_matches
+        {
+            entry.game.total = cached.total;
+            entry.game.percent = Some(
+                ((entry.game.unlocked as u64 * 100) / cached.total as u64).min(100) as u8,
+            );
+            if cached.last_unlock > 0 {
+                entry.game.last_unlock = cached.last_unlock;
+            }
+        }
+    }
+}
+
+fn fetch_xbox(
+    account: &XboxAccount,
+    library: &[DetectedGame],
+    mut title_stats: BTreeMap<String, XboxTitleStats>,
+) -> Result<XboxData, String> {
     let agent = agent();
     let key = account.api_key.trim();
     let gamertag = xbl_get_json(&agent, key, "/account")
@@ -1977,16 +2114,109 @@ fn fetch_xbox(account: &XboxAccount) -> Result<XboxData, String> {
         .and_then(|v| parse_xbox_gamertag(&v))
         .unwrap_or_default();
     let list = xbl_get_json(&agent, key, "/achievements").map_err(xbl_error_message)?;
-    let (games, gamerscore) = parse_xbox_titles(&list);
+    let (mut titles, gamerscore) = parse_xbox_titles_detailed(&list);
+
+    let installed_xbox: HashSet<String> = library
+        .iter()
+        .filter(|g| g.store_id == "xbox")
+        .map(|g| normalize_alnum(&g.title))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    titles.retain(|t| {
+        t.has_achievements
+            && (t.game.unlocked > 0 || installed_xbox.contains(&normalize_alnum(&t.game.title)))
+    });
+
+    apply_cached_xbox_stats(&mut titles, &title_stats);
+
+    // Xbox One / Series / PC titles return totalAchievements = 0 from TitleHub.
+    // Hydrate exact totals for installed and most recent games within a small per-refresh budget.
+    let mut need_hydrate: Vec<usize> = titles
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.game.total == 0)
+        .map(|(idx, _)| idx)
+        .collect();
+    need_hydrate.sort_by(|&a, &b| {
+        let ta = &titles[a];
+        let tb = &titles[b];
+        let inst_a = installed_xbox.contains(&normalize_alnum(&ta.game.title));
+        let inst_b = installed_xbox.contains(&normalize_alnum(&tb.game.title));
+        let full_a = ta.game.percent == Some(100);
+        let full_b = tb.game.percent == Some(100);
+        inst_b
+            .cmp(&inst_a)
+            .then(full_b.cmp(&full_a))
+            .then(tb.game.last_unlock.cmp(&ta.game.last_unlock))
+    });
+
+    for idx in need_hydrate.into_iter().take(XBOX_HYDRATE_BUDGET) {
+        let title_id = titles[idx].title_id.clone();
+        match fetch_xbox_title_pages(&agent, key, &title_id) {
+            Ok((ach_list, total_records, complete)) => {
+                let exact_total = if complete {
+                    ach_list.len() as u32
+                } else {
+                    total_records
+                };
+                let exact_unlocked = if complete {
+                    ach_list.iter().filter(|a| a.unlocked).count() as u32
+                } else {
+                    titles[idx].game.unlocked
+                };
+                if exact_total > 0 && exact_total >= exact_unlocked {
+                    let exact_last = last_unlock(&ach_list);
+                    titles[idx].game.total = exact_total;
+                    if complete {
+                        titles[idx].game.unlocked = exact_unlocked;
+                    }
+                    if exact_last > 0 {
+                        titles[idx].game.last_unlock = exact_last;
+                    }
+                    titles[idx].game.percent = Some(
+                        ((titles[idx].game.unlocked as u64 * 100) / exact_total as u64).min(100)
+                            as u8,
+                    );
+                    title_stats.insert(
+                        title_id,
+                        XboxTitleStats {
+                            total: exact_total,
+                            unlocked: titles[idx].game.unlocked,
+                            last_unlock: exact_last,
+                            total_gamerscore: titles[idx].total_gamerscore,
+                        },
+                    );
+                }
+            }
+            Err(FetchError::Unreachable) => break,
+            Err(FetchError::Refused) => continue,
+        }
+    }
+
+    let games = titles.into_iter().map(|t| t.game).collect();
     Ok(XboxData {
+        version: XBOX_CACHE_VERSION,
         gamertag,
         gamerscore,
         games,
+        title_stats,
         fetched_at: now(),
     })
 }
 
+#[cfg(test)]
 fn parse_xbox_titles(json: &Value) -> (Vec<GameProgress>, u64) {
+    let (titles, gamerscore) = parse_xbox_titles_detailed(json);
+    let games = titles
+        .into_iter()
+        .filter(|t| t.game.total > 0 || t.game.unlocked > 0)
+        .map(|t| t.game)
+        .collect();
+    (games, gamerscore)
+}
+
+fn parse_xbox_titles_detailed(json: &Value) -> (Vec<ParsedXboxTitle>, u64) {
     let mut games = Vec::new();
     let mut gamerscore = 0u64;
     for t in json["titles"].as_array().into_iter().flatten() {
@@ -2005,14 +2235,32 @@ fn parse_xbox_titles(json: &Value) -> (Vec<GameProgress>, u64) {
         let list = parse_xbox_game_achievements(t);
         let unlocked = number(&ach["currentAchievements"])
             .map_or_else(|| list.iter().filter(|a| a.unlocked).count() as u32, |n| n as u32);
-        let total = number(&ach["totalAchievements"]).map_or(list.len() as u32, |n| n as u32);
+        // TitleHub returns totalAchievements = 0 for Xbox One / Series / PC games (sourceVersion 2).
+        // Never clamp total to unlocked (total.max(unlocked)), which would falsely mark every game 100%!
+        let raw_total = number(&ach["totalAchievements"])
+            .filter(|&n| n > 0.0)
+            .map_or(list.len() as u32, |n| n as u32);
+        let total = if raw_total >= unlocked { raw_total } else { 0 };
         let current_gs = number(&ach["currentGamerscore"])
             .or_else(|| number(&t["currentGamerscore"]))
-            .unwrap_or(0.0) as u64;
+            .unwrap_or(0.0)
+            .max(0.0) as u64;
+        let total_gs = number(&ach["totalGamerscore"])
+            .or_else(|| number(&t["maxGamerscore"]))
+            .unwrap_or(0.0)
+            .max(0.0) as u64;
         gamerscore = gamerscore.saturating_add(current_gs);
-        if total == 0 && unlocked == 0 {
+        let has_achievements = total > 0 || unlocked > 0 || total_gs > 0;
+        if !has_achievements {
             continue;
         }
+        let percent = if total > 0 {
+            Some(((unlocked as u64 * 100) / total as u64).min(100) as u8)
+        } else {
+            number(&ach["progressPercentage"])
+                .or_else(|| (total_gs > 0).then(|| (current_gs as f64 * 100.0) / total_gs as f64))
+                .map(|p| p.clamp(0.0, 100.0).floor() as u8)
+        };
         let last_unlock = t["titleHistory"]["lastTimePlayed"].as_str().map_or_else(
             || list.iter().map(|a| a.unlocked_at).max().unwrap_or(0),
             parse_date,
@@ -2021,31 +2269,142 @@ fn parse_xbox_titles(json: &Value) -> (Vec<GameProgress>, u64) {
             .as_str()
             .filter(|s| s.starts_with("http"))
             .map(str::to_string);
-        games.push(GameProgress {
-            key: format!("xbox:{title_id}"),
-            title: name.to_string(),
-            source: "Xbox".to_string(),
-            total: total.max(unlocked),
-            unlocked,
-            last_unlock,
-            image,
-            library_id: None,
+        games.push(ParsedXboxTitle {
+            title_id: title_id.clone(),
+            game: GameProgress {
+                key: format!("xbox:{title_id}"),
+                title: name.to_string(),
+                source: "Xbox".to_string(),
+                total,
+                unlocked,
+                percent,
+                last_unlock,
+                image,
+                library_id: None,
+            },
+            total_gamerscore: total_gs,
+            has_achievements,
         });
     }
     (games, gamerscore)
 }
 
-fn fetch_xbox_game(account: &XboxAccount, title_id: &str) -> Result<Vec<Achievement>, String> {
+fn fetch_xbox_title_pages(
+    agent: &ureq::Agent,
+    api_key: &str,
+    title_id: &str,
+) -> Result<(Vec<Achievement>, u32, bool), FetchError> {
+    let mut all = Vec::new();
+    let mut seen_ids = HashSet::new();
+    let mut seen_tokens = HashSet::new();
+    let mut total_records = 0u32;
+    let mut path = format!("/achievements/title/{}", url_encode(title_id));
+    let mut complete = false;
+
+    for page in 0..XBOX_MAX_PAGES {
+        let json = match xbl_get_json(agent, api_key, &path) {
+            Ok(v) => v,
+            Err(e) if page == 0 => return Err(e),
+            Err(_) => return Ok((all, total_records, false)),
+        };
+        if let Some(records) = number(&json["pagingInfo"]["totalRecords"]) {
+            total_records = total_records.max(records.max(0.0) as u32);
+        }
+        for ach in parse_xbox_game_achievements(&json) {
+            let dedup_key = if !ach.api_id.is_empty() {
+                format!("id:{}", ach.api_id)
+            } else {
+                format!("t:{}|{}", ach.title, ach.description)
+            };
+            if seen_ids.insert(dedup_key) {
+                all.push(ach);
+            }
+        }
+        let next_token = json["pagingInfo"]["continuationToken"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        match next_token {
+            Some(token) if seen_tokens.insert(token.clone()) => {
+                path = format!(
+                    "/achievements/title/{}/{}",
+                    url_encode(title_id),
+                    url_encode(&token)
+                );
+            }
+            _ => {
+                complete = true;
+                break;
+            }
+        }
+    }
+    Ok((all, total_records, complete))
+}
+
+fn fetch_xbox_game_detailed(
+    account: &XboxAccount,
+    title_id: &str,
+) -> Result<(Vec<Achievement>, u32, bool), String> {
     if !account.is_complete() {
         return Err(tr!("Connectez votre clé OpenXBL (Xbox) dans votre profil."));
     }
-    let json = xbl_get_json(
-        &agent(),
-        account.api_key.trim(),
-        &format!("/achievements/title/{}", url_encode(title_id)),
-    )
-    .map_err(xbl_error_message)?;
-    Ok(parse_xbox_game_achievements(&json))
+    fetch_xbox_title_pages(&agent(), account.api_key.trim(), title_id).map_err(xbl_error_message)
+}
+
+fn update_cached_xbox_game(
+    title_id: &str,
+    list: &[Achievement],
+    total_records: u32,
+    complete: bool,
+) {
+    let exact_total = if complete {
+        list.len() as u32
+    } else {
+        total_records
+    };
+    if exact_total == 0 {
+        return;
+    }
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = load_cache();
+    let Some(xbox) = cache.xbox.as_mut() else {
+        return;
+    };
+    let unlocked = list.iter().filter(|a| a.unlocked).count() as u32;
+    let last = last_unlock(list);
+    let key = format!("xbox:{title_id}");
+    if let Some(game) = xbox.games.iter_mut().find(|g| g.key == key) {
+        if exact_total >= unlocked {
+            game.total = exact_total;
+            if complete {
+                game.unlocked = unlocked;
+            }
+            if last > 0 {
+                game.last_unlock = last;
+            }
+            game.percent = Some(
+                ((game.unlocked as u64 * 100) / exact_total as u64).min(100) as u8,
+            );
+        }
+    }
+    if complete && exact_total >= unlocked {
+        let total_gs = xbox
+            .title_stats
+            .get(title_id)
+            .map(|s| s.total_gamerscore)
+            .unwrap_or(0);
+        xbox.title_stats.insert(
+            title_id.to_string(),
+            XboxTitleStats {
+                total: exact_total,
+                unlocked,
+                last_unlock: last,
+                total_gamerscore: total_gs,
+            },
+        );
+    }
+    save_cache(&cache);
 }
 
 fn parse_xbox_game_achievements(json: &Value) -> Vec<Achievement> {
@@ -2053,12 +2412,15 @@ fn parse_xbox_game_achievements(json: &Value) -> Vec<Achievement> {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|a| a["isRevoked"].as_bool() != Some(true))
         .filter_map(|a| {
             let title = a["name"].as_str()?.trim().to_string();
             let unlocked = a["progressState"]
                 .as_str()
                 .is_some_and(|s| s.eq_ignore_ascii_case("Achieved"))
-                || a["isUnlocked"].as_bool() == Some(true);
+                || a["isUnlocked"].as_bool() == Some(true)
+                || a["unlocked"].as_bool() == Some(true)
+                || a["unlockedOnline"].as_bool() == Some(true);
             let desc = if unlocked {
                 a["description"].as_str().or_else(|| a["lockedDescription"].as_str())
             } else {
@@ -2093,7 +2455,11 @@ fn parse_xbox_game_achievements(json: &Value) -> Vec<Achievement> {
                 .or_else(|| number(&a["gamerscore"]))
                 .map(|v| v.max(0.0) as u32);
             Some(Achievement {
-                api_id: a["id"].as_str().unwrap_or_default().to_string(),
+                api_id: a["id"]
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| a["id"].as_u64().map(|n| n.to_string()))
+                    .unwrap_or_default(),
                 title,
                 description: desc,
                 icon,
@@ -2300,6 +2666,7 @@ fn fetch_epic(account: &EpicAccount, library: &[DetectedGame]) -> Result<EpicDat
             source: "Epic Games".to_string(),
             total: list.len() as u32,
             unlocked,
+            percent: None,
             last_unlock: last_unlock(&list),
             image: None,
             library_id: Some(lib_id),
@@ -2416,6 +2783,7 @@ fn fetch_ea(account: &EaAccount, library: &[DetectedGame]) -> Result<EaData, Str
             source: "EA".to_string(),
             total: game.list.len() as u32,
             unlocked: game.list.iter().filter(|a| a.unlocked).count() as u32,
+            percent: None,
             last_unlock: last_unlock(&game.list),
             image: None,
             library_id: game.library_id,
@@ -2866,6 +3234,189 @@ mod tests {
         ]);
         apply_steam_rarity_shares(&mut live_unlock, &shares);
         assert_eq!(live_unlock[0].rarity, Some(3.1));
+    }
+
+    #[test]
+    fn xbox_titlehub_zero_total_is_never_marked_complete() {
+        let payload = json!({"titles": [
+            {
+                "titleId": "625948041",
+                "name": "Slime Rancher",
+                "achievement": {
+                    "currentAchievements": 28,
+                    "totalAchievements": 0,
+                    "currentGamerscore": 450,
+                    "totalGamerscore": 1000,
+                    "progressPercentage": 45,
+                    "sourceVersion": 2
+                },
+                "titleHistory": {"lastTimePlayed": "2026-06-01T12:00:00Z"}
+            },
+            {
+                "titleId": "999",
+                "name": "Stale DLC Game",
+                "achievement": {
+                    "currentAchievements": 15,
+                    "totalAchievements": 10,
+                    "currentGamerscore": 300,
+                    "totalGamerscore": 1200,
+                    "progressPercentage": 25
+                }
+            }
+        ]});
+        let (mut detailed, gs) = parse_xbox_titles_detailed(&payload);
+        assert_eq!(gs, 750);
+        assert_eq!(detailed.len(), 2);
+        // Must NEVER clamp total to unlocked (28/28 or 15/15)
+        assert_eq!((detailed[0].game.unlocked, detailed[0].game.total, detailed[0].game.percent), (28, 0, Some(45)));
+        assert_eq!((detailed[1].game.unlocked, detailed[1].game.total, detailed[1].game.percent), (15, 0, Some(25)));
+
+        // Cached per-title stats restore exact total only when unlocked and total_gamerscore still match
+        let stats = BTreeMap::from([
+            ("625948041".to_string(), XboxTitleStats { total: 57, unlocked: 28, last_unlock: 1_780_000_000, total_gamerscore: 1000 }),
+            ("999".to_string(), XboxTitleStats { total: 20, unlocked: 14, last_unlock: 1_780_000_000, total_gamerscore: 1200 }),
+        ]);
+        apply_cached_xbox_stats(&mut detailed, &stats);
+        assert_eq!((detailed[0].game.unlocked, detailed[0].game.total, detailed[0].game.percent), (28, 57, Some(49)));
+        assert_eq!(detailed[0].game.last_unlock, 1_780_000_000);
+        // Unlocked count changed (15 != 14) -> stale cache ignored so it gets re-hydrated
+        assert_eq!(detailed[1].game.total, 0);
+
+        // Revoked achievements are skipped and Xbox 360 unlocked booleans are supported
+        let parsed = parse_xbox_game_achievements(&json!({"achievements": [
+            {"id": 1, "name": "Valid", "unlocked": true, "gamerscore": 20},
+            {"id": 2, "name": "Revoked", "progressState": "Achieved", "isRevoked": true}
+        ]}));
+        assert_eq!(parsed.len(), 1);
+        assert_eq!((parsed[0].api_id.as_str(), parsed[0].title.as_str(), parsed[0].unlocked), ("1", "Valid", true));
+    }
+
+    #[test]
+    fn old_xbox_cache_version_is_ignored_and_cross_store_linking_is_blocked() {
+        let mut cache = Cache {
+            xbox: Some(XboxData {
+                version: 0,
+                gamertag: "Player".into(),
+                gamerscore: 450,
+                games: vec![GameProgress {
+                    key: "xbox:625948041".into(),
+                    title: "Slime Rancher".into(),
+                    source: "Xbox".into(),
+                    total: 28,
+                    unlocked: 28,
+                    ..Default::default()
+                }],
+                title_stats: BTreeMap::new(),
+                fetched_at: now(),
+            }),
+            ..Default::default()
+        };
+        let accounts = AchievementAccounts {
+            xbox: XboxAccount { api_key: "secret".into() },
+            ..Default::default()
+        };
+        let (out_old, _) = build_overview(&mut cache, &[], &accounts, false);
+        assert!(!out_old.games.iter().any(|g| g.key == "xbox:625948041"), "stale v0 Xbox cache must be discarded");
+
+        cache.xbox.as_mut().unwrap().version = XBOX_CACHE_VERSION;
+        let (out_new, _) = build_overview(&mut cache, &[], &accounts, false);
+        assert!(out_new.games.iter().any(|g| g.key == "xbox:625948041"));
+
+        // link_to_library must NEVER link Xbox progress to Steam or Epic installations of the same game
+        let make_game = |id: &str, store_id: &str, title: &str| DetectedGame {
+            id: id.into(),
+            store_id: store_id.into(),
+            store_name: store_id.into(),
+            title: title.into(),
+            install_dir: String::new(),
+            launch_target: crate::stores::LaunchTarget::ProtocolUri { uri: String::new() },
+            cover_path: None,
+            remote_cover_url: None,
+            cover_data_url: None,
+            hero_data_url: None,
+            logo_data_url: None,
+            square_data_url: None,
+            details: None,
+            last_played_unix: 0,
+            hidden: false,
+        };
+        let lib_no_xbox = [
+            make_game("steam:433340", "steam", "Slime Rancher"),
+            make_game("epic:SlimeRancher", "epic", "Slime Rancher"),
+        ];
+        let mut progress = [GameProgress {
+            key: "xbox:625948041".into(),
+            title: "Slime Rancher".into(),
+            source: "Xbox".into(),
+            total: 57,
+            unlocked: 28,
+            ..Default::default()
+        }];
+        link_to_library(&mut progress, &lib_no_xbox);
+        assert_eq!(progress[0].library_id, None);
+
+        let lib_with_xbox = [
+            make_game("steam:433340", "steam", "Slime Rancher"),
+            make_game("xbox:MonomiPark.SlimeRancher", "xbox", "Slime Rancher"),
+        ];
+        link_to_library(&mut progress, &lib_with_xbox);
+        assert_eq!(progress[0].library_id.as_deref(), Some("xbox:MonomiPark.SlimeRancher"));
+    }
+
+    #[test]
+    fn galaxy_counts_all_achievements_even_when_user_table_only_has_unlocked_or_multiple_users() {
+        let root = env::temp_dir().join(format!("vesper-test-galaxy-xbox-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let db = Connection::open(root.join("galaxy-2.0.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE Languages (id INTEGER, name TEXT, code TEXT);
+             CREATE TABLE GamePieceTypes (id INTEGER, type TEXT);
+             CREATE TABLE GamePieces (releaseKey TEXT, gamePieceTypeId INTEGER, userId INTEGER, value TEXT, languageId INTEGER);
+             CREATE TABLE Achievements (gameReleaseKey TEXT, apikey TEXT, backendId TEXT, imageUnlockedUrl TEXT, imageLockedUrl TEXT, isVisible INTEGER, rarity REAL, raritySlug TEXT);
+             CREATE TABLE UserAchievements (gameReleaseKey TEXT, userId INTEGER, apikey TEXT, unlockTime TEXT, isUnlocked INTEGER);
+             CREATE TABLE LocalizedAchievements (gameReleaseKey TEXT, apikey TEXT, name TEXT, description TEXT, languageId INTEGER, isLocalized INTEGER);
+             CREATE TABLE UserRecentClientLanguages (languageId INTEGER, userId INTEGER, lastUsed TEXT);
+             INSERT INTO Languages VALUES (16, 'English', 'en-US');
+             INSERT INTO UserRecentClientLanguages VALUES (16, 1, '2026-06-01 12:00:00'), (16, 2, '2025-01-01 00:00:00');
+             INSERT INTO GamePieceTypes VALUES (1, 'title');
+             INSERT INTO GamePieces VALUES
+               ('xboxone_625948041', 1, 1, '{\"title\":\"Slime Rancher (PC)\"}', 16),
+               ('xboxone_777', 1, 1, '{\"title\":\"Grounded\"}', 16);
+             INSERT INTO Achievements VALUES
+               ('xboxone_625948041', 'a1', '1', '', '', 1, 50.0, 'common'),
+               ('xboxone_625948041', 'a2', '2', '', '', 1, 10.0, 'rare'),
+               ('xboxone_777', 'g1', '1', '', '', 1, 50.0, 'common'),
+               ('xboxone_777', 'g2', '2', '', '', 1, 20.0, 'rare');
+             INSERT INTO UserAchievements VALUES
+               ('xboxone_625948041', 1, 'a1', '2026-05-01 10:00:00', 1),
+               ('xboxone_777', 1, 'g1', '2026-05-02 10:00:00', 1),
+               ('xboxone_777', 2, 'g2', '2025-01-01 10:00:00', 1);
+             INSERT INTO LocalizedAchievements VALUES
+               ('xboxone_777', 'g1', 'First', '', 16, 1),
+               ('xboxone_777', 'g2', 'Second', '', 16, 1);",
+        )
+        .unwrap();
+        drop(db);
+
+        let copy = root.join("copy");
+        let reader = GalaxyDb::copy_from(&root, copy).unwrap();
+        // OpenXBL already has xbox:625948041 under a slightly different title -> Galaxy must skip it by titleId
+        let known = [GameProgress {
+            key: "xbox:625948041".into(),
+            title: "Slime Rancher".into(),
+            source: "Xbox".into(),
+            ..Default::default()
+        }];
+        let (games, _) = reader.read_all(&known, &[]);
+        assert_eq!(games.len(), 1);
+        assert_eq!((games[0].title.as_str(), games[0].unlocked, games[0].total), ("Grounded", 1, 2));
+
+        let list = reader.read_game("xboxone_777");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.iter().filter(|a| a.unlocked).count(), 1);
+        drop(reader);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     /// Reads the real files of this PC, without writing anything: `cargo test real_profile -- --ignored --nocapture`
