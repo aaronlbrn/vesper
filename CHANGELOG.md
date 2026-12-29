@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### Changed
+- **Achievements by Game** is now sorted by store: Steam, Xbox and EA first, then the others, with the games of each store from A to Z.
+
 ## [1.2.0] — Theme shop and three new home screens
 
 ### New

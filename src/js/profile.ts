@@ -4,6 +4,7 @@ import { PROFILE_COLORS, inkOn } from './constants.js';
 import { showToast } from './feedback.js';
 import { escapeHtml, formatUnlockDate, safeColor } from './format.js';
 import { refreshGalaxy } from './galaxy.js';
+import { compareText } from './games.js';
 import { openGameHub, renderGameHub } from './game-hub.js';
 import { avatarChoices, avatarHtml, renderHeader } from './header.js';
 import { refreshGameFacts } from './home.js';
@@ -101,11 +102,40 @@ function achievementGameRow(progress: GameProgress): SettingsRow {
   const game = state.games.find((g) => g.id === progress.library_id);
   return {
     label: progress.title,
-    hint: progress.source,
     poster: (game && game.cover_data_url) || progress.image || '',
     progress,
     run: () => openAchievements(progress)
   };
+}
+
+/** L'ordre des boutiques dans les succès. Les autres suivent, de A à Z, puis les jeux rétro */
+const ACHIEVEMENT_STORES = ['Steam', 'Xbox', 'EA', 'Epic Games', 'GOG', 'Ubisoft', 'PlayStation'];
+const RETRO = 'RetroAchievements';
+/** Les noms que Playnite donne aux mêmes boutiques */
+const STORE_ALIASES: Record<string, string> = { epic: 'Epic Games', origin: 'EA', uplay: 'Ubisoft', psn: 'PlayStation' };
+
+/** Pour un jeu rétro, `source` est sa console */
+function achievementStore({ key, source }: GameProgress) {
+  if (key.startsWith('retro:')) return RETRO;
+  const name = source.toLowerCase();
+  return STORE_ALIASES[name] || ACHIEVEMENT_STORES.find((store) => store.toLowerCase() === name) || source;
+}
+
+/** Une partie par boutique, les jeux de A à Z dans chacune */
+function achievementGameRows(games: GameProgress[]): SettingsRow[] {
+  const stores = new Map<string, GameProgress[]>();
+  for (const game of games) {
+    const store = achievementStore(game);
+    stores.set(store, [...(stores.get(store) || []), game]);
+  }
+  const rank = (store: string) => (store === RETRO ? Infinity : ACHIEVEMENT_STORES.indexOf(store) + 1 || ACHIEVEMENT_STORES.length + 1);
+  return [...stores]
+    .sort(([a], [b]) => (rank(a) === rank(b) ? compareText(a, b) : rank(a) - rank(b)))
+    .flatMap(([store, list]) =>
+      list
+        .sort((a, b) => compareText(a.title, b.title))
+        .map((game, i) => ({ ...achievementGameRow(game), hint: store === RETRO ? game.source : '', ...(i ? {} : { group: store }) }))
+    );
 }
 
 /** Le temps d'un jeu ouvre sa Fiche. Pas installé, il n'en a pas : on peut l'installer ou le mettre sur le mur */
@@ -152,7 +182,7 @@ export function getProfileSettings(): SettingsCategory[] {
         }
       : emptyCategory(recent, loading || t('profile.recent_ach_empty'), account),
     games.length
-      ? { ...byGame, rows: games.map(achievementGameRow) }
+      ? { ...byGame, rows: achievementGameRows(games) }
       : emptyCategory(byGame, loading || t('profile.ach_by_game_empty'), account),
     played.length
       ? { ...playTime, note: t('profile.playtime_note'), rows: played.map(openHubFrom) }

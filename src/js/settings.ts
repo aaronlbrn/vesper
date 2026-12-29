@@ -257,6 +257,9 @@ function renderSettingsRows(rowsEl: HTMLElement, st: SettingsView, category: Set
       kept.add(prev);
       prev.dataset.row = String(idx);
       prev.classList.toggle('danger', Boolean(row.danger));
+      // Une ligne gardée n'ouvre plus forcément son groupe
+      if (row.group) prev.dataset.group = row.group;
+      else delete prev.dataset.group;
       if (row.toggle) prev.setAttribute('aria-checked', String(Boolean(row.value)));
       if (prev.dataset.inner !== inner) {
         prev.dataset.inner = inner;
