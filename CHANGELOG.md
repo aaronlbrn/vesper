@@ -4,8 +4,15 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [1.2.1] — Xbox achievements counted right
+
 ### Changed
-- **Achievements by Game** is now sorted by store: Steam, Xbox and EA first, then the others, with the games of each store from A to Z.
+- **Achievements by Game**, in your profile, is now sorted by store: Steam, Xbox and EA first, then the others, with the games of each store from A to Z.
+
+### Fixed
+- **Xbox games are no longer shown as 100% complete when they are not**: Xbox does not give the number of achievements of its recent games, and Vesper took the ones you had unlocked for the whole list. It now reads the real total, for your installed and latest games first, and shows your progress as a percentage until it has it.
+- **Achievements from GOG Galaxy and Playnite** also count the ones you have not unlocked yet, so a game no longer looks finished too early.
+- **The same game in two stores**: Xbox achievements no longer show on the copy from another store, and a game you finished appears only once on your wall.
 
 ## [1.2.0] — Theme shop and three new home screens
 
