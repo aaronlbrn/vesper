@@ -260,6 +260,10 @@ const OTHER_CHROMIUM: &[&str] = &[
     "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
     "%LOCALAPPDATA%\\Vivaldi\\Application\\vivaldi.exe",
     "%PROGRAMFILES%\\Vivaldi\\Application\\vivaldi.exe",
+];
+/// Opera and Opera GX ignore `--app` and open their own start page instead of the site. They only suit
+/// YouTube TV, whose page Vesper opens itself: see `tv_page`.
+const OPERA: &[&str] = &[
     "%LOCALAPPDATA%\\Programs\\Opera\\opera.exe",
     "%LOCALAPPDATA%\\Programs\\Opera GX\\opera.exe",
 ];
@@ -297,7 +301,8 @@ fn default_browser() -> Option<PathBuf> {
 }
 
 /// The default browser, or an installed one when it is unknown to Vesper or cannot show a TV interface: Firefox
-/// takes no `--user-agent`, and Edge ignores it on youtube.com, which then sends the desktop site.
+/// takes no `--user-agent`, and Edge ignores it on youtube.com, which then sends the desktop site. Opera shows
+/// nothing else: see `OPERA`.
 fn pick_browser(
     tv_user_agent: bool,
     default: Option<PathBuf>,
@@ -305,12 +310,13 @@ fn pick_browser(
 ) -> Option<PathBuf> {
     let suits = |exe: &PathBuf| {
         let name = browser_name(exe);
-        crate::launch::is_browser(&name) && !(tv_user_agent && matches!(name.as_str(), "msedge" | "firefox"))
+        let unsuited: &[&str] = if tv_user_agent { &["msedge", "firefox"] } else { &["opera"] };
+        crate::launch::is_browser(&name) && !unsuited.contains(&name.as_str())
     };
-    let edge = if tv_user_agent { &[][..] } else { EDGE };
+    let (first, last) = if tv_user_agent { (&[][..], OPERA) } else { (EDGE, &[][..]) };
     default
         .filter(suits)
-        .or_else(|| edge.iter().chain(CHROME).chain(OTHER_CHROMIUM).find_map(|path| find(path)))
+        .or_else(|| first.iter().chain(CHROME).chain(OTHER_CHROMIUM).chain(last).find_map(|path| find(path)))
 }
 
 /// Luna and Xbox play in Chrome and Edge: Edge is on every PC, whatever the default browser is.
@@ -787,13 +793,22 @@ mod tests {
 
     #[test]
     fn sites_open_in_the_default_browser() {
-        for name in ["firefox", "chrome", "brave", "vivaldi", "opera", "msedge"] {
+        for name in ["firefox", "chrome", "brave", "vivaldi", "msedge"] {
             assert_eq!(chosen(false, Some(name), &["msedge", "chrome"]).as_deref(), Some(name));
         }
         // Unknown to Vesper, or none: it could not be opened in full screen
         assert_eq!(chosen(false, Some("openwith"), &["msedge", "chrome"]).as_deref(), Some("msedge"));
         assert_eq!(chosen(false, None, &["chrome"]).as_deref(), Some("chrome"));
         assert_eq!(chosen(false, None, &[]), None);
+    }
+
+    #[test]
+    fn opera_opens_youtube_tv_only() {
+        assert_eq!(chosen(false, Some("opera"), &["msedge", "opera"]).as_deref(), Some("msedge"));
+        assert_eq!(chosen(false, Some("opera"), &["opera", "brave"]).as_deref(), Some("brave"));
+        assert_eq!(chosen(false, Some("opera"), &["opera"]), None);
+        assert_eq!(chosen(true, Some("opera"), &["msedge", "chrome"]).as_deref(), Some("opera"));
+        assert_eq!(chosen(true, Some("msedge"), &["msedge", "opera"]).as_deref(), Some("opera"));
     }
 
     #[test]
@@ -807,6 +822,7 @@ mod tests {
         assert_eq!(chosen("chrome", &["msedge"]).as_deref(), Some("chrome"));
         assert_eq!(chosen("firefox", &["chrome", "msedge"]).as_deref(), Some("msedge"));
         assert_eq!(chosen("firefox", &["brave"]).as_deref(), Some("brave"));
+        assert_eq!(chosen("opera", &["opera"]), None);
         assert_eq!(chosen("firefox", &[]), None);
     }
 

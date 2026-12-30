@@ -22,6 +22,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **The Rockstar Games Launcher opens from Vesper**: when a Rockstar game does not start, the launch screen now has a button to open its launcher, as it already did for the other stores. While that launcher updates itself, Vesper knows it is not your game yet.
 - **Steam opens quietly**: when it is closed, starting a Steam game no longer opens its main window. Steam stays near the clock.
 
+### Fixed
+- **Netflix and the other media sites open again when Opera or Opera GX is your default browser**: Opera showed its own start page instead of the site. They now open in Edge, where you sign in once; YouTube TV still opens in Opera.
+
 ### Legal
 - **Privacy policy**: it now covers Xbox Cloud Gaming, which Vesper only asks about when your plan includes it.
 
