@@ -1,7 +1,7 @@
 /* Goûts gardés par la page, enregistrés dans settings.json avec le reste (page_store.rs).
    localStorage n'en est que la copie : elle se lit sans attendre le moteur, et les autres fenêtres la voient */
 
-const KEYS = ['vesper.prefs', 'vesper.library.sort', 'vesper.music.lyrics', 'vesper.night', 'vesper.searches', 'vesper.planets', 'vesper.arrivals'] as const;
+const KEYS = ['vesper.prefs', 'vesper.library.sort', 'vesper.music.lyrics', 'vesper.night', 'vesper.searches', 'vesper.planets', 'vesper.arrivals', 'vesper.gifts.told'] as const;
 type Key = (typeof KEYS)[number];
 
 const RESTORED_KEY = 'vesper.page_restored';

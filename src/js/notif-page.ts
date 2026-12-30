@@ -3,6 +3,7 @@ import { installAppUpdate } from './app-update.js';
 import { openClips } from './clips.js';
 import { sayDone } from './feedback.js';
 import { capitalize, formatTime, formatWhen } from './format.js';
+import { openGifts, getGifts } from './free-games.js';
 import { openGameHub } from './game-hub.js';
 import { t } from './i18n.js';
 import { gameOfMessage, openCoverChoice } from './missing-covers.js';
@@ -48,6 +49,7 @@ function targetOf({ kind, title, body }: NotifLogEntry): (() => unknown) | null 
       state.settings.back = null;
     };
   }
+  if (kind === 'gift') return getGifts().length ? openGifts : null;
   if (kind === 'picture') {
     const game = gameOfMessage(body);
     return game ? () => openCoverChoice(game) : null;

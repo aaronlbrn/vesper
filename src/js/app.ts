@@ -28,6 +28,7 @@ import { loadPlayTime } from './play-time.js';
 import { loadPowerTimer } from './power-timer.js';
 import { loadOwnedGames } from './owned.js';
 import { loadPassGames } from './game-pass.js';
+import { loadFreeGames } from './free-games.js';
 import { loadLunaGames } from './luna.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
@@ -111,6 +112,7 @@ function initModalA11y() {
     { id: 'padTest', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'gestureScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'whoScreen', open: (el: HTMLElement) => el.classList.contains('open') },
+    { id: 'giftPanel', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'goodNight', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'tvCheck', open: (el: HTMLElement) => el.classList.contains('open') }
   ];
@@ -206,6 +208,7 @@ export async function startLibrary() {
   loadThemes();
   afterBoot(loadPassGames);
   afterBoot(loadLunaGames);
+  afterBoot(() => void loadFreeGames());
   fillDurations();
   if (!polling) {
     polling = true;
@@ -216,6 +219,8 @@ export async function startLibrary() {
     // Vesper reste souvent ouvert plusieurs jours. Le moteur ne relit les listes que deux fois par jour
     setInterval(loadPassGames, 6 * 3600000);
     setInterval(loadLunaGames, 6 * 3600000);
+    // Un cadeau commence et finit à heure fixe : le moteur sait quand relire
+    setInterval(() => void loadFreeGames(), 10 * 60000);
   }
   // Un échec est déjà dans le journal : les jeux, eux, sont là
   applyUpdates((await invokeBackend('game_updates').catch(() => null)) || []);

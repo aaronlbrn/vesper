@@ -4,7 +4,7 @@ import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EaAccount, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
-  Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
+  FreeGame, Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
@@ -642,6 +642,7 @@ export interface AppState {
   passPlan: string | null;
   passGames: PassGame[];
   lunaGames: LunaGame[];
+  freeGames: FreeGame[];
   ownedGames: OwnedGame[];
   achievements: Overview | null;
   retroAccount: RetroAccount;
@@ -654,6 +655,8 @@ export interface AppState {
   night: { from: number | null; to: number | null; until?: number } | null;
   players: PlayerLooks[];
   who: { index: number } | null;
+  /** La liste des jeux offerts, ouverte */
+  gifts: { index: number; id: string } | null;
   year: YearState | null;
   /** `tried` : le thème qu'on essaie sur l'accueil. `wall` : le fond choisi, quand leur rangée est ouverte */
   shop: { index: number; tried: string | null; wall: number | null } | null;

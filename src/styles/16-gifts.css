@@ -1,0 +1,154 @@
+/* Jeux offerts (free-games.ts) : le cadeau de l'en-tête, et la liste qu'il ouvre juste en dessous */
+
+/* Le dernier jour. L'orange de la batterie faible dans les notifications */
+#btnGifts.is-last {
+  color: #f9b04a;
+}
+
+:is(#btnGifts.is-last, .dock-item.is-gifts.is-last) .count-badge {
+  background: #f59e0b;
+}
+
+.gift-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  background: linear-gradient(215deg, rgb(var(--bg-rgb) / 0.82), rgb(var(--bg-rgb) / 0.38) 62%);
+  color: var(--ink);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease), visibility 0.18s;
+}
+
+.gift-panel.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.gift-box {
+  position: absolute;
+  top: 6.1rem;
+  right: var(--screen-x);
+  display: flex;
+  flex-direction: column;
+  width: min(33rem, calc(100vw - 2 * var(--screen-x)));
+  max-height: calc(100vh - 6.1rem - 2rem);
+  padding: 1.5rem 1.5rem 1.2rem;
+  border-radius: 1.45rem;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface), white 4%), rgb(var(--surface-rgb) / 0.97));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 1.5rem 4rem rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translateY(-0.6rem);
+  transition: transform 0.22s var(--ease);
+}
+
+.gift-panel.open .gift-box {
+  transform: none;
+}
+
+.gift-box h2 {
+  padding: 0 0.75rem 0.9rem;
+  font-size: 1.45rem;
+  font-weight: 650;
+}
+
+/* La marge laisse la place du cadre de choix */
+.gift-list {
+  display: grid;
+  gap: 0.6rem;
+  min-height: 0;
+  margin: -0.5rem;
+  padding: 0.5rem;
+  overflow-y: auto;
+  scroll-padding: 0.5rem;
+  scrollbar-width: none;
+}
+
+.gift-row {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  width: 100%;
+  padding: 0.75rem;
+  border-radius: 1.05rem;
+  text-align: left;
+}
+
+.gift-row:is(:hover, .focused-row) {
+  background: var(--focus-fill);
+}
+
+.gift-cover {
+  flex: none;
+  width: 5.2rem;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  background: linear-gradient(160deg, hsl(var(--poster-hue, 220) 36% 30%), hsl(var(--poster-hue, 220) 26% 13%));
+}
+
+.gift-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gift-text {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.gift-text strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gift-text small {
+  font-size: 1.02rem;
+  color: var(--ink-soft);
+}
+
+.gift-text small.is-last {
+  color: #f9b04a;
+}
+
+/* Sa place est gardée : rien ne bouge quand le choix change */
+.gift-get {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  visibility: hidden;
+}
+
+.focused-row .gift-get {
+  visibility: visible;
+}
+
+.gift-box footer {
+  padding: 1.1rem 0.75rem 0;
+}
+
+.gift-box footer .pad-hints {
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+}
+
+/* Le nom de l'icône serait à moitié caché par la liste */
+body:has(.gift-panel.open) .header-tip {
+  visibility: hidden;
+}

@@ -7,6 +7,7 @@ import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
 import { homeLook, renderDock } from './home-looks.js';
 import { t } from './i18n.js';
+import { renderGiftButton, renderGifts } from './free-games.js';
 import { onPassTab } from './game-pass.js';
 import { onLunaTab } from './luna.js';
 import { chosenOwnedStore, onOwnedTab, ownedStores } from './owned.js';
@@ -42,6 +43,8 @@ export function renderHeader() {
   updatesBtn!.querySelector<HTMLElement>('.count-badge')!.textContent = String(state.updates.length);
   updatesBtn!.title = t('header.updates_count', { count: state.updates.length });
   updatesBtn!.setAttribute('aria-label', updatesBtn!.title);
+  renderGiftButton();
+  renderGifts();
   avatar!.title = t('header.profile_of', { name: state.profile.name });
   avatar!.setAttribute('aria-label', avatar!.title);
 

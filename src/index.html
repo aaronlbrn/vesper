@@ -80,6 +80,10 @@
         <button type="button" class="header-btn header-icon-btn" data-nav id="btnQuickMenu" title="Ouvrir le Centre de contrôle" aria-label="Centre de contrôle" data-i18n-title="header.quick_menu_title" data-i18n-aria="header.quick_menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 14.5h10M7.5 10h2.5M12 10h2.5"/></svg>
         </button>
+        <button type="button" class="header-btn header-icon-btn" data-nav id="btnGifts" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12v7.5h15V12M3 8h18v4H3zM12 8v11.5"/><path d="M12 8S11 3.8 8.4 3.8a2.1 2.1 0 0 0 0 4.2H12zM12 8s1-4.2 3.6-4.2a2.1 2.1 0 0 1 0 4.2H12z"/></svg>
+          <span class="count-badge mono"></span>
+        </button>
         <button type="button" class="avatar-btn" data-nav id="btnProfile"></button>
         <button type="button" class="header-btn close-game-btn is-closing" data-nav id="btnCloseRunning" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
@@ -304,6 +308,11 @@
 
   <!-- Plusieurs joueurs sur ce PC -->
   <section id="whoScreen" class="who-screen" role="dialog" aria-modal="true" aria-label="Qui joue ?" data-i18n-aria="common.who_plays" aria-hidden="true" inert></section>
+
+  <!-- Jeux offerts par les boutiques -->
+  <section id="giftPanel" class="gift-panel" role="dialog" aria-modal="true" aria-label="Offerts en ce moment" data-i18n-aria="gifts.title" aria-hidden="true" inert>
+    <div class="gift-box"></div>
+  </section>
 
   <!-- Accueil laissé affiché : vos images défilent, puis presque noir -->
   <div id="restScreen" class="rest-screen" aria-hidden="true">

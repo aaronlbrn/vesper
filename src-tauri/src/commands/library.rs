@@ -55,6 +55,24 @@ pub(crate) fn open_game_pass_page(
     Ok(if xbox_app { "Xbox" } else { "Microsoft Store" })
 }
 
+/// Paid games Epic Games and Steam give away at this moment. Not asked when the player hides them.
+#[tauri::command]
+pub(crate) async fn free_games() -> Result<Vec<free_games::FreeGame>, String> {
+    tauri::async_runtime::spawn_blocking(free_games::games)
+        .await
+        .map_err(crate::lang::technical)?
+}
+
+/// The game is claimed on the page of its store, outside Vesper.
+#[tauri::command(async)]
+pub(crate) fn open_free_game_page(game_id: String, with_pad: bool, app: AppHandle) -> Result<(), String> {
+    stores::open_uri(&free_games::page_uri(&game_id, free_games::has_steam())?)?;
+    if with_pad {
+        let _ = pointer::set_active(&app, true);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {

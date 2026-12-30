@@ -96,7 +96,7 @@ export function wakeUp() {
 
 // Un écran qui attend une réponse sous le repos : la fiche d'un jeu ne s'ouvre pas par-dessus
 const isAsking = () =>
-  Boolean(state.setupOpen || state.tour.open || state.who || state.year || state.tvCheck || state.arrange) ||
+  Boolean(state.setupOpen || state.tour.open || state.who || state.gifts || state.year || state.tvCheck || state.arrange) ||
   [state.confirmModal, state.launchModeModal, state.libraryModal].some((m) => m.open) ||
   window.VesperKeyboard.isOpen();
 

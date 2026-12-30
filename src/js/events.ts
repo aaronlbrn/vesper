@@ -79,6 +79,7 @@ import { musicCommand, runApplePlayerAction } from './music.js';
 import { loadMediaApps, mediaNorth, mediaWest } from './media-apps.js';
 import { loadOwnedGames } from './owned.js';
 import { checkPassPlan, loadPassGames } from './game-pass.js';
+import { checkClaimed, closeGifts, giftsAction, handleGiftsClick, loadFreeGames, openGifts } from './free-games.js';
 import { loadLunaGames } from './luna.js';
 import { loadPlayTime } from './play-time.js';
 import {
@@ -176,6 +177,7 @@ export function bindEvents() {
     const card = (e.target as HTMLElement).closest<HTMLElement>('[data-who]');
     if (card) whoAction('confirm', Number(card.getAttribute('data-who')));
   };
+  document.getElementById('giftPanel')!.onclick = handleGiftsClick;
   // Comme les récits sur téléphone : à gauche on revient, ailleurs on avance
   document.getElementById('yearReview')!.onclick = (e) => {
     if (state.year) yearAction(e.clientX < window.innerWidth / 4 ? 'left' : 'confirm');
@@ -189,6 +191,7 @@ export function bindEvents() {
   if (quickBtn) quickBtn.onclick = () => toggleQuickMenu();
   (document.getElementById('btnProfile') as HTMLButtonElement).onclick = () => openSettings('profile');
   (document.getElementById('btnUpdates') as HTMLButtonElement).onclick = () => openSettings('updates');
+  (document.getElementById('btnGifts') as HTMLButtonElement).onclick = openGifts;
   (document.getElementById('btnMusic') as HTMLButtonElement).onclick = () => openSettings('music');
   const headerEq = (document.getElementById('headerEqualizer') as HTMLButtonElement | null);
   if (headerEq) headerEq.onclick = () => openSettings('music');
@@ -471,6 +474,7 @@ export function bindEvents() {
   });
   window.addEventListener('focus', wakeUp);
   window.addEventListener('focus', checkPassPlan);
+  window.addEventListener('focus', checkClaimed);
   window.addEventListener('focus', () => lookForGames());
   window.addEventListener('focus', () => {
     if (state.screen === 'media') loadMediaApps(); // Chrome a pu être installé entre-temps
@@ -594,6 +598,14 @@ export function bindEvents() {
       e.preventDefault();
       const action = SETTINGS_KEYS[e.key];
       if (action) withFeedback(action, () => whoAction(action));
+      return;
+    }
+
+    if (state.gifts) {
+      e.preventDefault();
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const action = low === 'f' ? 'west' : SETTINGS_KEYS[low];
+      if (action) withFeedback(action, () => giftsAction(action));
       return;
     }
 
@@ -797,6 +809,7 @@ export function bindEvents() {
     loadOwnedGames();
     loadPassGames();
     loadLunaGames();
+    loadFreeGames();
     if (state.settings.mode) renderSettings();
     if (state.gameHub.open) renderGameHub();
     if (state.quickMenu.open) renderQuickMenu();
@@ -863,6 +876,7 @@ export function bindEvents() {
     window.__TAURI__!.event.listen('vesper://guide-over-game', (ev) => {
       endBoot(true);
       closeWho();
+      closeGifts();
       wakeUp();
       openMenuFromGame(ev && ev.payload);
     });

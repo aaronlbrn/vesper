@@ -217,6 +217,7 @@ function canPlayBackdropVideo() {
     state.launchModeModal.open ||
     (state.filterDrawer && state.filterDrawer.open) ||
     state.who ||
+    state.gifts ||
     state.year ||
     state.shop
   ) {
@@ -254,6 +255,7 @@ function scheduleBackdropVideo(item: VisibleItem | null | undefined) {
       state.launchModeModal.open ||
       (state.filterDrawer && state.filterDrawer.open) ||
       state.who ||
+      state.gifts ||
       state.year ||
       state.shop
     );

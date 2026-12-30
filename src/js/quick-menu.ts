@@ -39,6 +39,7 @@ import { getOutputItems, getSoundItems, loadSound } from './sound.js';
 import { hasTauri, state } from './state.js';
 import { minimizeToDesktop, toggleTvModeHardware } from './tv.js';
 import { toggleNight } from './night.js';
+import { closeGifts } from './free-games.js';
 import { closeWho, openWho } from './players.js';
 import { getNightLightItems, getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
@@ -1683,6 +1684,7 @@ export function toggleQuickMenu(title: string | null = null) {
   closePadTest();
   closeGesture();
   closeWho();
+  closeGifts();
   closeKeyboard();
   closeSettings();
   openQuickMenu(title);

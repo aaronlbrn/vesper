@@ -6,6 +6,7 @@ import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
 import { bump, hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
+import { giftsAction } from './free-games.js';
 import { galaxyAction } from './galaxy.js';
 import { gameHubAction, toggleSelectedFavorite } from './game-hub.js';
 import { goodNightAction } from './good-night.js';
@@ -134,6 +135,10 @@ function runPadAction(action: string) {
   }
   if (state.who) {
     whoAction(action);
+    return;
+  }
+  if (state.gifts) {
+    giftsAction(action);
     return;
   }
   if (state.year) {

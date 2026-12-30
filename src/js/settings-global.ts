@@ -29,6 +29,7 @@ import { applyHandheldMode, refreshBrightness, refreshSystemBattery, usageMode }
 import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
+import { loadFreeGames } from './free-games.js';
 import { loadLunaGames } from './luna.js';
 import { forgetMoments } from './moments.js';
 import { getSpotifyPage, loadMusicAccount, spotifyText } from './music.js';
@@ -285,6 +286,18 @@ function lunaRow(): SettingsRow {
   };
 }
 
+/** Masqués, plus rien n'est demandé aux boutiques */
+function freeGamesRow(): SettingsRow {
+  const row = setting('show_free_games', { id: 'free_games', label: t('settings.free_games'), hint: t('settings.free_games_hint'), toggle: true });
+  return {
+    ...row,
+    set: (on: boolean) => {
+      row.set!(on);
+      loadFreeGames(true);
+    }
+  };
+}
+
 /** Ce que les amis voient. Pendant un jeu PC, Vesper se retire : Discord, ou le jeu, le montre mieux */
 function discordRow(): SettingsRow {
   const gp = state.globalProfile;
@@ -322,6 +335,7 @@ function gamesRows(): SettingsRow[] {
     },
     pageRow('collections', t('settings.collections_note')),
     pageRow('clips', t('settings.clips.enabled_hint')),
+    freeGamesRow(),
     gamePassRow(),
     lunaRow(),
     discordRow(),

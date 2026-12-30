@@ -11,6 +11,7 @@ const LAYERS = [
   '#padTest.open',
   '#gestureScreen.open',
   '#whoScreen.open',
+  '#giftPanel.open',
   '#confirmModal.open',
   '#launchScreen.open',
   '#launchModeModal.open',

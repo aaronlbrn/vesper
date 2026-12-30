@@ -163,6 +163,9 @@ pub struct GlobalTvProfile {
     /// Amazon Luna catalogue (luna.rs): nothing on the PC tells who has a subscription, so off until asked for
     #[serde(default)]
     pub show_luna: bool,
+    /// Games Epic Games and Steam give away (free_games.rs)
+    #[serde(default = "default_true")]
+    pub show_free_games: bool,
     /// Keeps the last seconds of each game, to save them as a clip
     #[serde(default)]
     pub clips_enabled: bool,
@@ -288,6 +291,7 @@ impl Default for GlobalTvProfile {
             moments_enabled: true,
             show_game_pass: true,
             show_luna: false,
+            show_free_games: true,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),

@@ -78,9 +78,15 @@ export function renderOwnedNote() {
 }
 
 let lastLoad = 0;
+let reading: Promise<void> = Promise.resolve();
+
+/** Une fois la dernière lecture finie, réussie ou non */
+export const whenOwnedKnown = () => reading;
 
 /** Les noms viennent dans la langue de Vesper : à redemander quand elle change */
-export async function loadOwnedGames() {
+export const loadOwnedGames = () => (reading = readOwnedGames());
+
+async function readOwnedGames() {
   const load = ++lastLoad;
   try {
     const owned = await invokeBackend('owned_games');

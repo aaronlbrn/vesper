@@ -52,6 +52,7 @@ export const state: AppState = {
     tv_margin: 0,
     show_game_pass: true, // le catalogue, pour un abonné
     show_luna: false, // rien ne dit qui est abonné : à demander
+    show_free_games: true, // les jeux offerts par Epic Games et Steam
     menu_sounds: true,
     menu_vibrations: true,
     dualsense_effects: true,
@@ -170,6 +171,7 @@ export const state: AppState = {
   passPlan: null, // abonnement Game Pass lu dans l'application Xbox : 'pc' | 'essential' | 'premium' | 'ultimate'
   passGames: [], // catalogue du Game Pass, voir game-pass.ts
   lunaGames: [], // jeux d'Amazon Luna, voir luna.ts
+  freeGames: [], // jeux offerts par les boutiques, voir free-games.ts
   ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.ts
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
@@ -182,6 +184,7 @@ export const state: AppState = {
   night: null, // mode nuit : { from, to }, volumes avant et pendant
   players: [], // { id, name, color, avatar, theme, look }, celui qui joue compris
   who: null, // écran « Qui joue ? » : { index }
+  gifts: null, // liste des jeux offerts : { index, id }
   year: null, // bilan de l'année affiché : { index, pages }
   padTest: false, // le test de la manette est ouvert
   gesture: null, // le choix d'un geste : { kind, found, bad, warn, focus }, voir gesture-recorder.ts

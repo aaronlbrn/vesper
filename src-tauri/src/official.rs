@@ -311,7 +311,7 @@ fn french_review_desc(english: &str) -> Option<&'static str> {
 }
 
 /// First existing picture. Its address carries the date of the last change.
-fn steam_asset(assets: &Value, names: &[&str]) -> Option<RemoteImage> {
+pub(crate) fn steam_asset(assets: &Value, names: &[&str]) -> Option<RemoteImage> {
     let format = assets["asset_url_format"].as_str()?;
     let file = names.iter().find_map(|name| text(&assets[*name]))?;
     let url = format!("{STEAM_ASSETS}/{}", format.replace("${FILENAME}", &file));

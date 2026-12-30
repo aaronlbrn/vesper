@@ -64,6 +64,7 @@ const DOCK: DockButton[] = [
   { id: 'search', from: '#btnSearch' },
   { id: 'tv', from: '#btnToggleTvMode', icon: icon('<path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7M3 12a5 5 0 0 1 5 5M3 16h.01M9 20.5h8"/>') },
   { id: 'updates', from: '#btnUpdates' },
+  { id: 'gifts', from: '#btnGifts' },
   {
     id: 'pads',
     label: 'home.dock.pads',
@@ -98,9 +99,9 @@ export function renderDock() {
   const html = items
     .map((item) => {
       const button = headerButton(item);
-      const count = item.id === 'updates' ? button!.querySelector('.count-badge')!.textContent : '';
+      const count = ['updates', 'gifts'].includes(item.id) ? button!.querySelector('.count-badge')!.textContent : '';
       const label = escapeHtml(dockLabel(item));
-      return `<button type="button" class="dock-item is-${item.id}" data-dock="${item.id}" ${button?.disabled ? 'disabled' : ''} aria-label="${label}">
+      return `<button type="button" class="dock-item is-${item.id} ${button?.classList.contains('is-last') ? 'is-last' : ''}" data-dock="${item.id}" ${button?.disabled ? 'disabled' : ''} aria-label="${label}">
         <i>${item.icon || button!.querySelector('svg')!.outerHTML}${count && `<b class="count-badge mono">${escapeHtml(count)}</b>`}</i><span aria-hidden="true">${label}</span>
       </button>`;
     })

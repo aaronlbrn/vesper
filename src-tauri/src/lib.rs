@@ -21,6 +21,7 @@ pub mod durations;
 mod ea_account;
 pub mod emulation;
 mod exe_icon;
+mod free_games;
 pub mod game_exit;
 pub mod gamepad;
 pub mod gamepass;
@@ -1573,6 +1574,8 @@ pub fn run() {
             commands::library::game_pass_plan,
             commands::library::game_pass_games,
             commands::library::open_game_pass_page,
+            commands::library::free_games,
+            commands::library::open_free_game_page,
             commands::luna::luna_games,
             commands::luna::launch_luna_game,
             commands::library::pick_game_file,

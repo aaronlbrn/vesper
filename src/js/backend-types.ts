@@ -270,6 +270,16 @@ export interface FoundFolder {
   systems: string[];
 }
 
+/** free_games.rs */
+export interface FreeGame {
+  id: string;
+  store: string;
+  title: string;
+  cover: string | null;
+  since: number;
+  until: number | null;
+}
+
 /** official.rs */
 export interface GameDetails {
   pegi: string | null;
@@ -408,6 +418,7 @@ export interface GlobalTvProfile {
   moments_enabled: boolean;
   show_game_pass: boolean;
   show_luna: boolean;
+  show_free_games: boolean;
   clips_enabled: boolean;
   clips_seconds: number;
   clips_height: number;
@@ -1108,6 +1119,7 @@ export interface Commands {
   emulation_search: { args: undefined; result: LibrarySettingsUpdate };
   export_settings: { args: { page: Page; password: string; day: string }; result: boolean };
   forget_moments: { args: undefined; result: null };
+  free_games: { args: undefined; result: FreeGame[] };
   game_achievements: { args: { key: string }; result: Achievement[] };
   game_disk_size: { args: { gameId: string }; result: number };
   game_duration: { args: { gameId: string; title: string }; result: GameDuration };
@@ -1146,6 +1158,7 @@ export interface Commands {
   music_volume: { args: { delta: number }; result: MusicState };
   open_bluetooth_settings: { args: undefined; result: null };
   open_download_page: { args: { program: string }; result: null };
+  open_free_game_page: { args: { gameId: string; withPad: boolean }; result: null };
   open_game_folder: { args: { installDir: string }; result: null };
   open_game_pass_page: { args: { productId: string; withPad: boolean }; result: string };
   open_howlongtobeat: { args: { gameId: string; title: string }; result: null };
@@ -1200,7 +1213,7 @@ export interface Commands {
   save_epic_account: { args: { accountId?: string | null }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_luna' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_luna' | 'show_free_games' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };
