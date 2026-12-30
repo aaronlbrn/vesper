@@ -223,6 +223,7 @@ fn downloads_uri_for_store(store: &str) -> Result<&'static str, String> {
         "ea" => Ok("origin2://library/open"),
         "battlenet" => Ok("battlenet://"),
         "riot" => Ok("riotclient://"),
+        "rockstar" => Ok("rockstar://"),
         other => Err(tr!("Page des téléchargements indisponible pour cette boutique ({other}).", other)),
     }
 }

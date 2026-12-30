@@ -371,10 +371,10 @@ impl Follower {
 const LAUNCHERS: &[&str] = &[
     "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "eadesktop", "ealauncher", "origin",
     "ubisoftconnect", "upc", "uplay", "uplaywebcore", "battle.net", "riotclientservices", "riotclientux",
-    "riotclient", "galaxyclient", "galaxyclient helper", "launcher", "rockstargameslauncher", "socialclubhelper",
-    "xboxpcapp", "gamingservicesui", "applicationframehost", "explorer", "easyanticheat", "easyanticheat_eos",
-    "start_protected_game", "beservice", "consent", "conhost", "cmd", "prismlauncher", "multimc",
-    "lunar client", "longshotlauncher",
+    "riotclient", "galaxyclient", "galaxyclient helper", "launcher", "launcherpatcher",
+    "rockstargameslauncher", "socialclubhelper", "xboxpcapp", "gamingservicesui", "applicationframehost",
+    "explorer", "easyanticheat", "easyanticheat_eos", "start_protected_game", "beservice", "consent",
+    "conhost", "cmd", "prismlauncher", "multimc", "lunar client", "longshotlauncher",
 ];
 
 /// Where launchers ask to sign in
@@ -805,6 +805,8 @@ mod tests {
     fn knows_the_launchers() {
         assert!(is_launcher(r"C:\Program Files (x86)\Steam\steam.exe"));
         assert!(is_launcher(r"A:\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
+        // Rockstar opens this one first, to update its launcher
+        assert!(is_launcher(r"C:\Program Files\Rockstar Games\Launcher\LauncherPatcher.exe"));
         assert!(!is_launcher(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
         assert!(is_launcher(r"C:\Users\Alice\AppData\Local\Programs\lunarclient\Lunar Client.exe"));
         assert!(!is_launcher(r"C:\Users\Alice\.lunarclient\jre\81e7\zulu25\bin\javaw.exe"));

@@ -126,6 +126,26 @@ test('un lancement raté reste à l’écran, dit pourquoi, et propose de quoi s
 
 // --- Passage sur la télé
 
+test('un jeu Rockstar qui ne démarre pas : son launcher s’ouvre d’ici', async () => {
+  state.tvStatus = status(true);
+  const game = state.games.find((g) => g.id === 'steam:1')!;
+  const { store_id, store_name } = game;
+  Object.assign(game, { store_id: 'rockstar', store_name: 'Rockstar Games' });
+  replies.launch_installed_game = () => Promise.reject('Raté.');
+  try {
+    await pad('confirm');
+    const labels = [...$('launchScreen')!.querySelectorAll<HTMLElement>('[data-launch]')].map((b) => b.textContent);
+    assert.deepEqual(labels, ['Réessayer', 'Ouvrir Rockstar Games']);
+    await pad('right', 'confirm');
+    assert.deepEqual(last('open_launcher'), { store: 'rockstar' });
+    assert.equal(state.launching, null);
+  } finally {
+    Object.assign(game, { store_id, store_name });
+    delete replies.launch_installed_game;
+    errors.length = 0;
+  }
+});
+
 test('aller sur la télé, puis revenir au Bureau', async () => {
   $('toast')!.textContent = '';
   replies.activate_tv_mode = status(true);

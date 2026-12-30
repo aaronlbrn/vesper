@@ -786,6 +786,7 @@ fn downloads_uri_maps_known_stores_and_rejects_unknown() {
         downloads_uri_for_store("xbox").unwrap(),
         "ms-windows-store://downloadsandupdates"
     );
+    assert_eq!(downloads_uri_for_store("rockstar").unwrap(), "rockstar://");
     assert!(downloads_uri_for_store("manual").is_err());
     assert!(open_launcher("manual").is_err());
 }

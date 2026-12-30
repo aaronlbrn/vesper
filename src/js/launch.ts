@@ -193,7 +193,7 @@ const WAITING_CHOICES = [
 ];
 
 // Boutiques que Vesper sait ouvrir (updates.rs)
-const LAUNCHERS = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot'];
+const LAUNCHERS = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar'];
 
 interface LaunchButton {
   readonly label: string;

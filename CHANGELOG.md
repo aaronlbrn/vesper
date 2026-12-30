@@ -19,6 +19,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Your friends always see Vesper on Discord**: the setting to replace it with your own Discord application is gone, and an ID you had typed is no longer used.
 - **"Show on Discord"** is now a simple switch, in the Notifications settings. If you had chosen "Only games", nothing changes until you turn it off and on again.
 - **Vesper stays on screen until your game is there, on the desktop too**: the windows of Steam and the other stores open behind the launch screen, as they already did on the TV. Switch to another application and Vesper steps aside. If the store is waiting for something, Vesper still tells you and takes you to it.
+- **The Rockstar Games Launcher opens from Vesper**: when a Rockstar game does not start, the launch screen now has a button to open its launcher, as it already did for the other stores. While that launcher updates itself, Vesper knows it is not your game yet.
 - **Steam opens quietly**: when it is closed, starting a Steam game no longer opens its main window. Steam stays near the clock.
 
 ### Legal
