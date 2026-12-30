@@ -62,7 +62,7 @@ export async function toggleSelectedFavorite(explicitGame?: Game | null) {
       ? state.games.find((g) => g.id === state.gameHub.gameId)
       : (() => {
           const cur = getVisibleItems()[state.selectedIndex];
-          return cur && (cur.kind === 'game' || cur.kind === 'luna') ? cur.game : null;
+          return cur && (cur.kind === 'game' || cur.kind === 'luna' || cur.kind === 'xcloud') ? cur.game : null;
         })());
   if (!game) return;
   await setGameFavorite(game, !isFavorite(game.id));

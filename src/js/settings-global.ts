@@ -31,6 +31,7 @@ import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
 import { loadFreeGames } from './free-games.js';
 import { loadLunaGames } from './luna.js';
+import { loadCloudGames, planHasCloud } from './xcloud.js';
 import { forgetMoments } from './moments.js';
 import { getSpotifyPage, loadMusicAccount, spotifyText } from './music.js';
 import { openPadTest } from './pad-test.js';
@@ -286,6 +287,22 @@ function lunaRow(): SettingsRow {
   };
 }
 
+/** Seulement avec une formule qui le permet */
+function cloudRow(): SettingsRow[] {
+  if (!planHasCloud()) return [];
+  const hint = t('settings.xcloud_hint', { plan: PASS_NAMES[state.passPlan!] });
+  const row = setting('show_xcloud', { id: 'xcloud', label: 'Xbox Cloud Gaming', hint, toggle: true });
+  return [
+    {
+      ...row,
+      set: (on: boolean) => {
+        row.set!(on);
+        loadCloudGames(true);
+      }
+    }
+  ];
+}
+
 /** Masqués, plus rien n'est demandé aux boutiques */
 function freeGamesRow(): SettingsRow {
   const row = setting('show_free_games', { id: 'free_games', label: t('settings.free_games'), hint: t('settings.free_games_hint'), toggle: true });
@@ -334,6 +351,7 @@ function gamesRows(): SettingsRow[] {
     pageRow('clips', t('settings.clips.enabled_hint')),
     freeGamesRow(),
     gamePassRow(),
+    ...cloudRow(),
     lunaRow(),
     {
       ...moments,

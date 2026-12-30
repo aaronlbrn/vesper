@@ -44,7 +44,7 @@ pub enum PointerProfile {
     /// Stremio: right stick = cursor, left stick = wheel, D-pad = arrows, Circle = Backspace (Escape would
     /// leave its full screen), Triangle = F. Cross clicks, or validates when the D-pad was used last.
     AppRemote = 4,
-    /// Page of a streamed game (Luna), which reads the controller too: only what it does not use in its menus.
+    /// Page of a streamed game (Luna, Xbox), which reads the controller too: only what it does not use in its menus.
     /// Right stick = cursor, R2 = click, L2 = page before. For the sign-in, and off by itself after it.
     StreamMouse = 5,
 }
@@ -797,9 +797,20 @@ pub fn drive_media(app: &AppHandle, pid: u32, profile: PointerProfile) -> Result
 
 /// Process of the page a game is streamed in, 0 for none
 static STREAM: AtomicU32 = AtomicU32::new(0);
+static STREAM_SITE: Mutex<StreamSite> = Mutex::new(StreamSite { name: "", address: "" });
+
+/// How the pages of a streaming site are told from the ones where its account signs in, in small letters
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StreamSite {
+    /// In the title of all its pages
+    pub name: &'static str,
+    /// What a page still loading shows instead of its title
+    pub address: &'static str,
+}
 
 /// A streamed game reads the controller itself: whatever drove another app stops.
-pub fn stream_opened(pid: u32) {
+pub fn stream_opened(pid: u32, site: StreamSite) {
+    *STREAM_SITE.lock().unwrap_or_else(|e| e.into_inner()) = site;
     STREAM.store(pid, Ordering::SeqCst);
     ACTIVE.store(false, Ordering::SeqCst);
     *LAST_MEDIA.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -822,24 +833,27 @@ pub fn drive_stream(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Amazon signs in on a page of its own site. Back on Luna, the mouse has nothing more to do, and would act in
-/// the game at the same time as the controller.
+/// Amazon and Microsoft sign in on a page of their own. Back on the streaming site, the mouse has nothing more to
+/// do, and would act in the game at the same time as the controller.
 #[derive(Debug, Default)]
 struct SignIn {
+    site: StreamSite,
     seen: bool,
 }
 
 impl SignIn {
     fn is_over(&mut self, title: Option<&str>) -> bool {
-        match title {
-            Some(title) if title.contains("Luna") => self.seen,
-            // A page still loading shows its address
-            Some(title) if !title.contains("luna.amazon") => {
-                self.seen = true;
-                false
-            }
-            _ => false,
+        let Some(title) = title.map(str::to_lowercase) else {
+            return false;
+        };
+        if title.contains(self.site.address) {
+            return false;
         }
+        if title.contains(self.site.name) {
+            return self.seen;
+        }
+        self.seen = true;
+        false
     }
 }
 
@@ -966,7 +980,8 @@ fn pointer_loop(
     let mut left_app_at: Option<Instant> = None;
     let mut last_owner_check = Instant::now();
     let mut paused = false;
-    let mut sign_in = SignIn::default();
+    let site = *STREAM_SITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut sign_in = SignIn { site, seen: false };
 
     let release_inputs = loop {
         thread::sleep(if paused { PAUSED_INTERVAL } else { LOOP_INTERVAL });
@@ -1836,7 +1851,7 @@ mod tests {
 
     #[test]
     fn the_mouse_stops_once_signed_in_and_not_before() {
-        let mut sign_in = SignIn::default();
+        let mut sign_in = SignIn { site: crate::luna::PAGES, seen: false };
         let luna = Some("Jouer à Alan Wake 2 | Amazon Luna");
         assert!(!sign_in.is_over(luna), "the button to sign in is still to be pressed");
         assert!(!sign_in.is_over(Some("luna.amazon.fr/game/alan-wake-2")));
@@ -1845,6 +1860,15 @@ mod tests {
         assert!(!sign_in.is_over(Some("Connexion Amazon")));
         assert!(!sign_in.is_over(None));
         assert!(sign_in.is_over(luna));
+
+        let mut sign_in = SignIn { site: crate::xcloud::PAGES, seen: false };
+        let xbox = Some("Game stream | Play  XBOX");
+        assert!(!sign_in.is_over(xbox));
+        assert!(!sign_in.is_over(Some("https://play.xbox.com/stream/BT5P2X999VH2/fortnite")));
+        assert!(!sign_in.is_over(xbox), "nothing but Xbox was seen");
+        assert!(!sign_in.is_over(Some("Se connecter")));
+        assert!(!sign_in.is_over(Some("play.xbox.com/auth/msa")));
+        assert!(sign_in.is_over(xbox));
     }
 
     #[test]

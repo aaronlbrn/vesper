@@ -19,8 +19,8 @@ const CATALOG: &str = "https://catalog.gamepass.com";
 const PC: &str = "fdd9e2a7-0fee-49f6-ad69-4354098401ff";
 /// EA Play, part of PC Game Pass and Ultimate
 const EA_PLAY: &str = "1d33fbb9-b895-4732-a8ca-a55c8b99fa2c";
-const PREMIUM: &str = "09a72c0d-c466-426a-9580-b78955d8173a";
-const ESSENTIAL: &str = "34031711-5a70-4196-bab7-45757dc2294e";
+pub(crate) const PREMIUM: &str = "09a72c0d-c466-426a-9580-b78955d8173a";
+pub(crate) const ESSENTIAL: &str = "34031711-5a70-4196-bab7-45757dc2294e";
 const NEW: &str = "3fdd7f57-7092-4b65-bd40-5a9dac1b2b84";
 const LEAVING: &str = "cc7fc951-d00f-410e-9e02-5e4628e04163";
 
@@ -137,12 +137,8 @@ fn now() -> u64 {
 /// One reading at a time: two would ask for the same thing.
 static READING: Mutex<()> = Mutex::new(());
 
-fn path() -> PathBuf {
-    data_dir().join("game-pass.json")
-}
-
-fn load() -> Catalogue {
-    fs::read_to_string(path())
+fn load(file: &str) -> Catalogue {
+    fs::read_to_string(data_dir().join(file))
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
@@ -151,24 +147,33 @@ fn load() -> Catalogue {
 /// Slow when the lists must be read again: never on the main thread.
 pub fn games() -> Result<Vec<PassGame>, String> {
     let _reading = READING.lock().unwrap_or_else(|e| e.into_inner());
-    let known = load();
+    kept("game-pass.json", read_catalogue).ok_or_else(|| tr!("Le catalogue du Game Pass ne répond pas. Réessayez plus tard."))
+}
+
+/// The list of this file while it is recent, or a new one. When `read` fails, the last one stays.
+pub(crate) fn kept(file: &str, read: impl FnOnce() -> Option<Vec<PassGame>>) -> Option<Vec<PassGame>> {
+    let known = load(file);
     let now = now();
     let language = crate::official::current_language();
     if known.language == language && !known.games.is_empty() && is_fresh(known.checked, now) {
-        return Ok(known.games);
+        return Some(known.games);
     }
-    match read_catalogue() {
+    match read() {
         Some(games) => {
             let catalogue = Catalogue { language: language.to_string(), checked: now, games };
             if let Ok(json) = serde_json::to_string(&catalogue) {
-                let _ = write_atomic(&path(), &json);
+                let _ = write_atomic(&data_dir().join(file), &json);
             }
-            Ok(catalogue.games)
+            Some(catalogue.games)
         }
         // In the previous language, or a little old: better than nothing
-        None if !known.games.is_empty() => Ok(known.games),
-        None => Err(tr!("Le catalogue du Game Pass ne répond pas. Réessayez plus tard.")),
+        None => (!known.games.is_empty()).then_some(known.games),
     }
+}
+
+/// What the last reading of this file gave, whatever its age.
+pub(crate) fn last_known(file: &str) -> Vec<PassGame> {
+    load(file).games
 }
 
 /// A clock set back must not keep an old list for ever.
@@ -176,51 +181,66 @@ fn is_fresh(checked: u64, now: u64) -> bool {
     checked <= now && now - checked < FRESH
 }
 
-fn read_catalogue() -> Option<Vec<PassGame>> {
-    let agent: ureq::Agent = crate::http::client()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .build()
-        .into();
-    let (_, _, market, language) = crate::official::locale_api_params();
-    // Game Pass is not sold in mainland China: the nearest list, in the same language
-    let market = if market == "CN" { "HK" } else { market };
+/// The public lists of the Xbox site, for the country and the language of Vesper.
+pub(crate) struct Lookup {
+    agent: ureq::Agent,
+    market: &'static str,
+    language: &'static str,
+}
 
-    let list = |id: &str| -> Option<Vec<String>> {
-        let url = format!("{CATALOG}/sigls/v2?id={id}&language={language}&market={market}");
-        crate::official::get_json(&agent, &url).ok().map(|answer| ids_of(&answer))
-    };
-    let set = |id: &str| -> HashSet<String> { list(id).unwrap_or_default().into_iter().collect() };
+impl Lookup {
+    pub(crate) fn new() -> Self {
+        let agent = crate::http::client().timeout_global(Some(Duration::from_secs(20))).build().into();
+        let (_, _, market, language) = crate::official::locale_api_params();
+        Self { agent, market, language }
+    }
+
+    /// `None` when it does not answer. A list with no game is an answer: not offered in this country.
+    pub(crate) fn list(&self, id: &str) -> Option<Vec<String>> {
+        let url = format!("{CATALOG}/sigls/v2?id={id}&language={}&market={}", self.language, self.market);
+        let answer = crate::official::get_json(&self.agent, &url).ok()?;
+        answer.as_array().is_some_and(|lines| !lines.is_empty()).then(|| ids_of(&answer))
+    }
+
+    /// Everything or nothing: half a catalogue would pass for games that left.
+    pub(crate) fn products(&self, ids: &[String], detail: &str) -> Option<HashMap<String, Value>> {
+        let mut all = HashMap::new();
+        for batch in ids.chunks(BATCH) {
+            let url = format!("{CATALOG}/v3/products?market={}&language={}&hydration={detail}", self.market, self.language);
+            let mut answer = self
+                .agent
+                .post(&url)
+                .header("Content-Type", "application/json")
+                .header("ms-cv", "0")
+                .header("calling-app-name", "Vesper")
+                .header("calling-app-version", env!("CARGO_PKG_VERSION"))
+                .send(serde_json::json!({ "Products": batch }).to_string())
+                .ok()?;
+            let body = answer.body_mut().read_to_string().ok()?;
+            all.extend(by_id(serde_json::from_str::<Value>(&body).ok()?["Products"].take()));
+        }
+        Some(all)
+    }
+}
+
+fn read_catalogue() -> Option<Vec<PassGame>> {
+    let mut xbox = Lookup::new();
+    // Game Pass is not sold in mainland China: the nearest list, in the same language
+    if xbox.market == "CN" {
+        xbox.market = "HK";
+    }
+    let set = |id: &str| -> HashSet<String> { xbox.list(id).unwrap_or_default().into_iter().collect() };
     let lists = Lists {
-        pc: list(PC).filter(|ids| !ids.is_empty())?,
-        ea_play: list(EA_PLAY).unwrap_or_default(),
+        pc: xbox.list(PC).filter(|ids| !ids.is_empty())?,
+        ea_play: xbox.list(EA_PLAY).unwrap_or_default(),
         premium: set(PREMIUM),
         essential: set(ESSENTIAL),
-        new: list(NEW).unwrap_or_default(),
-        leaving: list(LEAVING).unwrap_or_default(),
+        new: xbox.list(NEW).unwrap_or_default(),
+        leaving: xbox.list(LEAVING).unwrap_or_default(),
     };
-
-    let products = |ids: &[String], detail: &str| -> Option<Value> {
-        let url = format!("{CATALOG}/v3/products?market={market}&language={language}&hydration={detail}");
-        let mut answer = agent
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .header("ms-cv", "0")
-            .header("calling-app-name", "Vesper")
-            .header("calling-app-version", env!("CARGO_PKG_VERSION"))
-            .send(serde_json::json!({ "Products": ids }).to_string())
-            .ok()?;
-        let body = answer.body_mut().read_to_string().ok()?;
-        serde_json::from_str::<Value>(&body)
-            .ok()
-            .map(|mut page| page["Products"].take())
-    };
-    let mut details = HashMap::new();
-    for batch in lists.all().chunks(BATCH) {
-        // Half a catalogue would pass for games that left
-        details.extend(by_id(products(batch, "PCLowAmber0")?));
-    }
+    let details = xbox.products(&lists.all(), "PCLowAmber0")?;
     let dated: Vec<String> = lists.new.iter().chain(&lists.leaving).cloned().collect();
-    let dates = products(&dated, "MobileLowAmber0").map(by_id).unwrap_or_default();
+    let dates = xbox.products(&dated, "MobileLowAmber0").unwrap_or_default();
     let games = build(&lists, &details, &dates);
     (!games.is_empty()).then_some(games)
 }
@@ -237,7 +257,7 @@ fn ids_of(answer: &Value) -> Vec<String> {
         .collect()
 }
 
-fn is_product_id(id: &str) -> bool {
+pub(crate) fn is_product_id(id: &str) -> bool {
     (8..=16).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
@@ -318,7 +338,12 @@ fn parse_product(id: &str, product: &Value) -> Option<PassGame> {
     let on_pc = product["availablePlatforms"]
         .as_array()
         .is_some_and(|all| all.iter().any(|p| p.as_str() == Some("PC")));
-    if product["productKind"].as_str() != Some("GAME") || !on_pc {
+    on_pc.then(|| parse_game(id, product))?
+}
+
+/// The same, whatever plays it.
+pub(crate) fn parse_game(id: &str, product: &Value) -> Option<PassGame> {
+    if product["productKind"].as_str() != Some("GAME") {
         return None;
     }
     let image = |purposes: &[&str], size: &str| {

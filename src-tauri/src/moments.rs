@@ -110,8 +110,8 @@ fn take(app: &AppHandle, scene: Option<Scene>) {
     }
     let app = app.clone();
     thread::spawn(move || {
-        // The page of Luna may be the one where Amazon asks for an address and a password
-        let scene = scene.or_else(play::current_scene).filter(|s| !s.game_id.starts_with(crate::luna::PREFIX));
+        // The page of a streamed game may be the one that asks for an address and a password
+        let scene = scene.or_else(play::current_scene).filter(|s| !play::is_streamed(&s.game_id));
         if let Some(scene) = scene {
             match capture(&scene) {
                 // Turned off while the picture was being written

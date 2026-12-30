@@ -18,6 +18,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How its games are told from the installed ones: `luna:B0GFWDM8NP`
 pub const PREFIX: &str = "luna:";
+/// How its pages are told from the ones of Amazon
+pub const PAGES: crate::pointer::StreamSite = crate::pointer::StreamSite { name: "luna", address: "luna.amazon" };
 /// Sends by itself to the site of the country, on the same page
 const SITE: &str = "https://luna.amazon.com";
 const IMAGES: &str = "https://m.media-amazon.com/images/I/";

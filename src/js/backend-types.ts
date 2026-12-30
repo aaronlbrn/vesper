@@ -417,6 +417,7 @@ export interface GlobalTvProfile {
   tv_margin: number;
   moments_enabled: boolean;
   show_game_pass: boolean;
+  show_xcloud: boolean;
   show_luna: boolean;
   show_free_games: boolean;
   clips_enabled: boolean;
@@ -1149,6 +1150,7 @@ export interface Commands {
   launch_installed_game: { args: { gameId: string; targetMode?: string | null; closeRunning?: boolean | null }; result: LibraryPayload };
   launch_luna_game: { args: { gameId: string; closeRunning: boolean }; result: null };
   launch_media_app: { args: { appId: string }; result: string };
+  launch_xcloud_game: { args: { gameId: string; closeRunning: boolean }; result: null };
   leave_launch: { args: undefined; result: null };
   list_sgdb_artworks: { args: { gameId: string }; result: SgdbChoicesPayload };
   log_frontend_error: { args: { message: string }; result: null };
@@ -1218,7 +1220,7 @@ export interface Commands {
   save_epic_account: { args: { accountId?: string | null }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_luna' | 'show_free_games' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_xcloud' | 'show_luna' | 'show_free_games' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'discord_client_id' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };
@@ -1270,6 +1272,7 @@ export interface Commands {
   until_uncovered: { args: undefined; result: null };
   update_manual_game: { args: { id: string; input: WithDefaults<ManualGameInput, 'arguments' | 'working_dir' | 'cover_path' | 'install_dir'> }; result: LibrarySettingsUpdate };
   want_square_covers: { args: { on: boolean }; result: null };
+  xcloud_games: { args: undefined; result: PassGame[] };
 }
 
 /** Événements envoyés par le moteur */

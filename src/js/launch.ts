@@ -25,7 +25,8 @@ import { pointerHelpText } from './quick-menu.js';
 import { openSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
-import type { AppToLaunch, Game, LaunchModal, LaunchingState, LunaEntry, MissingGame } from './types.js';
+import { cloudCopy, cloudTitle, isCloudRunning } from './xcloud.js';
+import type { AppToLaunch, CloudEntry, Game, LaunchModal, LaunchingState, LunaEntry, MissingGame } from './types.js';
 import type { LaunchEvent } from './backend-types.js';
 
 // Le jeu ouvert depuis Vesper : le choisir y ramène
@@ -122,17 +123,31 @@ async function startGame(g: Game, targetMode: string | null | undefined, closeRu
   }
 }
 
-/** Un jeu d'Amazon Luna : sa page s'ouvre là où est Vesper, comme une application */
-export async function playOnLuna(g: LunaEntry) {
+/** Un jeu joué en ligne : sa page s'ouvre là où est Vesper, comme une application. `title` : le nom de sa partie */
+async function playInPage(g: Game, title: string, running: boolean, launch: (how: { gameId: string; closeRunning: boolean }) => Promise<unknown>) {
   if (state.batchMode) return;
   if (!hasTauri) return showToast(t('media.preview_open', { name: g.title }));
   const open = (closeRunning: boolean) =>
-    launchApp({ id: g.id, title: g.title, image: g.hero_data_url || '', poster: g.cover_data_url || '' }, () =>
-      invokeBackend('launch_luna_game', { gameId: g.id, closeRunning })
-    );
-  const other = isLunaRunning(g) ? null : await runningBeside({ title: lunaTitle(g) });
+    launchApp({ id: g.id, title: g.title, image: g.hero_data_url || '', poster: g.cover_data_url || '' }, () => launch({ gameId: g.id, closeRunning }));
+  const other = running ? null : await runningBeside({ title });
   if (!other) return open(false);
   askToClose(other, g.title, () => open(true));
+}
+
+export const playOnLuna = (g: LunaEntry) => playInPage(g, lunaTitle(g), isLunaRunning(g), (how) => invokeBackend('launch_luna_game', how));
+const playInCloud = (g: CloudEntry) => playInPage(g, cloudTitle(g), isCloudRunning(g), (how) => invokeBackend('launch_xcloud_game', how));
+
+/** Le jeu du Game Pass choisi, sans l'installer. Faux : sa formule ne le permet pas */
+export function playChosenInCloud() {
+  const current = getVisibleItems()[state.selectedIndex];
+  const copy = current && current.kind === 'pass' && !state.busyMessage && cloudCopy(current.game);
+  if (copy) playInCloud(copy);
+  return Boolean(copy);
+}
+
+/** Triangle ou Y sur un jeu : ses options, ou le cloud pour un jeu du Game Pass */
+export function gameNorth() {
+  if (!playChosenInCloud()) openSettings('game');
 }
 
 /* Écran de lancement : du bouton Jouer jusqu'au jeu affiché */
@@ -250,7 +265,7 @@ let drawn: { game: string; body: string } | null = null; // ce que montre l'écr
 const gameOf = ({ app, id }: Pick<LaunchingState, 'app' | 'id'>): AppToLaunch | Game | undefined =>
   app || state.games.find((g) => g.id === id);
 const launchPoster = ({ app }: Pick<LaunchingState, 'app'>, game: AppToLaunch | Game) =>
-  app ? posterFrom(app.id.startsWith('luna:') ? '#gameRail' : '#mediaRail', app.poster) : posterOf(game);
+  app ? posterFrom(/^(?:luna|xcloud):/.test(app.id) ? '#gameRail' : '#mediaRail', app.poster) : posterOf(game);
 
 function renderLaunchScreen() {
   const { launching } = state;
@@ -675,6 +690,7 @@ export async function activatePrimaryAction() {
   if (current.kind === 'owned') await installMissingGame(current.game);
   else if (current.kind === 'pass') await openPassPage(current.game);
   else if (current.kind === 'luna') await playOnLuna(current.game);
+  else if (current.kind === 'xcloud') await playInCloud(current.game);
   else if (current.game!.versions && !isRunning(current.game!)) openLaunchModeModal('version', current.game);
   else await launchGame(current.game!);
 }

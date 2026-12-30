@@ -366,7 +366,7 @@ html .tv-stage.look-minimal .hero-title {
   margin-top: 1.4rem;
 }
 
-.tv-stage.look-minimal :is(#btnGameFavorite, #btnGameHub, #btnGameOptions) {
+.tv-stage.look-minimal :is(#btnPlayCloud, #btnGameFavorite, #btnGameHub, #btnGameOptions) {
   display: none !important; /* l'aide des boutons, en bas, les remplace */
 }
 

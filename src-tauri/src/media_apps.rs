@@ -313,7 +313,7 @@ fn pick_browser(
         .or_else(|| edge.iter().chain(CHROME).chain(OTHER_CHROMIUM).find_map(|path| find(path)))
 }
 
-/// Luna plays in Chrome and Edge: Edge is on every PC, whatever the default browser is.
+/// Luna and Xbox play in Chrome and Edge: Edge is on every PC, whatever the default browser is.
 fn pick_chromium(default: Option<PathBuf>, mut find: impl FnMut(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     default
         .filter(|exe| matches!(browser_name(exe).as_str(), "msedge" | "chrome"))

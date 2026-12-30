@@ -655,7 +655,7 @@ async function setPointer(on: boolean) {
   try {
     // Afficher la fenêtre qui attend met aussi la souris en marche
     const told = await (on ? invokeBackend('show_launcher') : invokeBackend('set_pointer', { on: false }));
-    // Sur Luna, la souris a d'autres boutons : le moteur les a déjà dits
+    // Sur Luna et Xbox Cloud Gaming, la souris a d'autres boutons : le moteur les a déjà dits
     if (on && !told) showToast(pointerHelpText(), false, { kind: 'pad' });
   } catch (err) {
     showToast(String(err), true);

@@ -80,6 +80,7 @@ pub mod tv_watch;
 pub mod update_screen;
 pub mod updates;
 pub mod volume;
+pub mod xcloud;
 
 use commands::clips::{capture_in_game, record_game, stop_recording, CaptureKey};
 use covers::{
@@ -1580,6 +1581,8 @@ pub fn run() {
             commands::library::open_free_game_page,
             commands::luna::luna_games,
             commands::luna::launch_luna_game,
+            commands::xcloud::xcloud_games,
+            commands::xcloud::launch_xcloud_game,
             commands::library::pick_game_file,
             commands::library::pick_cover_image,
             commands::library::pick_watched_folder,

@@ -446,10 +446,15 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
     });
 }
 
-/// Each Luna page is its own window: one closed then opened again at once is a new game, not the one that just ended.
+/// Played in a page, not on this PC.
+pub fn is_streamed(game_id: &str) -> bool {
+    [crate::luna::PREFIX, crate::xcloud::PREFIX].iter().any(|prefix| game_id.starts_with(prefix))
+}
+
+/// Each page of a streamed game is its own window: one closed then opened again at once is a new game, not the one that just ended.
 fn follow_key(game_id: &str, target: &WatchTarget) -> String {
     match target {
-        WatchTarget::Process { pid, .. } if game_id.starts_with(crate::luna::PREFIX) => format!("{game_id}#{pid}"),
+        WatchTarget::Process { pid, .. } if is_streamed(game_id) => format!("{game_id}#{pid}"),
         _ => game_id.to_string(),
     }
 }
@@ -551,10 +556,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_luna_page_opened_again_at_once_is_a_new_game() {
+    fn a_streaming_page_opened_again_at_once_is_a_new_game() {
         let page = |pid| WatchTarget::Process { pid, exe: "msedge.exe".to_string() };
         assert_ne!(follow_key("luna:B0A", &page(1)), follow_key("luna:B0A", &page(2)));
         assert_eq!(follow_key("luna:B0A", &page(1)), follow_key("luna:B0A", &page(1)));
+        assert_ne!(follow_key("xcloud:9A", &page(1)), follow_key("xcloud:9A", &page(2)));
         assert_eq!(follow_key("steam:1", &page(1)), follow_key("steam:1", &page(2)), "any other game started twice is counted once");
     }
 

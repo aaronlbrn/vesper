@@ -58,8 +58,10 @@ import {
   askTvSound,
   closeLaunchModeModal,
   confirmLaunchModeChoice,
+  gameNorth,
   launchScreenAction,
   moveLaunchChoice,
+  playChosenInCloud,
   runLaunchChoice
 } from './launch.js';
 import {
@@ -195,6 +197,7 @@ export function bindEvents() {
   (document.getElementById('btnMusic') as HTMLButtonElement).onclick = () => openSettings('music');
   const headerEq = (document.getElementById('headerEqualizer') as HTMLButtonElement | null);
   if (headerEq) headerEq.onclick = () => openSettings('music');
+  (document.getElementById('btnPlayCloud') as HTMLButtonElement).onclick = () => playChosenInCloud();
   (document.getElementById('btnGameOptions') as HTMLButtonElement).onclick = () => openSettings('game');
   (document.getElementById('btnGameFavorite') as HTMLButtonElement).onclick = () => toggleSelectedFavorite();
   (document.getElementById('btnGameHub') as HTMLButtonElement).onclick = openChosenHub;
@@ -360,6 +363,7 @@ export function bindEvents() {
         if (key === 'store') state.ownedStore = '';
         else if (key!.startsWith('pass-')) state.passFilters[key!.slice(5) as keyof typeof state.passFilters] = '';
         else if (key === 'luna-show') state.lunaFilters.show = '';
+        else if (key === 'cloud-show') state.cloudFilters.show = '';
         else (state.libraryFilters as unknown as Record<string, string | boolean>)[key!] = key === 'unplayed' ? false : '';
         state.selectedIndex = 0;
         renderStage();
@@ -783,7 +787,7 @@ export function bindEvents() {
       if (state.screen === 'media') {
         e.preventDefault();
         withFeedback('north', () => mediaNorth());
-      } else withFeedback('north', () => openSettings('game'));
+      } else withFeedback('north', gameNorth);
     } else if (e.key.toLowerCase() === 'f') {
       e.preventDefault();
       withFeedback('west', () => (state.screen === 'media' ? mediaWest() : toggleSelectedFavorite()));

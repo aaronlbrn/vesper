@@ -5,6 +5,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **Xbox Cloud Gaming**, for Game Pass Essential, Premium and Ultimate subscribers: the games of your plan that can be played online get their own tab in the library, with search and favorites. Vesper finds your plan in the Xbox app; without one that includes cloud gaming, nothing shows. Choosing a game opens it full screen in Edge or Chrome, and the controller goes straight to it. The first time, you sign in on Microsoft's own page, with the controller as a mouse if you like. In the Game Pass tab, "Play in the cloud" starts a game without installing it. Microsoft limits the hours per month, depending on the plan. You can hide it in Settings → Games and storage.
 - **Games given away**: when Epic Games or Steam gives a paid game for a few days, a gift now shows at the top of the screen, next to your profile, with the number of games to get. It opens the list, the first to end coming first, each with its end date. Choosing a game opens its page: Epic in your browser, Steam in its app. Claim it there and it is yours to keep. Games you own are left out; if Vesper does not know yet that you have one, say so with X or □. When there is nothing left, the gift goes away. On the last day it turns orange. A notification tells you about each new game, once, and once more on its last day if you still do not have it, never while you play. Games that are always free, free weekends and add-ons are not shown. You can turn it off in Settings → Games and storage.
 - **Choose your own buttons for clips and screenshots**, in Settings → Clips: press the button, the combination or the keyboard shortcut you want, and Vesper recognizes it. One button, several together, a double press or a long press all work, on PlayStation and Xbox controllers alike. Vesper warns you when many games already use that button. The ones you have now do not change, and the Share button of Xbox Series controllers keeps its own setting.
 - **The first start shows how to keep a clip or take a screenshot**, and lets you change both right there.
@@ -17,6 +18,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **"Show on Discord"** is now a simple switch, in the Notifications settings. If you had chosen "Only games", nothing changes until you turn it off and on again.
 - **Vesper stays on screen until your game is there, on the desktop too**: the windows of Steam and the other stores open behind the launch screen, as they already did on the TV. Switch to another application and Vesper steps aside. If the store is waiting for something, Vesper still tells you and takes you to it.
 - **Steam opens quietly**: when it is closed, starting a Steam game no longer opens its main window. Steam stays near the clock.
+
+### Legal
+- **Privacy policy**: it now covers Xbox Cloud Gaming, which Vesper only asks about when your plan includes it.
 
 ## [1.2.1] — Xbox achievements counted right
 

@@ -29,6 +29,7 @@ import { wakeBy } from './idle.js';
 import {
   closeLaunchModeModal,
   confirmLaunchModeChoice,
+  gameNorth,
   launchScreenAction,
   leaveLaunch,
   moveLaunchChoice
@@ -252,7 +253,7 @@ function runPadAction(action: string) {
   else if (action === 'lt' || action === 'rt') changeTab(action === 'rt' ? 1 : -1);
   else if (action === 'north') {
     if (state.screen === 'library' && state.batchMode) runBatchAction('hide');
-    else openSettings('game');
+    else gameNorth();
   } else if (action === 'west') {
     if (state.zone === 'header') openSearch();
     else if (state.zone === 'moment') editMomentNote();

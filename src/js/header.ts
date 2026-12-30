@@ -10,6 +10,7 @@ import { t } from './i18n.js';
 import { renderGiftButton, renderGifts } from './free-games.js';
 import { onPassTab } from './game-pass.js';
 import { onLunaTab } from './luna.js';
+import { onCloudTab } from './xcloud.js';
 import { chosenOwnedStore, onOwnedTab, ownedStores } from './owned.js';
 import { ownPicture } from './picture.js';
 import { state } from './state.js';
@@ -56,7 +57,7 @@ export function renderHeader() {
     const owned = onOwnedTab();
     filtersBtn.hidden = state.screen !== 'library' || (owned && ownedStores().length < 2);
     const f = state.libraryFilters || {};
-    const active = owned ? [chosenOwnedStore()] : onPassTab() ? Object.values(state.passFilters) : onLunaTab() ? Object.values(state.lunaFilters) : [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed];
+    const active = owned ? [chosenOwnedStore()] : onPassTab() ? Object.values(state.passFilters) : onLunaTab() ? Object.values(state.lunaFilters) : onCloudTab() ? Object.values(state.cloudFilters) : [f.status, f.collection, f.genre, f.duration, f.controller, f.unplayed];
     const activeCount = active.filter(Boolean).length;
     const count = state.batchMode ? state.batchSelectedIds.size : activeCount;
     const key = state.batchMode ? 'header.selection_count' : count ? 'header.filters_count' : 'header.filters';

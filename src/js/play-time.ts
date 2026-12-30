@@ -81,10 +81,11 @@ const RESOLD = ['steam', 'epic'];
 const RESELLERS = ['ubisoft', 'ea', 'rockstar', 'heroic'];
 const NOTHING: StorePlay = { total: 0, parts: [] };
 
-const storeOf = (gameId: string) => gameId.split(':')[0];
+// Xbox compte aussi ce qui est joué dans son cloud : ce sont les mêmes heures
+const storeOf = (gameId: string) => gameId.split(':')[0].replace(/^xcloud$/, 'xbox');
 // Un jeu émulé n'est pas forcément celui qui porte le même nom sur PC
-// Une partie sur Luna se nomme « Alan Wake 2 (Luna) », voir luna.ts
-const gameKey = (id: string, title: string) => (storeOf(id) === 'emu' ? id : sameName(storeOf(id) === 'luna' ? title.replace(/ \(Luna\)$/, '') : title));
+// Une partie en ligne se nomme « Alan Wake 2 (Luna) » ou « Avowed (Xbox Cloud) », voir luna.ts et xcloud.ts
+const gameKey = (id: string, title: string) => (storeOf(id) === 'emu' ? id : sameName(/^(?:luna|xcloud):/.test(id) ? title.replace(/ \((?:Luna|Xbox Cloud)\)$/, '') : title));
 
 function addStores(times: Map<string, number>): StorePlay {
   const sum = (parts: StorePart[]) => parts.reduce((all, p) => all + p.seconds, 0);

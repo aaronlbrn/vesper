@@ -160,6 +160,9 @@ pub struct GlobalTvProfile {
     /// Game Pass catalogue, for a subscriber only (gamepass.rs)
     #[serde(default = "default_true")]
     pub show_game_pass: bool,
+    /// Xbox Cloud Gaming (xcloud.rs), for a subscriber whose plan has it only
+    #[serde(default = "default_true")]
+    pub show_xcloud: bool,
     /// Amazon Luna catalogue (luna.rs): nothing on the PC tells who has a subscription, so off until asked for
     #[serde(default)]
     pub show_luna: bool,
@@ -290,6 +293,7 @@ impl Default for GlobalTvProfile {
             tv_margin: 0,
             moments_enabled: true,
             show_game_pass: true,
+            show_xcloud: true,
             show_luna: false,
             show_free_games: true,
             clips_enabled: false,

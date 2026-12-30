@@ -10,6 +10,7 @@ import { sameName, storeNames } from './owned.js';
 import { pointerHelpText } from './quick-menu.js';
 import { refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
+import { loadCloudGames } from './xcloud.js';
 import type { Game, PassEntry } from './types.js';
 import type { OwnedGame, PassGame } from './backend-types.js';
 
@@ -148,6 +149,7 @@ export async function loadPassGames(loud = false) {
     state.passPlan = plan;
     if (state.settings.mode) refreshSettings();
   }
+  loadCloudGames();
   if (!passShown()) {
     state.passGames = [];
     if (state.activeFilter === PASS_TAB) state.activeFilter = 'all'; // son onglet n'existe plus

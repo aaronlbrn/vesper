@@ -51,6 +51,7 @@ export const state: AppState = {
     message_scale: 100,
     tv_margin: 0,
     show_game_pass: true, // le catalogue, pour un abonné
+    show_xcloud: true, // Xbox Cloud Gaming, si la formule le permet
     show_luna: false, // rien ne dit qui est abonné : à demander
     show_free_games: true, // les jeux offerts par Epic Games et Steam
     menu_sounds: true,
@@ -141,6 +142,7 @@ export const state: AppState = {
   brightness: { supported: false, percent: 100 },
   libraryFilters: { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false },
   storage: { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 },
+  cloudFilters: { show: '' }, // onglet « Xbox Cloud Gaming » ; show : '' | 'favorites'
   lunaFilters: { show: '' }, // onglet « Amazon Luna » ; show : '' | 'favorites'
   passFilters: { show: '', genre: '' }, // onglet « Game Pass » ; show : '' | 'new' | 'leaving'
   ownedStore: '', // boutique affichée dans « À installer », '' : toutes
@@ -170,6 +172,7 @@ export const state: AppState = {
   profile: loadProfile(),
   passPlan: null, // abonnement Game Pass lu dans l'application Xbox : 'pc' | 'essential' | 'premium' | 'ultimate'
   passGames: [], // catalogue du Game Pass, voir game-pass.ts
+  cloudGames: [], // jeux de Xbox Cloud Gaming, voir xcloud.ts
   lunaGames: [], // jeux d'Amazon Luna, voir luna.ts
   freeGames: [], // jeux offerts par les boutiques, voir free-games.ts
   ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.ts

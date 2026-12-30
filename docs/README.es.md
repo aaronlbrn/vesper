@@ -63,7 +63,7 @@ Al salir, cada pantalla y cada ajuste del Escritorio vuelve a su sitio. Y en la 
 
 ### Todos tus juegos en una sola biblioteca
 
-Steam, Epic Games, Xbox y Game Pass, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, tus emuladores y los juegos que añadas a mano. Netflix, YouTube, Plex y otros también tienen su página, donde puedes **añadir tus propios sitios** y ocultar lo que no usas.
+Steam, Epic Games, Xbox, Game Pass y Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, tus emuladores y los juegos que añadas a mano. Netflix, YouTube, Plex y otros también tienen su página, donde puedes **añadir tus propios sitios** y ocultar lo que no usas.
 
 ![La biblioteca: las carátulas de todas las tiendas](images/library.jpg)
 
