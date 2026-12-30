@@ -16,11 +16,13 @@ fn change(
     Ok(guard.redacted_for_frontend())
 }
 
-/// The pictures this player brought: their profile picture and their wallpaper.
+/// The pictures this player brought: their profile picture, their wallpaper and their banner.
 fn pictures_of(state: &AppState, player: &str) -> Vec<String> {
     let Ok(guard) = state.persisted.lock() else { return Vec::new() };
-    let player = guard.players.iter().find(|p| p.id == player);
-    player.into_iter().flat_map(transfer::pictures_of_player).map(str::to_string).collect()
+    let playing = (guard.active_player() == player).then_some(&guard.layout);
+    let known = guard.players.iter().find(|p| p.id == player);
+    let banner = playing.and_then(transfer::banner_of);
+    known.into_iter().flat_map(transfer::pictures_of_player).chain(banner).map(str::to_string).collect()
 }
 
 #[tauri::command]
@@ -47,14 +49,21 @@ pub(crate) fn remove_player(id: String, state: State<'_, AppState>) -> Result<Pe
     Ok(left)
 }
 
-/// How the player who plays arranged the home screen and the media apps.
+/// How the player who plays arranged the home screen, the media apps and their profile. Forgets the banner
+/// another one replaces.
 #[tauri::command]
 pub(crate) fn save_layout(layout: settings::Layout, state: State<'_, AppState>) -> Result<(), String> {
+    let mut before = settings::Layout::default();
+    let mut replaced = false;
     change(&state, |s| {
-        s.layout = layout.cleaned();
+        before = std::mem::replace(&mut s.layout, layout.cleaned());
+        replaced = before.banner_picture != s.layout.banner_picture;
         Ok(())
-    })
-    .map(drop)
+    })?;
+    if replaced {
+        pictures::forget(&before.banner_picture);
+    }
+    Ok(())
 }
 
 #[tauri::command]

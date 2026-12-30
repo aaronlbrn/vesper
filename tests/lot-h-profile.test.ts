@@ -37,7 +37,7 @@ beforeEach(() => {
   state.gameMeta = {};
   state.achievements = { games: [], recent: [] } as never;
   state.play = { sessions: [], shops: {}, playnite: [] };
-  state.layout = { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] };
+  state.layout = { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', banner_picture: '', banner_position: '', showcase: [] };
   state.profile = { id: 'owner', name: 'Aaron', color: PROFILE_COLORS[0].value, avatar: null, theme: null, look: null };
   state.players = [{ ...state.profile }];
   showScreen('home', { fresh: true });
@@ -97,15 +97,15 @@ test('Bannière et 3 jeux préférés : configurables à la manette, enregistré
   assert.equal(state.settings.pick?.kind, 'banner');
   assert.ok($('settingsHead').querySelector('.profile-banner'), 'conteneur d’aperçu présent');
 
-  // Aller sur le 1er jeu (index 1, après « Aucune bannière ») et confirmer
-  await pad('right', 'confirm');
+  // Aller sur le 1er jeu (après « Aucune bannière » et « Importer ») et confirmer
+  await pad('right', 'right', 'confirm');
   assert.equal(state.layout.banner, 'steam:1');
   assert.ok(calls.some((c) => c.cmd === 'save_layout' && c.args.layout.banner === 'steam:1'));
   assert.ok($('settingsHead').querySelector('.profile-banner img'));
 
   // Retirer la bannière (« Aucune bannière » à l'index 0)
   await activateSettingsRow(0);
-  await pad('left', 'confirm');
+  await pad('left', 'left', 'confirm');
   assert.equal(state.layout.banner, '');
   assert.equal($('settingsHead').querySelector('.profile-banner'), null);
 
@@ -132,6 +132,121 @@ test('Bannière et 3 jeux préférés : configurables à la manette, enregistré
   assert.ok(!html.includes('profile-banner'));
   assert.equal((html.match(/title="Hades II"/g) || []).length, 1);
   assert.ok(!html.includes('Elden Ring'));
+  closeSettings();
+});
+
+/** Un sélecteur Windows qui rend cette image, et de quoi dessiner dans une page simulée */
+function pickable(width: number, height: number) {
+  replies.pick_picture = () => new ArrayBuffer(8);
+  globalThis.createImageBitmap = async () => ({ width, height }) as never;
+  const canvas = window.HTMLCanvasElement.prototype;
+  canvas.getContext = () => ({ drawImage() {} }) as never;
+  canvas.toDataURL = function () {
+    return `data:image/webp;base64,${this.width}x${this.height}`;
+  };
+}
+const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+const identityRow = (id: string) => getProfileSettings().find((c) => c.id === 'identity')!.rows.find((r) => r.id === id);
+const openBannerPick = async () => {
+  openSettings('profile');
+  await settle();
+  showSettingsCategory(getProfileSettings().findIndex((c) => c.id === 'identity'), 'rows');
+  await activateSettingsRow(0);
+};
+const bannerImg = () => $('settingsHead').querySelector<HTMLImageElement>('.profile-banner img.on');
+
+test('Bannière : sa propre image, gardée quand on montre un jeu, entière et jamais floutée', async () => {
+  pickable(3000, 4000);
+  replies.save_banner_picture = 'abc1';
+  await openBannerPick();
+  await pad('right', 'confirm');
+  assert.deepEqual(called('save_banner_picture')[0].args.picture, { poster: '400x600', wide: '1920x2560' });
+  assert.equal(state.settings.pick, undefined, 'retour à Personnaliser');
+  assert.deepEqual([state.layout.banner, state.layout.banner_picture], ['own', 'abc1']);
+  assert.equal(called('save_layout').at(-1)!.args.layout.banner_picture, 'abc1');
+  assert.match(bannerImg()!.src, /mine\/abc1-wide/);
+  assert.equal(identityRow('banner')!.text, 'Votre image');
+
+  // Petite, elle reste nette : c'est elle qu'on a choisie
+  Object.defineProperty(bannerImg()!, 'naturalWidth', { configurable: true, value: 640 });
+  bannerImg()!.dispatchEvent(new window.Event('load'));
+  assert.equal(bannerImg()!.classList.contains('is-soft'), false);
+
+  // On rouvre sur elle ; un jeu la remplace sans la perdre
+  await activateSettingsRow(0);
+  assert.equal(state.settings.row, 2);
+  assert.equal(document.querySelectorAll('#settingsRows .game-tile').length, 7);
+  await pad('right', 'confirm');
+  assert.deepEqual([state.layout.banner, state.layout.banner_picture], ['steam:1', 'abc1']);
+  await activateSettingsRow(0);
+  assert.equal(state.settings.row, 3);
+  await pad('left', 'confirm');
+  assert.equal(state.layout.banner, 'own');
+  closeSettings();
+});
+
+test('Bannière : renoncer ou une image illisible ne change rien, et une seule fenêtre de Windows à la fois', async () => {
+  state.layout.banner = 'steam:2';
+  await openBannerPick();
+  let give = (_: ArrayBuffer) => {};
+  replies.pick_picture = () => new Promise((ok) => (give = ok));
+  state.settings.row = 1;
+  await pad('confirm', 'confirm');
+  assert.equal(called('pick_picture').length, 1);
+  give(new ArrayBuffer(0));
+  await settle();
+  assert.equal(state.settings.pick?.kind, 'banner', 'on choisit encore');
+
+  replies.pick_picture = () => new ArrayBuffer(8);
+  globalThis.createImageBitmap = () => Promise.reject(new Error('format'));
+  await pad('confirm');
+  assert.equal(called('pick_picture').length, 2);
+  assert.equal(called('save_banner_picture').length, 0);
+  assert.deepEqual([state.layout.banner, state.layout.banner_picture], ['steam:2', '']);
+  closeSettings();
+});
+
+test('Bannière : la position se voit avant d’être choisie, suit la forme de l’image et repart au centre avec une autre', async () => {
+  openSettings('profile');
+  await settle();
+  assert.equal(identityRow('banner-position'), undefined, 'rien à placer sans bannière');
+  closeSettings();
+
+  state.layout.banner = 'steam:1';
+  openSettings('profile');
+  await settle();
+  const shape = (width: number, height: number) => {
+    const sizes = { naturalWidth: width, naturalHeight: height, clientWidth: 1920, clientHeight: 820 };
+    for (const [name, value] of Object.entries(sizes)) Object.defineProperty(bannerImg()!, name, { configurable: true, value });
+    bannerImg()!.dispatchEvent(new window.Event('load'));
+  };
+  const labels = () => identityRow('banner-position')!.options!.map((o) => o.label);
+  shape(1920, 1080);
+  assert.deepEqual(labels(), ['Haut', 'Centre', 'Bas']);
+  shape(3840, 1240);
+  assert.deepEqual(labels(), ['Gauche', 'Centre', 'Droite']);
+
+  showSettingsCategory(getProfileSettings().findIndex((c) => c.id === 'identity'), 'rows');
+  await activateSettingsRow(1);
+  await pad('down');
+  assert.ok(bannerImg()!.classList.contains('at-end'), 'aperçu en direct');
+  await pad('cancel');
+  assert.ok(!bannerImg()!.classList.contains('at-end'));
+  assert.equal($('settingsHead').querySelector('.is-framing'), null);
+  assert.equal(called('save_layout').length, 0);
+
+  await activateSettingsRow(1);
+  await pad('down', 'confirm');
+  assert.equal(called('save_layout').at(-1)!.args.layout.banner_position, 'end');
+  assert.ok(bannerImg()!.classList.contains('at-end'));
+
+  // La même la garde, une autre repart du centre
+  await activateSettingsRow(0);
+  await pad('confirm');
+  assert.equal(state.layout.banner_position, 'end');
+  await activateSettingsRow(0);
+  await pad('right', 'confirm');
+  assert.deepEqual([state.layout.banner, state.layout.banner_position], ['steam:2', '']);
   closeSettings();
 });
 

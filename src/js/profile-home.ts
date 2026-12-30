@@ -10,10 +10,11 @@ import { compareText, getVisibleGames } from './games.js';
 import { refreshGameFacts, showScreen } from './home.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
 import { installOwnedGame, storeCopies } from './owned.js';
+import { importBanner, ownPicture } from './picture.js';
 import { planetTitle } from './planets.js';
 import { allSessions, lastSession, playedSeconds } from './play-time.js';
 import { achievementsOfGame, getProfileSettings, isPlatinumProgress, openAchievements } from './profile.js';
-import { askInSettings, closeSettings, leaveSettings, renderSettings, settingsHeadHtml, showSettingsCategory } from './settings.js';
+import { askInSettings, closeSettings, leaveSettings, refreshSettings, renderSettings, settingsHeadHtml, showSettingsCategory } from './settings.js';
 import { OWNER, hasTauri, state } from './state.js';
 import { SHARP_WIDTH, openYear } from './year.js';
 import type { Game, SettingsCategory, SettingsPickState, SettingsRow } from './types.js';
@@ -101,28 +102,58 @@ export const playSomethingRow = (): SettingsRow => ({
 const findGame = (id: string | null | undefined) => (id && state.games.find((g) => g.id === id && !g.hidden)) || null;
 /** Un jeu désinstallé ou masqué n'est plus montré ; il revient s'il est réinstallé */
 const showcaseGames = () => (state.layout.showcase || []).map(findGame).filter((g): g is Game => Boolean(g)).slice(0, SHOWCASE_MAX);
-const bannerGame = () => {
-  const game = findGame(state.layout.banner);
-  return game && game.hero_data_url ? game : null;
-};
 
-const bannerImage = (game: Game | null, look = '') => (game ? `<img class="${look}" src="${escapeHtml(game.hero_data_url)}" alt="" decoding="sync" />` : '');
+/** `layout.banner` quand c'est l'image importée, et non un jeu */
+const OWN = 'own';
 
-// Une image de Nintendo DS se verrait pixel par pixel : elle passe floue, comme dans le Bilan
+interface Banner {
+  /** Un jeu, ou `OWN` */
+  id: string;
+  src: string;
+  title: string;
+}
+
+function bannerOf(id: string): Banner | null {
+  const { banner_picture: picture } = state.layout;
+  if (id === OWN) return picture ? { id, src: ownPicture(picture, true), title: t('profile.avatar_mine') } : null;
+  const game = findGame(id);
+  return game && game.hero_data_url ? { id, src: game.hero_data_url, title: game.title } : null;
+}
+const currentBanner = () => bannerOf(state.layout.banner);
+
+/** La partie visible : haut ou gauche, bas ou droite, sinon le centre */
+const placeClass = (position: string) => (position ? `at-${position}` : '');
+
+function bannerImage(banner: Banner | null, look = '') {
+  if (!banner) return '';
+  const place = banner.id === state.layout.banner ? placeClass(state.layout.banner_position) : '';
+  return `<img class="${[look, place, banner.id === OWN && 'is-own'].filter(Boolean).join(' ')}" src="${escapeHtml(banner.src)}" alt="" decoding="sync" />`;
+}
+
+/** L'image dépasse sur les côtés, comme celles de Steam : c'est de gauche à droite qu'elle se place */
+let isCutOnSides = false;
+
 document.addEventListener(
   'load',
   ({ target }) => {
     const img = target as HTMLImageElement | null;
-    if (img && img.matches && img.matches('.profile-banner img')) img.classList.toggle('is-soft', img.naturalWidth < SHARP_WIDTH);
+    if (!img || !img.matches || !img.matches('.profile-banner img')) return;
+    // Une image de Nintendo DS se verrait pixel par pixel : elle passe floue, comme dans le Bilan. La sienne, on l'a voulue
+    img.classList.toggle('is-soft', !img.classList.contains('is-own') && img.naturalWidth < SHARP_WIDTH);
+    if (state.settings.mode !== 'profile' || state.settings.pick) return;
+    const isWider = img.naturalWidth * img.clientHeight > img.naturalHeight * img.clientWidth;
+    if (isWider === isCutOnSides) return;
+    isCutOnSides = isWider;
+    refreshSettings();
   },
   true
 );
 
 /** Derrière tout l'écran. Toujours là pendant qu'on la choisit : l'aperçu s'y fait */
 export function bannerHtml() {
-  const game = bannerGame();
+  const banner = currentBanner();
   const choosing = state.settings.pick && state.settings.pick.kind === 'banner';
-  return game || choosing ? `<div class="profile-banner" aria-hidden="true">${bannerImage(game, 'on')}</div>` : '';
+  return banner || choosing ? `<div class="profile-banner" aria-hidden="true">${bannerImage(banner, 'on')}</div>` : '';
 }
 
 export function showcaseHtml() {
@@ -132,18 +163,50 @@ export function showcaseHtml() {
     : '';
 }
 
+/** Montre une position sans l'enregistrer. `isTrying` : la bannière passe en pleine lumière */
+function showPosition(position: string, isTrying: boolean) {
+  const box = document.querySelector('#settingsHead .profile-banner');
+  const image = box && box.querySelector('img.on');
+  if (!image) return;
+  image.classList.remove('at-start', 'at-end');
+  if (position) image.classList.add(placeClass(position));
+  box.classList.toggle('is-framing', isTrying);
+}
+
+function positionRow(): SettingsRow {
+  return {
+    id: 'banner-position',
+    label: t('profile.banner_position'),
+    hint: t('profile.banner_position_hint'),
+    value: state.layout.banner_position,
+    options: [
+      { value: 'start', label: isCutOnSides ? t('profile.banner_left') : t('profile.banner_top') },
+      { value: '', label: t('profile.banner_center') },
+      { value: 'end', label: isCutOnSides ? t('profile.banner_right') : t('profile.banner_bottom') }
+    ],
+    preview: (value) => showPosition(String(value), true),
+    cancelPreview: () => showPosition(state.layout.banner_position, false),
+    choose: (value) => {
+      state.layout.banner_position = String(value);
+      saveLayout();
+      renderSettings();
+    }
+  };
+}
+
 export function lookRows(): SettingsRow[] {
-  const banner = bannerGame();
+  const banner = currentBanner();
   const games = showcaseGames();
   return [
     {
       id: 'banner',
       label: t('profile.banner'),
       hint: t('profile.banner_hint'),
-      ...(banner && { wide: banner.hero_data_url }),
+      ...(banner && { wide: banner.src }),
       text: banner ? banner.title : t('profile.banner_none'),
       run: () => openPick('banner')
     },
+    ...(banner ? [positionRow()] : []),
     {
       id: 'showcase',
       label: t('profile.showcase'),
@@ -156,8 +219,8 @@ export function lookRows(): SettingsRow[] {
 
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** L'image du jeu sous le cadre passe en fondu derrière le nom, une fois qu'on s'y arrête */
-function previewBanner(game: Game | null) {
+/** L'image sous le cadre passe en fondu derrière le nom, une fois qu'on s'y arrête */
+function previewBanner(banner: Banner | null) {
   if (previewTimer) clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
     const { pick } = state.settings;
@@ -166,9 +229,9 @@ function previewBanner(game: Game | null) {
     if (!box) return;
     const before = [...box.children];
     const shown = before[before.length - 1];
-    if (shown && game && shown.getAttribute('src') === game.hero_data_url) return;
-    if (game) box.insertAdjacentHTML('beforeend', bannerImage(game));
-    const image = game && (box.lastElementChild as HTMLImageElement | null);
+    if (shown && banner && shown.getAttribute('src') === banner.src) return;
+    if (banner) box.insertAdjacentHTML('beforeend', bannerImage(banner));
+    const image = banner && (box.lastElementChild as HTMLImageElement | null);
     const reveal = () => {
       if (image) image.classList.add('on');
       before.forEach((el) => el.classList.remove('on'));
@@ -178,6 +241,47 @@ function previewBanner(game: Game | null) {
     if (image) Promise.resolve(image.decode && image.decode()).catch(() => {}).then(() => requestAnimationFrame(reveal));
     else reveal();
   }, 140);
+}
+
+/** Une autre image repart du centre : la position de la précédente ne lui va pas */
+function setBanner(id: string, picture = state.layout.banner_picture) {
+  const { layout } = state;
+  if (id !== layout.banner || picture !== layout.banner_picture) layout.banner_position = '';
+  Object.assign(layout, { banner: id, banner_picture: picture });
+  saveLayout();
+}
+
+let importing = false;
+
+/** Sa propre image, mise aussitôt. Si on renonce, on choisit encore */
+async function importOwnBanner() {
+  if (importing) return;
+  importing = true;
+  const chosenIn = state.settings;
+  try {
+    const picture = await importBanner();
+    if (!picture) return;
+    setBanner(OWN, picture);
+    if (state.settings === chosenIn) leaveSettings();
+  } catch (err) {
+    showToast(String(err), true);
+  } finally {
+    importing = false;
+  }
+}
+
+/** Avant les jeux : aucune, importer, et celle déjà importée */
+function ownBannerRows(): SettingsRow[] {
+  const { banner, banner_picture: picture } = state.layout;
+  const choose = (id: string) => () => {
+    setBanner(id);
+    leaveSettings();
+  };
+  return [
+    { id: '', label: t('profile.banner_none'), poster: '', chosen: !currentBanner(), game: null, run: choose('') },
+    { id: 'import', label: `+ ${t('profile.avatar_import')}`, poster: '', game: null, run: importOwnBanner },
+    ...(picture ? [{ id: OWN, label: t('profile.avatar_mine'), poster: ownPicture(picture), chosen: banner === OWN, run: choose(OWN) }] : [])
+  ];
 }
 
 /* Choisir un jeu, en jaquettes */
@@ -218,8 +322,7 @@ const PICKS: Record<PickKind, PickConfig> = {
     note: 'profile.banner_pick',
     games: () => getVisibleGames().filter((g) => g.hero_data_url).sort(byPlayed),
     choose: (game) => {
-      state.layout.banner = game ? game.id : '';
-      saveLayout();
+      setBanner(game ? game.id : '');
       leaveSettings();
     }
   },
@@ -259,7 +362,7 @@ function refreshChosen() {
 export function openPick(kind: PickKind) {
   // L'ordre reste celui de l'ouverture : rien ne bouge sous le cadre pendant qu'on choisit
   const ids = PICKS[kind].games().map((g) => g.id);
-  const row = kind === 'banner' ? ids.indexOf(state.layout.banner) + 1 : 0;
+  const row = kind === 'banner' ? Math.max(0, [...ownBannerRows().map((r) => r.id), ...ids].indexOf(state.layout.banner)) : 0;
   state.settings = { mode: 'profile', pick: { kind, ids }, category: 0, row, zone: 'rows', picker: null, back: state.settings };
   document.getElementById('settingsRows')!.scrollTop = 0;
   renderSettings();
@@ -288,7 +391,7 @@ export function pickCategory(): SettingsCategory {
         run: () => choose(game)
       };
     });
-  if (kind === 'banner') rows.unshift({ label: t('profile.banner_none'), poster: '', chosen: !bannerGame(), game: null, run: () => choose(null) });
+  if (kind === 'banner') rows.unshift(...ownBannerRows());
   const title = t(rows.length ? note : 'profile.pick_none');
   if (!rows.length) return emptyCategory({ label: title }, title, { label: t('settings.back'), run: leaveSettings });
   return {
@@ -298,7 +401,7 @@ export function pickCategory(): SettingsCategory {
       return `<div class="profile-pick is-${kind}"><h3>${escapeHtml(title)}</h3><div class="game-grid">${rows.map(gameTile).join('')}</div></div>`;
     },
     next: between(gridRows(rows.length), true),
-    onFocus: kind === 'banner' ? (row) => previewBanner(rows[row].game ?? null) : undefined
+    onFocus: kind === 'banner' ? (row) => previewBanner(rows[row].id === 'import' ? currentBanner() : bannerOf(rows[row].game?.id ?? rows[row].id ?? '')) : undefined
   };
 }
 

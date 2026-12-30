@@ -1432,6 +1432,7 @@ pub fn run() {
             commands::artwork::take_missing_covers,
             commands::pictures::pick_picture,
             commands::pictures::save_avatar_picture,
+            commands::pictures::save_banner_picture,
             commands::pictures::save_wallpaper_picture,
             commands::themes::theme_catalog,
             commands::themes::refresh_theme_catalog,

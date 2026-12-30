@@ -93,7 +93,7 @@ export const state: AppState = {
   manualGames: [],
   hiddenGameIds: [],
   favoriteGameIds: [],
-  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] }, // rangées et ordres choisis, voir arrange.ts
+  layout: { rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', banner_picture: '', banner_position: '', showcase: [] }, // rangées et ordres choisis, voir arrange.ts
   gameLaunch: null, // arguments et programmes du dernier jeu regardé, voir game-launch.ts
   adminAccess: null, // { id, needed, allowed, possible } du dernier jeu regardé, voir admin-access.ts
   arrange: null, // en train de ranger : { screen, layout d'avant, homeRowId, index, moves }

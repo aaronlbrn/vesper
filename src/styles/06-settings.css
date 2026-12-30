@@ -480,8 +480,14 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   z-index: -2;
 }
 
-.settings-view:has(.profile-overview, .profile-pick) .profile-banner {
+.settings-view:has(.profile-overview, .profile-pick) .profile-banner,
+.profile-banner.is-framing {
   opacity: 1;
+}
+
+/* La position s'essaie : rien n'assombrit l'image */
+.settings-view:has(.profile-banner.is-framing) > .settings-picker {
+  background: none;
 }
 
 /* À gauche, l'ombre où le texte se lit ; en haut à droite, celle de l'heure */
@@ -504,6 +510,15 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   object-position: 50% 30%;
   opacity: 0;
   transition: opacity 0.3s var(--ease);
+}
+
+/* Un seul côté dépasse : l'autre ignore sa part */
+.profile-banner img.at-start {
+  object-position: 0 0;
+}
+
+.profile-banner img.at-end {
+  object-position: 100% 100%;
 }
 
 .profile-banner img.on {

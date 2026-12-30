@@ -20,7 +20,7 @@ import type { HomeRow, SettingsRow } from './types.js';
 
 export const HOLD_MS = 800; // un appui franc dure moins ; la barre se montre après 0,3 s
 
-export const emptyLayout = (): Layout => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', showcase: [] });
+export const emptyLayout = (): Layout => ({ rows: [], favorites_sort: '', orders: {}, hidden_media: [], hidden_dock: [], hidden_rows: [], banner: '', banner_picture: '', banner_position: '', showcase: [] });
 
 /** Ceux dont la place est choisie d'abord, dans cet ordre ; les autres ensuite, comme ils étaient */
 export function inOrder<T extends { id?: string }>(list: T[], ids: string[] | null | undefined, idOf: (item: T) => string | undefined = (item) => item.id) {

@@ -118,23 +118,25 @@ export async function pickCover() {
   return { poster: toBase64(poster), wide: toBase64(drawWide(image, poster, logo)) };
 }
 
+/** L'image remplit cette taille, assez légère pour le moteur */
+function drawn(image: CanvasImage, width: number, height: number) {
+  const { canvas, ctx } = canvasOf(width, height);
+  ctx!.drawImage(image, ...fitted(image, { width, height }, true));
+  let drawing = '';
+  for (const quality of [0.88, 0.75, 0.6, 0.4]) {
+    drawing = toBase64(canvas, quality);
+    if (drawing.length <= MAX_BASE64) break;
+  }
+  return drawing;
+}
+
 /** Un fond d'écran : l'image entière, et une petite pour les menus. Null si on renonce */
 async function pickWallpaper() {
   const image = await pickPicture();
   if (!image) return null;
-  const drawn = (width: number, height: number) => {
-    const { canvas, ctx } = canvasOf(width, height);
-    ctx!.drawImage(image, ...fitted(image, { width, height }, true));
-    let drawing = '';
-    for (const quality of [0.88, 0.75, 0.6, 0.4]) {
-      drawing = toBase64(canvas, quality);
-      if (drawing.length <= MAX_BASE64) break;
-    }
-    return drawing;
-  };
   // Une image plus petite que l'écran n'est pas agrandie ici : Windows le fait aussi bien, sans rien peser
   const wide = Math.min(2560, Math.max(960, Math.round(Math.min(image.width, (image.height * 16) / 9))));
-  return { poster: drawn(480, 270), wide: drawn(wide, Math.round((wide * 9) / 16)) };
+  return { poster: drawn(image, 480, 270), wide: drawn(image, wide, Math.round((wide * 9) / 16)) };
 }
 
 /** Choisit et enregistre un fond d'écran. Renvoie son numéro, ou null si on renonce */
@@ -167,4 +169,18 @@ export async function importAvatar() {
   // Sur une photo en hauteur, le visage est rarement au milieu
   ctx!.drawImage(image, x, y * 0.6, width, height);
   return invokeBackend('save_avatar_picture', { picture: { poster: toBase64(canvas) } });
+}
+
+const BANNER_SIDE = 2560;
+
+/** Choisit et enregistre une bannière : une jaquette pour les menus, et l'image jamais recadrée, pour choisir ce
+    qu'on en voit. Renvoie son numéro, ou null si on renonce */
+export async function importBanner() {
+  const image = await pickPicture();
+  if (!image) return null;
+  const scale = Math.min(1, BANNER_SIDE / image.width, BANNER_SIDE / image.height);
+  const side = (length: number) => Math.max(1, Math.round(length * scale));
+  return invokeBackend('save_banner_picture', {
+    picture: { poster: drawn(image, 400, 600), wide: drawn(image, side(image.width), side(image.height)) }
+  });
 }

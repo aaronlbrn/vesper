@@ -500,6 +500,8 @@ export interface Layout {
   hidden_dock: string[];
   hidden_rows: string[];
   banner: string;
+  banner_picture: string;
+  banner_position: string;
   showcase: string[];
 }
 
@@ -1210,6 +1212,7 @@ export interface Commands {
   resumable_game: { args: undefined; result: string | null };
   resume_game: { args: undefined; result: null };
   save_avatar_picture: { args: { picture: Partial<Drawn> }; result: string };
+  save_banner_picture: { args: { picture: Partial<Drawn> }; result: string };
   save_collections: { args: { collections: Collection[] }; result: Collection[] };
   save_emulation: { args: { settings: Partial<EmulationSettings> }; result: LibrarySettingsUpdate };
   save_epic_account: { args: { accountId?: string | null }; result: EpicAccount };

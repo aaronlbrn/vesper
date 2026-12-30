@@ -610,8 +610,12 @@ pub struct Layout {
     pub hidden_dock: Vec<String>,
     /// Home rows this player does not want to see
     pub hidden_rows: Vec<String>,
-    /// Game whose picture sits behind the name of this player, "" for none
+    /// Game whose picture sits behind the name of this player, "own" for the one they brought, "" for none
     pub banner: String,
+    /// The banner this player brought, see `pictures.rs`: it stays while a game is shown
+    pub banner_picture: String,
+    /// The part of the banner that stays in view: "" (middle) | "start" (top or left) | "end" (bottom or right)
+    pub banner_position: String,
     /// Games this player is proud of, shown on their profile: 3 at most
     pub showcase: Vec<String>,
 }
@@ -631,6 +635,12 @@ impl Layout {
         unique(&mut self.showcase, 3);
         if self.banner.len() > 512 {
             self.banner.clear();
+        }
+        if !crate::pictures::is_id(&self.banner_picture) {
+            self.banner_picture.clear();
+        }
+        if !matches!(self.banner_position.as_str(), "start" | "end") {
+            self.banner_position.clear();
         }
         if !matches!(self.favorites_sort.as_str(), "name" | "custom") {
             self.favorites_sort.clear();
@@ -1137,6 +1147,8 @@ mod tests {
             hidden_dock: vec!["night".into(), "night".into()],
             hidden_rows: vec!["main".into(), "main".into()],
             banner: "x".repeat(600),
+            banner_picture: "../../settings".into(),
+            banner_position: "autre".into(),
             showcase: ["a", "b", "b", "c", "d"].map(String::from).to_vec(),
         };
         s.layout = sent.cleaned();
@@ -1148,6 +1160,10 @@ mod tests {
         assert_eq!(s.layout.hidden_dock, ["night"]);
         assert_eq!(s.layout.hidden_rows, ["main"]);
         assert_eq!(s.layout.banner, "");
+        assert_eq!(s.layout.banner_picture, "");
+        assert_eq!(s.layout.banner_position, "");
+        let own = Layout { banner: "own".into(), banner_picture: "18f3a".into(), banner_position: "end".into(), ..Default::default() };
+        assert_eq!(own.clone().cleaned(), own);
         assert_eq!(s.layout.showcase, ["a", "b", "c"]);
 
         let mine = s.layout.clone();

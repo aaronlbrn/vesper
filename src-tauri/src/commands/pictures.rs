@@ -39,6 +39,13 @@ pub(crate) fn save_avatar_picture(picture: pictures::Drawn) -> Result<String, St
     pictures::save(&picture)
 }
 
+/// Same for the banner of a player: a small copy for the menus in `poster`, the whole of it in `wide`.
+/// `save_layout` then forgets the one it replaces.
+#[tauri::command(async)]
+pub(crate) fn save_banner_picture(picture: pictures::Drawn) -> Result<String, String> {
+    pictures::save(&picture)
+}
+
 /// Same for the wallpaper of a player: a small copy for the menus in `poster`, the whole of it in `wide`.
 #[tauri::command(async)]
 pub(crate) fn save_wallpaper_picture(picture: pictures::Drawn) -> Result<String, String> {
