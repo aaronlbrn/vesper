@@ -67,6 +67,32 @@ test('un jeu qui attend une réponse propose de l’afficher', async () => {
   assert.equal(state.launching, null);
 });
 
+test('la boutique cachée près de l’horloge s’ouvre quand on demande à la voir', async () => {
+  state.tvStatus = status(true);
+  await pad('confirm');
+  emit('vesper://launch', { game_id: 'steam:1', state: 'slow', message: 'Steam attend une réponse' });
+  replies.show_launcher = () => Promise.reject('Aucune fenêtre à afficher pour le moment.');
+  const game = state.games.find((g) => g.id === 'steam:1')!;
+  try {
+    await pad('confirm');
+    assert.deepEqual(last('open_launcher'), { store: 'steam' });
+    assert.deepEqual(last('set_pointer'), { on: true });
+    assert.notEqual(state.launching, null, 'le jeu démarre toujours');
+
+    // Un jeu sans boutique : rien d'autre à montrer
+    calls.length = 0;
+    game.store_id = 'manual';
+    await pad('confirm');
+    assert.equal(last('open_launcher'), undefined);
+    assert.equal(toast(), 'Aucune fenêtre à afficher pour le moment.');
+  } finally {
+    game.store_id = 'steam';
+    delete replies.show_launcher;
+    errors.length = 0;
+    await pad('cancel');
+  }
+});
+
 test('un lancement raté reste à l’écran, dit pourquoi, et propose de quoi s’en sortir', async () => {
   state.tvStatus = status(true);
   replies.launch_installed_game = () => Promise.reject('Steam est introuvable.');

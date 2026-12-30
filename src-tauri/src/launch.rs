@@ -65,12 +65,15 @@ pub fn cancel() -> bool {
     uncover(None)
 }
 
-/// On the TV, the windows of the launchers open behind the launch screen.
-fn cover(app: &AppHandle) {
+/// The windows of the launchers open behind the launch screen.
+fn cover(app: &AppHandle, hides: Hides) {
     let Some(vesper) = app.get_webview_window("tv").and_then(|w| w.hwnd().ok()) else {
         return;
     };
     let vesper = vesper.0 as isize;
+    if hides == Hides::Nothing || (hides == Hides::Launchers && !running_game::is_shown(vesper)) {
+        return;
+    }
     GAME_HAS_FOCUS.store(false, Ordering::SeqCst);
     COVER.store(vesper, Ordering::SeqCst);
     running_game::cover_everything(vesper);
@@ -119,6 +122,52 @@ impl LeftExclusive {
     fn look(&mut self, exclusive: bool) -> bool {
         self.0 = if exclusive { 0 } else { self.0 + 1 };
         self.0 >= 2
+    }
+}
+
+/// What stays behind the launch screen until the game is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hides {
+    Nothing,
+    /// On the TV
+    Everything,
+    /// On the desk, where the user may go to another application
+    Launchers,
+}
+
+/// On the desk, only the launchers stay hidden.
+#[derive(Default)]
+struct Desk {
+    /// Looks in a row that found another application over Vesper
+    elsewhere: u32,
+    launcher: bool,
+}
+
+impl Desk {
+    /// The game shows from its first window, even a small one: it may ask something. What the user opens over Vesper
+    /// shows too, once seen twice: a notification passing by would uncover the launchers.
+    fn gives_way(&mut self, in_front: InFront, over_vesper: bool) -> bool {
+        self.elsewhere = if in_front == InFront::Other && over_vesper { self.elsewhere + 1 } else { 0 };
+        in_front == InFront::Game || self.elsewhere >= 2
+    }
+
+    /// Otherwise the keys would answer a question of the launcher that nobody sees. Once each time it comes:
+    /// Windows may refuse, and insisting would only disturb.
+    fn takes_keyboard_back(&mut self, launcher: bool) -> bool {
+        !std::mem::replace(&mut self.launcher, launcher) && launcher
+    }
+}
+
+/// A message to read is no reason to take the keyboard from what the user does on the desk.
+fn may_come_in_front(hides: Hides, in_front: InFront) -> bool {
+    hides != Hides::Launchers || in_front != InFront::Other
+}
+
+/// The keyboard goes back to Vesper, which stays above.
+fn take_keyboard_back(vesper: isize) {
+    crate::foreground::force_to_front(vesper, true);
+    if !is_hiding_launchers() {
+        running_game::stop_covering(vesper); // Left meanwhile
     }
 }
 
@@ -372,6 +421,11 @@ fn who_is_in_front(game_pids: &[u32]) -> InFront {
     }
 }
 
+/// A launcher, and not the desk of Windows: its taskbar and its questions keep the keyboard.
+fn a_store_is_in_front() -> bool {
+    running_game::process_path(running_game::front_pid()).is_some_and(|path| is_launcher(&path) && !is_shell(&path))
+}
+
 /// Nothing the user opened is on screen: Vesper may take it.
 pub fn screen_is_free() -> bool {
     who_is_in_front(&[]) != InFront::Other
@@ -380,12 +434,13 @@ pub fn screen_is_free() -> bool {
 /// Follows the game just started until it is in front.
 pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, exit: Option<GameExit>) {
     let on_tv = app.state::<crate::AppState>().tv_mode_active.load(Ordering::SeqCst);
-    start(app, game_id, title, target, on_tv, exit);
+    let hides = if on_tv { Hides::Everything } else { Hides::Launchers };
+    start(app, game_id, title, target, hides, exit);
 }
 
 /// For a game that restarted itself while the home screen was already back.
 pub fn bring_back_when_ready(app: &AppHandle, title: String, target: WatchTarget) {
-    start(app, String::new(), title, target, false, None);
+    start(app, String::new(), title, target, Hides::Nothing, None);
 }
 
 fn start(
@@ -393,7 +448,7 @@ fn start(
     game_id: String,
     title: String,
     target: WatchTarget,
-    hide_launchers: bool,
+    hides: Hides,
     mut exit: Option<GameExit>,
 ) {
     cancel();
@@ -407,8 +462,8 @@ fn start(
         | WatchTarget::Process { exe: path, .. } => path.trim().is_empty(),
     };
     // A game that cannot be recognised must not stay hidden
-    if hide_launchers && !unknown {
-        cover(&app);
+    if !unknown {
+        cover(&app, hides);
     }
     thread::spawn(move || {
         let is_current = || CURRENT.load(Ordering::SeqCst) == turn;
@@ -422,6 +477,7 @@ fn start(
 
         let start = Instant::now();
         let mut follower = Follower::new(slow_after(&game_id));
+        let mut desk = Desk::default();
         loop {
             thread::sleep(POLL);
             if !is_current() {
@@ -446,15 +502,26 @@ fn start(
             if !is_current() {
                 return;
             }
+            let vesper = COVER.load(Ordering::SeqCst);
+            let in_front = running_game::front_window();
+            // Beside Vesper, on another screen, an application of the desk hides nothing
+            let over_vesper = hides != Hides::Launchers
+                || running_game::monitor_of(in_front) == running_game::monitor_of(vesper);
             if let Some(front) = gives_way_to(step, seen, follower.front_since.is_some()) {
                 // What the user has opened stays above
                 let front = match step {
-                    Step::Stop(_) if seen.in_front == InFront::Other => Some(running_game::front_window()),
+                    Step::Stop(_) if seen.in_front == InFront::Other && over_vesper => Some(in_front),
                     _ => front,
                 };
                 // The message of the launch screen is answered with the controller
-                if uncover(front) && front.is_none() {
+                if uncover(front) && front.is_none() && may_come_in_front(hides, seen.in_front) {
                     crate::bring_vesper_to_front(&app);
+                }
+            } else if hides == Hides::Launchers && vesper != 0 {
+                if desk.gives_way(seen.in_front, over_vesper) || !running_game::is_shown(vesper) {
+                    uncover(Some(in_front));
+                } else if desk.takes_keyboard_back(seen.in_front == InFront::Launcher && a_store_is_in_front()) {
+                    take_keyboard_back(vesper);
                 }
             }
             match step {
@@ -552,6 +619,45 @@ mod tests {
         let step = f.step(at(750), game);
         assert_eq!(step, Step::Wait);
         assert_eq!(gives_way_to(step, game, f.front_since.is_some()), Some(Some(GAME.handle)));
+    }
+
+    /// What the desk shows after each of these looks: true once Vesper gives way.
+    fn on_the_desk<const N: usize>(looks: [(InFront, bool); N]) -> [bool; N] {
+        let mut desk = Desk::default();
+        looks.map(|(in_front, over_vesper)| desk.gives_way(in_front, over_vesper))
+    }
+
+    #[test]
+    fn on_the_desk_launchers_stay_hidden_and_the_game_shows_at_once() {
+        let launcher = (InFront::Launcher, true);
+        assert_eq!(
+            on_the_desk([(InFront::Vesper, false), launcher, launcher, (InFront::Game, true)]),
+            [false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn on_the_desk_vesper_gives_way_to_what_the_user_opens() {
+        let other = (InFront::Other, true);
+        assert_eq!(on_the_desk([other, other]), [false, true]);
+        // Only passing by
+        assert_eq!(on_the_desk([other, (InFront::Vesper, false), other]), [false; 3]);
+        // On another screen, it hides nothing and is not hidden
+        assert_eq!(on_the_desk([(InFront::Other, false); 3]), [false; 3]);
+    }
+
+    #[test]
+    fn a_hidden_launcher_gives_the_keyboard_back_each_time_it_takes_it() {
+        let mut desk = Desk::default();
+        let seen = [false, true, true, false, true].map(|launcher| desk.takes_keyboard_back(launcher));
+        assert_eq!(seen, [false, true, false, false, true]);
+    }
+
+    #[test]
+    fn vesper_never_takes_the_keyboard_from_another_application_of_the_desk() {
+        assert!(!may_come_in_front(Hides::Launchers, InFront::Other));
+        assert!(may_come_in_front(Hides::Launchers, InFront::Launcher));
+        assert!(may_come_in_front(Hides::Everything, InFront::Other));
     }
 
     #[test]

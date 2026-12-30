@@ -8,6 +8,10 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Games no store knows now have a picture**: when no cover is found anywhere, SteamGridDB included, Vesper uses the icon of the game's own program, on a background of the same color, with the name of the game below. A real cover takes its place as soon as one is found. Emulated games keep the card with their name, as their program is the emulator.
 - **"No cover art found"**: a notification, once per game, takes you straight to where you can choose your own image. It also stays in the Control Center's notifications.
 
+### Changed
+- **Vesper stays on screen until your game is there, on the desktop too**: the windows of Steam and the other stores open behind the launch screen, as they already did on the TV. Switch to another application and Vesper steps aside. If the store is waiting for something, Vesper still tells you and takes you to it.
+- **Steam opens quietly**: when it is closed, starting a Steam game no longer opens its main window. Steam stays near the clock.
+
 ## [1.2.1] — Xbox achievements counted right
 
 ### Changed

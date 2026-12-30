@@ -46,7 +46,7 @@ pub fn main_window(pids: &[u32]) -> Option<GameWindow> {
 pub(crate) use crate::switcher::pids_where;
 pub use native::{
     active_monitor_origin, covers_screen, cover_everything, exclusive_fullscreen, front_pid,
-    front_window, fill_screen, framed_window, is_covered_by_other_window, is_out_of_sight, is_too_small, monitor_of,
+    front_window, fill_screen, framed_window, is_covered_by_other_window, is_out_of_sight, is_shown, is_too_small, monitor_of,
     owns_front, process_path, put_behind, put_in_front, remove_frame, stop_covering, window_title,
 };
 
@@ -379,6 +379,12 @@ mod native {
         false
     }
 
+    /// Neither closed near the clock nor minimised.
+    pub fn is_shown(handle: isize) -> bool {
+        let hwnd = HWND(handle as *mut _);
+        unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
+    }
+
     /// Keeps this window above all the others, without giving it the focus.
     pub fn cover_everything(handle: isize) {
         move_to(handle, HWND_TOPMOST);
@@ -636,6 +642,9 @@ mod native {
     }
     pub fn remove_frame(_handle: isize) {}
     pub fn is_out_of_sight(_handle: isize) -> bool {
+        false
+    }
+    pub fn is_shown(_handle: isize) -> bool {
         false
     }
     pub fn is_covered_by_other_window(_handle: isize) -> bool {

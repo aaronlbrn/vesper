@@ -229,13 +229,17 @@ function backToHub(game: Game) {
   closeLaunchScreen();
 }
 
+/** Ouvre la boutique du jeu ; la manette y tient la souris */
+async function openStoreOf(game: Game) {
+  await invokeBackend('open_launcher', { store: game.store_id });
+  if (state.usingPad) await invokeBackend('set_pointer', { on: true });
+}
+
 async function openLauncher(game: Game) {
   closeLaunchScreen();
   try {
-    await invokeBackend('open_launcher', { store: game.store_id });
-    if (!state.usingPad) return;
-    await invokeBackend('set_pointer', { on: true });
-    showToast(pointerHelpText(), false, { kind: 'pad' });
+    await openStoreOf(game);
+    if (state.usingPad) showToast(pointerHelpText(), false, { kind: 'pad' });
   } catch (err) {
     showToast(String(err), true);
   }
@@ -414,8 +418,13 @@ export function leaveLaunch() {
 }
 
 async function showLauncher() {
+  const game = state.games.find((g) => g.id === state.launching?.id);
   try {
-    await invokeBackend('show_launcher');
+    await invokeBackend('show_launcher').catch((err) => {
+      // Restée près de l'horloge, la boutique n'a pas encore de fenêtre à montrer
+      if (!game || !LAUNCHERS.includes(game.store_id)) throw err;
+      return openStoreOf(game);
+    });
     if (state.usingPad) showToast(pointerHelpText(), false, { kind: 'pad' });
   } catch (err) {
     showToast(String(err), true);

@@ -72,21 +72,33 @@ pub fn target_of(game: &DetectedGame, launch: Option<&GameLaunch>) -> LaunchTarg
     target
 }
 
-/// The program and arguments that start a Steam game with these ones.
+/// The program and arguments that start a Steam game with these ones. When Steam is closed, its address would
+/// open it with its window: `-silent` keeps it near the clock.
 fn steam_command(target: &LaunchTarget, arguments: &str, steam: &Path) -> Option<(PathBuf, Vec<String>)> {
+    let LaunchTarget::ProtocolUri { uri } = target else {
+        return None;
+    };
+    uri.strip_prefix("steam://rungameid/")?.parse::<u64>().ok()?;
     let extra = parse_command_args(arguments);
-    let app = steam_app(target).filter(|_| !extra.is_empty())?;
-    let args = ["-applaunch".to_string(), app.to_string()].into_iter().chain(extra).collect();
+    let mut args = vec!["-silent".to_string()];
+    match steam_app(target).filter(|_| !extra.is_empty()) {
+        Some(app) => {
+            args.extend(["-applaunch".to_string(), app.to_string()]);
+            args.extend(extra);
+        }
+        None => args.push(uri.clone()),
+    }
     Some((steam.join("steam.exe"), args))
 }
 
 /// Starts the game. The file that was started comes back when it is the one of the game.
 pub fn start(target: &LaunchTarget, game_id: &str, launch: &GameLaunch) -> Result<Option<stores::Started>, String> {
-    let steam = steam_app(target).and_then(|_| stores::steam::locate_steam_root());
-    if let Some((steam, args)) = steam.and_then(|root| steam_command(target, &launch.arguments, &root)) {
-        match Command::new(&steam).args(args).spawn() {
+    let steam = stores::steam::locate_steam_root()
+        .and_then(|root| Some((steam_command(target, &launch.arguments, &root)?, root)));
+    if let Some(((steam, args), root)) = steam {
+        match Command::new(&steam).args(args).current_dir(root).spawn() {
             Ok(_) => return Ok(None),
-            Err(e) => crate::logs::error(format!("Arguments laissés de côté, {} : {e}", steam.display())),
+            Err(e) => crate::logs::error(format!("Steam lancé par son adresse, sans arguments, {} : {e}", steam.display())),
         }
     }
     stores::launch_game_target(target, game_id)
@@ -213,9 +225,23 @@ mod tests {
         assert!(takes_arguments(&game("steam", r"C:\Portal 2", target.clone())));
         let (program, args) = steam_command(&target, "-novid +map x", Path::new(r"C:\Steam")).unwrap();
         assert_eq!(program, Path::new(r"C:\Steam\steam.exe"));
-        assert_eq!(args, ["-applaunch", "620", "-novid", "+map", "x"]);
-        assert!(steam_command(&target, "  ", Path::new(r"C:\Steam")).is_none(), "nothing to add: as before");
-        assert!(steam_command(&uri("steam://rungameid/14123456789012345678"), "-x", Path::new("")).is_none());
+        assert_eq!(args, ["-silent", "-applaunch", "620", "-novid", "+map", "x"]);
+    }
+
+    #[test]
+    fn steam_opens_without_its_window() {
+        let args = |address: &str, arguments: &str| {
+            steam_command(&uri(address), arguments, Path::new(r"C:\Steam")).map(|(_, args)| args)
+        };
+        let game = "steam://rungameid/620";
+        assert_eq!(args(game, "  ").unwrap(), ["-silent", game]);
+        // A shortcut of the user: nothing can be added to it, but it starts
+        let shortcut = "steam://rungameid/14123456789012345678";
+        assert_eq!(args(shortcut, "-x").unwrap(), ["-silent", shortcut]);
+
+        for other in ["com.epicgames.launcher://apps/x?action=launch", "steam://rungameid/", "steam://rungameid/6 -x"] {
+            assert_eq!(args(other, ""), None, "{other}");
+        }
     }
 
     #[cfg(windows)]
