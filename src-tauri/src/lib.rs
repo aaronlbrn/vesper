@@ -11,6 +11,7 @@ pub mod audio;
 pub mod autostart;
 pub mod bluetooth;
 mod bluetooth_le;
+mod capture_gesture;
 pub mod clips;
 pub mod commands;
 pub mod covers;
@@ -1210,7 +1211,7 @@ pub fn run() {
     haptics::set_enabled(persisted.global_profile.menu_vibrations);
     haptics::set_dualsense_effects_enabled(persisted.global_profile.dualsense_effects);
     discord_rpc::configure(&persisted.global_profile);
-    let hotkeys_enabled = persisted.global_profile.global_hotkeys_enabled;
+    let at_start = persisted.global_profile.clone();
 
     let app = tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol(
@@ -1341,7 +1342,7 @@ pub fn run() {
             std::thread::spawn(autostart::leave_the_queue);
             relieve_update_screen(app.handle().clone());
             gamepad::spawn_gamepad_listener(app.handle().clone());
-            hotkeys::start(app.handle().clone(), hotkeys_enabled);
+            hotkeys::start(app.handle().clone(), &at_start);
             let audio_app = app.handle().clone();
             audio::on_late_switch(move |late| {
                 if late.ok {

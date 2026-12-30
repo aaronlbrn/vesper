@@ -3,6 +3,7 @@
 
 use crate::gamepad::PadButtons;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -11,12 +12,20 @@ const LASTS: Duration = Duration::from_secs(4);
 
 static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
-pub(crate) fn ask(on: bool) {
+/// The page listens to choose a gesture (`gesture-recorder.ts`): the keyboard shortcuts wait too
+static RECORDS: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn ask(on: bool, records: bool) {
+    RECORDS.store(on && records, Ordering::SeqCst);
     *UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = on.then(|| Instant::now() + LASTS);
 }
 
 pub(crate) fn is_on(now: Instant) -> bool {
     UNTIL.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|until| now < until)
+}
+
+pub(crate) fn is_recording(now: Instant) -> bool {
+    RECORDS.load(Ordering::SeqCst) && is_on(now)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -93,12 +102,14 @@ mod tests {
 
     #[test]
     fn the_controller_is_given_back_when_the_page_stops_asking() {
-        ask(true);
+        ask(true, false);
         let now = Instant::now();
-        assert!(is_on(now));
+        assert!(is_on(now) && !is_recording(now));
         assert!(!is_on(now + LASTS));
-        ask(false);
-        assert!(!is_on(now));
+        ask(true, true);
+        assert!(is_recording(now) && !is_recording(now + LASTS + LASTS));
+        ask(false, true);
+        assert!(!is_on(now) && !is_recording(now));
     }
 
     #[test]

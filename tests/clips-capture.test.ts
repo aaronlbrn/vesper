@@ -36,25 +36,31 @@ afterEach(() => {
   closeViewer();
   state.clips = null;
   state.clipStatus = null;
-  delete state.globalProfile.clip_gesture;
+  for (const key of ['clip_pad', 'screenshot_pad', 'clip_keys', 'screenshot_keys'] as const) delete state.globalProfile[key];
 });
 
 test('le geste choisi est dit partout avec les bons boutons', () => {
   assert.match(getClipItems()[0].sub!, /deux fois/);
   assert.match(getClipItems()[1].sub!, /gardé appuyé/);
-  state.globalProfile.clip_gesture = 'hold';
+  Object.assign(state.globalProfile, { clip_pad: 'hold:create', screenshot_pad: 'tap:create+rb' });
   assert.match(getClipItems()[0].sub!, /gardé appuyé/);
-  assert.match(getClipItems()[1].sub!, /deux fois/);
-  state.globalProfile.clip_gesture = 'sticks';
-  assert.match(getClipItems()[0].sub!, /(LS et RS|L3 et R3) gardés appuyés/);
-  const said = (gesture?: string) =>
-    translated({ title: '', text: { title: 'clips.on_title', body: 'clips.on_pad', vars: { pad: 'playstation', ...(gesture && { gesture }) } } } as never) as { body: string };
-  assert.equal(said().body, 'Create deux fois : clip. Create gardé appuyé : capture');
-  assert.equal(said('sticks').body, 'L3 et R3 gardés appuyés : clip. Create gardé appuyé : capture');
+  assert.match(getClipItems()[1].sub!, /(Create \+ R1|\(View\) \+ RB)/);
+  state.globalProfile.clip_pad = 'hold:l3+r3';
+  assert.match(getClipItems()[0].sub!, /(LS \+ RS|L3 \+ R3) gardés appuyés/);
+  setUsingPad(false);
+  assert.match(getClipItems()[0].sub!, /Ctrl \+ Alt \+ C/);
+  assert.equal(getClipItems()[1].sub, 'Revient au jeu, puis prend l’image', 'aucune touche pour une capture');
+  Object.assign(state.globalProfile, { clip_keys: 'Ctrl+Shift+S', screenshot_keys: 'F9' });
+  assert.match(getClipItems()[0].sub!, /Ctrl \+ Maj \+ S/);
+  assert.match(getClipItems()[1].sub!, /F9/);
+  const said = (body: string, vars = {}) => (translated({ title: '', text: { title: 'clips.on_title', body, vars: { pad: 'playstation', ...vars } } } as never) as { body: string }).body;
+  assert.equal(said('clips.on_pad'), 'Create deux fois : clip. Create gardé appuyé : capture');
+  assert.equal(said('clips.on_pad', { clip: 'hold:l3+r3', image: 'tap:touchpad' }), 'L3 + R3 gardés appuyés : clip. Pavé tactile : capture');
+  assert.equal(said('clips.off_kb', { keys: 'Alt+F8' }), 'Alt + F8 pour les activer');
 });
 
 test('le bouton Partager n’est proposé que si ce PC sait le lire', () => {
-  assert.ok(rows().some((r) => r.id === 'clip_gesture'));
+  assert.ok(rows().some((r) => r.id === 'gesture_clip'));
   assert.equal(rows().some((r) => r.id === 'clip_share_button'), false);
   state.clipStatus = { available: true, enabled: true, recording: false, buffered_seconds: 0, message: '', share_button: true };
   assert.ok(rows().some((r) => r.id === 'clip_share_button'));

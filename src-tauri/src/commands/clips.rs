@@ -1,7 +1,7 @@
 //! Clips and screenshots of the running game.
 
 use super::game::bring_game_back;
-use crate::gamepad::CreateGesture;
+use crate::capture_gesture::CreateGesture;
 use crate::*;
 use std::path::PathBuf;
 
@@ -225,7 +225,7 @@ fn shown_pad(button_style: &str) -> &'static str {
 }
 
 /// Clips are off: says so, and turns them on if asked again.
-fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &str, setting: &str) {
+fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, chosen: &GlobalTvProfile) {
     let answer = {
         let mut offered = OFFERED.lock().unwrap_or_else(|e| e.into_inner());
         let answer = offer(gesture, key, offered.map(|t| t.elapsed()));
@@ -235,7 +235,12 @@ fn offer_clips(app: &AppHandle, gesture: CreateGesture, key: CaptureKey, pad: &s
         answer
     };
     // The page turns them into words: "Create twice"
-    let vars = [("pad", pad), ("gesture", setting)];
+    let vars = [
+        ("pad", shown_pad(&chosen.button_style)),
+        ("clip", chosen.clip_pad.as_str()),
+        ("image", chosen.screenshot_pad.as_str()),
+        ("keys", chosen.clip_keys.as_str()),
+    ];
     let message = match answer {
         Offer::Quiet => return,
         Offer::Show => {
@@ -290,7 +295,7 @@ fn enable_clips(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Create pressed twice (clip) or held (picture), or the keyboard shortcut, during a game.
+/// One of the two gestures of the settings, or its keyboard shortcut, during a game.
 /// The game keeps the screen: a message and a sound tell how it went.
 pub(crate) fn capture_in_game(app: &AppHandle, gesture: CreateGesture, key: CaptureKey) {
     let app = app.clone();
@@ -311,19 +316,11 @@ pub(crate) fn capture_in_game(app: &AppHandle, gesture: CreateGesture, key: Capt
             }
             return;
         }
-        let Ok((enabled, style, setting)) = app
-            .state::<AppState>()
-            .persisted
-            .lock()
-            .map(|p| {
-                let gp = &p.global_profile;
-                (gp.clips_enabled, gp.button_style.clone(), gp.clip_gesture.clone())
-            })
-        else {
+        let Ok(chosen) = app.state::<AppState>().persisted.lock().map(|p| p.global_profile.clone()) else {
             return;
         };
-        if !enabled {
-            offer_clips(&app, gesture, key, shown_pad(&style), &setting);
+        if !chosen.clips_enabled {
+            offer_clips(&app, gesture, key, &chosen);
             return;
         }
         let saved = match gesture {

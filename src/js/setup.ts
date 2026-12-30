@@ -1,7 +1,8 @@
 /* Assistant du premier démarrage */
 import { ambienceVolumeHtml, nudgeAmbienceVolume } from './ambience-volume.js';
 import { invokeBackend } from './backend.js';
-import { padHintsHtml } from './controller-help.js';
+import { gestureText } from './clip-gesture.js';
+import { padFamily, padHintsHtml } from './controller-help.js';
 import {
   availableRefreshRates,
   availableResolutions,
@@ -10,9 +11,10 @@ import {
   refreshHardware
 } from './displays.js';
 import { refreshGlyphs, showToast } from './feedback.js';
-import { escapeHtml, formatHdr, formatHz, formatRes } from './format.js';
+import { capitalize, escapeHtml, formatHdr, formatHz, formatRes } from './format.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery, usageMode } from './handheld.js';
 import { renderStage } from './home.js';
+import { openGesture } from './gesture-recorder.js';
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
@@ -27,7 +29,7 @@ import type { SetupChoice, SetupQuestion, UsageMode } from './types.js';
 import type { DisplayInfo, Step } from './backend-types.js';
 
 /* Le départ : Vesper demande sur quoi l'on joue, attend la manette si aucune n'est là, puis, pour la télé, la trouve, demande avant d'y passer, puis si l'image et le son arrivent,
-   laisse régler les bords de l'image, la taille du texte et la musique d'ambiance, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
+   laisse régler les bords de l'image, la taille du texte, la musique d'ambiance et les gestes d'un clip ou d'une capture, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
 let lastSetupStep: string | null = null;
 let setupDirection = 0;
@@ -243,12 +245,26 @@ const afterComfort = () => (state.setupStep === 'edges' ? goTo('reading') : askM
 /** Elle joue déjà derrière l'assistant : chaque cran s'entend. Éteinte, il n'y a rien à régler */
 function askMusic(toast: string | null = null) {
   if (!prefs.ambience || areVesperSoundsMuted()) {
-    askPower(toast);
+    askCapture(toast);
     return;
   }
   state.setupToast = toast;
   goTo('music');
 }
+
+/* Les gestes d'un clip et d'une capture */
+
+function askCapture(toast: string | null = null) {
+  state.setupToast = toast;
+  goTo('capture');
+}
+
+/** Changer un geste enregistre les réglages : revenir à la première question part de là */
+const changeGesture = (kind: 'clip' | 'image') =>
+  openGesture(kind, () => {
+    savedUsage = usageOf();
+    if (state.setupOpen) renderSetupWizard();
+  });
 
 /* L'allumage */
 
@@ -343,7 +359,14 @@ function guidedChoices() {
       { title: t('setup.switch.stay'), apply: () => askComfort(t('setup.done.discover_toast')) }
     ];
   }
-  if (state.setupStep === 'music') return [{ title: t('tour.next'), apply: () => askPower(state.setupToast) }];
+  if (state.setupStep === 'music') return [{ title: t('tour.next'), apply: () => askCapture(state.setupToast) }];
+  if (state.setupStep === 'capture') {
+    return [
+      { title: t('tour.next'), apply: () => askPower(state.setupToast) },
+      { title: t('setup.capture.clip'), apply: () => changeGesture('clip') },
+      { title: t('setup.capture.image'), apply: () => changeGesture('image') }
+    ];
+  }
   if (state.setupStep === 'power') {
     return [
       { title: t('common.yes'), apply: () => answerPower(true) },
@@ -357,7 +380,7 @@ function guidedChoices() {
   ];
 }
 
-const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'edges', 'reading', 'music', 'power'].includes(state.setupStep);
+const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'edges', 'reading', 'music', 'capture', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -565,6 +588,8 @@ const SOUND_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18v12h8l11 9V9L22 18z"/><path class="setup-wave" d="M40 17a10 10 0 0 1 0 14"/><path class="setup-wave" d="M46 11a18 18 0 0 1 0 26"/></svg>';
 const MUSIC_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M25 36V11l19-4v25"/><circle cx="20" cy="36" r="5"/><circle cx="39" cy="32" r="5"/></svg>';
+const CAPTURE_ICON =
+  '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="10" width="38" height="28" rx="5"/><path d="m44 21 14-7v20l-14-7"/><circle cx="25" cy="24" r="6"/></svg>';
 const POWER_ICON =
   '<svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M32 6v17"/><path d="M22 12a16 16 0 1 0 20 0"/></svg>';
 
@@ -587,6 +612,19 @@ function question(): SetupQuestion {
   }
   if (state.setupStep === 'music') {
     return { icon: MUSIC_ICON, look: 'is-small', heading: 'setup.music.heading', control: ambienceVolumeHtml(), sub: 'setup.music.sub' };
+  }
+  if (state.setupStep === 'capture') {
+    const said = (kind: 'clip' | 'image') => capitalize(gestureText(kind, state.globalProfile, padFamily()));
+    return {
+      icon: CAPTURE_ICON,
+      look: 'is-small is-gestures',
+      heading: 'setup.capture.heading',
+      ways: [
+        [t('gesture.clip'), said('clip')],
+        [t('gesture.image'), said('image')]
+      ],
+      sub: state.globalProfile.clips_enabled ? 'setup.capture.sub' : 'setup.capture.sub_off'
+    };
   }
   if (state.setupStep === 'power') {
     return { icon: POWER_ICON, look: 'is-power', heading: 'setup.power.heading', sub: canOpenOnTv() ? 'setup.power.sub_tv' : 'setup.power.sub' };

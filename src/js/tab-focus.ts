@@ -9,6 +9,7 @@ const LAYERS = [
   '#galaxy.open',
   '#themeShop.open',
   '#padTest.open',
+  '#gestureScreen.open',
   '#whoScreen.open',
   '#confirmModal.open',
   '#launchScreen.open',

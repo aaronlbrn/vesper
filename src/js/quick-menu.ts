@@ -16,6 +16,7 @@ import { batteryText, closeKeyboard, padHintsHtml, padLabels, refreshBattery } f
 import { claimFeedback, feedback, refreshGlyphs, sayDone, setBusy, setUsingPad, showToast, withFeedback } from './feedback.js';
 import { capitalize, escapeHtml, formatBytes, formatHz, formatPlayed, formatWhen, formatRes, formatTime, isLowBattery, safeColor, safeCssUrl } from './format.js';
 import { closeGalaxy } from './galaxy.js';
+import { closeGesture } from './gesture-recorder.js';
 import { closePadTest } from './pad-test.js';
 import { sayGoodNight } from './good-night.js';
 import { getVisibleGames } from './games.js';
@@ -1680,6 +1681,7 @@ export function toggleQuickMenu(title: string | null = null) {
   closeGalaxy();
   closeShop();
   closePadTest();
+  closeGesture();
   closeWho();
   closeKeyboard();
   closeSettings();

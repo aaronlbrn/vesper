@@ -38,10 +38,8 @@ export function translated<T extends NotificationLike | null>(notif: T) {
   const { title, body, vars = {} } = notif.text;
   const names = {
     ...vars,
-    ...captureWords(
-      vars.gesture,
-      vars.pad === 'playstation' ? { create: 'Create', l3: 'L3', r3: 'R3' } : { create: t('padhelp.xbox.create'), l3: 'LS', r3: 'RS' }
-    )
+    // Le moteur donne les gestes tels qu'ils sont réglés : la page en fait des mots
+    ...captureWords({ clip_pad: vars.clip, screenshot_pad: vars.image, clip_keys: vars.keys }, vars.pad)
   };
   return { ...notif, title: t(title, names), body: body ? t(body, names) : notif.body, text: null };
 }

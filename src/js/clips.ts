@@ -2,7 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { captureWords } from './clip-gesture.js';
 import { openConfirmModal } from './confirm.js';
-import { padLabels } from './controller-help.js';
+import { padFamily, padLabels } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes, formatClipLength, formatMoment } from './format.js';
 import { t } from './i18n.js';
@@ -26,8 +26,9 @@ export function clipLength() {
 export function getClipItems(): QuickItem[] {
   const { clips_enabled: enabled } = state.globalProfile;
   // Le geste est rappelé là où on cherche les clips : la fois suivante, plus besoin du menu
-  const { clip, image } = captureWords(state.globalProfile.clip_gesture, padLabels());
-  const shortcut = state.usingPad ? clip : t('clips.shortcut_kb');
+  const { clip, image, keys, imageKeys } = captureWords(state.globalProfile, padFamily());
+  const shortcut = state.usingPad ? clip : keys;
+  const imageShortcut = state.usingPad ? image : imageKeys;
   return [
     enabled
       ? { label: t('clips.save'), sub: `${t('clips.save_sub', { length: clipLength() })} · ${shortcut}`, keepOpen: true, run: saveClip }
@@ -38,7 +39,7 @@ export function getClipItems(): QuickItem[] {
         },
     {
       label: t('clips.take_screenshot'),
-      sub: state.usingPad ? t('clips.shortcut_image_pad', { image }) : t('clips.take_screenshot_sub'),
+      sub: imageShortcut ? t('clips.shortcut_image_pad', { image: imageShortcut }) : t('clips.take_screenshot_sub'),
       toGame: true,
       run: takeScreenshot
     },
@@ -113,8 +114,8 @@ export function getClipSettings(): SettingsCategory[] {
       label: t('quick.clips'),
       note: state.globalProfile.clips_enabled
         ? state.usingPad
-          ? t('clips.empty_pad', { ...captureWords(state.globalProfile.clip_gesture, padLabels()), guide: padLabels().guide })
-          : t('clips.empty_kb')
+          ? t('clips.empty_pad', { ...captureWords(state.globalProfile, padFamily()), guide: padLabels().guide })
+          : t('clips.empty_kb', captureWords(state.globalProfile, padFamily()))
         : t('clips.empty_disabled'),
       rows: [{ label: t('clips.settings'), run: () => openSettings('global', 'clips') }]
     }

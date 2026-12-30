@@ -236,11 +236,11 @@ export function readSticks() {
 }
 
 /** Une question ou un menu a besoin de la manette */
-const isNeeded = () =>
+export const isPadNeeded = () =>
   Boolean(state.tvCheck || state.goodNight || state.launching || state.busyMessage || state.confirmModal.open || state.quickMenu.open);
 
 function ask() {
-  if (isNeeded()) closePadTest();
+  if (isPadNeeded()) closePadTest();
   else invokeBackend('pad_test', { on: true }).catch(() => {});
 }
 

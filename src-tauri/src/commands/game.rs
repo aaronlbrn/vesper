@@ -380,10 +380,10 @@ pub(crate) fn pad_levels() -> Vec<gamepad::PadLevel> {
     gamepad::pad_levels()
 }
 
-/// Asked again every second while the controller test is on screen.
+/// Asked again every second while the controller test, or the choice of a gesture, is on screen.
 #[tauri::command]
-pub(crate) fn pad_test(on: bool) {
-    crate::pad_test::ask(on);
+pub(crate) fn pad_test(on: bool, gesture: Option<bool>) {
+    crate::pad_test::ask(on, gesture.unwrap_or(false));
 }
 
 #[tauri::command(async)]

@@ -116,7 +116,7 @@ Le principali:
 | Aprire il Centro di controllo | **PS** / **Xbox** | <kbd>Esc</kbd> dalla schermata iniziale |
 | Passare alla TV | **Options + Cerchio** / **Menu + B**, dal Desktop | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | Lasciare la TV, anche senza immagine | Tenere premuto **PS** / **Xbox** per 5 secondi, poi rilasciare | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Salvare una clip durante il gioco | **Create** / **View** due volte | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Salvare una clip durante il gioco (modificabile) | **Create** / **View** due volte | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | Impostazioni | **Options** / **Menu** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ Le principali:
 | Scorrere veloce (lettera per lettera se la libreria è in ordine di nome) | Levetta destra | <kbd>Maiusc</kbd> <kbd>Pag Su</kbd> / <kbd>Pag Giù</kbd> nella libreria |
 | Ordinare la schermata iniziale, i preferiti o i contenuti multimediali | Tenere premuto ✕ / A su una copertina | Tenere premuto <kbd>Invio</kbd> |
 | Nascondere un'app multimediale | □ / X | <kbd>F</kbd> |
-| Catturare lo schermo durante il gioco | Tenere premuto Create / View per 1 secondo | |
+| Catturare lo schermo durante il gioco (modificabile) | Tenere premuto Create / View per 1 secondo | |
 | Volume in un'app multimediale | L2 / R2 | Tasti del volume |
 | Tastiera su schermo in un'app multimediale | R3 per aprirla o chiuderla, Options per confermare | |
 | Telecomando in YouTube TV | Croce direzionale o levetta sinistra, ✕ conferma, ○ indietro, □ pausa | |

@@ -254,7 +254,7 @@ function focusSignature() {
     [library.open, library.tab, library.focusIndex],
     [state.setupOpen, state.setupStep, state.setupFocusIndex],
     [state.tour.open, state.tour.step],
-    [state.year && state.year.index, state.galaxy && state.galaxy.index, state.who, state.padTest, state.shop && [state.shop, prefs.shape, prefs.home_look]],
+    [state.year && state.year.index, state.galaxy && state.galaxy.index, state.who, state.padTest, state.gesture && [Boolean(state.gesture.found), state.gesture.focus], state.shop && [state.shop, prefs.shape, prefs.home_look]],
     [state.gameHub.open, state.gameHub.gameId, state.gameHub.focusIndex, state.gameHub.picker && state.gameHub.picker.index],
     [state.filterDrawer.open, state.filterDrawer.focusIndex, state.filterDrawer.picker && state.filterDrawer.picker.index],
     state.launching && state.launching.focus,

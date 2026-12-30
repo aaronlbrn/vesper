@@ -116,7 +116,7 @@ Steam、Epic Games、Xbox 与 Game Pass、Amazon Luna、GOG、EA、Ubisoft、Bat
 | 打开控制中心 | **PS** / **Xbox** | 在主屏幕按 <kbd>Esc</kbd> |
 | 切换到电视 | 在桌面按 **Options + 圆圈** / **菜单 + B** | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | 退出电视，即使没有画面 | 按住 **PS** / **Xbox** 5 秒后松开 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| 在游戏中保存录屏 | 按两次 **Create** / **视图** | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| 在游戏中保存录屏（可更改） | 按两次 **Create** / **视图** | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | 设置 | **Options** / **菜单** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ Steam、Epic Games、Xbox 与 Game Pass、Amazon Luna、GOG、EA、Ubisoft、Bat
 | 快速滚动（游戏库按名称排序时逐字母跳转） | 右摇杆 | 在游戏库按 <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | 整理主屏幕、收藏或影音 | 在封面上按住 ✕ / A | 按住 <kbd>Enter</kbd> |
 | 隐藏影音应用 | □ / X | <kbd>F</kbd> |
-| 在游戏中截图 | 按住 Create / 视图 1 秒 | |
+| 在游戏中截图（可更改） | 按住 Create / 视图 1 秒 | |
 | 影音应用中的音量 | L2 / R2 | 音量键 |
 | 影音应用中的屏幕键盘 | R3 打开或关闭，Options 确认 | |
 | YouTube TV 遥控 | 方向键或左摇杆，✕ 确认，○ 返回，□ 暂停 | |

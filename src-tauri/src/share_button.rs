@@ -3,7 +3,7 @@
 //!
 //! Windows may take its own picture with this button (Game Bar): the setting is off until someone asks for it.
 
-use crate::gamepad::CreateGesture;
+use crate::capture_gesture::CreateGesture;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

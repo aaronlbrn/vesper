@@ -116,7 +116,7 @@ Os principais:
 | Abrir o Centro de controle | **PS** / **Xbox** | <kbd>Esc</kbd> na tela inicial |
 | Passar para a TV | **Options + Círculo** / **Menu + B**, na Área de trabalho | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | Sair da TV, mesmo sem imagem | Segurar **PS** / **Xbox** por 5 segundos e soltar | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Salvar um clipe durante o jogo | **Create** / **View** duas vezes | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Salvar um clipe durante o jogo (pode ser alterado) | **Create** / **View** duas vezes | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | Configurações | **Options** / **Menu** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ Os principais:
 | Rolar rápido (letra por letra se a biblioteca estiver ordenada por nome) | Analógico direito | <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> na biblioteca |
 | Organizar a tela inicial, os favoritos ou a multimídia | Segurar ✕ / A em uma capa | Segurar <kbd>Enter</kbd> |
 | Ocultar um aplicativo de multimídia | □ / X | <kbd>F</kbd> |
-| Fazer uma captura durante o jogo | Segurar Create / View por 1 segundo | |
+| Fazer uma captura durante o jogo (pode ser alterado) | Segurar Create / View por 1 segundo | |
 | Volume em um aplicativo de multimídia | L2 / R2 | Teclas de volume |
 | Teclado na tela em um aplicativo de multimídia | R3 para abrir ou fechar, Options para confirmar | |
 | Controle remoto no YouTube TV | Direcional ou analógico esquerdo, ✕ confirmar, ○ voltar, □ pausar | |

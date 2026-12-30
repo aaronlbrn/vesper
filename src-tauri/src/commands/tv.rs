@@ -145,7 +145,7 @@ pub(crate) fn apply_tv_change(app: &AppHandle, change: TvChange) {
 pub(crate) fn apply_choices(app: &AppHandle, profile: &GlobalTvProfile) {
     haptics::set_enabled(profile.menu_vibrations);
     haptics::set_dualsense_effects_enabled(profile.dualsense_effects);
-    hotkeys::set_enabled(profile.global_hotkeys_enabled);
+    hotkeys::follow(profile);
     discord_rpc::configure(profile);
     let state = app.state::<AppState>();
     let on_tv = state.tv_mode_active.load(Ordering::SeqCst) && !state.stream_mode_active.load(Ordering::SeqCst);

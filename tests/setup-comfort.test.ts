@@ -50,7 +50,7 @@ test('sur la télé : les bords, puis le texte, chacun passé d’un appui', asy
   await press('confirm');
   assert.equal(state.setupStep, 'reading');
   await press('confirm');
-  assert.equal(['music', 'power'].includes(state.setupStep), true);
+  assert.equal(['music', 'capture'].includes(state.setupStep), true);
   assert.equal(prefs.density, 'auto', 'rien touché : rien de changé');
   await press('cancel');
   await press('cancel');

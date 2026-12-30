@@ -334,3 +334,109 @@
   transform: scaleX(1);
   transition: transform 1.2s linear;
 }
+
+/* Choisir le geste d'un clip ou d'une capture (gesture-recorder.ts) */
+.gesture-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+  padding: 2.6rem var(--screen-x);
+  background: radial-gradient(70% 60% at 50% 48%, rgb(var(--surface-rgb)), var(--bg) 75%);
+  color: var(--ink);
+  text-align: center;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease), visibility 0.2s;
+}
+
+.gesture-screen.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.gesture-screen h2 {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.gesture-ask,
+.gesture-note {
+  font-size: 1.25rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  max-width: 60ch;
+  text-wrap: balance;
+}
+
+/* Sa ligne reste, vide, une fois le geste reconnu */
+.gesture-ask {
+  min-height: 1.75rem;
+}
+
+/* Deux lignes de réserve : rien ne bouge quand le texte change */
+.gesture-note {
+  min-height: 3.5rem;
+}
+
+.gesture-note.is-said {
+  color: var(--ink);
+}
+
+.gesture-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  width: min(46rem, 100%);
+  min-height: 9rem;
+  padding: 1.2rem 2rem;
+  border-radius: 1.4rem;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.12rem var(--line);
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.gesture-live.is-found {
+  box-shadow: inset 0 0 0 0.16rem var(--accent);
+}
+
+.gesture-live.is-bad {
+  box-shadow: inset 0 0 0 0.16rem var(--alert);
+}
+
+.gesture-live i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.gesture-now {
+  font-size: 1.1rem;
+  color: var(--ink-soft);
+}
+
+.gesture-hints {
+  min-height: 2.4rem;
+}
+
+/* Premier démarrage : les deux gestes, côte à côte avec leur nom */
+.setup-picture.is-gestures + .setup-ways {
+  width: auto;
+  max-width: 100%;
+}
+
+.setup-picture.is-gestures + .setup-ways > div {
+  grid-template-columns: 15rem auto;
+}

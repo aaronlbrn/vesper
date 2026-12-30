@@ -116,7 +116,7 @@ The main ones:
 | Open the Control Center | **PS** / **Xbox** | <kbd>Esc</kbd> from the home screen |
 | Switch to the TV | **Options + Circle** / **Menu + B**, from the desktop | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | Leave the TV, even with no picture | Hold **PS** / **Xbox** for 5 seconds, then release | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Save a clip during a game | **Create** / **View** twice | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Save a clip during a game (can be changed) | **Create** / **View** twice | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | Settings | **Options** / **Menu** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ The main ones:
 | Scroll fast (letter by letter if the library is sorted by name) | Right stick | <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> in the library |
 | Arrange the home screen, favorites or media | Hold ✕ / A on a cover | Hold <kbd>Enter</kbd> |
 | Hide a media app | □ / X | <kbd>F</kbd> |
-| Take a screenshot during a game | Hold Create / View for 1 second | |
+| Take a screenshot during a game (can be changed) | Hold Create / View for 1 second | |
 | Volume in a media app | L2 / R2 | Volume keys |
 | On-screen keyboard in a media app | R3 to open or close it, Options to confirm | |
 | Remote control in YouTube TV | D-pad or left stick, ✕ confirm, ○ back, □ pause | |

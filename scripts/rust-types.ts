@@ -30,6 +30,7 @@ const EVENTS: Record<string, string> = {
   'vesper://pointer': 'PointerEventPayload',
   'vesper://power-timer': 'Option<power_timer::PowerTimer>',
   'vesper://session-ended': 'SessionEndedEvent',
+  'vesper://shortcut-tried': '&str',
   'vesper://tv-audio': 'LateSwitch',
   'vesper://tv-busy': 'TvBusyEvent',
   'vesper://tv-check': 'TvCheckEvent',

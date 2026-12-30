@@ -2,10 +2,11 @@
 import { getLayoutRows } from './arrange.js';
 import { appUpdateSettingsRow } from './app-update.js';
 import { getCollectionRows } from './collections.js';
-import { checkPadConflicts, padLabels } from './controller-help.js';
+import { checkPadConflicts, padFamily, padLabels } from './controller-help.js';
 import { getIgdbRows, igdbReady } from './durations.js';
 import { invokeBackend } from './backend.js';
-import { CLIP_GESTURES, captureWords } from './clip-gesture.js';
+import { FIRST_GESTURES, captureWords, chosenGestures, gestureText } from './clip-gesture.js';
+import type { CaptureKind } from './clip-gesture.js';
 import { openClips } from './clips.js';
 import { BUTTON_STYLE_LABELS, BUTTON_STYLE_MODES, DPI_OPTIONS } from './constants.js';
 import {
@@ -22,6 +23,7 @@ import { getEmulationRows } from './emulation.js';
 import { showToast } from './feedback.js';
 import { capitalize } from './format.js';
 import { getHiddenGames } from './games.js';
+import { openGesture } from './gesture-recorder.js';
 import { t, tCount } from './i18n.js';
 import { applyHandheldMode, refreshBrightness, refreshSystemBattery, usageMode } from './handheld.js';
 import { renderStage } from './home.js';
@@ -379,7 +381,7 @@ function advancedRows(): SettingsRow[] {
     pageRow('notifications', t('settings.notifications_hint')),
     setting('global_hotkeys_enabled', {
       label: t('settings.hotkeys'),
-      hint: gp.global_hotkeys_enabled && state.hotkeyWarning ? state.hotkeyWarning : t('settings.hotkeys_hint'),
+      hint: gp.global_hotkeys_enabled && state.hotkeyWarning ? state.hotkeyWarning : t('settings.hotkeys_hint', captureWords(gp, padFamily())),
       toggle: true
     }),
     ...group('backup', [
@@ -554,6 +556,37 @@ function clipFolderRows(): SettingsRow[] {
   ];
 }
 
+const gestureRow = (kind: CaptureKind): SettingsRow => ({
+  id: `gesture_${kind}`,
+  label: t(`gesture.${kind}`),
+  hint: t('gesture.row_hint'),
+  text: capitalize(gestureText(kind, state.globalProfile, padFamily())),
+  run: () => openGesture(kind, renderSettings)
+});
+
+/** Seulement si quelque chose a changé */
+function gestureResetRow(): SettingsRow[] {
+  const now = chosenGestures(state.globalProfile);
+  if (JSON.stringify(now) === JSON.stringify(FIRST_GESTURES)) return [];
+  return [
+    {
+      id: 'gesture_reset',
+      label: t('gesture.reset'),
+      hint: [gestureText('clip', FIRST_GESTURES, padFamily()), gestureText('image', FIRST_GESTURES, padFamily())].map(capitalize).join(' · '),
+      run: async () => {
+        Object.assign(state.globalProfile, FIRST_GESTURES);
+        try {
+          await invokeBackend('save_global_profile', { profile: state.globalProfile });
+        } catch (err) {
+          Object.assign(state.globalProfile, now);
+          showToast(String(err), true);
+        }
+        renderSettings();
+      }
+    }
+  ];
+}
+
 function clipRows(): SettingsRow[] {
   return [
     setting('clips_enabled', {
@@ -575,24 +608,17 @@ function clipRows(): SettingsRow[] {
       ]
     }),
     ...clipFolderRows(),
-    setting('clip_gesture', {
-      id: 'clip_gesture',
-      label: t('settings.clips.gesture'),
-      hint: t('settings.clips.gesture_hint'),
-      value: state.globalProfile.clip_gesture || 'double',
-      options: CLIP_GESTURES.map((value) => {
-        const { clip, image } = captureWords(value, padLabels(true));
-        return { value, label: capitalize(clip), sub: capitalize(t('settings.clips.gesture_image', { image })) };
-      })
-    }),
+    gestureRow('clip'),
+    gestureRow('image'),
+    ...gestureResetRow(),
     ...(state.clipStatus?.share_button
       ? [setting('clip_share_button', { id: 'clip_share_button', label: t('settings.clips.share'), hint: t('settings.clips.share_hint'), toggle: true })]
       : []),
     {
       label: t('settings.clips.view'),
       hint: state.usingPad
-        ? t('settings.clips.view_hint_pad', { ...captureWords(state.globalProfile.clip_gesture, padLabels()), guide: padLabels().guide })
-        : t('settings.clips.view_hint_kb'),
+        ? t('settings.clips.view_hint_pad', { ...captureWords(state.globalProfile, padFamily()), guide: padLabels().guide })
+        : t('settings.clips.view_hint_kb', captureWords(state.globalProfile, padFamily())),
       run: openClips
     }
   ];

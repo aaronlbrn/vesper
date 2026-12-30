@@ -116,7 +116,7 @@ Los principales:
 | Abrir el Centro de control | **PS** / **Xbox** | <kbd>Esc</kbd> desde el inicio |
 | Pasar a la tele | **Options + Círculo** / **Menú + B**, desde el Escritorio | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | Salir de la tele, incluso sin imagen | Mantener **PS** / **Xbox** 5 segundos y soltar | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Guardar un clip durante el juego | **Create** / **View** dos veces | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Guardar un clip durante el juego (se puede cambiar) | **Create** / **View** dos veces | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | Ajustes | **Options** / **Menú** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ Los principales:
 | Desplazarse rápido (letra por letra si la biblioteca está ordenada por nombre) | Stick derecho | <kbd>Mayús</kbd> <kbd>Re Pág</kbd> / <kbd>Av Pág</kbd> en la biblioteca |
 | Ordenar el inicio, los favoritos o el multimedia | Mantener ✕ / A en una carátula | Mantener <kbd>Intro</kbd> |
 | Ocultar una aplicación multimedia | □ / X | <kbd>F</kbd> |
-| Hacer una captura durante el juego | Mantener Create / View 1 segundo | |
+| Hacer una captura durante el juego (se puede cambiar) | Mantener Create / View 1 segundo | |
 | Volumen en una aplicación multimedia | L2 / R2 | Teclas de volumen |
 | Teclado en pantalla en una aplicación multimedia | R3 para abrirlo o cerrarlo, Options para confirmar | |
 | Mando a distancia en YouTube TV | Cruceta o stick izquierdo, ✕ confirmar, ○ volver, □ pausa | |

@@ -116,7 +116,7 @@ Die wichtigsten:
 | Kontrollzentrum öffnen | **PS** / **Xbox** | <kbd>Esc</kbd> auf dem Startbildschirm |
 | Auf den Fernseher wechseln | **Options + Kreis** / **Menü + B**, vom Desktop aus | <kbd>Strg</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | Fernseher verlassen, auch ohne Bild | **PS** / **Xbox** 5 Sekunden halten, dann loslassen | <kbd>Strg</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Im Spiel einen Clip speichern | **Create** / **View** zweimal | <kbd>Strg</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Im Spiel einen Clip speichern (änderbar) | **Create** / **View** zweimal | <kbd>Strg</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | Einstellungen | **Options** / **Menü** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ Die wichtigsten:
 | Schnell blättern (Buchstabe für Buchstabe, wenn die Bibliothek nach Namen sortiert ist) | Rechter Stick | <kbd>Umschalt</kbd> <kbd>Bild auf</kbd> / <kbd>Bild ab</kbd> in der Bibliothek |
 | Startbildschirm, Favoriten oder Medien anordnen | ✕ / A auf einem Cover halten | <kbd>Eingabe</kbd> halten |
 | Eine Medien-App ausblenden | □ / X | <kbd>F</kbd> |
-| Im Spiel einen Screenshot machen | Create / View 1 Sekunde halten | |
+| Im Spiel einen Screenshot machen (änderbar) | Create / View 1 Sekunde halten | |
 | Lautstärke in einer Medien-App | L2 / R2 | Lautstärketasten |
 | Bildschirmtastatur in einer Medien-App | R3 zum Öffnen oder Schließen, Options zum Bestätigen | |
 | Fernbedienung in YouTube TV | Steuerkreuz oder linker Stick, ✕ bestätigen, ○ zurück, □ Pause | |

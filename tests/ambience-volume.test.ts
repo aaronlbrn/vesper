@@ -54,8 +54,10 @@ test('premier démarrage : après le son, gauche et droite règlent la musique, 
   assert.equal(prefs.ambience_volume, 40);
   assert.equal(JSON.parse(localStorage.getItem('vesper.prefs')!).ambience_volume, 40, 'gardé pour la prochaine fois');
   await pad('confirm');
+  assert.equal(state.setupStep, 'capture');
+  await pad('confirm');
   assert.equal(state.setupStep, 'power');
-  await pad('cancel');
+  await pad('cancel', 'cancel');
   assert.equal(state.setupStep, 'music', 'retour en arrière');
 });
 
@@ -63,6 +65,8 @@ test('premier démarrage : sans musique à entendre, rien à régler', async () 
   prefs.ambience = false;
   await reachSound();
   await pad('confirm', 'confirm');
+  assert.equal(state.setupStep, 'capture');
+  await pad('confirm');
   assert.equal(state.setupStep, 'power');
 });
 
@@ -74,6 +78,8 @@ test('premier démarrage : sans télé non plus, la musique se règle, et le mes
   assert.equal(state.setupStep, 'music');
   const toast = state.setupToast;
   assert.ok(toast);
+  await pad('confirm');
+  assert.equal(state.setupStep, 'capture');
   await pad('confirm');
   assert.equal(state.setupStep, 'power');
   assert.equal(state.setupToast, toast);

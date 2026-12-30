@@ -158,7 +158,9 @@ pub fn read(text: &str) -> Result<Transfer, String> {
     if Some(written_by) > version_numbers(env!("CARGO_PKG_VERSION")) {
         return Err(tr!("Ce fichier vient d’une version plus récente de Vesper. Mettez Vesper à jour, puis réessayez."));
     }
-    serde_json::from_value(value).map_err(|e| crate::lang::logged(e, unknown()))
+    let mut file: Transfer = serde_json::from_value(value).map_err(|e| crate::lang::logged(e, unknown()))?;
+    file.settings.global_profile.name_gestures();
+    Ok(file)
 }
 
 /// The path in full when it is on a drive, `C:\Jeux\jeu.exe`. Only reads the text: looking for a file on another

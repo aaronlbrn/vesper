@@ -109,6 +109,7 @@ function initModalA11y() {
     { id: 'galaxy', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'themeShop', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'padTest', open: (el: HTMLElement) => el.classList.contains('open') },
+    { id: 'gestureScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'whoScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'goodNight', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'tvCheck', open: (el: HTMLElement) => el.classList.contains('open') }

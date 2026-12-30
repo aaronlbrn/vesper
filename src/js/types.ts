@@ -660,6 +660,7 @@ export interface AppState {
   themes: ShopTheme[];
   galaxy: { index: number } | null;
   padTest: boolean;
+  gesture: { kind: 'clip' | 'image'; found: { pad?: string; keys?: string } | null; bad: string; warn: string; focus: number } | null;
   emulation: { settings: EmulationSettings; found: Found; systems: EmulationSystem[]; searching: boolean };
   music: MusicPlayer;
   play: PlayTime;
@@ -685,7 +686,7 @@ export interface AppState {
 }
 
 /** Les réglages des clips et la version du profil ne viennent que du moteur */
-type FromEngine = 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'clip_gesture' | 'clip_share_button' | 'profile_version';
+type FromEngine = 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'profile_version';
 export type GlobalProfile = Omit<GlobalTvProfile, FromEngine> & Partial<Pick<GlobalTvProfile, FromEngine>>;
 
 export interface LaunchModal {

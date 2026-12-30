@@ -116,7 +116,7 @@ Les principaux :
 | Ouvrir le Centre de contrôle | **PS** / **Xbox** | <kbd>Échap</kbd> depuis l'accueil |
 | Passer sur la télé | **Options + Rond** / **Menu + B**, depuis le Bureau | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | Quitter la télé, même sans image | Maintenir **PS** / **Xbox** 5 secondes, puis relâcher | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| Garder un clip en jeu | **Create** / **View** deux fois | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| Garder un clip en jeu (modifiable) | **Create** / **View** deux fois | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | Réglages | **Options** / **Menu** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ Les principaux :
 | Défiler vite (de lettre en lettre si la bibliothèque est triée par nom) | Stick droit | <kbd>Maj</kbd> <kbd>Page préc.</kbd> / <kbd>Page suiv.</kbd> dans la bibliothèque |
 | Ranger l'accueil, les favoris ou le multimédia | Maintenir ✕ / A sur une jaquette | Maintenir <kbd>Entrée</kbd> |
 | Masquer une application multimédia | □ / X | <kbd>F</kbd> |
-| Prendre une capture en jeu | Maintenir Create / View 1 seconde | |
+| Prendre une capture en jeu (modifiable) | Maintenir Create / View 1 seconde | |
 | Volume dans une application multimédia | L2 / R2 | Touches de volume |
 | Clavier à l'écran dans une application multimédia | R3 pour l'ouvrir ou le fermer, Options pour valider | |
 | Télécommande dans YouTube TV | Croix ou stick gauche, ✕ valider, ○ retour, □ pause | |

@@ -184,6 +184,7 @@ export const state: AppState = {
   who: null, // écran « Qui joue ? » : { index }
   year: null, // bilan de l'année affiché : { index, pages }
   padTest: false, // le test de la manette est ouvert
+  gesture: null, // le choix d'un geste : { kind, found, bad, warn, focus }, voir gesture-recorder.ts
   shop: null, // la boutique de thèmes : { index, tried, wall }, voir theme-shop.ts
   themes: [], // son catalogue
   galaxy: null, // « Votre galaxie » : { index }, la planète choisie

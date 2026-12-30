@@ -312,6 +312,8 @@ test('premier démarrage : la télé est trouvée, Vesper y passe, et quelques a
   await pad('confirm');
   assert.match($('setupBody')!.textContent, /Le texte se lit bien/);
   await pad('confirm');
+  assert.match($('setupBody')!.textContent, /Create deux fois|\(View\) deux fois/);
+  await pad('confirm');
   assert.match($('setupBody')!.textContent, /Ouvrir Vesper quand le PC s’allume/);
   // Continuer d'appuyer ne change rien au PC : « Pas maintenant » est déjà choisi
   await pad('confirm');
@@ -363,6 +365,8 @@ test('premier démarrage : rester sur le bureau garde la télé choisie et conti
   await pad('right', 'confirm');
   assert.equal(state.setupStep, 'reading', 'pas de son à écouter, ni de bords : il est encore au bureau');
   await pad('confirm');
+  assert.equal(state.setupStep, 'capture');
+  await pad('confirm');
   assert.equal(state.setupStep, 'power');
   await pad('confirm');
   assert.equal(state.setupOpen, false);
@@ -383,7 +387,7 @@ test('premier démarrage : « Régler moi-même » garde les étapes détaillée
   assert.equal(state.setupStep, 'resolution');
   await pad('cancel');
   assert.equal(state.setupStep, 'display', 'retour en arrière');
-  for (let i = 0; i < 6; i++) await pad('confirm');
+  for (let i = 0; i < 7; i++) await pad('confirm');
   assert.equal(state.setupStep, 'power');
   await pad('confirm');
   assert.equal(state.setupStep, 'done');
@@ -1009,6 +1013,8 @@ test('mode Bureau seul (sans télé) : assistant, en-tête, lancement direct et 
   await pad('down', 'confirm');
   assert.equal(state.setupStep, 'reading');
   await pad('confirm');
+  assert.equal(state.setupStep, 'capture');
+  await pad('confirm');
   assert.equal(state.setupStep, 'power');
   await pad('confirm');
   assert.equal(state.setupOpen, false);
@@ -1061,7 +1067,7 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   openSetupWizard();
   await settle();
   // « Console portable », juste avant « Télé »
-  await pad('up', 'confirm', 'confirm', 'confirm');
+  await pad('up', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(state.globalProfile.handheld_mode, true);
   assert.ok(document.body.classList.contains('handheld-mode'));
   assert.equal($('btnToggleTvMode')!.hidden, true);

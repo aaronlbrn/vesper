@@ -116,7 +116,7 @@ PlayStation でも Xbox でも、キーボードとマウスは不要です。�
 | コントロールセンターを開く | **PS** / **Xbox** | ホーム画面で <kbd>Esc</kbd> |
 | テレビに切り替える | デスクトップで **OPTIONS + ○** / **メニュー + B** | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> |
 | テレビを終了する（画面が映らないときも可） | **PS** / **Xbox** を 5 秒間押し続けて離す | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> |
-| ゲーム中にクリップを保存する | **CREATE** / **ビュー**を 2 回押す | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
+| ゲーム中にクリップを保存する（変更可能） | **CREATE** / **ビュー**を 2 回押す | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> |
 | 設定 | **OPTIONS** / **メニュー** | <kbd>M</kbd> |
 
 <details>
@@ -135,7 +135,7 @@ PlayStation でも Xbox でも、キーボードとマウスは不要です。�
 | 高速スクロール（ライブラリが名前順なら頭文字ごと） | 右スティック | ライブラリで <kbd>Shift</kbd> <kbd>Page Up</kbd> / <kbd>Page Down</kbd> |
 | ホーム、お気に入り、メディアを並べ替える | ジャケットの上で ✕ / A を押し続ける | <kbd>Enter</kbd> を押し続ける |
 | メディアアプリを隠す | □ / X | <kbd>F</kbd> |
-| ゲーム中にスクリーンショットを撮る | CREATE / ビューを 1 秒間押し続ける | |
+| ゲーム中にスクリーンショットを撮る（変更可能） | CREATE / ビューを 1 秒間押し続ける | |
 | メディアアプリの音量 | L2 / R2 | 音量キー |
 | メディアアプリの画面キーボード | R3 で開閉、OPTIONS で確定 | |
 | YouTube TV のリモコン | 方向キーまたは左スティック、✕ 決定、○ 戻る、□ 一時停止 | |

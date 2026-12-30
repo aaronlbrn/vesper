@@ -180,9 +180,17 @@ pub struct GlobalTvProfile {
     /// The PC goes to sleep after an hour without anyone, see `power_timer::start_idle`
     #[serde(default)]
     pub idle_sleep: bool,
-    /// What keeps a clip on the controller: "double" | "hold" (Create / View) | "sticks" (both kept clicked)
-    #[serde(default = "default_clip_gesture")]
-    pub clip_gesture: String,
+    /// What keeps a clip on the controller, see `capture_gesture`. Earlier versions had three choices for both gestures
+    #[serde(default = "default_clip_pad", alias = "clip_gesture")]
+    pub clip_pad: String,
+    /// What takes a picture on the controller
+    #[serde(default = "default_screenshot_pad")]
+    pub screenshot_pad: String,
+    /// The same on the keyboard, see `hotkeys`: "Ctrl+Alt+C", or nothing
+    #[serde(default = "default_clip_keys")]
+    pub clip_keys: String,
+    #[serde(default)]
+    pub screenshot_keys: String,
     /// The Share button of the Xbox Series controllers too, see `share_button`
     #[serde(default)]
     pub clip_share_button: bool,
@@ -227,8 +235,16 @@ fn default_clip_height() -> u32 {
     1080
 }
 
-fn default_clip_gesture() -> String {
-    "double".to_string()
+fn default_clip_pad() -> String {
+    crate::capture_gesture::DEFAULT_CLIP.to_string()
+}
+
+fn default_screenshot_pad() -> String {
+    crate::capture_gesture::DEFAULT_SCREENSHOT.to_string()
+}
+
+fn default_clip_keys() -> String {
+    "Ctrl+Alt+C".to_string()
 }
 
 fn default_desktop_launch_mode() -> String {
@@ -278,7 +294,10 @@ impl Default for GlobalTvProfile {
             clips_folder: String::new(),
             clips_old_folders: Vec::new(),
             idle_sleep: false,
-            clip_gesture: default_clip_gesture(),
+            clip_pad: default_clip_pad(),
+            screenshot_pad: default_screenshot_pad(),
+            clip_keys: default_clip_keys(),
+            screenshot_keys: String::new(),
             clip_share_button: false,
             stream_profile: StreamProfile::default(),
             discord_rpc_enabled: true,
@@ -292,6 +311,14 @@ impl Default for GlobalTvProfile {
 }
 
 impl GlobalTvProfile {
+    /// A file of an earlier version named both gestures of the controller with one word.
+    pub fn name_gestures(&mut self) {
+        if let Some((clip, screenshot)) = crate::capture_gesture::from_earlier_version(&self.clip_pad) {
+            self.clip_pad = clip.to_string();
+            self.screenshot_pad = screenshot.to_string();
+        }
+    }
+
     /// Builds an effective profile targeting the configured Moonlight virtual display.
     pub fn for_stream(&self) -> Result<GlobalTvProfile, String> {
         let sp = &self.stream_profile;
@@ -987,7 +1014,8 @@ pub fn backup_path(path: &Path) -> PathBuf {
 pub fn load_state_from_path(path: &Path) -> (PersistedState, LoadedFrom) {
     let read = |path: &Path| {
         let raw = fs::read_to_string(path).ok()?;
-        let state = serde_json::from_str::<PersistedState>(&raw).ok()?;
+        let mut state = serde_json::from_str::<PersistedState>(&raw).ok()?;
+        state.global_profile.name_gestures();
         Some((raw, state))
     };
     let backup = backup_path(path);
@@ -1251,6 +1279,29 @@ mod tests {
 
         assert_eq!(id(&EpicAccount { account_id: "b".repeat(32), off: false }), "b".repeat(32), "typed by hand");
         assert!(!EpicAccount { off: true, ..Default::default() }.or_launcher(found()).is_complete(), "signed out");
+    }
+
+    #[test]
+    fn the_gesture_chosen_in_an_earlier_version_is_kept() {
+        let read = |gesture: Option<&str>| {
+            let mut raw = serde_json::to_value(GlobalTvProfile::default()).unwrap();
+            let obj = raw.as_object_mut().unwrap();
+            for key in ["clip_pad", "screenshot_pad", "clip_keys", "screenshot_keys"] {
+                obj.remove(key);
+            }
+            if let Some(gesture) = gesture {
+                obj.insert("clip_gesture".into(), gesture.into());
+            }
+            let mut p: GlobalTvProfile = serde_json::from_value(raw).unwrap();
+            p.name_gestures();
+            assert_eq!((p.clip_keys.as_str(), p.screenshot_keys.as_str()), ("Ctrl+Alt+C", ""));
+            (p.clip_pad, p.screenshot_pad)
+        };
+        let both = |clip: &str, image: &str| (clip.to_string(), image.to_string());
+        assert_eq!(read(None), both("twice:create", "hold:create"));
+        assert_eq!(read(Some("double")), both("twice:create", "hold:create"));
+        assert_eq!(read(Some("hold")), both("hold:create", "twice:create"));
+        assert_eq!(read(Some("sticks")), both("hold:l3+r3", "hold:create"));
     }
 
     #[test]

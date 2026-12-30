@@ -12,6 +12,7 @@ import { dispatchControllerAction } from './controller.js';
 import { closeKeyboard } from './controller-help.js';
 import { hidePointer, playSound, setBusy, setUsingPad, showNotification, showToast, tellUnexpected, withFeedback } from './feedback.js';
 import { galaxyAction, handleGalaxyClick, turnGalaxy } from './galaxy.js';
+import { gestureKey, gestureKeysHeld, gesturePad, gestureShortcut } from './gesture-recorder.js';
 import { applyPadState, closePadTest } from './pad-test.js';
 import {
   gameHubAction,
@@ -481,6 +482,7 @@ export function bindEvents() {
   window.addEventListener('blur', cancelHold);
   window.addEventListener('keyup', (e) => {
     if (e.key === 'Enter') releaseHold();
+    gestureKeysHeld(e);
   });
   document.addEventListener(
     'click',
@@ -500,6 +502,11 @@ export function bindEvents() {
     state.held = e.repeat;
     if (state.busyMessage) {
       e.preventDefault();
+      return;
+    }
+    // Devant une question du moteur, le choix d'un geste s'est déjà refermé
+    if (state.gesture && e.key !== 'Tab') {
+      gestureKey(e);
       return;
     }
     if (e.key === 'Tab') {
@@ -802,7 +809,12 @@ export function bindEvents() {
       }
     });
 
-    window.__TAURI__!.event.listen('vesper://pad-state', (ev) => applyPadState(ev.payload));
+    window.__TAURI__!.event.listen('vesper://pad-state', (ev) => {
+      applyPadState(ev.payload);
+      gesturePad(ev.payload);
+    });
+
+    window.__TAURI__!.event.listen('vesper://shortcut-tried', (ev) => gestureShortcut(ev.payload));
 
     window.__TAURI__!.event.listen('vesper://pointer', (ev) => {
       const { active, profile } = (ev && ev.payload) || {};

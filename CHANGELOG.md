@@ -5,6 +5,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **Choose your own buttons for clips and screenshots**, in Settings → Clips: press the button, the combination or the keyboard shortcut you want, and Vesper recognizes it. One button, several together, a double press or a long press all work, on PlayStation and Xbox controllers alike. Vesper warns you when many games already use that button. The ones you have now do not change, and the Share button of Xbox Series controllers keeps its own setting.
+- **The first start shows how to keep a clip or take a screenshot**, and lets you change both right there.
 - **Games no store knows now have a picture**: when no cover is found anywhere, SteamGridDB included, Vesper uses the icon of the game's own program, on a background of the same color, with the name of the game below. A real cover takes its place as soon as one is found. Emulated games keep the card with their name, as their program is the emulator.
 - **"No cover art found"**: a notification, once per game, takes you straight to where you can choose your own image. It also stays in the Control Center's notifications.
 
