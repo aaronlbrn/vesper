@@ -291,6 +291,22 @@ fn drop_resold_games(detected: &mut Vec<DetectedGame>, already_found: &[Detected
     });
 }
 
+/// A game of the Rockstar launcher added to Steam by hand is not sold by Steam: its own store keeps it.
+/// Returns whether Steam lost some.
+fn drop_steam_shortcuts_to(launcher_games: &[DetectedGame], found: &mut Vec<DetectedGame>) -> bool {
+    let before = found.len();
+    found.retain(|game| {
+        let dir = normalize_windows_path(&game.install_dir);
+        !game.id.starts_with("steam:shortcut_")
+            || dir.is_empty()
+            || !launcher_games.iter().any(|other| {
+                normalize_windows_path(&other.install_dir) == dir
+                    || process_path_matches_folder(&dir, &other.install_dir)
+            })
+    });
+    found.len() != before
+}
+
 /// The running game is known by its title, and Prism may have the same version of Minecraft as Lunar.
 fn tell_minecrafts_apart(detected: &mut [DetectedGame], already_found: &[DetectedGame]) {
     for game in detected.iter_mut().filter(|g| g.store_id == "lunar") {
@@ -397,6 +413,11 @@ pub fn scan_all_stores(
         let since = Instant::now();
         let mut detected = connector.scan();
         slowest = slowest.max((since.elapsed(), connector.id()));
+        if connector.id() == "rockstar" && drop_steam_shortcuts_to(&detected, &mut all_games) {
+            if let Some(steam) = stores.iter_mut().find(|s: &&mut StoreSummary| s.id == "steam") {
+                steam.count = all_games.iter().filter(|g| !g.hidden && g.store_id == "steam").count();
+            }
+        }
         if connector.id() != "manual" {
             drop_resold_games(&mut detected, &all_games);
         }
@@ -973,6 +994,29 @@ mod tests {
         }
         apply_custom_titles(&mut library, &HashMap::new());
         assert_eq!(library.games[0].title, "POKEMON_B");
+    }
+
+    #[test]
+    fn a_rockstar_game_added_to_steam_by_hand_stays_with_rockstar() {
+        let game = |id: &str, dir: &str| DetectedGame {
+            install_dir: dir.into(),
+            ..sample_game(id, id.split(':').next().unwrap(), "", "Jeu")
+        };
+        let mut found = vec![
+            game("steam:shortcut_red-dead-redemption-2", r"D:\Jeux\Red Dead Redemption 2"),
+            game("steam:shortcut_autre", r"D:\Jeux\Autre"),
+            // Really bought on Steam
+            game("steam:271590", r"D:\Steam\GTAV"),
+        ];
+        let mut detected = vec![
+            game("rockstar:rdr2", r"d:\jeux\Red Dead Redemption 2\"),
+            game("rockstar:gta5", r"D:\Steam\GTAV"),
+        ];
+        assert!(drop_steam_shortcuts_to(&detected, &mut found));
+        drop_resold_games(&mut detected, &found);
+        let ids: Vec<&str> = found.iter().chain(&detected).map(|g| g.id.as_str()).collect();
+        assert_eq!(ids, ["steam:shortcut_autre", "steam:271590", "rockstar:rdr2"]);
+        assert!(!drop_steam_shortcuts_to(&detected, &mut found));
     }
 
     #[test]

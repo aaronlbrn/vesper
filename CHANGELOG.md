@@ -4,7 +4,11 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Your Rockstar games in the "To install" tab**: games the Rockstar Games Launcher has already installed on this PC, such as Red Dead Redemption 2, now show there with their cover, and "Rockstar Games" is one of the stores you can filter by. "Install" opens the launcher, where you start the installation. Rockstar keeps the rest of your library to itself: a game you never installed on this PC does not show. Games bought on Steam or Epic stay with their store.
+
 ### Fixed
+- **Installed Rockstar games that did not show**, such as a GTA V installed before the Rockstar Games Launcher existed: Vesper now looks where the launcher itself keeps the folder of each game, and no longer only in the list of programs of Windows. A Rockstar game you added to Steam yourself now shows under Rockstar Games, and no longer as a Steam game. The report in the settings also says which Rockstar games were found.
 - **The selection frame no longer gets lost in a game's options**: after opening the library filters, it could stay on an empty spot of the screen while you moved through the options or the settings.
 
 ## [1.3.0] — Free games, cloud gaming and your own buttons

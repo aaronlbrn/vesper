@@ -31,7 +31,8 @@ fn describe(state: &AppState) -> String {
         _ if state.tv_mode_active.load(Ordering::SeqCst) => "TV",
         _ => "desktop",
     };
-    format!("{}Now: {now}\n{}\n{}", system(), choices(&profile), journal())
+    let rockstar = crate::stores::rockstar::summary().map(|line| line + "\n").unwrap_or_default();
+    format!("{}Now: {now}\n{}{rockstar}\n{}", system(), choices(&profile), journal())
 }
 
 fn journal() -> String {

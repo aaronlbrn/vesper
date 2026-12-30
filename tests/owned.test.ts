@@ -162,6 +162,21 @@ test('Epic et GOG : chaque jeu garde sa boutique, et l’onglet dit quelle liste
   await loadOwnedGames();
 });
 
+test('un jeu Rockstar à installer : sa boutique se voit, se filtre, et son launcher s’ouvre', async () => {
+  replies.owned_games = [...LIST, { id: 'rockstar:rdr2', store_id: 'rockstar', store_name: 'Rockstar Games', title: 'Red Dead Redemption 2', cover_data_url: null }];
+  await loadOwnedGames();
+  state.ownedStore = 'rockstar';
+  await openOwned();
+  assert.deepEqual(names(), ['Red Dead Redemption 2, pas installé']);
+  assert.equal(text('heroStore'), 'Rockstar Games · Pas installé');
+  await press('confirm');
+  await settle();
+  assert.deepEqual(called('install_owned_game').at(-1)!.args, { gameId: 'rockstar:rdr2', withPad: true });
+  state.ownedStore = '';
+  replies.owned_games = LIST;
+  await loadOwnedGames();
+});
+
 // Portal est dans les trois boutiques, avec les écarts de nom vus en vrai
 const copy = (id: string, name: string, title: string) => ({ id, store_id: id.split(':')[0], store_name: name, title, cover_data_url: null });
 const MANY = [

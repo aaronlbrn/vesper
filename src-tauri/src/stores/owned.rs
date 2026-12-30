@@ -5,9 +5,10 @@
 //! - Epic: its launcher (`com.epicgames.eglv2`) keeps the library of each account, and a catalogue that tells
 //!   games from add-ons. Without it, GOG Galaxy when it is linked to Epic.
 //! - GOG: GOG Galaxy.
+//! - Rockstar: the games its launcher has already installed here, see `rockstar`.
 
 use super::steam_owned::{self, OwnedGame};
-use super::{epic, epic_launcher, TempSqliteCopy};
+use super::{epic, epic_launcher, rockstar, TempSqliteCopy};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -30,6 +31,7 @@ pub fn games() -> Vec<OwnedGame> {
             .unwrap_or_default(),
     );
     games.extend(from_galaxy("gog").unwrap_or_default());
+    games.extend(rockstar::owned_games(&games));
     games
 }
 
@@ -60,6 +62,9 @@ fn install_uri_with(
             Ok(epic::build_epic_install_uri(&namespace, &id, app))
         }
         Some(("steam", _)) => steam_owned::install_uri(game_id),
+        Some(("rockstar", id)) => {
+            rockstar::install_uri(id).ok_or_else(|| crate::lang::text(NOT_INSTALLABLE).to_string())
+        }
         _ => Err(crate::lang::text(NOT_INSTALLABLE).to_string()),
     }
 }
@@ -474,12 +479,13 @@ mod tests {
             uri("epic:Sugar").unwrap(),
             "com.epicgames.launcher://apps/ns%3Ait%3ASugar?action=install"
         );
+        assert_eq!(uri("rockstar:rdr2").unwrap(), "rockstar://");
         // Known from Galaxy only
         assert_eq!(
             uri("epic:Potoo").unwrap(),
             "com.epicgames.launcher://apps/Potoo?action=install"
         );
-        for bad in ["gog:", "gog:1/../2", "epic:", "epic:a?action=uninstall", "epic:a b", "xbox:1", "620"] {
+        for bad in ["gog:", "gog:1/../2", "epic:", "epic:a?action=uninstall", "epic:a b", "rockstar:", "rockstar:x", "xbox:1", "620"] {
             assert!(uri(bad).is_err(), "{bad}");
         }
     }
