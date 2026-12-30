@@ -391,13 +391,14 @@ export function refreshSettings() {
 
 function focusSettings() {
   const st = state.settings;
-  document.querySelectorAll<HTMLElement>('.set-category').forEach((el, idx) => {
+  document.querySelectorAll<HTMLElement>('#settingsCategories .set-category').forEach((el, idx) => {
     const active = idx === st.category;
     el.classList.toggle('active', active);
     el.classList.toggle('focused-row', st.zone === 'categories' && active);
     if (active && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   });
-  document.querySelectorAll<HTMLElement>('.set-row').forEach((el, idx) => {
+  // Le tiroir des filtres de la Bibliothèque a aussi des `set-row`, qui restent dans la page une fois fermé
+  document.querySelectorAll<HTMLElement>('#settingsRows .set-row').forEach((el, idx) => {
     const focused = st.zone === 'rows' && idx === st.row;
     el.classList.toggle('focused-row', focused);
     if (focused && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
@@ -630,6 +631,8 @@ function renderSettingsPicker() {
   if (!picker) {
     const input = document.getElementById('settingsInput') as HTMLInputElement | null;
     if (input) input.blur();
+    // Il garde ses choix le temps de s'effacer, mais le cadre ne doit plus y revenir
+    panel.querySelectorAll<HTMLElement>('.focused-row').forEach((el) => el.classList.remove('focused-row'));
     return;
   }
   const row = picker.asked || getSettingsRows()[index];

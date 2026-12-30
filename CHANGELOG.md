@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### Fixed
+- **The selection frame no longer gets lost in a game's options**: after opening the library filters, it could stay on an empty spot of the screen while you moved through the options or the settings.
+
 ## [1.3.0] — Free games, cloud gaming and your own buttons
 
 ### New
