@@ -301,6 +301,9 @@ function sortLibrary(list: Game[]) {
   return list;
 }
 
+/** L'icône du jeu, à la place d'une jaquette qui n'existe pas */
+export const isIconCover = (game: Pick<Game, 'cover_data_url' | 'cover_missing'>) => Boolean(game.cover_missing && game.cover_data_url);
+
 // 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass ; 'luna' : sur Amazon Luna
 const itemOf = (kind: GameItem['kind'], game: Game) => ({
   kind,

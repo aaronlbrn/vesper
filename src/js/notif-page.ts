@@ -5,6 +5,7 @@ import { sayDone } from './feedback.js';
 import { capitalize, formatTime, formatWhen } from './format.js';
 import { openGameHub } from './game-hub.js';
 import { t } from './i18n.js';
+import { gameOfMessage, openCoverChoice } from './missing-covers.js';
 import { clearLog, readLog } from './notif-log.js';
 import type { NotifLogEntry } from './notif-log.js';
 import { NOTIF_ICONS } from './notifications.js';
@@ -46,6 +47,10 @@ function targetOf({ kind, title, body }: NotifLogEntry): (() => unknown) | null 
       openAchievements(progress);
       state.settings.back = null;
     };
+  }
+  if (kind === 'picture') {
+    const game = gameOfMessage(body);
+    return game ? () => openCoverChoice(game) : null;
   }
   const { state: ready, version } = state.appUpdate || {};
   if (kind === 'update' && ready === 'ready' && version && title.includes(version)) return installAppUpdate;

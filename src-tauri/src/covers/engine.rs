@@ -17,6 +17,8 @@ pub(super) trait ArtBackend: Send + Sync {
         kind: ArtKind,
     ) -> HttpFetch<Option<RemoteImage>>;
     fn download_image(&self, url: &str) -> HttpFetch<DownloadedImage>;
+    /// A cover made from the icon of the game, as a JPEG file.
+    fn draw_icon(&self, game: &DetectedGame) -> Option<Vec<u8>>;
 }
 
 pub(super) struct RealArtBackend {
@@ -62,6 +64,10 @@ impl ArtBackend for RealArtBackend {
 
     fn download_image(&self, url: &str) -> HttpFetch<DownloadedImage> {
         fetch_image_bytes(&self.download_agent, &self.rate_limiter, url)
+    }
+
+    fn draw_icon(&self, game: &DetectedGame) -> Option<Vec<u8>> {
+        crate::exe_icon::cover_of(game)
     }
 }
 

@@ -40,6 +40,7 @@ fn fake_game(id: &str, store_id: &str, title: &str, last_played_unix: u64) -> De
         cover_path: None,
         remote_cover_url: None,
         cover_data_url: None,
+        cover_missing: false,
         hero_data_url: None,
         square_data_url: None,
         logo_data_url: None,
@@ -66,6 +67,10 @@ struct FakeBackend {
     /// Address of the square cover SteamGridDB knows
     square: Mutex<Option<String>>,
     square_searches: AtomicUsize,
+    /// No shop knows the game
+    unknown: AtomicBool,
+    offline: AtomicBool,
+    icon: Mutex<Option<Vec<u8>>>,
 }
 
 impl FakeBackend {
@@ -79,6 +84,9 @@ impl FakeBackend {
             version_tag: Mutex::new("v1".to_string()),
             square: Mutex::new(None),
             square_searches: AtomicUsize::new(0),
+            unknown: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
+            icon: Mutex::new(None),
         }
     }
 
@@ -97,6 +105,9 @@ impl ArtBackend for FakeBackend {
         }
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
 
+        if self.unknown.load(Ordering::SeqCst) {
+            return OfficialArt { incomplete: self.offline.load(Ordering::SeqCst), ..Default::default() };
+        }
         let ver = self.version_tag.lock().unwrap().clone();
         OfficialArt {
             poster: Some(RemoteImage {
@@ -138,6 +149,10 @@ impl ArtBackend for FakeBackend {
             ext: "jpg",
             bytes: fake_jpg(seed),
         })
+    }
+
+    fn draw_icon(&self, _game: &DetectedGame) -> Option<Vec<u8>> {
+        self.icon.lock().unwrap().clone()
     }
 }
 
@@ -205,6 +220,84 @@ fn a_game_never_found_is_asked_again_under_another_name() {
     store.update_record(&game.id, false, false, |r| r.asked = "26.3".to_string());
     assert!(refresh_game_with(&store, &backend, None, &game, false).is_none());
     assert_eq!(backend.processed_ids(), ["prism:26.3"]);
+}
+
+#[test]
+fn a_game_nobody_knows_gets_its_icon_until_a_cover_is_found() {
+    let dir = TempDir::new("icon");
+    let store = CoverStore::new(dir.0.clone(), Duration::from_secs(60));
+    let backend = FakeBackend::new(Duration::ZERO);
+    backend.unknown.store(true, Ordering::SeqCst);
+    *backend.icon.lock().unwrap() = Some(fake_jpg(9));
+    let mut game = fake_game("manual:a", "manual", "Mon jeu", 0);
+
+    // Without the internet, nobody can say that there is none
+    backend.offline.store(true, Ordering::SeqCst);
+    assert!(refresh_game_with(&store, &backend, Some("key"), &game, false).is_none());
+    backend.offline.store(false, Ordering::SeqCst);
+
+    let event = refresh_game_with(&store, &backend, Some("key"), &game, false).unwrap();
+    event.apply_to(&mut game);
+    let icon = game.cover_data_url.clone();
+    assert!(game.cover_missing && icon.is_some());
+    assert!(dir.0.join("manual_a_icon.jpg").is_file());
+    assert!(store.cached_art_file(&game.id, ArtKind::Poster).is_none(), "a real cover is still looked for");
+
+    // Asked again: still nothing, nothing to redraw
+    assert!(refresh_game_with(&store, &backend, Some("key"), &game, true).is_none());
+
+    backend.unknown.store(false, Ordering::SeqCst);
+    refresh_game_with(&store, &backend, Some("key"), &game, true).unwrap().apply_to(&mut game);
+    assert!(!game.cover_missing && game.cover_data_url.is_some() && game.cover_data_url != icon);
+}
+
+#[test]
+fn a_game_without_icon_is_only_said_to_have_no_cover() {
+    let dir = TempDir::new("no_icon");
+    let store = CoverStore::new(dir.0.clone(), Duration::from_secs(60));
+    let backend = FakeBackend::new(Duration::ZERO);
+    backend.unknown.store(true, Ordering::SeqCst);
+    let mut game = fake_game("emu-snes:a", "emu-snes", "Inconnu", 0);
+    refresh_game_with(&store, &backend, None, &game, false).unwrap().apply_to(&mut game);
+    assert!(game.cover_missing && game.cover_data_url.is_none());
+    assert!(refresh_game_with(&store, &backend, None, &game, false).is_none());
+}
+
+#[test]
+fn games_looked_for_by_an_earlier_version_get_their_icon_at_once() {
+    let dir = TempDir::new("icon_later");
+    let store = CoverStore::new(dir.0.clone(), Duration::from_secs(60));
+    let backend = FakeBackend::new(Duration::ZERO);
+    *backend.icon.lock().unwrap() = Some(fake_jpg(9));
+    let game = fake_game("manual:a", "manual", "Mon jeu", 0);
+    store.update_record(&game.id, false, false, |r| {
+        r.checked_at = now_secs();
+        r.asked = "Mon jeu".into();
+    });
+    let event = refresh_game_with(&store, &backend, None, &game, false).unwrap();
+    assert!(event.cover_missing && event.cover_data_url.is_some());
+    assert!(backend.processed_ids().is_empty(), "the shops are not asked again");
+    assert!(refresh_game_with(&store, &backend, None, &game, false).is_none(), "tried once");
+
+    // One that has its cover keeps it
+    let mut known = fake_game("manual:b", "manual", "Autre", 0);
+    known.cover_data_url = Some("http://vesper-art.localhost/1".into());
+    store.update_record(&known.id, false, false, |r| {
+        r.checked_at = now_secs();
+        r.asked = "Autre".into();
+    });
+    assert!(refresh_game_with(&store, &backend, None, &known, false).is_none());
+}
+
+#[test]
+fn a_missing_cover_is_told_once_even_after_a_restart() {
+    let dir = TempDir::new("told");
+    let ids = |list: &[&str]| list.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let store = CoverStore::new(dir.0.clone(), Duration::from_secs(60));
+    assert_eq!(take_untold_in(&store, ids(&["a", "b"])), ["a", "b"]);
+    let store = CoverStore::new(dir.0.clone(), Duration::from_secs(60));
+    assert_eq!(take_untold_in(&store, ids(&["a", "b", "c"])), ["c"]);
+    assert!(take_untold_in(&store, ids(&["c"])).is_empty());
 }
 
 #[test]

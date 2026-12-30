@@ -86,11 +86,16 @@ function hasCover(game: Game, now: number) {
   return cover.loaded || now - cover.since > COVER_WAIT_MS;
 }
 
-/** La première place est sous les yeux, et rien d'autre ne se passe */
-function canWelcome() {
-  if (state.screen !== 'home' || state.loading !== 'ready' || isBooting() || isResting() || isMovingFast()) return false;
+/** Le joueur regarde ses jeux, et rien d'autre ne se passe */
+export function isCalm() {
+  if (state.loading !== 'ready' || isBooting() || isResting() || isMovingFast()) return false;
   if (document.hidden || !document.hasFocus() || openLayer() || state.overGame || state.busyMessage) return false;
-  if (state.launching || state.arrange || state.batchMode || state.tvStatus.active_game_title) return false;
+  return !state.launching && !state.arrange && !state.batchMode && !state.tvStatus.active_game_title;
+}
+
+/** La première place est sous les yeux */
+function canWelcome() {
+  if (state.screen !== 'home' || !isCalm()) return false;
   const rows = getHomeRows();
   const row = rows[homeRowIndex(rows)];
   if (row && row.id !== 'recent' && (row.id !== 'main' || rows.some((r) => r.id === 'recent'))) return false;

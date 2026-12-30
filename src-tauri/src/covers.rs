@@ -44,6 +44,8 @@ const SGDB_API_BASE: &str = "https://www.steamgriddb.com/api/v2";
 pub struct CoverReadyEvent {
     pub game_id: String,
     pub cover_data_url: Option<String>,
+    /// No cover exists for this game: `cover_data_url` is its icon, if it has one.
+    pub cover_missing: bool,
     pub hero_data_url: Option<String>,
     pub logo_data_url: Option<String>,
     pub square_data_url: Option<String>,
@@ -225,6 +227,35 @@ pub fn cached_cover_file_for_id(game_id: &str) -> Option<PathBuf> {
 
 pub fn cached_art_file(game_id: &str, kind: ArtKind) -> Option<PathBuf> {
     global_store().cached_art_file(game_id, kind)
+}
+
+/// Every place was asked for the cover of this game, under its present name. None had it if it is not among the saved ones.
+pub fn is_cover_missing(game: &DetectedGame) -> bool {
+    let record = global_store().get_record(&game.id);
+    record.checked_at > 0 && record.asked == game.search_title()
+}
+
+/// The cover made from the icon of this game, if it was.
+pub fn icon_cover_url(game_id: &str) -> Option<String> {
+    global_store().find_cached_file(&icon_stem(game_id)).and_then(|file| game_art_url(&file, ArtKind::Poster))
+}
+
+fn icon_stem(game_id: &str) -> String {
+    format!("{}_icon", sanitize_id(game_id))
+}
+
+/// Those the user was never told about, among these games without a cover. They will not be given again.
+pub fn take_untold(game_ids: Vec<String>) -> Vec<String> {
+    take_untold_in(&global_store(), game_ids)
+}
+
+fn take_untold_in(store: &CoverStore, mut game_ids: Vec<String>) -> Vec<String> {
+    game_ids.retain(|id| !store.get_record(id).missing_told);
+    for id in &game_ids {
+        store.update_record(id, false, false, |record| record.missing_told = true);
+    }
+    store.flush_index();
+    game_ids
 }
 
 fn sanitize_id(id: &str) -> String {
@@ -598,8 +629,9 @@ impl CoverReadyEvent {
     }
 
     pub fn apply_to(&self, game: &mut DetectedGame) {
-        if self.cover_data_url.is_some() {
+        if self.cover_data_url.is_some() || self.cover_missing {
             game.cover_data_url = self.cover_data_url.clone();
+            game.cover_missing = self.cover_missing;
         }
         if self.hero_data_url.is_some() {
             game.hero_data_url = self.hero_data_url.clone();

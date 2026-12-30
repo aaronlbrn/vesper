@@ -19,6 +19,7 @@ pub mod displays;
 pub mod durations;
 mod ea_account;
 pub mod emulation;
+mod exe_icon;
 pub mod game_exit;
 pub mod gamepad;
 pub mod gamepass;
@@ -1425,6 +1426,7 @@ pub fn run() {
             commands::artwork::apply_sgdb_artwork,
             commands::artwork::pick_local_artwork,
             commands::artwork::want_square_covers,
+            commands::artwork::take_missing_covers,
             commands::pictures::pick_picture,
             commands::pictures::save_avatar_picture,
             commands::pictures::save_wallpaper_picture,

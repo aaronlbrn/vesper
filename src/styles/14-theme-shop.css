@@ -251,6 +251,11 @@ html[data-shape='square'][data-density='tv'] .library-mode #gameRail {
   object-position: 50% 12%;
 }
 
+/* Plus haut dans une carte carrée : un nom de trois lignes ne couvre pas l'icône */
+html[data-shape='square'] .poster-img.is-icon {
+  object-position: 50% 52%;
+}
+
 .poster-logo {
   position: absolute;
   top: 50%;

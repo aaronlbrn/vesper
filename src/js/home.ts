@@ -27,6 +27,7 @@ import {
   resetLibraryFilters,
   homeRowIndex,
   isFavorite,
+  isIconCover,
   isRowHidden,
   isSortedByName,
   minecraftVersion
@@ -775,6 +776,7 @@ function showHomeLook(look: HomeLook, current: VisibleItem | null = null, isCapt
   classList.toggle('minimal', look === 'minimal');
   // Une jaquette étirée sur tout l'écran n'est qu'une couleur d'ambiance
   classList.toggle('from-cover', Boolean(large && !isCapture && current && current.game && !current.game.hero_data_url));
+  classList.toggle('from-icon', Boolean(!isCapture && current && current.game && !current.game.hero_data_url && isIconCover(current.game)));
 }
 
 export function renderStage() {
@@ -1713,6 +1715,9 @@ function posterBadgesHtml(game: Game) {
   return badge;
 }
 
+const writtenName = ({ title, store_name }: Pick<Game, 'title' | 'store_name'>) =>
+  `<span class="poster-name">${escapeHtml(title)}${store_name ? `<small class="poster-fallback-store">${escapeHtml(store_name)}</small>` : ''}</span>`;
+
 /** L'image d'une carte. Carrée : l'image carrée du jeu, sinon sa grande image sous son titre, sinon sa jaquette recadrée */
 function cardPicture({ game, cover }: GameItem) {
   const image = (src: string, look = '') => `<img class="poster-img${look}" src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async" />`;
@@ -1726,8 +1731,10 @@ function cardPicture({ game, cover }: GameItem) {
         : `<span class="poster-title">${escapeHtml(title)}</span>`;
       return `${image(`${hero}&tile`, ' is-tile')}${name}`;
     }
-    if (cover) return image(cover, ' is-cropped');
+    if (cover && !isIconCover(game)) return image(cover, ' is-cropped');
   }
+  // Une icône ne dit pas toujours de quel jeu il s'agit
+  if (cover && isIconCover(game)) return `${image(cover, ' is-icon')}${writtenName(game)}`;
   return cover ? image(cover) : '';
 }
 
@@ -1750,8 +1757,7 @@ function cardHtml(item: VisibleItem, idx: number) {
   const shown = item.kind === 'luna' ? widePicture(item.game.luna) : cardPicture(item);
   const fallback = !shown;
   const fallbackStyle = fallback ? ` style="--poster-hue:${fallbackHue(name)}"` : '';
-  const storeTag = fallback && item.game.store_name ? `<small class="poster-fallback-store">${escapeHtml(item.game.store_name)}</small>` : '';
-  const picture = shown || `<span class="poster-name">${escapeHtml(name)}${storeTag}</span>`;
+  const picture = shown || writtenName({ title: name, store_name: item.game.store_name });
   if (item.kind === 'owned') {
     return `<button type="button" class="poster poster-owned ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('owned.card_aria', { title: name }))}">${picture}<svg class="poster-get" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg></button>`;
   }

@@ -23,6 +23,7 @@ import {
 } from './game-hub.js';
 import { goodNightAction } from './good-night.js';
 import { clearLibraryFilters, clearSearch, getVisibleItems, setSearchQuery } from './games.js';
+import { watchMissingCovers } from './missing-covers.js';
 import { renderHeader } from './header.js';
 import { applyDocumentLocale, t } from './i18n.js';
 import {
@@ -865,15 +866,16 @@ export function bindEvents() {
 
     window.__TAURI__!.event.listen('vesper://cover-ready', (ev) => {
       if (!ev || !ev.payload) return;
-      const { game_id, cover_data_url, hero_data_url, logo_data_url, square_data_url, details } = ev.payload;
+      const { game_id, cover_data_url, cover_missing, hero_data_url, logo_data_url, square_data_url, details } = ev.payload;
       const target = state.games.find((g) => g.id === game_id);
       if (target) {
-        if (cover_data_url) target.cover_data_url = cover_data_url;
+        if (cover_data_url || cover_missing) Object.assign(target, { cover_data_url, cover_missing: Boolean(cover_missing) });
         if (hero_data_url) target.hero_data_url = hero_data_url;
         if (logo_data_url) target.logo_data_url = logo_data_url;
         if (square_data_url) target.square_data_url = square_data_url;
         if (details) target.details = details;
         renderSoon(game_id);
+        watchMissingCovers();
       }
     });
 

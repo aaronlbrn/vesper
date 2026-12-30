@@ -55,6 +55,10 @@ pub(super) struct ArtRecord {
     pub(super) pinned: Vec<String>,
     /// Name the last answer is for
     pub(super) asked: String,
+    /// The icon of the game was looked for, to stand in for its cover
+    pub(super) icon_tried: bool,
+    /// The user was told that no cover was found
+    pub(super) missing_told: bool,
 }
 
 impl ArtRecord {

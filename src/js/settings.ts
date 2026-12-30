@@ -67,10 +67,13 @@ function getSettingsRows(): SettingsRow[] {
 }
 
 // `rowId` : réglage à présélectionner, même dans une page ; `initialCategory` : onglet, ou page, à ouvrir
-export function openSettings(mode: string, rowId?: string | null, initialCategory?: string | number) {
+/** `forGame` : les options de ce jeu, sinon celles du jeu ouvert ou choisi */
+export function openSettings(mode: string, rowId?: string | null, initialCategory?: string | number, forGame?: string) {
   let gameId = null;
   if (mode === 'game') {
-    if (state.gameHub.open && state.gameHub.gameId) {
+    if (forGame) {
+      gameId = forGame;
+    } else if (state.gameHub.open && state.gameHub.gameId) {
       gameId = state.gameHub.gameId;
     } else {
       const cur = getVisibleItems()[state.selectedIndex];

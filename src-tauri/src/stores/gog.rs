@@ -98,6 +98,7 @@ impl StoreConnector for GogConnector {
                         cover_path,
                         remote_cover_url: None,
                         cover_data_url: None,
+                        cover_missing: false,
                         hero_data_url: None,
                         square_data_url: None,
                         logo_data_url: None,

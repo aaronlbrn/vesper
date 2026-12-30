@@ -121,6 +121,9 @@ pub struct DetectedGame {
     #[serde(skip_serializing)]
     pub remote_cover_url: Option<String>,
     pub cover_data_url: Option<String>,
+    /// No cover was found anywhere: `cover_data_url` is then the icon of the game, if it has one.
+    #[serde(default)]
+    pub cover_missing: bool,
     pub hero_data_url: Option<String>,
     pub logo_data_url: Option<String>,
     pub square_data_url: Option<String>,
@@ -233,6 +236,12 @@ pub fn populate_game_covers(game: &mut DetectedGame) {
                 crate::covers::cached_cover_file_for_id(&game.id)
                     .and_then(|f| game_art_url(&f, ArtKind::Poster))
             });
+    }
+
+    // 3. Looked for everywhere, without finding one: the icon of the game
+    game.cover_missing = game.cover_data_url.is_none() && crate::covers::is_cover_missing(game);
+    if game.cover_missing {
+        game.cover_data_url = crate::covers::icon_cover_url(&game.id);
     }
 }
 
@@ -875,6 +884,7 @@ mod tests {
             cover_path: None,
             remote_cover_url: None,
             cover_data_url: None,
+            cover_missing: false,
             hero_data_url: None,
             square_data_url: None,
             logo_data_url: None,

@@ -160,11 +160,12 @@ export function getGameSettings(game: Game): SettingsCategory[] {
   }
 
   const square = prefs.shape === 'square';
+  const posterHint = t(!game.cover_data_url ? 'gameopt.poster_none' : game.cover_missing ? 'gameopt.poster_icon' : 'gameopt.poster_current');
   const images: SettingsRow[] = gp.steamgriddb_api_key
     ? [
         {
           label: t('gameopt.change_poster'),
-          hint: game.cover_data_url ? t('gameopt.poster_current') : t('gameopt.poster_none'),
+          hint: posterHint,
           poster: game.cover_data_url || '',
           artwork: 'poster'
         },
@@ -201,6 +202,7 @@ export function getGameSettings(game: Game): SettingsCategory[] {
       ];
   images.push(
     {
+      id: 'import-poster',
       label: t('gameopt.import_poster'),
       hint: t('gameopt.import_poster_hint'),
       poster: game.cover_data_url || '',
@@ -350,7 +352,7 @@ async function pickLocalArtwork(game: Game, kind: string) {
   try {
     const ev = await invokeBackend('pick_local_artwork', { gameId: game.id, kind });
     if (ev) {
-      if (ev.cover_data_url) game.cover_data_url = ev.cover_data_url;
+      if (ev.cover_data_url) Object.assign(game, { cover_data_url: ev.cover_data_url, cover_missing: false });
       if (ev.hero_data_url) game.hero_data_url = ev.hero_data_url;
       if (ev.logo_data_url) game.logo_data_url = ev.logo_data_url;
       if (ev.square_data_url) game.square_data_url = ev.square_data_url;

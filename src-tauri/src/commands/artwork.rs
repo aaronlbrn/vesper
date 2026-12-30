@@ -155,6 +155,16 @@ pub(crate) fn want_square_covers(on: bool, app: AppHandle, state: State<'_, AppS
     Ok(())
 }
 
+/// The games no cover was found for, each given only once: the page then invites the player to choose one.
+#[tauri::command(async)]
+pub(crate) fn take_missing_covers(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let missing = {
+        let library = state.library.lock().map_err(crate::lang::technical)?;
+        library.games.iter().filter(|g| g.cover_missing && !g.hidden).map(|g| g.id.clone()).collect()
+    };
+    Ok(covers::take_untold(missing))
+}
+
 /// Forgets the pictures chosen by hand: the official ones come back, and follow their updates again.
 #[tauri::command]
 pub(crate) fn reset_game_artwork(app: AppHandle, state: State<'_, AppState>, game_id: String) -> Result<(), String> {

@@ -776,6 +776,11 @@ html .game-rail .poster.is-arriving:not(.selected) {
   transition: opacity 0.2s var(--ease);
 }
 
+/* L'icône d'un jeu sans jaquette : elle reste entière, au-dessus de son nom, même dans une carte carrée ou large */
+.poster-img.is-icon {
+  object-position: 50% 37%;
+}
+
 /* L'image entière, au milieu de la jaquette */
 .poster-wide {
   position: absolute;

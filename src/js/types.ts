@@ -67,6 +67,8 @@ export interface Game {
   install_dir?: string;
   launch_target?: LaunchTarget;
   cover_data_url?: string | null;
+  /** Aucune jaquette n'existe : `cover_data_url` est l'icône du jeu, s'il en a une */
+  cover_missing?: boolean;
   hero_data_url?: string | null;
   logo_data_url?: string | null;
   square_data_url?: string | null;

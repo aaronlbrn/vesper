@@ -126,6 +126,7 @@ pub fn manual_entry_to_detected_game(entry: &ManualGameEntry) -> DetectedGame {
         cover_path: entry.cover_path.clone().filter(|s| !s.trim().is_empty()),
         remote_cover_url: None,
         cover_data_url: None,
+        cover_missing: false,
         hero_data_url: None,
         square_data_url: None,
         logo_data_url: None,
@@ -1045,6 +1046,36 @@ pub fn score_candidate_exe(exe_path: &Path, game_folder: &Path, size_bytes: u64)
     score
 }
 
+/// The programs of the folder of one game, the most likely to be the game first.
+pub fn main_exes_in(folder: &Path) -> Vec<PathBuf> {
+    let profile = env::var("USERPROFILE").ok().map(PathBuf::from);
+    if is_shared_or_root_folder(folder, profile.as_deref(), &[]) {
+        return Vec::new();
+    }
+    let mut found: Vec<(i64, u64, PathBuf)> = Vec::new();
+    let mut visited = 0;
+    let mut stack = vec![(folder.to_path_buf(), 0)];
+    'folders: while let Some((dir, depth)) = stack.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            visited += 1;
+            if visited > MAX_SCAN_ENTRIES {
+                break 'folders;
+            }
+            let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+            // A link is neither a folder nor a file here: it could go round in circles
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && depth < MAX_SCAN_DEPTH && !is_ignored_directory_name(&name) {
+                stack.push((path, depth + 1));
+            } else if kind.is_file() && is_exe_path(&path) && !is_obvious_non_game_exe(&name) {
+                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                found.push((score_candidate_exe(&path, folder, size), size, path));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.cmp(a));
+    found.into_iter().map(|(_, _, path)| path).collect()
+}
+
 /// Scans a watched folder with bounded depth and entry count, returning candidate games
 /// that are not already present in `known_games`. Never mutates persisted state.
 pub fn scan_folder_for_candidates(
@@ -1399,6 +1430,25 @@ mod tests {
     }
 
     #[test]
+    fn the_programs_of_one_game_start_with_the_game_itself() {
+        let root = temp_test_dir("main_exes");
+        let game = root.join("Hollow Knight");
+        fs::create_dir_all(game.join("bin")).unwrap();
+        fs::create_dir_all(game.join("redist")).unwrap();
+        fs::write(game.join("bin").join("helper_tool.exe"), vec![0u8; 100_000]).unwrap();
+        fs::write(game.join("hollow_knight.exe"), vec![0u8; 2_000_000]).unwrap();
+        fs::write(game.join("unins000.exe"), vec![0u8; 300_000]).unwrap();
+        fs::write(game.join("redist").join("other.exe"), vec![0u8; 300_000]).unwrap();
+        fs::write(game.join("readme.txt"), "").unwrap();
+        let names: Vec<_> = main_exes_in(&game).iter().map(|p| p.file_name().unwrap().to_owned()).collect();
+        assert_eq!(names, ["hollow_knight.exe", "helper_tool.exe"]);
+        assert!(main_exes_in(&root.join("gone")).is_empty());
+        assert!(main_exes_in(Path::new("")).is_empty());
+        assert!(main_exes_in(Path::new("C:\\")).is_empty(), "a whole drive is not a game");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn scans_watched_folder_picks_one_main_exe_and_skips_known_games() {
         let root = temp_test_dir("scan");
 
@@ -1443,6 +1493,7 @@ mod tests {
             cover_path: None,
             remote_cover_url: None,
             cover_data_url: None,
+            cover_missing: false,
             hero_data_url: None,
             square_data_url: None,
             logo_data_url: None,

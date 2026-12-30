@@ -9,6 +9,7 @@ import { applyEmulation } from './emulation.js';
 import { claimFeedback, feedback, refreshGlyphs, sayDone, showToast } from './feedback.js';
 import { escapeHtml, formatSizeMb, normalizeText } from './format.js';
 import { getHiddenGames, getVisibleGames, getVisibleItems } from './games.js';
+import { watchMissingCovers } from './missing-covers.js';
 import { getStoreFilters, renderAddGameBadge, renderStage, slideIn } from './home.js';
 import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
@@ -123,6 +124,7 @@ export function applyLibrarySettingsUpdate(update: Partial<LibrarySettingsUpdate
   if (update.library) {
     state.games = update.library.games || [];
     receiveArrivals(update.library);
+    watchMissingCovers();
     state.stores = update.library.stores || [];
     state.playniteInstalled = Boolean(update.library.playnite_installed);
     state.playnitePath = update.library.playnite_path || null;

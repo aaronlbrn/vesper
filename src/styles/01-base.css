@@ -187,6 +187,12 @@ button:focus-visible {
   transform: none;
 }
 
+/* L'icône d'un jeu, étirée sur tout l'écran, n'est que ses couleurs */
+.backdrop.from-icon .backdrop-img {
+  filter: blur(4rem) saturate(1.15);
+  transform: scale(1.2);
+}
+
 .backdrop-scrim {
   position: absolute;
   inset: 0;

@@ -15,6 +15,7 @@ import { applyHandheldMode, refreshBrightness, refreshSystemBattery } from './ha
 import { watchHeaderFit } from './header.js';
 import { renderStage, stopBackdropVideo } from './home.js';
 import { applyLibrarySettingsUpdate } from './library.js';
+import { watchMissingCovers } from './missing-covers.js';
 import { loadMoments } from './moments.js';
 import { checkWake } from './new-games.js';
 import { refreshMusic } from './music.js';
@@ -45,6 +46,7 @@ export function applyBootstrap(payload: BootstrapPayload | null) {
   if (payload.library) {
     state.games = payload.library.games || [];
     receiveArrivals(payload.library);
+    watchMissingCovers();
     state.stores = payload.library.stores || [];
     state.playniteInstalled = Boolean(payload.library.playnite_installed);
     state.playnitePath = payload.library.playnite_path || null;

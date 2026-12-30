@@ -20,7 +20,7 @@ const MAX = 50;
 const ECHO_MS = 3000;
 
 // Le reste (son changé, manette connectée…) ne sert qu'un instant
-const KEPT = new Set(['trophy', 'clip', 'update', 'error', 'battery', 'warning']);
+const KEPT = new Set(['trophy', 'clip', 'update', 'error', 'battery', 'warning', 'picture']);
 const IMPORTANT = new Set(['error', 'battery', 'update']);
 
 /** `watching` : une vidéo est en plein écran. Une manette perdue en pleine partie (`until_closed`) est importante */

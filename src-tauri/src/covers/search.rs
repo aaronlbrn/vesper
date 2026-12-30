@@ -17,7 +17,9 @@ pub(super) fn refresh_game_with(
     let never_asked =
         record.asked != asked && record.versions.is_empty() && record.details.is_none();
     if !force && !never_asked && now.saturating_sub(record.checked_at) < REFRESH_AFTER_SECS {
-        return None;
+        // An earlier version found no cover, and left it at that
+        let event = (!record.icon_tried && record.asked == asked).then(|| stand_in_with(store, backend, game));
+        return event.flatten();
     }
 
     fs::create_dir_all(&store.cache_dir).ok()?;
@@ -103,7 +105,7 @@ pub(super) fn refresh_game_with(
     }
 
     // Nothing vertical anywhere: a wide store picture is better than an empty card
-    if event.cover_data_url.is_none() && game.cover_data_url.is_none() {
+    if event.cover_data_url.is_none() && (game.cover_data_url.is_none() || game.cover_missing) {
         for url in build_fallback_cover_urls(game) {
             match backend.download_image(&url) {
                 HttpFetch::Ok(downloaded) => {
@@ -151,11 +153,41 @@ pub(super) fn refresh_game_with(
         }
     });
 
+    if complete && event.cover_data_url.is_none() {
+        if let Some(icon) = stand_in_with(store, backend, game) {
+            event.cover_data_url = icon.cover_data_url;
+            event.cover_missing = icon.cover_missing;
+        }
+    }
+
     let changed = event.cover_data_url.is_some()
+        || event.cover_missing
         || event.hero_data_url.is_some()
         || event.logo_data_url.is_some()
         || event.details.is_some();
     changed.then_some(event)
+}
+
+/// Nothing found anywhere: the icon of the game stands in for its cover. `None` when nothing changes on screen.
+fn stand_in_with(store: &CoverStore, backend: &dyn ArtBackend, game: &DetectedGame) -> Option<CoverReadyEvent> {
+    // The user may also have chosen a picture meanwhile
+    let has_cover = || {
+        (game.cover_data_url.is_some() && !game.cover_missing)
+            || store.cached_art_file(&game.id, ArtKind::Poster).is_some()
+    };
+    if has_cover() {
+        return None;
+    }
+    let icon = backend
+        .draw_icon(game)
+        .and_then(|bytes| save_downloaded_image(store, &icon_stem(&game.id), "jpg", &bytes))
+        .and_then(|(file, _)| game_art_url(&file, ArtKind::Poster));
+    store.update_record(&game.id, false, false, |record| record.icon_tried = true);
+    let same = game.cover_missing && (icon.is_none() || icon == game.cover_data_url);
+    if same || has_cover() {
+        return None;
+    }
+    Some(CoverReadyEvent { game_id: game.id.clone(), cover_data_url: icon, cover_missing: true, ..Default::default() })
 }
 
 /// Looks for the square cover of a game that has none. Shops do not have them: only SteamGridDB does.

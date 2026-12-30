@@ -116,6 +116,7 @@ pub fn parse_epic_item_json(
         cover_path,
         remote_cover_url,
         cover_data_url: None,
+        cover_missing: false,
         hero_data_url: None,
         square_data_url: None,
         logo_data_url: None,

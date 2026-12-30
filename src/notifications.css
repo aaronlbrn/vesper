@@ -110,7 +110,7 @@
   aspect-ratio: 1;
 }
 
-.ps-notif-update .ps-notif-thumb {
+:is(.ps-notif-update, .ps-notif-picture) .ps-notif-thumb {
   width: 2.4rem;
   aspect-ratio: 2 / 3;
   border-radius: 0.45rem;

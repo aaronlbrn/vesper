@@ -147,6 +147,7 @@ export interface Collection {
 export interface CoverReadyEvent {
   game_id: string;
   cover_data_url: string | null;
+  cover_missing: boolean;
   hero_data_url: string | null;
   logo_data_url: string | null;
   square_data_url: string | null;
@@ -162,6 +163,7 @@ export interface DetectedGame {
   install_dir: string;
   launch_target: LaunchTarget;
   cover_data_url: string | null;
+  cover_missing: boolean;
   hero_data_url: string | null;
   logo_data_url: string | null;
   square_data_url: string | null;
@@ -1238,6 +1240,7 @@ export interface Commands {
   stream_sunshine_commands: { args: undefined; result: SunshineCommands };
   switch_player: { args: { id: string }; result: PersistedState };
   system_battery: { args: undefined; result: SystemBattery };
+  take_missing_covers: { args: undefined; result: string[] };
   test_overlay_notification: { args: undefined; result: null };
   theme_catalog: { args: undefined; result: ShopTheme[] };
   toggle_mute: { args: undefined; result: VolumeState };
