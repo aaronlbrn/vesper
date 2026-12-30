@@ -16,6 +16,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### Changed
 - **Discord shows the logo of what you are watching**: YouTube, Netflix, Twitch and the other media apps appear with their own logo, and Vesper in the corner. The websites you add yourself stay off Discord, unless you turn on "Show on Discord" for one of them: your friends then see its name and its own icon.
+- **Your friends always see Vesper on Discord**: the setting to replace it with your own Discord application is gone, and an ID you had typed is no longer used.
 - **"Show on Discord"** is now a simple switch, in the Notifications settings. If you had chosen "Only games", nothing changes until you turn it off and on again.
 - **Vesper stays on screen until your game is there, on the desktop too**: the windows of Steam and the other stores open behind the launch screen, as they already did on the TV. Switch to another application and Vesper steps aside. If the store is waiting for something, Vesper still tells you and takes you to it.
 - **Steam opens quietly**: when it is closed, starting a Steam game no longer opens its main window. Steam stays near the clock.

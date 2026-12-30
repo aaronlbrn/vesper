@@ -661,8 +661,7 @@ function serviceRows(): SettingsRow[] {
     row('service-spotify', 'Spotify', t('services.spotify'), spotifyText()),
     row('service-sgdb', 'SteamGridDB', t('settings.lib.sgdb_hint'), gp.steamgriddb_api_key ? t('settings.saved_fem') : t('settings.none_fem')),
     row('service-igdb', 'IGDB', t('services.igdb'), igdbReady() ? t('settings.saved_fem') : t('settings.none_fem')),
-    ...getAchievementServiceRows(),
-    row('service-discord', 'Discord', t('settings.adv.discord_id_hint'), gp.discord_client_id || t('settings.adv.discord_id_default'))
+    ...getAchievementServiceRows()
   ];
 }
 
@@ -684,20 +683,7 @@ function servicePages(): SettingsCategory[] {
       ]
     },
     { id: 'service-igdb', label: 'IGDB', rows: getIgdbRows() },
-    ...getAchievementServicePages(),
-    {
-      id: 'service-discord',
-      label: 'Discord',
-      rows: [
-        {
-          id: 'discord_client_id',
-          label: t('settings.adv.discord_id'),
-          hint: t('settings.adv.discord_id_hint'),
-          text: gp.discord_client_id || t('settings.adv.discord_id_default'),
-          input: { current: gp.discord_client_id || '', maxLength: 24, note: t('settings.adv.discord_id_note'), save: saveDiscordClientId }
-        }
-      ]
-    }
+    ...getAchievementServicePages()
   ];
 }
 
@@ -757,16 +743,6 @@ async function saveSgdbKey(key: string) {
   await invokeBackend('save_steamgriddb_key', { apiKey: key });
   state.globalProfile.steamgriddb_api_key = key || null;
   showToast(key ? t('settings.lib.sgdb_saved') : t('settings.lib.sgdb_cleared'), false, { kind: 'success' });
-}
-
-async function saveDiscordClientId(raw: string) {
-  const clean = (raw || '').trim();
-  if (clean && !/^\d{15,24}$/.test(clean)) {
-    throw new Error(t('settings.adv.discord_id_invalid'));
-  }
-  state.globalProfile.discord_client_id = clean || null;
-  await invokeBackend('save_global_profile', { profile: state.globalProfile });
-  showToast(clean ? t('settings.adv.discord_id_saved') : t('settings.adv.discord_id_cleared'), false, { kind: 'success' });
 }
 
 async function copySunshineCommands() {

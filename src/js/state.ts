@@ -60,7 +60,6 @@ export const state: AppState = {
     overlay_notifications: true,
     discord_rpc_enabled: true,
     discord_in_menus: true,
-    discord_client_id: null,
     music_app: '',
     show_whats_new: true,
     last_seen_version: null, // dernière version dont les nouveautés ont été vues, voir whats-new.ts

@@ -209,9 +209,6 @@ pub struct GlobalTvProfile {
     /// Show Vesper itself while its menus are on screen, not only the games
     #[serde(default = "default_true")]
     pub discord_in_menus: bool,
-    /// Optional custom Discord Application ID (falls back to built-in Vesper ID)
-    #[serde(default)]
-    pub discord_client_id: Option<String>,
     /// Application the music screen opens, see `music_apps`. Empty: the first one found
     #[serde(default)]
     pub music_app: String,
@@ -313,7 +310,6 @@ impl Default for GlobalTvProfile {
             stream_profile: StreamProfile::default(),
             discord_rpc_enabled: true,
             discord_in_menus: true,
-            discord_client_id: None,
             music_app: String::new(),
             show_whats_new: true,
             last_seen_version: None,

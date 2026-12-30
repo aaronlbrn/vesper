@@ -87,7 +87,7 @@ test('personne ne voit une clé sans l’avoir cherchée', () => {
   const pages = getSettingsPages();
   const services = pages.find((p) => p.id === 'services')!;
   assert.match(services.note!, /nécessaire/);
-  for (const name of ['Spotify', 'IGDB', 'SteamGridDB', 'RetroAchievements', 'Xbox', 'Epic Games', 'Discord']) {
+  for (const name of ['Spotify', 'IGDB', 'SteamGridDB', 'RetroAchievements', 'Xbox', 'Epic Games']) {
     const row = services.rows.find((r) => r.label === name)!;
     assert.ok(row, name);
     assert.equal(row.input, undefined, `${name} : la clé est dans sa page`);

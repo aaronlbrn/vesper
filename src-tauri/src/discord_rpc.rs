@@ -13,8 +13,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
-/// Discord Application ID of Vesper (users can override it in Settings). Public by nature.
-pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1584378586062921778";
+/// Discord Application ID of Vesper. Public by nature, and the same for everyone: no setting changes it.
+const DISCORD_CLIENT_ID: &str = "1584378586062921778";
 
 /// Icon beside the activity. Pinned to a release: the picture behind it never changes.
 const ICON_URL: &str =
@@ -61,7 +61,6 @@ enum Running {
 struct RpcRuntime {
     enabled: AtomicBool,
     in_menus: AtomicBool,
-    client_id: Mutex<String>,
     /// Screen of the interface: "home", "library" or "media"
     screen: Mutex<String>,
     /// Media app opened from Vesper, until it closes
@@ -75,7 +74,6 @@ fn runtime() -> &'static RpcRuntime {
     RUNTIME.get_or_init(|| RpcRuntime {
         enabled: AtomicBool::new(false),
         in_menus: AtomicBool::new(true),
-        client_id: Mutex::new(DEFAULT_DISCORD_CLIENT_ID.to_string()),
         screen: Mutex::new("home".to_string()),
         media: Mutex::new(None),
         shutdown: AtomicBool::new(false),
@@ -87,15 +85,6 @@ fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
-}
-
-fn clean_client_id(raw: Option<&str>) -> String {
-    let trimmed = raw.unwrap_or("").trim();
-    if trimmed.len() >= 15 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
-        trimmed.to_string()
-    } else {
-        DEFAULT_DISCORD_CLIENT_ID.to_string()
-    }
 }
 
 /// Encodes a Discord IPC frame: `[opcode: u32 LE][length: u32 LE][utf-8 json]`.
@@ -300,9 +289,6 @@ fn menu(app: &AppHandle) -> Option<PresenceActivity> {
 /// Follows the settings.
 pub fn configure(profile: &crate::settings::GlobalTvProfile) {
     let rt = runtime();
-    if let Ok(mut id) = rt.client_id.lock() {
-        *id = clean_client_id(profile.discord_client_id.as_deref());
-    }
     rt.in_menus.store(profile.discord_in_menus, Ordering::SeqCst);
     rt.enabled.store(profile.discord_rpc_enabled, Ordering::SeqCst);
 }
@@ -366,19 +352,13 @@ fn worker_loop(app: &AppHandle) {
     let rt = runtime();
     let pid = std::process::id();
     let mut pipe: Option<std::fs::File> = None;
-    let mut connected_client_id = String::new();
-    let mut warned_client_id = String::new();
+    let mut warned = false;
     let mut seq: u64 = 0;
     // What Discord shows for Vesper; `None` when it was never told
     let mut told: Option<Option<PresenceActivity>> = None;
 
     while !rt.shutdown.load(Ordering::SeqCst) {
         let enabled = rt.enabled.load(Ordering::SeqCst);
-        let client_id = rt
-            .client_id
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_else(|_| DEFAULT_DISCORD_CLIENT_ID.to_string());
 
         if !enabled {
             if let Some(mut p) = pipe.take() {
@@ -391,27 +371,19 @@ fn worker_loop(app: &AppHandle) {
             continue;
         }
 
-        // Re-handshake if the user changed their Discord Client ID
-        if pipe.is_some() && connected_client_id != client_id {
-            pipe = None;
-        }
-
         if pipe.is_none() {
             if let Some(mut p) = open_discord_pipe() {
-                let hs = json!({ "v": 1, "client_id": client_id });
+                let hs = json!({ "v": 1, "client_id": DISCORD_CLIENT_ID });
                 match send_ipc(&mut p, OP_HANDSHAKE, &hs) {
                     Ok((op, body)) if op != OP_CLOSE && !body.contains("\"ERROR\"") => {
-                        connected_client_id = client_id.clone();
-                        warned_client_id.clear();
+                        warned = false;
                         pipe = Some(p);
                         told = None;
                     }
                     Ok((_, body)) => {
-                        if warned_client_id != client_id {
-                            warned_client_id = client_id.clone();
-                            crate::logs::error(format!(
-                                "Discord RPC refusé (client_id={client_id}) : {body}"
-                            ));
+                        if !warned {
+                            warned = true;
+                            crate::logs::error(format!("Discord RPC refusé : {body}"));
                         }
                     }
                     Err(_) => {}
@@ -570,19 +542,11 @@ mod tests {
     }
 
     #[test]
-    fn works_without_any_id_to_type() {
-        // The placeholder of the first versions, which Discord refused
-        assert_ne!(DEFAULT_DISCORD_CLIENT_ID, "1320000000000000000");
-        assert_eq!(clean_client_id(Some(DEFAULT_DISCORD_CLIENT_ID)), DEFAULT_DISCORD_CLIENT_ID);
-    }
-
-    #[test]
-    fn validates_discord_client_id() {
-        assert_eq!(clean_client_id(None), DEFAULT_DISCORD_CLIENT_ID);
-        assert_eq!(clean_client_id(Some("abc")), DEFAULT_DISCORD_CLIENT_ID);
-        assert_eq!(
-            clean_client_id(Some("123456789012345678")),
-            "123456789012345678"
-        );
+    fn nobody_changes_the_application() {
+        // Typed in an earlier version, or by hand in settings.json: ignored, and gone at the next save
+        let mut old = serde_json::to_value(crate::settings::GlobalTvProfile::default()).unwrap();
+        old["discord_client_id"] = json!("123456789012345678");
+        let profile: crate::settings::GlobalTvProfile = serde_json::from_value(old).unwrap();
+        assert!(!serde_json::to_string(&profile).unwrap().contains("123456789012345678"));
     }
 }
