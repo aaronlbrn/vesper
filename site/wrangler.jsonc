@@ -1,0 +1,16 @@
+// Mise en ligne : npm run site:deploy
+{
+  "name": "playvesper",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/download"]
+  },
+  "routes": [
+    { "pattern": "playvesper.app", "custom_domain": true },
+    { "pattern": "www.playvesper.app", "custom_domain": true }
+  ]
+}

@@ -13,6 +13,8 @@
     "types": "tsx scripts/rust-types.ts",
     "licenses": "tsx scripts/third-party-licenses.ts",
     "typecheck": "tsc",
+    "site": "tsx site/build.ts",
+    "site:deploy": "npm run site && npx wrangler@4 deploy --config site/wrangler.jsonc",
     "test": "npm run typecheck && npm run test:ui && npm run test:rust",
     "test:ui": "npm run build:ui && tsx scripts/test-ui.ts",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
