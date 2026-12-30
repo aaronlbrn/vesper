@@ -278,7 +278,7 @@ pub fn battery() -> Option<PadBattery> {
     None
 }
 
-/// "d42f4b9cfc61", the serial number of a Bluetooth controller, is its address.
+/// "a1b2c3d4e5f6", the serial number of a Bluetooth controller, is its address.
 fn bluetooth_address(serial: &str) -> Option<u64> {
     let digits: String = serial.chars().filter(char::is_ascii_hexdigit).collect();
     (digits.len() == 12)
@@ -603,8 +603,8 @@ mod tests {
 
     #[test]
     fn the_serial_number_is_the_address() {
-        assert_eq!(bluetooth_address("d42f4b9cfc61"), Some(0xd42f_4b9c_fc61));
-        assert_eq!(bluetooth_address("D4:2F:4B:9C:FC:61"), Some(0xd42f_4b9c_fc61));
+        assert_eq!(bluetooth_address("a1b2c3d4e5f6"), Some(0xa1b2_c3d4_e5f6));
+        assert_eq!(bluetooth_address("A1:B2:C3:D4:E5:F6"), Some(0xa1b2_c3d4_e5f6));
         assert_eq!(bluetooth_address(""), None);
         assert_eq!(bluetooth_address("000000000000"), None);
     }

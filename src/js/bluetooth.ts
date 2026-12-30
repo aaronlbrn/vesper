@@ -49,7 +49,7 @@ export async function loadBluetooth(render: () => unknown) {
     bt.devices = [
       { address: 'AA:BB:CC:11:22:33', name: 'Sony WH-1000XM5', kind: 'audio', connected: true, paired: true },
       { address: 'AA:BB:CC:44:55:66', name: 'AirPods Pro', kind: 'audio', connected: false, paired: true },
-      { address: 'D4:2F:4B:9C:FC:61', name: 'DualSense Wireless Controller', kind: 'gamepad', connected: true, paired: true }
+      { address: 'A1:B2:C3:D4:E5:F6', name: 'DualSense Wireless Controller', kind: 'gamepad', connected: true, paired: true }
     ];
     if (render) render();
     return;

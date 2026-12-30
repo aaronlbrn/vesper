@@ -495,10 +495,10 @@ mod tests {
 
     #[test]
     fn formats_and_parses_bt_addresses() {
-        let addr = parse_bt_address("D4:2F:4B:9C:FC:61").expect("valid mac");
-        assert_eq!(addr, 0xD42F_4B9C_FC61);
-        assert_eq!(format_bt_address(addr), "D4:2F:4B:9C:FC:61");
-        assert_eq!(parse_bt_address("d42f4b9cfc61").unwrap(), addr);
+        let addr = parse_bt_address("A1:B2:C3:D4:E5:F6").expect("valid mac");
+        assert_eq!(addr, 0xA1B2_C3D4_E5F6);
+        assert_eq!(format_bt_address(addr), "A1:B2:C3:D4:E5:F6");
+        assert_eq!(parse_bt_address("a1b2c3d4e5f6").unwrap(), addr);
         assert!(parse_bt_address("not-a-mac").is_err());
     }
 
