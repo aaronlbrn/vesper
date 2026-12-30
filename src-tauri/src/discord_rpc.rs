@@ -252,10 +252,8 @@ pub fn media_opened(name: &str, app: Media, target: WatchTarget) {
 
 /// Something else may have been opened, or the site closed, while its icon was looked for.
 fn add_logo(media: &mut Option<(Running, WatchTarget)>, site: &Running, icon: String) {
-    if let Some((now, _)) = media.as_mut().filter(|(now, _)| now == site) {
-        if let Running::Named(activity) = now {
-            activity.logo = Some(icon);
-        }
+    if let Some((Running::Named(activity), _)) = media.as_mut().filter(|(now, _)| now == site) {
+        activity.logo = Some(icon);
     }
 }
 
