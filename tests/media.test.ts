@@ -300,10 +300,12 @@ test('ajouter un site à la manette : l’adresse, puis un nom déjà proposé',
   await press('menu');
   assert.equal(state.confirmModal.open, true, 'le clavier couvrait le bouton : l’image se demande après le nom');
   assert.match(state.confirmModal.title, /Arte/);
+  await press('cancel');
+  assert.match(state.confirmModal.title, /Afficher Arte sur Discord/);
   assert.equal(called('save_media_site').length, 0);
   await press('cancel');
   await settle();
-  assert.deepEqual(called('save_media_site').at(-1)!.args, { site: { id: '', name: 'Arte', url: 'arte.tv', image: '' }, picture: null });
+  assert.deepEqual(called('save_media_site').at(-1)!.args, { site: { id: '', name: 'Arte', url: 'arte.tv', image: '', on_discord: false }, picture: null });
   assert.equal(window.VesperKeyboard.isOpen(), false);
   assert.equal(chosen(), 'Arte');
   assert.ok(stage()!.querySelector<HTMLElement>('.hero-meta')!.textContent.includes('arte.tv'));
@@ -330,12 +332,12 @@ test('une adresse refusée se corrige sans tout retaper', async () => {
   openAt(LIST.length + 1);
   await press('confirm');
   (document.getElementById('mediaUrl')! as HTMLInputElement).value = 'arte';
-  await press('menu', 'menu', 'cancel');
+  await press('menu', 'menu', 'cancel', 'cancel');
   await settle();
   assert.equal(window.VesperKeyboard.isOpen(), true);
   await press('menu', 'menu');
   await settle();
-  assert.equal(state.confirmModal.open, false, 'l’image n’est demandée qu’une fois');
+  assert.equal(state.confirmModal.open, false, 'les questions ne sont posées qu’une fois');
   assert.equal((document.getElementById('mediaUrl')! as HTMLInputElement).value, 'arte');
   assert.ok(document.getElementById('mediaUrl')!.classList.contains('typing'));
   assert.deepEqual(errors.splice(0), ['save_media_site : Adresse incomplète', 'save_media_site : Adresse incomplète']);
@@ -357,7 +359,7 @@ test('un site ajouté se modifie, ou se retire après confirmation', async () =>
   const name = document.getElementById('mediaName');
   assert.equal((name! as HTMLInputElement).value, 'Arte', 'un nom déjà choisi reste');
   (name! as HTMLInputElement).value = 'Arte Concert';
-  await press('menu', 'cancel');
+  await press('menu', 'cancel', 'cancel');
   await settle();
   assert.equal(called('save_media_site').at(-1)!.args.site.id, 'site-1');
   assert.equal(chosen(), 'Arte Concert');
@@ -396,6 +398,8 @@ test('à la manette, un site reçoit son image après son nom', async () => {
   pickable(1600, 900);
   await press('north', 'menu', 'menu', 'right', 'confirm');
   await settle();
+  await press('cancel');
+  await settle();
   assert.deepEqual(called('save_media_site').at(-1)!.args.picture, { poster: '600x900', wide: '1920x1080' });
   const image = () => posters().at(-2)!.querySelector<HTMLElement>('.poster-img')!.getAttribute('src');
   assert.equal(image(), 'http://vesper-art.localhost/mine/abc1?v=1');
@@ -405,6 +409,8 @@ test('à la manette, un site reçoit son image après son nom', async () => {
   await press('north', 'menu', 'menu');
   assert.equal((document.getElementById('btnConfirmCancel') as HTMLButtonElement).textContent.trim(), 'Garder l’image');
   await press('right', 'confirm');
+  await settle();
+  await press('cancel');
   await settle();
   assert.deepEqual([called('save_media_site').at(-1)!.args.site.image, called('save_media_site').at(-1)!.args.picture], ['abc1', null]);
 });
@@ -426,6 +432,56 @@ test('à la souris, l’image se choisit, se voit et se retire avant d’enregis
   const { site, picture } = called('save_media_site').at(-1)!.args;
   assert.deepEqual([site.image, picture], ['', null]);
   state.usingPad = true;
+});
+
+test('un site se montre sur Discord seulement si on le demande', async () => {
+  const saved = () => called('save_media_site').at(-1)!.args.site.on_discord;
+  const save = async (on_discord: boolean) => {
+    replies.save_media_site = [...LIST, { ...ARTE, on_discord }];
+    await settle();
+  };
+  replies.media_apps_list = [...LIST, ARTE];
+  openAt(0);
+  await settle();
+  openAt(LIST.length);
+
+  // À la manette : une question, et annuler ne change rien
+  await save(true);
+  await press('north', 'menu', 'menu', 'cancel', 'right', 'confirm');
+  await settle();
+  assert.equal(saved(), true);
+  await press('north', 'menu', 'menu', 'cancel');
+  assert.equal((document.getElementById('btnConfirmCancel') as HTMLButtonElement).textContent.trim(), 'Continuer d’afficher');
+  await press('cancel');
+  await settle();
+  assert.equal(saved(), true);
+
+  // À la souris : un interrupteur
+  state.usingPad = false;
+  const flip = () => document.getElementById('btnMediaDiscord')!;
+  document.getElementById('btnMediaNorth')!.click();
+  assert.equal(flip().getAttribute('aria-checked'), 'true');
+  flip().click();
+  assert.equal(flip().getAttribute('aria-checked'), 'false');
+  await save(false);
+  (document.getElementById('btnSaveMediaUrl') as HTMLButtonElement).click();
+  await settle();
+  assert.equal(saved(), false);
+
+  // Vesper n'envoie rien à Discord : rien à demander
+  state.globalProfile.discord_rpc_enabled = false;
+  document.getElementById('btnMediaNorth')!.click();
+  assert.equal(document.getElementById('btnMediaDiscord'), null);
+  (document.getElementById('btnCancelMediaUrl') as HTMLButtonElement).click();
+  state.usingPad = true;
+  await press('north', 'menu', 'menu', 'cancel');
+  await settle();
+  assert.equal(state.confirmModal.open, false);
+  assert.equal(saved(), false);
+  state.globalProfile.discord_rpc_enabled = true;
+  replies.media_apps_list = [...LIST, { ...ARTE, image: 'abc1' }];
+  openAt(0);
+  await settle();
 });
 
 test('une image illisible le dit, sans perdre le reste', async () => {

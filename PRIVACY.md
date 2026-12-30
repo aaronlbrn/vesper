@@ -36,7 +36,7 @@ These services are never contacted unless you explicitly enter your own credenti
 - **EA** (`myaccount.ea.com`, `accounts.ea.com`, `signin.ea.com`, `service-aggregation-layer.juno.ea.com`): reads the list of your EA games and their achievements once you connect your account. You sign in on EA's own page, in a separate window: Vesper never sees your password. It only keeps the cookies that hold your sign-in, encrypted on your PC and never included in an export of your settings. Signing out in Vesper deletes them.
 - **Spotify** (`accounts.spotify.com`, `api.spotify.com`): connects to your Spotify account via OAuth using your own Client ID to browse playlists and control playback.
 - **Amazon Luna** (`luna.amazon.com` and its country sites, `m.media-amazon.com`): when turned on in Settings, reads the public list of Luna games and their pictures. No account is used for this. Starting a game opens its page in Edge or Chrome, in a browser profile kept for Luna: you sign in with Amazon there, and Vesper never reads your account or your password. What you do on that page is covered by Amazon's own privacy policy.
-- **Discord Rich Presence**: talks locally to the Discord desktop app on your PC when enabled in Settings.
+- **Discord Rich Presence**: talks locally to the Discord desktop app on your PC when enabled in Settings. The websites you add yourself are never shown, unless you turn on "Show on Discord" for one of them: Discord then gets the name you gave it and the address of its icon, which Vesper reads on the site when you open it.
 
 ## Vesper Pro
 

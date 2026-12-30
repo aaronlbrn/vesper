@@ -593,6 +593,7 @@ export interface MediaAppItem {
   needs_chrome: boolean;
   custom: boolean;
   image: string;
+  on_discord: boolean;
 }
 
 /** settings.rs */
@@ -601,6 +602,7 @@ export interface MediaSite {
   name: string;
   url: string;
   image: string;
+  on_discord: boolean;
 }
 
 /** app_keyboard.rs */

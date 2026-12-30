@@ -119,6 +119,14 @@ export function mediaPoster(app: MediaLook) {
   );
 }
 
+/** Les applications qui ont un logo : un site ajouté n'en a pas */
+export const DRAWN_APPS = Object.keys(ART);
+
+/** Carré, pour Discord : le logo seul, lisible en tout petit (scripts/media-logos.ts) */
+export function mediaLogo(id: string) {
+  return scene({ id, accent: '' }, 512, 512, (art) => at(art.mark || art.echo, 256, 256, art.wide ? 420 : 290));
+}
+
 /** Fond plein écran 16:9 : le logo à droite, le titre se lit à gauche */
 export function mediaBackdrop(app: MediaLook) {
   return once(`fond:${app.id}:${app.accent}:${app.letter}`, () =>

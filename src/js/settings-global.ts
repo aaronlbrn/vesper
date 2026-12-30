@@ -300,16 +300,13 @@ function freeGamesRow(): SettingsRow {
 
 /** Ce que les amis voient. Pendant un jeu PC, Vesper se retire : Discord, ou le jeu, le montre mieux */
 function discordRow(): SettingsRow {
-  const gp = state.globalProfile;
+  const row = setting('discord_rpc_enabled', { id: 'discord_status', label: t('settings.discord_rpc'), hint: t('settings.discord_rpc_hint'), toggle: true });
   return {
-    id: 'discord_status',
-    label: t('settings.discord_rpc'),
-    hint: t('settings.discord_rpc_hint'),
-    value: !gp.discord_rpc_enabled ? 'off' : gp.discord_in_menus ? 'menus' : 'games',
-    options: ['menus', 'games', 'off'].map((value) => ({ value, label: t(`settings.discord.${value}`), sub: t(`settings.discord.${value}_sub`) })),
-    set: (value: SettingValue) => {
-      gp.discord_rpc_enabled = value !== 'off';
-      gp.discord_in_menus = value !== 'games';
+    ...row,
+    set: (on: boolean) => {
+      row.set!(on);
+      // L'ancien choix « Seulement les jeux » tient jusqu'à ce qu'on rallume
+      if (on) state.globalProfile.discord_in_menus = true;
     }
   };
 }
@@ -338,7 +335,6 @@ function gamesRows(): SettingsRow[] {
     freeGamesRow(),
     gamePassRow(),
     lunaRow(),
-    discordRow(),
     {
       ...moments,
       set: (on: boolean) => {
@@ -533,6 +529,7 @@ function notificationRows(): SettingsRow[] {
       options: ['all', 'important', 'none'].map((value) => ({ value, label: t(`settings.notify.${value}`), sub: t(`settings.notify.${value}_sub`) }))
     }),
     setting('overlay_notifications', { label: t('settings.overlay_notifs'), hint: t('settings.overlay_notifs_hint'), toggle: true }),
+    discordRow(),
     {
       label: t('settings.test_notif'),
       hint: t('settings.test_notif_hint'),

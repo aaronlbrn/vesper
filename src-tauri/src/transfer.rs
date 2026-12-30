@@ -452,8 +452,8 @@ mod tests {
         let look = Some(crate::themes::Look { wallpaper: "own".into(), picture: "18f3c".into(), ..Default::default() });
         s.players = vec![Player { id: OWNER.into(), name: "A".into(), avatar: Some("own:18f3a".into()), look, ..Default::default() }];
         s.media_sites = vec![
-            MediaSite { id: "a".into(), name: "Arte".into(), url: "https://arte.tv".into(), image: "18f3b".into() },
-            MediaSite { id: "b".into(), name: "X".into(), url: "file:///c:/x".into(), image: String::new() },
+            MediaSite { id: "a".into(), name: "Arte".into(), url: "https://arte.tv".into(), image: "18f3b".into(), ..Default::default() },
+            MediaSite { id: "b".into(), name: "X".into(), url: "file:///c:/x".into(), ..Default::default() },
         ];
         s
     }

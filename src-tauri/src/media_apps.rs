@@ -45,6 +45,8 @@ pub struct MediaAppItem {
     pub custom: bool,
     /// See `MediaSite::image`
     pub image: String,
+    /// See `MediaSite::on_discord`
+    pub on_discord: bool,
 }
 
 /// How the controller drives an app. `None`: installed apps are left to handle it themselves.
@@ -420,7 +422,7 @@ pub fn put_site(sites: &mut Vec<MediaSite>, site: MediaSite, new_id: String) -> 
         sites.len() - 1
     });
     let known = &mut sites[place];
-    (known.name, known.url, known.image) = (name, url, image);
+    (known.name, known.url, known.image, known.on_discord) = (name, url, image, site.on_discord);
     Ok(known)
 }
 
@@ -481,6 +483,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite
             needs_chrome: false,
             custom: true,
             image: site.image.clone(),
+            on_discord: site.on_discord,
         }
     });
     CATALOG
@@ -513,6 +516,7 @@ pub fn list_media_apps(custom_urls: &HashMap<String, String>, sites: &[MediaSite
                 native_path: native.map(|p| p.to_string_lossy().into_owned()),
                 custom: false,
                 image: String::new(),
+                on_discord: false,
             }
         })
         .chain(added)
@@ -528,7 +532,7 @@ pub struct LaunchedMediaApp {
     pub in_browser: bool,
     /// Its window was still there: nothing was started
     pub already_open: bool,
-    /// Added by the user: its name stays on this PC
+    /// Added by the user: its name stays on this PC, unless `MediaSite::on_discord`
     pub custom: bool,
 }
 
@@ -932,18 +936,23 @@ mod tests {
             let wanted = MediaSite { image: image.into(), ..site("site-3", "Nom", "example.com") };
             assert_eq!(put_site(&mut sites, wanted, "site-4".into()).unwrap().image, kept);
         }
+        // Hidden from Discord until the user says otherwise
+        assert!(!sites[1].on_discord);
+        let shown = MediaSite { on_discord: true, ..site("site-3", "Nom", "example.com") };
+        assert!(put_site(&mut sites, shown, "site-4".into()).unwrap().on_discord);
         assert!(put_site(&mut sites, site("", " ", "arte.tv"), "site-4".into()).is_err());
         assert_eq!(sites.len(), 2);
     }
 
     #[test]
     fn a_site_follows_the_apps_and_is_driven_like_a_mouse() {
-        let sites = [MediaSite { id: "site-1".into(), name: "Arte".into(), url: "https://www.arte.tv/fr".into(), image: "18f3a".into() }];
+        let sites = [MediaSite { id: "site-1".into(), name: "Arte".into(), url: "https://www.arte.tv/fr".into(), image: "18f3a".into(), on_discord: true }];
         let apps = list_media_apps(&HashMap::new(), &sites);
         assert_eq!(apps.len(), CATALOG.len() + 1);
         let arte = apps.last().unwrap();
         assert_eq!((arte.name.as_str(), arte.tagline.as_str(), arte.control), ("Arte", "arte.tv", "mouse"));
         assert!(arte.custom && !apps[0].custom);
         assert_eq!((arte.image.as_str(), apps[0].image.as_str()), ("18f3a", ""));
+        assert!(arte.on_discord && !apps[0].on_discord);
     }
 }

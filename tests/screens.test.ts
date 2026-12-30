@@ -1180,18 +1180,23 @@ test('Bluetooth dans le Centre de contrôle', async () => {
 
 });
 
-test('Statut Discord : Vesper dans les menus, seulement les jeux, ou rien', async () => {
-  const { getGlobalSettings } = await import('../src/js/settings-global.js');
-  const row = () => getGlobalSettings().find((c) => c.label === 'Jeux et stockage')!.rows.find((r) => r.label === 'Statut Discord');
+test('Afficher sur Discord : un interrupteur, dans Notifications', async () => {
+  const { getGlobalSettings, getSettingsPages } = await import('../src/js/settings-global.js');
+  const row = () => getSettingsPages().find((p) => p.id === 'notifications')!.rows.find((r) => r.label === 'Afficher sur Discord')!;
   const gp = state.globalProfile;
-  assert.equal(row()!.value, 'menus');
-  assert.deepEqual(row()!.options!.map((o) => o.value), ['menus', 'games', 'off']);
-  row()!.set!('games');
-  assert.deepEqual([gp.discord_rpc_enabled, gp.discord_in_menus, row()!.value], [true, false, 'games']);
-  row()!.set!('off');
-  assert.deepEqual([gp.discord_rpc_enabled, row()!.value], [false, 'off']);
-  row()!.set!('menus');
-  assert.deepEqual([gp.discord_rpc_enabled, gp.discord_in_menus, row()!.value], [true, true, 'menus']);
+  assert.ok(!getGlobalSettings().some((c) => c.rows.some((r) => r.id === 'discord_status')), 'à un seul endroit');
+  assert.deepEqual([row().toggle, row().value], [true, true]);
+  row().set!(false);
+  assert.deepEqual([gp.discord_rpc_enabled, row().value], [false, false]);
+  row().set!(true);
+  assert.deepEqual([gp.discord_rpc_enabled, gp.discord_in_menus, row().value], [true, true, true]);
+
+  // « Seulement les jeux », choisi avant l'interrupteur, tient tant qu'on n'y touche pas
+  gp.discord_in_menus = false;
+  assert.deepEqual([row().value, gp.discord_in_menus], [true, false]);
+  row().set!(false);
+  row().set!(true);
+  assert.equal(gp.discord_in_menus, true);
 });
 
 test('Bibliothèque 100 % manette : tiroir Filtres, saut A–Z sur LT/RT, Undo et labels dynamiques', async () => {

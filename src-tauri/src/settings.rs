@@ -544,6 +544,8 @@ pub struct MediaSite {
     pub url: String,
     /// Cover chosen by the user, see `pictures.rs`. Empty: the initial of the name
     pub image: String,
+    /// Friends see its name and its icon on Discord. Otherwise it stays on this PC
+    pub on_discord: bool,
 }
 
 /// Row of the home screen made by the user.

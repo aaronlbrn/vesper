@@ -427,11 +427,11 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.set-row[aria-checked='true'] > .switch {
+:is(.set-row, .media-discord)[aria-checked='true'] > .switch {
   background: #1f8a64;
 }
 
-.set-row[aria-checked='true'] > .switch::after {
+:is(.set-row, .media-discord)[aria-checked='true'] > .switch::after {
   transform: translateX(1.6rem);
 }
 

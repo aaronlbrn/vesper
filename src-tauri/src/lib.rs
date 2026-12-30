@@ -63,6 +63,7 @@ pub mod report;
 pub mod rest;
 pub mod secrets;
 pub mod settings;
+mod site_icon;
 mod share_button;
 pub mod sign_in;
 pub mod spotify;

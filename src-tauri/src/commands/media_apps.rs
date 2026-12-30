@@ -104,8 +104,10 @@ pub async fn launch_media_app(
     };
 
     crate::over_game::note_window_before_launch(&app);
+    let site = sites.iter().find(|s| s.id == app_id).cloned();
+    let opened_id = app_id.clone();
     let launched = tauri::async_runtime::spawn_blocking(move || {
-        launch_media_app_process(&app_id, &urls, &sites)
+        launch_media_app_process(&opened_id, &urls, &sites)
     })
     .await
     .map_err(|e| crate::lang::technical(format!("Lancement multimédia interrompu : {e}")))??;
@@ -180,8 +182,13 @@ pub async fn launch_media_app(
         crate::commands::game::bring_game_back(&app);
     }
 
-    // A site chosen by the user is nobody else's business: neither Discord nor the problem report names it
-    discord_rpc::media_opened(&launched.name, launched.custom, followed);
+    // A site chosen by the user is nobody else's business: Discord names it only if they agreed, the problem report never
+    let shown = match &site {
+        None => discord_rpc::Media::App(&app_id),
+        Some(site) if site.on_discord => discord_rpc::Media::Site(&site.url),
+        Some(_) => discord_rpc::Media::Hidden,
+    };
+    discord_rpc::media_opened(&launched.name, shown, followed);
     logs::info(format!(
         "Multimédia : {} lancé (PID {}, manette={})",
         if launched.custom { "site ajouté" } else { &launched.name },

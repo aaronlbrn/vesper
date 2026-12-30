@@ -20,6 +20,9 @@ pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1584378586062921778";
 const ICON_URL: &str =
     "https://raw.githubusercontent.com/aaronlbrn/vesper/v0.10.0/src-tauri/icons/128x128%402x.png";
 
+/// Logos of the media apps, drawn by `scripts/media-logos.ts`. Installed versions read them there: never move them.
+const MEDIA_LOGOS: &str = "https://raw.githubusercontent.com/aaronlbrn/vesper/main/docs/images/media";
+
 /// Where the button under the activity leads
 const DOWNLOAD_URL: &str = "https://github.com/aaronlbrn/vesper/";
 
@@ -42,6 +45,8 @@ pub struct PresenceActivity {
     pub details: String,
     pub state: String,
     pub started_at: Option<u64>,
+    /// Address of the large picture, with Vesper in its corner. `None`: Vesper itself
+    pub logo: Option<String>,
 }
 
 /// What runs over the menus.
@@ -123,6 +128,12 @@ pub fn build_set_activity_payload(
                 "assets": { "large_image": ICON_URL, "large_text": "Vesper" },
                 "buttons": [{ "label": download, "url": DOWNLOAD_URL }]
             });
+            if let Some(logo) = &a.logo {
+                obj["assets"] = json!({
+                    "large_image": logo, "large_text": a.details,
+                    "small_image": ICON_URL, "small_text": "Vesper"
+                });
+            }
             if let Some(start) = a.started_at {
                 obj["timestamps"] = json!({ "start": start });
             }
@@ -154,18 +165,24 @@ pub fn activity_for_game(title: &str, console: &str, started_at: u64) -> Presenc
         details: short(title),
         state: short(&format!("{console} · {}", tr!("sur Vesper"))),
         started_at: Some(started_at),
+        logo: None,
     }
 }
 
-/// A Multimedia app (YouTube TV, Stremio, Plex...).
-pub fn activity_for_media(app_name: &str, started_at: u64) -> PresenceActivity {
+/// A Multimedia app (YouTube TV, Stremio, Plex...), or a site with the address of its icon once it is known.
+pub fn activity_for_media(app_name: &str, logo: Option<String>, started_at: u64) -> PresenceActivity {
     PresenceActivity {
         kind: WATCHING,
         named: true,
         details: short(app_name),
         state: tr!("sur Vesper"),
         started_at: Some(started_at),
+        logo,
     }
+}
+
+fn logo_of(app_id: &str) -> Option<String> {
+    Some(format!("{MEDIA_LOGOS}/{app_id}.png"))
 }
 
 /// Formats a clean console-style activity while browsing Vesper menus.
@@ -188,6 +205,7 @@ pub fn activity_for_screen(screen: &str, tv_mode: bool, handheld: bool) -> Prese
         details,
         state: mode,
         started_at: None,
+        logo: None,
     }
 }
 
@@ -199,11 +217,45 @@ fn shown(running: Running, menu: Option<PresenceActivity>) -> Option<PresenceAct
     }
 }
 
-/// A media app was opened. The name of a site added by the user is never sent.
-pub fn media_opened(app_name: &str, custom: bool, target: WatchTarget) {
-    let running = if custom { Running::Silent } else { Running::Named(activity_for_media(app_name, unix_now())) };
+/// What Discord may know of a media app.
+pub enum Media<'a> {
+    /// One of Vesper, by its id
+    App(&'a str),
+    /// A site the user agreed to show, by its address
+    Site(&'a str),
+    /// A site added by the user: its name is never sent
+    Hidden,
+}
+
+/// A media app was opened.
+pub fn media_opened(name: &str, app: Media, target: WatchTarget) {
+    let running = match app {
+        Media::App(id) => Running::Named(activity_for_media(name, logo_of(id), unix_now())),
+        Media::Site(_) => Running::Named(activity_for_media(name, None, unix_now())),
+        Media::Hidden => Running::Silent,
+    };
     if let Ok(mut media) = runtime().media.lock() {
-        *media = Some((running, target));
+        *media = Some((running.clone(), target));
+    }
+    // The icon of a site takes a moment to find: the site shows without it until then
+    if let (Media::Site(url), true) = (app, runtime().enabled.load(Ordering::SeqCst)) {
+        let url = url.to_string();
+        std::thread::spawn(move || {
+            if let Some(icon) = crate::site_icon::find(&url) {
+                if let Ok(mut media) = runtime().media.lock() {
+                    add_logo(&mut media, &running, icon);
+                }
+            }
+        });
+    }
+}
+
+/// Something else may have been opened, or the site closed, while its icon was looked for.
+fn add_logo(media: &mut Option<(Running, WatchTarget)>, site: &Running, icon: String) {
+    if let Some((now, _)) = media.as_mut().filter(|(now, _)| now == site) {
+        if let Running::Named(activity) = now {
+            activity.logo = Some(icon);
+        }
     }
 }
 
@@ -423,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_media_app_is_watched() {
-        let media = sent(&activity_for_media("Netflix", 1000));
+        let media = sent(&activity_for_media("Netflix", logo_of("netflix"), 1000));
         assert_eq!(media["details"], "Netflix");
         assert_eq!((media["type"].as_u64(), media["status_display_type"].as_u64()), (Some(3), Some(2)));
     }
@@ -458,9 +510,51 @@ mod tests {
     }
 
     #[test]
-    fn the_activity_shows_the_icon_of_vesper() {
-        let media = sent(&activity_for_media("Stremio", 0));
+    fn a_media_app_shows_its_logo_with_vesper_in_the_corner() {
+        let media = sent(&activity_for_media("Netflix", logo_of("netflix"), 0));
         let assets = &media["assets"];
+        assert_eq!(assets["large_image"], format!("{MEDIA_LOGOS}/netflix.png"));
+        assert_eq!(assets["large_text"], "Netflix");
+        assert_eq!((&assets["small_image"], assets["small_text"].as_str()), (&json!(ICON_URL), Some("Vesper")));
+    }
+
+    #[test]
+    fn the_icon_of_a_site_joins_it_only_while_it_is_open() {
+        let target = || WatchTarget::ExactExe("chrome.exe".into());
+        let arte = Running::Named(activity_for_media("Arte", None, 5));
+        let logo = |media: &Option<(Running, WatchTarget)>| match media {
+            Some((Running::Named(activity), _)) => sent(activity)["assets"]["large_image"].as_str().unwrap().to_string(),
+            _ => String::new(),
+        };
+        let mut media = Some((arte.clone(), target()));
+        assert_eq!(logo(&media), ICON_URL);
+        add_logo(&mut media, &arte, "https://arte.tv/icon.png".into());
+        assert_eq!(logo(&media), "https://arte.tv/icon.png");
+
+        for other in [Running::Named(activity_for_media("Netflix", logo_of("netflix"), 9)), Running::Silent] {
+            let mut media = Some((other.clone(), target()));
+            add_logo(&mut media, &arte, "https://arte.tv/icon.png".into());
+            assert_eq!(media.unwrap().0, other);
+        }
+        let mut closed = None;
+        add_logo(&mut closed, &arte, "https://arte.tv/icon.png".into());
+        assert!(closed.is_none());
+    }
+
+    #[test]
+    fn every_media_app_has_its_logo() {
+        let logos = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/images/media");
+        for app in crate::media_apps::list_media_apps(&Default::default(), &[]) {
+            let logo = logos.join(format!("{}.png", app.id));
+            assert!(logo.is_file(), "{} : npx tsx scripts/media-logos.ts", logo.display());
+        }
+    }
+
+    #[test]
+    fn the_activity_shows_the_icon_of_vesper() {
+        let game = sent(&activity_for_game("Metroid Prime", "GameCube", 0));
+        let assets = &game["assets"];
+        assert!(assets.get("small_image").is_none());
         assert_eq!(assets["large_text"], "Vesper");
         let icon = assets["large_image"].as_str().unwrap();
         // An address works with the application ID of any user, an uploaded picture only with ours
@@ -472,7 +566,7 @@ mod tests {
         let menu = sent(&activity_for_screen("home", false, false));
         assert_eq!(menu["buttons"], json!([{ "label": "Télécharger", "url": "https://github.com/aaronlbrn/vesper/" }]));
         // Not "Download" under the name of a game: it is not the game that is downloaded
-        for named in [activity_for_game("Metroid Prime", "GameCube", 0), activity_for_media("Netflix", 0)] {
+        for named in [activity_for_game("Metroid Prime", "GameCube", 0), activity_for_media("Netflix", logo_of("netflix"), 0)] {
             assert_eq!(sent(&named)["buttons"][0]["label"], "Télécharger Vesper");
         }
     }

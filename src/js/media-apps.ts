@@ -109,7 +109,8 @@ const field = (id: string, value: string, placeholder: string, label: string) =>
 
 // L'image du site en train d'être modifié : null si elle ne change pas, '' si on la retire
 let draft: Drawn | '' | null = null;
-let asked = false; // une adresse refusée ne repose pas la question de l'image
+let asked = false; // une adresse refusée ne repose pas les questions
+let onDiscord: boolean | null = null; // « Afficher sur Discord » : null si on n'y a pas touché
 
 const pictureOf = (app: MediaAppItem) => (draft === null ? (app.image ? ownPicture(app.image) : '') : draft && `data:image/webp;base64,${draft.poster}`);
 
@@ -129,6 +130,19 @@ function renderPicture() {
   if (remove) remove.onclick = () => ((draft = ''), renderPicture());
 }
 
+const isOnDiscord = (app: MediaAppItem) => onDiscord ?? Boolean(app.on_discord);
+
+/** Rien à proposer quand Vesper n'envoie rien à Discord */
+const discordHtml = (app: MediaAppItem) =>
+  state.globalProfile.discord_rpc_enabled
+    ? `<button type="button" class="btn-secondary media-discord" id="btnMediaDiscord" role="switch" aria-checked="${isOnDiscord(app)}"><span>${escapeHtml(t('settings.discord_rpc'))}</span><span class="switch"></span></button>`
+    : '';
+
+function toggleDiscord() {
+  onDiscord = !isOnDiscord(chosenApp());
+  document.getElementById('btnMediaDiscord')!.setAttribute('aria-checked', String(onDiscord));
+}
+
 async function choosePicture() {
   try {
     draft = (await pickCover()) || draft;
@@ -138,20 +152,41 @@ async function choosePicture() {
   renderPicture();
 }
 
-/** À la manette, le clavier à l'écran couvre les boutons : l'image se demande juste après le nom */
+const typedName = () =>
+  (document.getElementById('mediaName') as HTMLInputElement).value.trim() || siteName((document.getElementById('mediaUrl') as HTMLInputElement).value.trim());
+
+/** À la manette, le clavier à l'écran couvre les boutons : l'image, puis Discord, se demandent juste après le nom */
 function askPicture() {
   if (asked) return save();
   asked = true;
   const has = Boolean(pictureOf(chosenApp()));
   openConfirmModal({
-    title: t('media.picture_title', { name: (document.getElementById('mediaName') as HTMLInputElement).value.trim() || siteName((document.getElementById('mediaUrl') as HTMLInputElement).value.trim()) }),
+    title: t('media.picture_title', { name: typedName() }),
     message: t('media.picture_note'),
     confirmLabel: t(has ? 'media.picture_change' : 'media.picture_choose'),
     cancelLabel: t(has ? 'media.picture_keep' : 'media.picture_none'),
     isSafe: true,
     onConfirm: async () => {
       await choosePicture();
-      await save();
+      await askDiscord();
+    },
+    onCancel: askDiscord
+  });
+}
+
+/** Un site reste caché tant qu'on ne dit pas oui. Annuler ne change jamais rien */
+function askDiscord() {
+  if (onDiscord !== null || !state.globalProfile.discord_rpc_enabled) return save();
+  const shown = isOnDiscord(chosenApp());
+  openConfirmModal({
+    title: t('media.discord_title', { name: typedName() }),
+    message: t('media.discord_note'),
+    confirmLabel: t(shown ? 'media.discord_stop' : 'pass.show'),
+    cancelLabel: t(shown ? 'media.discord_keep' : 'media.discord_no'),
+    isSafe: true,
+    onConfirm: () => {
+      onDiscord = !shown;
+      return save();
     },
     onCancel: save
   });
@@ -167,7 +202,8 @@ function heroOf(app: MediaAppItem) {
     form(
       field('mediaUrl', url, 'arte.tv', t('media.site_url')) +
         field('mediaName', name, t('profile.name'), t('media.site_name')) +
-        `<span class="media-picture" id="mediaPicture">${pictureHtml(app)}</span>`
+        `<span class="media-picture" id="mediaPicture">${pictureHtml(app)}</span>` +
+        discordHtml(app)
     );
 
   if (app === ADD) {
@@ -238,6 +274,7 @@ export function renderMediaStage() {
   on('btnMediaWest', mediaWest);
   on('btnSaveMediaUrl', save);
   on('btnCancelMediaUrl', stopEditing);
+  on('btnMediaDiscord', toggleDiscord);
   rail!.onclick = (e) => {
     const card = (e.target as HTMLElement).closest<HTMLElement>('.poster');
     if (!card) return;
@@ -380,6 +417,7 @@ function startEditing() {
   state.mediaApps.editing = true;
   draft = null;
   asked = false;
+  onDiscord = null;
   showApp(state.mediaApps.index);
   const url = (document.getElementById('mediaUrl') as HTMLInputElement | null);
   const name = (document.getElementById('mediaName') as HTMLInputElement | null);
@@ -421,7 +459,7 @@ async function save() {
   let id = app.id;
   try {
     if (name) {
-      const site = { id: app.custom ? app.id : '', name: name.value.trim() || siteName(url), url, image: (draft === null && app.image) || '' };
+      const site = { id: app.custom ? app.id : '', name: name.value.trim() || siteName(url), url, image: (draft === null && app.image) || '', on_discord: isOnDiscord(app) };
       state.mediaApps.list = (await invokeBackend('save_media_site', { site, picture: draft || null })) || [];
       const added = allApps().find((other) => !known.includes(other.id));
       if (added) id = added.id;

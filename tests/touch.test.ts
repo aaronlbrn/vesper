@@ -366,6 +366,8 @@ test('ajouter un site : le champ Nom touché mène à l’image, comme à la man
   assert.equal(state.confirmModal.open, true, 'la question de l’image suit');
   replies.save_media_site = () => apps('netflix', 'site');
   dispatchControllerAction('cancel', 'xbox');
+  assert.equal(state.confirmModal.open, true, 'puis celle de Discord');
+  dispatchControllerAction('cancel', 'xbox');
   await settle();
   assert.ok(calls.some((c) => c.cmd === 'save_media_site'), 'puis le site est ajouté');
   assert.equal(state.mediaApps.editing, false);
