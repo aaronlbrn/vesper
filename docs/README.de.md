@@ -21,6 +21,7 @@ Auf dem Monitor am Schreibtisch oder auf dem Fernseher im Wohnzimmer: Du entsche
 <br>
 
 [![Version](https://img.shields.io/github/v/release/aaronlbrn/vesper?label=Version&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases/latest)
+[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Faaronlbrn%2Fvesper%2Fstats%2Fdownloads.json&label=Downloads&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases)
 ![Windows 10 und 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 Sprachen](https://img.shields.io/badge/Sprachen-9-0d1840?style=flat-square)
 ![Keine Telemetrie](https://img.shields.io/badge/Telemetrie-keine-ff6a3d?style=flat-square)

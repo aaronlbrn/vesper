@@ -21,6 +21,7 @@ Sur l'écran de votre bureau ou sur la télé du salon : c'est vous qui choisiss
 <br>
 
 [![Version](https://img.shields.io/github/v/release/aaronlbrn/vesper?label=version&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases/latest)
+[![Téléchargements](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Faaronlbrn%2Fvesper%2Fstats%2Fdownloads.json&label=t%C3%A9l%C3%A9chargements&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases)
 ![Windows 10 et 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 langues](https://img.shields.io/badge/langues-9-0d1840?style=flat-square)
 ![Sans télémétrie](https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-ff6a3d?style=flat-square)

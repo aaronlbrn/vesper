@@ -1,0 +1,45 @@
+name: Downloads
+
+# Counts the installers downloaded from GitHub, for the badge in the README.
+# The number lives alone on the "stats" branch, so that main keeps a clean history
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: downloads
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Count the installers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx tsx .github/downloads.ts > downloads.json
+
+      # A single commit, replaced each time the number changes
+      - name: Publish the number
+        run: |
+          if git fetch --depth 1 origin stats && git show FETCH_HEAD:downloads.json | cmp -s - downloads.json; then
+            echo "Same number as before"
+            exit 0
+          fi
+          blob="$(git hash-object -w downloads.json)"
+          tree="$(printf '100644 blob %s\tdownloads.json\n' "$blob" | git mktree)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit="$(git commit-tree "$tree" -m 'Number of downloads')"
+          git push --force origin "$commit:refs/heads/stats"

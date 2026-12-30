@@ -21,6 +21,7 @@
 <br>
 
 [![版本](https://img.shields.io/github/v/release/aaronlbrn/vesper?label=%E7%89%88%E6%9C%AC&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases/latest)
+[![下载量](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Faaronlbrn%2Fvesper%2Fstats%2Fdownloads.json&label=%E4%B8%8B%E8%BD%BD%E9%87%8F&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases)
 ![Windows 10 和 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 种语言](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-9-0d1840?style=flat-square)
 ![无遥测](https://img.shields.io/badge/%E9%81%A5%E6%B5%8B-%E6%97%A0-ff6a3d?style=flat-square)

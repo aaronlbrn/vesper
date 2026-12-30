@@ -21,6 +21,7 @@
 <br>
 
 [![バージョン](https://img.shields.io/github/v/release/aaronlbrn/vesper?label=%E3%83%90%E3%83%BC%E3%82%B8%E3%83%A7%E3%83%B3&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases/latest)
+[![ダウンロード](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Faaronlbrn%2Fvesper%2Fstats%2Fdownloads.json&label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89&color=2f56cc&style=flat-square)](https://github.com/aaronlbrn/vesper/releases)
 ![Windows 10 と 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0d1840?style=flat-square)
 ![9 言語](https://img.shields.io/badge/%E8%A8%80%E8%AA%9E-9-0d1840?style=flat-square)
 ![テレメトリなし](https://img.shields.io/badge/%E3%83%86%E3%83%AC%E3%83%A1%E3%83%88%E3%83%AA-%E3%81%AA%E3%81%97-ff6a3d?style=flat-square)

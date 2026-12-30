@@ -54,7 +54,10 @@ jobs:
             }
           } | ConvertTo-Json -Depth 5 | Set-Content -Path src-tauri/tauri.updater.conf.json -Encoding UTF8
 
+      # Installed copies update from "-update.exe", the file named in latest.json, and newcomers take "-setup.exe":
+      # GitHub then counts them apart
       - name: Build & publish signed release
+        id: publish
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,6 +71,14 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
+          assetNamePattern: '[name]_[version]_[arch]-update[ext]'
+
+      - name: Add the installer for newcomers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.publish.outputs.appVersion }}
+        run: gh release upload "v$VERSION" "src-tauri/target/release/bundle/nsis/Vesper_${VERSION}_x64-setup.exe" --clobber
 
       # Après l'installateur : l'annonce ne part que si la version est téléchargeable.
       # Un souci avec Discord n'annule pas la version.
