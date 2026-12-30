@@ -63,6 +63,7 @@ pub mod running_game;
 pub mod report;
 pub mod rest;
 pub mod secrets;
+mod roblox;
 pub mod settings;
 mod site_icon;
 mod share_button;

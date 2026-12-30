@@ -766,6 +766,7 @@ pub(crate) async fn launch_installed_game(
         if let Err(err) = game_launch::run_before(&added.before) {
             emit_tv_error(&app, &err);
         }
+        roblox::open_in_full_screen(&game_id);
         let (resolved_exe, exit) = match game_launch::start(&target, &game_id, &added) {
             Ok(Some(started)) => (Some(started.exe), started.exit),
             Ok(None) => (None, None),
