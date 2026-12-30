@@ -6,6 +6,10 @@ use crate::*;
 pub(crate) struct MusicState {
     installed: bool,
     spotify_installed: bool,
+    /// Those Vesper can open, the one it takes without a choice first
+    apps: Vec<music_apps::MusicApp>,
+    /// More may come: Windows is still listing its applications
+    searching_apps: bool,
     now: Option<media::NowPlaying>,
     volume: Option<u32>,
 }
@@ -13,11 +17,14 @@ pub(crate) struct MusicState {
 impl MusicState {
     fn read() -> Self {
         let spotify_installed = media::is_installed();
+        let (apps, searching_apps) = music_apps::installed(spotify_installed);
         let now = media::now_playing();
         let volume = media::app_volume();
         Self {
-            installed: spotify_installed || now.is_some(),
+            installed: !apps.is_empty() || now.is_some(),
             spotify_installed,
+            apps,
+            searching_apps,
             now,
             volume,
         }
@@ -58,9 +65,18 @@ pub(crate) fn music_state() -> MusicState {
     MusicState::read()
 }
 
+/// Spotify stays behind Vesper, which has its playlists. In the others the music is chosen in their own
+/// window: it comes in front, and the controller becomes a mouse when it is being used.
 #[tauri::command(async)]
-pub(crate) fn music_open(app: AppHandle) -> Result<MusicState, String> {
-    open_spotify(&app)?;
+pub(crate) fn music_open(app_id: String, with_pad: bool, app: AppHandle) -> Result<MusicState, String> {
+    if app_id == music_apps::SPOTIFY {
+        open_spotify(&app)?;
+    } else {
+        music_apps::open(&app_id)?;
+        if with_pad {
+            let _ = pointer::set_active(&app, true);
+        }
+    }
     Ok(MusicState::read_soon())
 }
 

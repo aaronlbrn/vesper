@@ -212,6 +212,9 @@ pub struct GlobalTvProfile {
     /// Optional custom Discord Application ID (falls back to built-in Vesper ID)
     #[serde(default)]
     pub discord_client_id: Option<String>,
+    /// Application the music screen opens, see `music_apps`. Empty: the first one found
+    #[serde(default)]
+    pub music_app: String,
     /// After an update, say its biggest additions once
     #[serde(default = "default_true")]
     pub show_whats_new: bool,
@@ -311,6 +314,7 @@ impl Default for GlobalTvProfile {
             discord_rpc_enabled: true,
             discord_in_menus: true,
             discord_client_id: None,
+            music_app: String::new(),
             show_whats_new: true,
             last_seen_version: None,
             profile_version: PROFILE_VERSION,

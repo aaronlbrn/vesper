@@ -61,6 +61,7 @@ export const state: AppState = {
     discord_rpc_enabled: true,
     discord_in_menus: true,
     discord_client_id: null,
+    music_app: '',
     show_whats_new: true,
     last_seen_version: null, // dernière version dont les nouveautés ont été vues, voir whats-new.ts
     stream_profile: {
@@ -203,6 +204,8 @@ export const state: AppState = {
   music: {
     installed: false,
     spotify_installed: false,
+    apps: [], // celles que Vesper peut ouvrir, Spotify d'abord
+    searching_apps: false,
     now: null, // morceau en cours (tous lecteurs hors navigateurs)
     syncedAt: 0,
     volume: null,

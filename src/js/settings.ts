@@ -442,7 +442,7 @@ export async function changeSetting(apply: () => unknown) {
   try {
     if (mode === 'profile') {
       saveProfile();
-    } else if (mode === 'global') {
+    } else if (mode === 'global' || mode === 'music') {
       await invokeBackend('save_global_profile', { profile: state.globalProfile });
     } else {
       await invokeBackend('save_game_tv_override', {

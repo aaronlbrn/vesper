@@ -6,12 +6,35 @@ import { escapeHtml, formatTrackTime } from './format.js';
 import { renderHeader } from './header.js';
 import { t, tCount } from './i18n.js';
 import { prefersReducedMotion } from './prefs.js';
-import { renderQuickMenu } from './quick-menu.js';
+import { pointerHelpText, renderQuickMenu } from './quick-menu.js';
 import { openSettings, openSettingsPage, refreshSettings, renderSettings, settingsHeadHtml } from './settings.js';
 import { VOLUME_STEP } from './sound.js';
 import { hasTauri, state } from './state.js';
-import type { Commands, MusicState, NowPlaying, Playlist } from './backend-types.js';
+import type { Commands, MusicApp, MusicState, NowPlaying, Playlist } from './backend-types.js';
 import type { QuickItem, SettingsCategory, SettingsRow } from './types.js';
+
+const SPOTIFY = 'spotify';
+
+/** Celle que Vesper ouvre. Sans choix, ou une fois désinstallée : la première trouvée, Spotify d'abord */
+export function chosenMusicApp(): MusicApp | null {
+  const { apps, searching_apps: searching } = state.music;
+  const wanted = state.globalProfile.music_app;
+  const chosen = apps.find((app) => app.id === wanted);
+  // Pas encore trouvée : ne pas en proposer une autre à sa place
+  if (!chosen && wanted && searching) return null;
+  return chosen || apps[0] || null;
+}
+
+/** Spotify reste derrière Vesper, qui a ses playlists. Les autres passent devant : la musique s'y choisit */
+function openMusicApp() {
+  const app = chosenMusicApp();
+  if (!app) return;
+  const inFront = app.id !== SPOTIFY;
+  const withPad = inFront && state.usingPad;
+  const title = t('music.opening_app', { name: app.name });
+  showToast(title, false, { kind: 'music', title, body: withPad ? pointerHelpText() : '' });
+  return musicCommand('music_open', { appId: app.id, withPad });
+}
 
 const MUSIC_ICONS = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
@@ -224,7 +247,7 @@ function applyMusicState(music: MusicState | null) {
   const prevKey = currentLyricsKey(state.music.now);
   // La position avance toute seule : elle ne doit pas reconstruire l'écran, qui perdrait le défilement
   const shown = () =>
-    JSON.stringify([state.music.installed, state.music.now && { ...state.music.now, position_ms: 0 }, state.music.volume]);
+    JSON.stringify([state.music.installed, state.music.apps, state.music.searching_apps, state.music.now && { ...state.music.now, position_ms: 0 }, state.music.volume]);
   const before = shown();
   Object.assign(state.music, music);
   state.music.syncedAt = Date.now();
@@ -261,7 +284,7 @@ export async function refreshMusic() {
     applyMusicState(await invokeBackend('music_state'));
   } catch (_) {}
   clearTimeout(musicTimer!);
-  if (musicIsShown()) musicTimer = setTimeout(refreshMusic, 1500);
+  if (musicIsShown() || state.music.searching_apps) musicTimer = setTimeout(refreshMusic, 1500);
 }
 
 /** Les commandes qui rendent l'état de la musique */
@@ -296,7 +319,8 @@ export function nowPlayingHtml() {
 }
 
 export function applePlayerHtml() {
-  const { now, volume, spotify_installed: hasSpotify } = state.music;
+  const { now, volume } = state.music;
+  const app = chosenMusicApp();
   const focus = state.settings.zone === 'rows' ? state.settings.playerFocus || 'toggle' : null;
   if (!now) {
     return `
@@ -308,9 +332,9 @@ export function applePlayerHtml() {
             <h3 class="apple-title">${escapeHtml(t('music.nothing_playing'))}</h3>
             <p class="apple-artist">${escapeHtml(t('music.empty_desc'))}</p>
             ${
-              hasSpotify || state.music.installed
+              app
                 ? `<div class="apple-empty-actions">
-                    <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">${escapeHtml(t('music.open_spotify'))}</button>
+                    <button type="button" class="apple-open-btn ${focus === 'open' ? 'focused-row' : ''}" data-player-action="open">${escapeHtml(t('music.open_app', { name: app.name }))}</button>
                   </div>`
                 : ''
             }
@@ -361,8 +385,7 @@ export function applePlayerHtml() {
 
 export function runApplePlayerAction(action: string | null) {
   if (action === 'open') {
-    showToast(t('music.opening_spotify'), false, { kind: 'music' });
-    musicCommand('music_open');
+    openMusicApp();
   } else if (action === 'lyrics') {
     toggleLyricsView();
   } else if (action === 'previous' || action === 'toggle' || action === 'next') {
@@ -426,6 +449,7 @@ export function handleApplePlayerNav(action: string) {
 
 export function getMusicItems(): QuickItem[] {
   const { now, volume, spotify_installed: hasSpotify } = state.music;
+  const app = chosenMusicApp();
   const openFullPlayer = {
     label: t('music.player_and_lyrics'),
     sub: now ? t('music.synced_lyrics_sub', { source: now.app_name || t('quick.music') }) : t('music.player_and_playlists'),
@@ -440,17 +464,14 @@ export function getMusicItems(): QuickItem[] {
   };
   if (!now) {
     return [
-      ...(hasSpotify || state.music.installed
+      ...(app
         ? [
             {
-              label: t('music.open_spotify'),
-              sub: t('music.in_background'),
+              label: t('music.open_app', { name: app.name }),
+              sub: t(app.id === SPOTIFY ? 'music.in_background' : 'music.in_front'),
               icon: MUSIC_ICONS.play,
-              keepOpen: true,
-              run: () => {
-                showToast(t('music.opening_spotify'), false, { kind: 'music' });
-                musicCommand('music_open');
-              }
+              keepOpen: app.id === SPOTIFY,
+              run: openMusicApp
             }
           ]
         : []),
@@ -620,6 +641,23 @@ export function getSpotifyPage(): SettingsCategory {
   return { id: 'service-spotify', label: 'Spotify', rows };
 }
 
+function musicAppRow(): SettingsRow {
+  return {
+    id: 'music_app',
+    label: t('music.app'),
+    hint: t('music.app_hint'),
+    value: chosenMusicApp()?.id,
+    options: state.music.apps.map((app) => ({
+      value: app.id,
+      label: app.name,
+      sub: t(app.id === SPOTIFY ? 'music.in_background' : 'music.in_front')
+    })),
+    set: (id: string) => {
+      state.globalProfile.music_app = id;
+    }
+  };
+}
+
 export function getMusicSettings(): SettingsCategory[] {
   const { account, playlists, loading } = state.music;
   const connected = Boolean(account && account.connected);
@@ -654,6 +692,7 @@ export function getMusicSettings(): SettingsCategory[] {
         run: () => playPlaylist(p)
       }))
     },
+    ...(state.music.apps.length ? [{ label: t('music.cat.app'), rows: [musicAppRow()] }] : []),
     { label: t('music.cat.account'), rows: accountRows }
   ];
 }

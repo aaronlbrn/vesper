@@ -36,6 +36,7 @@ pub mod luna;
 pub mod lyrics;
 pub mod media;
 pub mod media_apps;
+pub mod music_apps;
 pub mod mixer;
 pub mod moments;
 pub mod official;
