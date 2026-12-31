@@ -35,6 +35,7 @@ import { achievementsOfGame, openAchievements } from './profile.js';
 import { changeFinishDay } from './profile-home.js';
 import { changeSetting, closeSettings, openSettings, renderSettings } from './settings.js';
 import { state } from './state.js';
+import { askUninstall, canUninstall } from './uninstall.js';
 import type { Game, SettingsCategory, SettingsOption, SettingsRow, ArtworkKind, ArtworkSpec, SettingValue } from './types.js';
 import type { GameTvOverride } from './backend-types.js';
 import type { DurationKind } from './durations.js';
@@ -348,6 +349,15 @@ export function getGameSettings(game: Game): SettingsCategory[] {
     hint: t('gameopt.hide_game_hint'),
     run: () => hideGameFromVesper(game)
   });
+  if (canUninstall(game)) {
+    library.push({
+      id: 'uninstall',
+      label: t('storage.uninstall'),
+      hint: t(game.store_id === 'xbox' ? 'gameopt.uninstall_direct_hint' : 'gameopt.uninstall_hint'),
+      danger: true,
+      run: () => askUninstall(game)
+    });
+  }
   if (game.store_id === 'manual') {
     library.push({
       label: t('gameopt.remove_from_vesper'),

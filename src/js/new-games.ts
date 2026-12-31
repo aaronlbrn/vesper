@@ -1,6 +1,8 @@
 /* Un jeu installé ou retiré ailleurs : la bibliothèque se met à jour toute seule */
 import { invokeBackend } from './backend.js';
+import { closeGameHub } from './game-hub.js';
 import { applyLibrarySettingsUpdate } from './library.js';
+import { closeSettings } from './settings.js';
 import { isStorageCategory, loadStorageOverview } from './storage.js';
 import { hasTauri, state } from './state.js';
 import type { Game } from './types.js';
@@ -28,14 +30,20 @@ export function expectChange(now = Date.now()) {
 }
 
 /** Sans message. Une demi-seconde de travail pour le PC : au plus toutes les dix secondes, et jamais pendant un jeu */
-export async function lookForGames(now = Date.now()) {
-  if (!hasTauri || searching || now - lastSearch < SOON || isBusy()) return;
+export async function lookForGames(now = Date.now(), force = false) {
+  if (!hasTauri || searching || (!force && now - lastSearch < SOON) || isBusy()) return;
   searching = true;
   lastSearch = now;
   const library = await invokeBackend('look_for_games').catch(() => null);
   searching = false;
   if (!library || isBusy() || seen(library) === seen(state)) return;
   applyLibrarySettingsUpdate({ library });
+  if (state.settings.mode === 'game' && state.settings.gameId && !state.games.some((g) => g.id === state.settings.gameId)) {
+    closeSettings();
+  }
+  if (state.gameHub.open && state.gameHub.gameId && !state.games.some((g) => g.id === state.gameHub.gameId)) {
+    closeGameHub({ covered: true });
+  }
   if (state.settings.mode && isStorageCategory()) loadStorageOverview(true);
   else if (state.storage) state.storage.loaded = false;
 }

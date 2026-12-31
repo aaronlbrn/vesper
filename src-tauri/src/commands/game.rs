@@ -604,19 +604,27 @@ pub(crate) fn open_download_page(program: String) -> Result<(), String> {
     updates::open_download_page(&program)
 }
 
-/// Opens what removes this game from the PC. Nothing is removed without its own question.
-#[tauri::command(async)]
-pub(crate) fn uninstall_game(game_id: String, state: State<'_, AppState>) -> Result<stores::uninstall::Opened, String> {
-    let game = state
-        .library
-        .lock()
-        .map_err(crate::lang::technical)?
-        .games
-        .iter()
-        .find(|g| g.id == game_id)
-        .cloned()
-        .ok_or_else(|| tr!("Le dossier du jeu est introuvable."))?;
-    stores::uninstall::open(&game)
+/// Opens what removes this game from the PC, or removes it directly when Windows allows it.
+#[tauri::command]
+pub(crate) async fn uninstall_game(game_id: String, app: AppHandle) -> Result<stores::uninstall::Opened, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let game = state
+            .library
+            .lock()
+            .map_err(crate::lang::technical)?
+            .games
+            .iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or_else(|| tr!("Le dossier du jeu est introuvable."))?;
+        if followed_title(&state).as_deref() == Some(game.title.as_str()) {
+            return Err(tr!("Fermez d’abord {title} avant de le désinstaller.", title = game.title));
+        }
+        stores::uninstall::open(&game)
+    })
+    .await
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command(async)]

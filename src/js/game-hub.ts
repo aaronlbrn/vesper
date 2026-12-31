@@ -25,6 +25,7 @@ import { achievementsOfGame, isPlatinumProgress, loadAchievements, nextAchieveme
 import { openSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
 import { boxOf } from './tv-margin.js';
+import { TRASH_ICON, askUninstall, canUninstall } from './uninstall.js';
 import { updateText } from './updates.js';
 import type { Game } from './types.js';
 import type { Achievement, Clip, GameMedia, GameProgress } from './backend-types.js';
@@ -664,6 +665,14 @@ export function renderGameHub() {
             <span class="pad-glyph" data-pad-btn="north"></span>
             <span>${escapeHtml(t('hero.options'))}</span>
           </button>
+          ${
+            canUninstall(game) && !running
+              ? `<button type="button" class="btn-secondary hub-uninstall-btn" data-hub-focus data-hub-action="uninstall">
+                  ${TRASH_ICON}
+                  <span>${escapeHtml(t('storage.uninstall'))}</span>
+                </button>`
+              : ''
+          }
         </div>
       </header>
       <section class="hub-play">
@@ -784,6 +793,8 @@ export function handleGameHubClick(e: MouseEvent) {
     openPicker(action, game.id);
   } else if (action === 'options') {
     openSettings('game');
+  } else if (action === 'uninstall') {
+    askUninstall(game);
   } else if (action === 'edit-note') {
     startNoteEdit(game);
   } else if (action === 'save-note') {

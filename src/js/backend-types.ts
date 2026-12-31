@@ -712,7 +712,7 @@ export interface NowPlaying {
 }
 
 /** stores/uninstall.rs */
-export type Opened = 'uninstaller' | 'store';
+export type Opened = 'uninstaller' | 'store' | 'removed';
 
 /** overlay.rs */
 export interface OverlayNotification {

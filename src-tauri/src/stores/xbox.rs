@@ -245,6 +245,99 @@ pub fn is_registered(game_id: &str) -> bool {
         .any(|name| name.to_ascii_lowercase().starts_with(&package))
 }
 
+/// Only the characters an AppX `PackageFullName` may carry — never anything a shell would interpret.
+pub fn is_safe_package_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.contains('_')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Unambiguous AppX `PackageFullName` for an installed Xbox / Microsoft Store game.
+pub fn package_full_name(game: &DetectedGame) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use super::win_reg::{list_subkeys, read_string};
+        use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+
+        let identity = game.id.strip_prefix("xbox:")?;
+        let packages: Vec<(String, String)> = list_subkeys(HKEY_CURRENT_USER, PACKAGES_KEY)
+            .into_iter()
+            .map(|name| {
+                let root = read_string(HKEY_CURRENT_USER, &format!(r"{PACKAGES_KEY}\{name}"), "PackageRootFolder")
+                    .unwrap_or_default();
+                (name, root)
+            })
+            .collect();
+        select_package_full_name(identity, &game.install_dir, &packages)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = game;
+        None
+    }
+}
+
+/// Picks the single AppX package matching this Xbox game by identity or install folder.
+pub(crate) fn select_package_full_name(
+    identity: &str,
+    install_dir: &str,
+    packages: &[(String, String)],
+) -> Option<String> {
+    use super::launcher_common::native_dir;
+    use crate::switcher::normalize_windows_path;
+
+    let valid: Vec<(&str, String)> = packages
+        .iter()
+        .filter(|(name, _)| !is_excluded_uwp_package(name) && is_safe_package_name(name))
+        .map(|(name, root)| (name.as_str(), normalize_windows_path(&native_dir(root))))
+        .collect();
+
+    let dir = normalize_windows_path(&native_dir(install_dir));
+    let parent_dir = Path::new(&native_dir(install_dir))
+        .parent()
+        .map(|p| normalize_windows_path(&native_dir(&p.to_string_lossy())))
+        .filter(|p| !p.is_empty());
+    let matches_dir = |root: &str| {
+        !root.is_empty() && (!dir.is_empty() && root == dir || parent_dir.as_deref() == Some(root))
+    };
+
+    if !identity.trim().is_empty() {
+        let prefix = format!("{}_", identity.trim().to_ascii_lowercase());
+        let by_id: Vec<(&str, &str)> = valid
+            .iter()
+            .filter(|(name, _)| name.to_ascii_lowercase().starts_with(&prefix))
+            .map(|(name, root)| (*name, root.as_str()))
+            .collect();
+        if let [(only, _)] = by_id[..] {
+            return Some(only.to_string());
+        }
+        if by_id.len() > 1 {
+            let narrowed: Vec<&str> = by_id
+                .into_iter()
+                .filter(|(_, root)| matches_dir(root))
+                .map(|(name, _)| name)
+                .collect();
+            if let [only] = narrowed[..] {
+                return Some(only.to_string());
+            }
+        }
+    }
+
+    if !dir.is_empty() {
+        let by_dir: Vec<&str> = valid
+            .iter()
+            .filter(|(_, root)| matches_dir(root))
+            .map(|(name, _)| *name)
+            .collect();
+        if let [only] = by_dir[..] {
+            return Some(only.to_string());
+        }
+    }
+    None
+}
+
 pub fn package_family_from_full_name(full_name: &str) -> Option<String> {
     let first_sep = full_name.find('_')?;
     let last_sep = full_name.rfind('_')?;
@@ -588,5 +681,35 @@ mod tests {
         // Non-game UWP app without ms-xbl title protocol or MicrosoftGame.config is ignored
         let calc = r#"<Package><Identity Name="Microsoft.WindowsCalculator"/><Applications><Application Id="App"><uap:VisualElements DisplayName="Calculator"/></Application></Applications></Package>"#;
         assert!(parse_uwp_manifest_game(calc, None, false, Some("Calculator")).is_none());
+    }
+
+    #[test]
+    fn selects_unambiguous_xbox_package_and_rejects_unsafe_names() {
+        let packages = vec![
+            (
+                "Microsoft.GamingApp_2401.0_x64__8wekyb3d8bbwe".into(),
+                r"C:\Program Files\WindowsApps\GamingApp".into(),
+            ),
+            (
+                "PlaygroundGames.ForzaHorizon5_1.650.0.0_x64__8wekyb3d8bbwe".into(),
+                r"D:\XboxGames\Forza Horizon 5\Content".into(),
+            ),
+            (
+                "Bad;Name_1.0__abc".into(),
+                r"D:\XboxGames\Bad".into(),
+            ),
+        ];
+        assert_eq!(
+            select_package_full_name("PlaygroundGames.ForzaHorizon5", r"D:\XboxGames\Forza Horizon 5\Content", &packages).as_deref(),
+            Some("PlaygroundGames.ForzaHorizon5_1.650.0.0_x64__8wekyb3d8bbwe")
+        );
+        // Fallback by folder (e.g. when MicrosoftGame.config lacked Identity Name)
+        assert_eq!(
+            select_package_full_name("Forza Horizon 5", r"D:\XboxGames\Forza Horizon 5\Content", &packages).as_deref(),
+            Some("PlaygroundGames.ForzaHorizon5_1.650.0.0_x64__8wekyb3d8bbwe")
+        );
+        // System apps and unsafe package names are never selected
+        assert_eq!(select_package_full_name("Microsoft.GamingApp", "", &packages), None);
+        assert_eq!(select_package_full_name("Bad;Name", r"D:\XboxGames\Bad", &packages), None);
     }
 }

@@ -4,11 +4,10 @@ import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatBytes } from './format.js';
 import { openGameHub } from './game-hub.js';
-import { expectChange } from './new-games.js';
-import { openConfirmModal } from './confirm.js';
 import { getIntlLocale, t, tCount } from './i18n.js';
 import { closeSettings, leaveSettings, refreshSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
+import { TRASH_ICON, askUninstall, canUninstall } from './uninstall.js';
 import type { SettingsCategory, StorageData, StorageDrive, StorageGame } from './types.js';
 
 const PALETTE = [
@@ -223,31 +222,7 @@ export async function loadStorageOverview(force = false) {
   return st.data;
 }
 
-// Les boutiques qui savent retirer un jeu (stores/uninstall.rs). Ni les ROM, ni les jeux ajoutés à la main
-const CAN_UNINSTALL = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar', 'amazon', 'hoyoplay', 'publisher'];
-// Une icône, pas le mot : trois boutons de texte ne laissaient plus de place au nom du jeu
-const TRASH_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
-const canUninstall = (game: StorageGame | null | undefined) => Boolean(game) && CAN_UNINSTALL.includes(game!.store_id);
 const northHint = (game: StorageGame) => t(canUninstall(game) ? 'storage.uninstall' : 'common.open_folder');
-
-/** Vesper ouvre le désinstalleur du jeu, ou sa boutique : c'est là que le jeu se retire vraiment */
-function askUninstall(game: StorageGame) {
-  openConfirmModal({
-    title: t('storage.uninstall_title', { name: game.title }),
-    message: t('storage.uninstall_message'),
-    confirmLabel: t('storage.uninstall'),
-    onConfirm: async () => {
-      try {
-        const opened = await invokeBackend('uninstall_game', { gameId: game.game_id });
-        expectChange();
-        if (opened === 'store') showToast(t('storage.uninstall_in_store', { store: game.store_name }));
-      } catch (err) {
-        showToast(String(err), true);
-      }
-    }
-  });
-}
 
 function getStorageViewModel() {
   const st = ensureStorageState();
