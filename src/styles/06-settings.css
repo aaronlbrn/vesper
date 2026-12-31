@@ -150,6 +150,44 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   color: #ffffff;
 }
 
+/* Que voulez-vous changer ? Les réponses arrivent à droite pendant qu'on écrit */
+.settings-search {
+  flex: none;
+  height: 3.3rem;
+  margin: 0 0.95rem 1rem 0.25rem;
+  padding: 0 1.2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 1.65rem;
+  background: rgb(var(--surface-rgb) / 0.7);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 1.15rem;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.settings-search[hidden] {
+  display: none;
+}
+
+.settings-search::placeholder {
+  color: var(--ink-soft);
+}
+
+.settings-search:focus {
+  outline: 0.14rem solid var(--ink);
+  outline-offset: 0.1rem;
+}
+
+/* Le clavier de Vesper est bas : les premières réponses se lisent au-dessus */
+.settings-view:has(.settings-search.typing) {
+  padding-bottom: calc(var(--search-keys) + 1rem);
+}
+
+.settings-view:has(.settings-search.typing) .settings-foot {
+  display: none;
+}
+
 .settings-categories {
   flex: 1 1 0;
   min-height: 0;
@@ -308,6 +346,19 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   white-space: nowrap;
   font-size: 1.15rem;
   color: var(--ink-soft);
+}
+
+/* Cette ligne ouvre une page */
+.set-more {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-inline: -0.5rem;
+  color: var(--ink-soft);
+}
+
+.focused-row > .set-more {
+  color: var(--ink);
 }
 
 .set-value > .swatch {

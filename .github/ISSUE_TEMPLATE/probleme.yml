@@ -14,8 +14,8 @@ body:
     attributes:
       label: Vesper report / Rapport de Vesper
       description: |
-        In Vesper: Settings → Advanced → Report a problem, then paste here (Ctrl + V). Read it first: this page is public.
-        Dans Vesper : Réglages → Avancé → Signaler un problème, puis collez ici (Ctrl + V). Relisez-le : cette page est publique.
+        In Vesper: Settings → Help → Report a problem (Settings → Advanced up to Vesper 1.4), then paste here (Ctrl + V). Read it first: this page is public.
+        Dans Vesper : Réglages → Aide → Signaler un problème (Réglages → Avancé jusqu’à Vesper 1.4), puis collez ici (Ctrl + V). Relisez-le : cette page est publique.
       render: text
   - type: dropdown
     id: manette

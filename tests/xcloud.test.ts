@@ -9,7 +9,7 @@ const { getVisibleItems, setSearchQuery } = await import('../src/js/games.js');
 const { renderStage, showScreen } = await import('../src/js/home.js');
 const { loadPassGames } = await import('../src/js/game-pass.js');
 const { playedSeconds } = await import('../src/js/play-time.js');
-const { getGlobalSettings } = await import('../src/js/settings-global.js');
+const { getSettingsPages } = await import('../src/js/settings-global.js');
 
 const $ = (id: string) => document.getElementById(id)!;
 const game = (n: number, title: string, extra = {}) => ({
@@ -44,7 +44,7 @@ const titles = () => getVisibleItems().map((item) => item.game && item.game.titl
 const kinds = () => getVisibleItems().map((item) => item.kind);
 const tab = (id = 'xcloud') => document.querySelector<HTMLElement>(`#storeTabList [data-filter="${id}"]`);
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
-const row = () => getGlobalSettings().flatMap((c) => c.rows).find((r) => r.id === 'xcloud');
+const row = () => getSettingsPages().flatMap((c) => c.rows).find((r) => r.id === 'xcloud');
 
 async function choose(plan: string | null) {
   replies.game_pass_plan = plan;

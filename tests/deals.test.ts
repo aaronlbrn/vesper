@@ -6,7 +6,7 @@ import fr from '../src/locales/fr.js';
 
 const { showScreen, renderStage } = await import('../src/js/home.js');
 const { cursorTarget } = await import('../src/js/cursor.js');
-const { getGlobalSettings } = await import('../src/js/settings-global.js');
+const { getSettingsPages } = await import('../src/js/settings-global.js');
 const { prefs } = await import('../src/js/prefs.js');
 type Deal = import('../src/js/backend-types.js').Deal;
 
@@ -40,7 +40,7 @@ const rows = () => [...document.querySelectorAll('.deal-row')].map((row) => (row
 const tab = () => document.querySelector<HTMLElement>('[data-screen="deals"]')!;
 const plain = (text: string | null | undefined) => text?.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
-const row = () => getGlobalSettings().flatMap((c) => c.rows).find((r) => r.id === 'deals')!;
+const row = () => getSettingsPages().flatMap((c) => c.rows).find((r) => r.id === 'deals')!;
 
 async function open(list = LIST, currency = 'EUR') {
   replies.deals = { currency, list };

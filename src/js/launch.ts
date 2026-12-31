@@ -574,7 +574,7 @@ function launchChoices({ kind, game, always, outputs }: LaunchModal): LaunchChoi
     },
     {
       title: t('launch.mode.always'),
-      text: t('launch.mode.always_sub', { place: `${t('settings.cat.advanced')} → ${t('settings.cat.launch')}` }),
+      text: t('launch.mode.always_sub', { place: t('settings.cat.tv_image') }),
       checked: always
     }
   ];

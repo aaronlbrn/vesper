@@ -250,6 +250,7 @@
   <section id="settingsView" class="settings-view" role="dialog" aria-modal="true" aria-label="Réglages" data-i18n-aria="settings.title" aria-hidden="true" inert>
     <div class="settings-side">
       <header id="settingsHead" class="settings-head"></header>
+      <input type="text" id="settingsSearch" class="settings-search" placeholder="Que voulez-vous changer ?" aria-label="Que voulez-vous changer ?" data-i18n-placeholder="settings.search" data-i18n-aria="settings.search" aria-controls="settingsRows" autocomplete="off" spellcheck="false" maxlength="120" hidden />
       <nav id="settingsCategories" class="settings-categories" aria-label="Catégories" data-i18n-aria="settings.categories"></nav>
     </div>
     <div id="settingsRows" class="settings-rows"></div>
@@ -261,6 +262,7 @@
         <span class="bumper-hint" data-pad-btn="rb"></span>
         <span data-i18n="settings.category_hint">Catégorie</span>
       </span>
+      <span id="settingsSearchHint" hidden><span class="pad-glyph" data-pad-btn="north" data-key-label="/"></span><span data-i18n="header.search">Rechercher</span></span>
       <span><span class="pad-glyph" data-pad-btn="confirm"></span><span data-i18n="settings.choose">Choisir</span></span>
       <button type="button" id="btnSettingsBack"><span class="pad-glyph" data-pad-btn="cancel"></span><span data-i18n="settings.back">Retour</span></button>
     </footer>

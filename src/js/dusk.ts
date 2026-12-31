@@ -1,4 +1,4 @@
-/* « Le soir tombe » : à l'heure choisie, l'écran se réchauffe, les sons des menus et la barre lumineuse baissent, en une heure. Fini à 8 h.
+/* « Réduire la lumière bleue le soir » : à l'heure choisie, l'écran se réchauffe, les sons des menus et la barre lumineuse baissent, en une heure. Fini à 8 h.
    Seulement Vesper : ni les jeux, ni Windows. Le mode nuit (night.ts) reste à part */
 import { prefs } from './prefs.js';
 

@@ -188,7 +188,7 @@ function customize() {
     return;
   }
   closeShop();
-  openSettings('global', 'shape');
+  openSettings('global', 'home_look');
 }
 
 /* L'essai : le vrai accueil, rien n'est enregistré */

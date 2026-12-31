@@ -604,21 +604,21 @@ test('fin de partie : la carte attend l’accueil, et la note s’écrit dessus'
 
 // --- Réglages
 
-test('Réglages : sept catégories, une page s’ouvre et rond revient sur sa ligne', async () => {
+test('Réglages : huit catégories, une page s’ouvre et rond revient sur sa ligne', async () => {
   const { openSettings } = await js('settings');
   openSettings('global');
   const labels = [...document.querySelectorAll<HTMLElement>('.set-category')].map((el) => el.textContent);
-  assert.equal(labels.length, 7, labels.join(', '));
-  assert.equal(labels[4], 'Accessibilité');
-  while (state.settings.category < 5) await pad('rb');
+  assert.equal(labels.length, 8, labels.join(', '));
+  assert.equal(labels[4], 'Jeux');
+  while (state.settings.category < 4) await pad('rb');
   if (state.settings.zone === 'categories') await pad('right');
-  assert.equal(state.settings.row, 0);
+  while (state.settings.row < 1) await pad('down');
   await pad('confirm');
   assert.equal(state.settings.page, 'storage');
   await pad('cancel');
   assert.equal(state.settings.page || null, null);
-  assert.equal(state.settings.category, 5);
-  assert.equal(state.settings.row, 0);
+  assert.equal(state.settings.category, 4);
+  assert.equal(state.settings.row, 1);
   await pad('cancel', 'cancel');
   assert.equal(state.settings.mode, null);
 });

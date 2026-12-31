@@ -9,7 +9,7 @@ const { getVisibleItems, setSearchQuery } = await import('../src/js/games.js');
 const { showScreen } = await import('../src/js/home.js');
 const { loadLunaGames } = await import('../src/js/luna.js');
 const { playedSeconds } = await import('../src/js/play-time.js');
-const { getGlobalSettings } = await import('../src/js/settings-global.js');
+const { getSettingsPages } = await import('../src/js/settings-global.js');
 
 const $ = (id: string) => document.getElementById(id)!;
 const image = (name: string) => `https://m.media-amazon.com/images/I/${name}._SX600_.png`;
@@ -58,7 +58,7 @@ test('le réglage est éteint au départ, et l’allumer va chercher les jeux', 
   const { state: fresh } = await import('../src/js/state.js');
   assert.equal(fresh, state);
   state.globalProfile.show_luna = false;
-  const row = getGlobalSettings().flatMap((c) => c.rows).find((r) => r.id === 'luna')!;
+  const row = getSettingsPages().flatMap((c) => c.rows).find((r) => r.id === 'luna')!;
   assert.equal(row.value, false);
   row.set!(true as never);
   await settle();

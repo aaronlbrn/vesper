@@ -622,7 +622,7 @@ html.night::after {
   opacity: 1;
 }
 
-/* « Le soir tombe » : la lumière d'une lampe, qui garde les noirs noirs. --dusk va de 0 à 1 en une heure, voir dusk.ts */
+/* « Réduire la lumière bleue le soir » : la lumière d'une lampe, qui garde les noirs noirs. --dusk va de 0 à 1 en une heure, voir dusk.ts */
 html.dusk::before {
   content: '';
   position: fixed;

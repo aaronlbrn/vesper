@@ -294,7 +294,7 @@ export function getAchievementServiceRows(): SettingsRow[] {
   const data = state.achievements || ({} as Partial<Overview>);
   const { user, api_key: key } = state.retroAccount;
   const epic = epicStatus();
-  const row = (id: string, label: string, hint: string, text: string): SettingsRow => ({ id, label, hint, text, run: () => openSettingsPage(id) });
+  const row = (id: string, label: string, hint: string, text: string): SettingsRow => ({ id, label, hint, text, page: true, run: () => openSettingsPage(id) });
   return [
     row('service-xbox', 'Xbox', data.xbox_error || t('services.xbox'), data.xbox_gamertag || (state.xboxAccount?.api_key ? t('profile.key_saved') : t('profile.not_connected'))),
     row('service-epic', 'Epic Games', epic.hint, epic.text),

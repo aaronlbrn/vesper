@@ -122,7 +122,7 @@ function applyThemeSurface(theme: Theme) {
   }
 }
 
-/** « Le soir tombe ». Pendant un jeu, la barre lumineuse est à lui */
+/** « Réduire la lumière bleue le soir ». Pendant un jeu, la barre lumineuse est à lui */
 function applyDusk(level = duskLevel()) {
   showDusk(level);
   if (!document.hidden && !state.overGame && !state.tvStatus.active_game_title) refreshDualSenseLightbar();
@@ -187,6 +187,7 @@ export function previewSoundPack(pack: string) {
 
 /** Une ligne de Réglages pour un goût de ce PC */
 export const prefRow = (key: keyof Prefs, rest: SettingsRow): SettingsRow => ({
+  id: key,
   value: prefs[key],
   set: (value: SettingValue) => {
     setPref(key, value);
@@ -221,6 +222,7 @@ export const densityRow = () =>
 export function getSoundRows(): SettingsRow[] {
   return [
     {
+      id: 'menu_sounds',
       label: t('settings.sounds'),
       hint: t('settings.sounds_hint'),
       toggle: true,
@@ -231,12 +233,6 @@ export function getSoundRows(): SettingsRow[] {
         applyTheme();
       }
     },
-    prefRow('sounds', {
-      label: t('settings.sound_pack'),
-      options: getSoundPacks(),
-      preview: previewSoundPack,
-      cancelPreview: applyTheme
-    }),
     ...(areVesperSoundsMuted()
       ? []
       : [{ id: 'sounds_volume', label: t('settings.sounds_volume'), hint: t('settings.sounds_volume_hint'), level: { html: soundsVolumeHtml, nudge: nudgeSoundsVolume }, text: volumeText('sounds_volume') }]),
@@ -255,13 +251,19 @@ export function getSoundRows(): SettingsRow[] {
           })
         ]
       : []),
+    prefRow('sounds', {
+      label: t('settings.sound_pack'),
+      options: getSoundPacks(),
+      preview: previewSoundPack,
+      cancelPreview: applyTheme
+    }),
     prefRow('game_audio', {
       label: t('settings.game_audio'),
       hint: t('settings.game_audio_hint'),
       options: [
         { value: 'off', label: t('theme.game_audio.off') },
         { value: 'preview', label: t('theme.game_audio.preview') },
-        { value: 'theme', label: t('theme.game_audio.theme') }
+        { value: 'theme', label: t('theme.game_audio.theme'), sub: t('theme.game_audio.theme_sub') }
       ]
     })
   ];
@@ -384,7 +386,6 @@ async function chooseWallpaper() {
 export const languageRow = (): SettingsRow => ({
   id: 'language',
   label: t('settings.language'),
-  hint: t('settings.language_hint'),
   value: getLocalePref(),
   options: getLocaleOptions(),
   set: (value: SettingValue) => {

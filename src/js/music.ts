@@ -596,7 +596,7 @@ async function playPlaylist(playlist: Playlist) {
 export function spotifyText() {
   const { account } = state.music;
   if (account?.connected) return account.name || t('music.connected');
-  return account?.client_id ? t('music.saved') : t('music.none');
+  return account?.client_id ? t('music.saved') : t('profile.not_connected');
 }
 
 /** L'identifiant à créer chez Spotify n'apparaît qu'ici, pour qui l'a cherché */
@@ -670,6 +670,7 @@ export function getMusicSettings(): SettingsCategory[] {
       label: 'Spotify',
       hint: t('services.spotify'),
       text: spotifyText(),
+      page: true,
       run: () => openSettingsPage('service-spotify')
     }
   ];

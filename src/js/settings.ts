@@ -33,10 +33,11 @@ import {
   progressHtml
 } from './profile.js';
 import { prefersReducedMotion } from './prefs.js';
-import { openProPage } from './pro.js';
+import { isPro, openProPage } from './pro.js';
 import { categoryIcon } from './setting-icons.js';
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
 import { getGlobalSettings, getSettingsPages } from './settings-global.js';
+import { searchEntries, searchSettings } from './settings-search.js';
 import { saveProfile, state } from './state.js';
 import { focusStorageTopbar, handleStorageNav, isStorageCategory, loadStorageOverview, storagePanelHtml } from './storage.js';
 import { sceneHtml } from './theme.js';
@@ -51,6 +52,7 @@ function settingsGame() {
 
 function getSettingsCategories(): SettingsCategory[] {
   const st = state.settings;
+  if (st.page === 'search') return [(searchShown ??= searchPage())];
   if (st.page) return getSettingsPages().filter((p) => p.id === st.page);
   if (st.mode === 'global') return getGlobalSettings();
   if (st.mode === 'profile') return getProfileSettings();
@@ -124,6 +126,93 @@ export function openSettingsPage(page: string) {
   slideRows(1, 'X');
 }
 
+/* Recherche : la page « search », avec les vraies lignes des réglages trouvés. Elles se changent sur place */
+
+/** Relue plusieurs fois à chaque déplacement : refaite seulement quand l'écran l'est */
+let searchShown: SettingsCategory | null = null;
+
+/** Des phrases à choisir tant que rien n'est tapé, chacune pour un réglage. Sans télé, les suivantes prennent la place */
+const EXAMPLES = ['tv_margin', 'audio', 'density', 'power_on', 'dusk', 'page-storage', 'pad_test'];
+
+const allEntries = () => searchEntries(getGlobalSettings(), getSettingsPages(), (page) => page !== 'stream' || isPro());
+
+function searchPage(): SettingsCategory {
+  const { query, found } = state.settings;
+  const entries = allEntries();
+  const page = { id: 'search', label: t('settings.title') };
+  if (!query || !query.trim()) {
+    const examples = EXAMPLES.filter((id) => entries.some(({ row }) => row.id === id)).slice(0, 5);
+    const rows = examples.map((id) => ({ id: `example-${id}`, label: t(`settings.search_example.${id}`) }));
+    return { ...page, note: t('settings.search_note'), rows: rows.map((row) => ({ ...row, run: () => (setSettingsQuery(row.label), showFound()) })) };
+  }
+  if (!found!.length) return { ...page, note: t('settings.search_none'), rows: entries.filter(({ row }) => row.id === 'report').map(({ row }) => row) };
+  // Les mêmes lignes, dans le même ordre, tant que la phrase ne change pas : en changer une ne la déplace pas
+  const rows = found!.flatMap((key) => entries.filter((entry) => entry.key === key));
+  return { ...page, rows: rows.map(({ row, place }) => ({ ...row, hint: row.hint ? `${place} · ${row.hint}` : place })) };
+}
+
+const canSearch = () => state.settings.mode === 'global' && (!state.settings.page || state.settings.page === 'search');
+
+export function setSettingsQuery(query: string) {
+  if (!enterSearch()) return;
+  Object.assign(state.settings, { query, row: 0, found: searchSettings(query, allEntries()).map(({ key }) => key) });
+  renderSettings();
+  document.getElementById('settingsRows')!.scrollTop = 0;
+}
+
+/** Le champ, puis ses réponses à droite. Faux si cet écran ne se cherche pas */
+export function enterSearch() {
+  if (!canSearch()) return false;
+  const st = state.settings;
+  if (st.page === 'search') return true;
+  state.settings = { ...st, page: 'search', query: '', found: [], category: 0, row: 0, zone: 'search', picker: null, back: st };
+  renderSettings();
+  return true;
+}
+
+export function openSettingsSearch() {
+  if (!enterSearch()) return;
+  state.settings.zone = 'search';
+  focusSettings();
+  const input = document.getElementById('settingsSearch') as HTMLInputElement;
+  if (state.usingPad) openKeyboardFor(input, { search: true, onConfirm: showFound, onClose: showFound });
+  else {
+    input.focus();
+    input.select();
+  }
+}
+
+/** La phrase est finie : le cadre passe sur les réponses, ou sur les exemples */
+export function showFound() {
+  if (state.settings.page !== 'search') return;
+  document.getElementById('settingsSearch')!.blur();
+  state.settings.zone = 'rows';
+  renderSettings();
+}
+
+function renderSearchField() {
+  const { page, query } = state.settings;
+  const input = document.getElementById('settingsSearch') as HTMLInputElement;
+  input.hidden = !canSearch();
+  document.getElementById('settingsSearchHint')!.hidden = input.hidden;
+  const text = (page === 'search' && query) || '';
+  if (input.value !== text) input.value = text;
+}
+
+/** Le cadre est sur le champ, sans qu'on y écrive encore */
+function searchFieldAction(action: string) {
+  const { page, category } = state.settings;
+  if (action === 'confirm') openSettingsSearch();
+  else if (action === 'cancel') leaveSettings();
+  else if (page === 'search') {
+    if (action === 'down') showFound();
+    else bump(action);
+  } else if (action === 'down') showSettingsCategory(0, 'categories');
+  else if (action === 'up') showSettingsCategory(-1, 'categories');
+  else if (action === 'lb' || action === 'rb') showSettingsCategory(category + (action === 'rb' ? 1 : -1), 'categories');
+  else bump(action);
+}
+
 /** Le panneau se ferme sans valider : ce qu'il montrait en direct redevient comme avant */
 function dropPreview() {
   const { picker } = state.settings;
@@ -188,6 +277,8 @@ function settingsRowKey(row: SettingsRow, idx: number, seen: Map<string, number>
 const swatchHtml = ({ color, wheel }: Pick<SettingsOption, 'color' | 'wheel'>) =>
   `<span class="swatch ${wheel ? 'wheel' : ''}" style="background-color:${safeColor(color)}"></span>`;
 
+const MORE = '<svg class="set-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5"/></svg>';
+
 function settingsRowParts(row: SettingsRow) {
   let end = '';
   if (row.toggle) {
@@ -201,6 +292,7 @@ function settingsRowParts(row: SettingsRow) {
     const text = row.options ? (option ? option.label : t('settings.unset')) : row.text;
     if (text) end = `<span class="set-value">${option && option.color ? swatchHtml(option) : ''}${escapeHtml(text)}</span>`;
   }
+  if (row.page) end += MORE;
   const shape = row.wide != null ? 'wide' : row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
   const image = row.wide || row.poster || row.cover || row.icon;
   const thumb = shape
@@ -305,6 +397,7 @@ function exampleHtml() {
 }
 
 export function renderSettings() {
+  searchShown = null;
   const st = state.settings;
   const categories = getSettingsCategories();
   if (!categories.length) {
@@ -326,6 +419,7 @@ export function renderSettings() {
   }
 
   renderStatus();
+  renderSearchField();
   document.getElementById('settingsHead')!.innerHTML = settingsHeadHtml();
   document.getElementById('settingsCategories')!.innerHTML =
     categories.length > 1
@@ -398,6 +492,7 @@ function focusSettings() {
     el.classList.toggle('focused-row', st.zone === 'categories' && active);
     if (active && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   });
+  document.getElementById('settingsSearch')!.classList.toggle('focused-row', st.zone === 'search');
   // Le tiroir des filtres de la Bibliothèque a aussi des `set-row`, qui restent dans la page une fois fermé
   document.querySelectorAll<HTMLElement>('#settingsRows .set-row').forEach((el, idx) => {
     const focused = st.zone === 'rows' && idx === st.row;
@@ -802,6 +897,14 @@ export function settingsAction(action: string) {
     else if (isArrow) moveSettingsPicker(action);
     return;
   }
+  if (action === 'north' && canSearch()) {
+    openSettingsSearch();
+    return;
+  }
+  if (st.zone === 'search') {
+    searchFieldAction(action);
+    return;
+  }
   const categories = getSettingsCategories();
   const curCat = categories[st.category];
   const hasCategories = categories.length > 1;
@@ -816,7 +919,10 @@ export function settingsAction(action: string) {
   }
   if (action === 'lb' || action === 'rb') showSettingsCategory(st.category + (action === 'rb' ? 1 : -1), st.zone);
   else if (st.zone === 'categories') {
-    if (action === 'up') showSettingsCategory(st.category - 1, 'categories');
+    if (action === 'up' && st.category === 0 && canSearch()) {
+      st.zone = 'search';
+      focusSettings();
+    } else if (action === 'up') showSettingsCategory(st.category - 1, 'categories');
     else if (action === 'down') showSettingsCategory(st.category + 1, 'categories');
     else if (action === 'cancel') leaveSettings();
     else if (action === 'left') bump(action);
@@ -850,6 +956,11 @@ export function settingsAction(action: string) {
   } else if (action === 'up' || action === 'down') {
     const count = getSettingsRows().length;
     if (!count) return;
+    if (action === 'up' && st.row === 0 && st.page === 'search') {
+      st.zone = 'search';
+      focusSettings();
+      return;
+    }
     st.row = loopStep(st.row, action === 'down' ? 1 : -1, count);
     focusSettings();
   } else if (action === 'confirm') {
