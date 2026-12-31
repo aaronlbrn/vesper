@@ -32,6 +32,7 @@ async function open(list = ALL, silent: string[] = []) {
 beforeEach(async () => {
   Object.assign(replies, { owned_games: [], open_deal_page: null, deals: { currency: 'EUR', list: [OFFER] } });
   Object.assign(state, { dealSheet: null, ownedGames: [], usingPad: true });
+  state.globalProfile.show_deals = true;
   sheet().classList.remove('open');
   showScreen('deals', { fresh: true });
   await settle();

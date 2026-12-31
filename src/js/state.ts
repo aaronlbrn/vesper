@@ -55,7 +55,7 @@ export const state: AppState = {
     show_luna: false, // rien ne dit qui est abonné : à demander
     show_gfn: false, // GeForce NOW, si son application est sur ce PC : à demander
     show_free_games: true, // les jeux offerts par Epic Games et Steam
-    show_deals: true, // l'onglet Boutique
+    show_deals: false, // l'onglet Boutique : éteint par défaut
     menu_sounds: true,
     menu_vibrations: true,
     dualsense_effects: true,

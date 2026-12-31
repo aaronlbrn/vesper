@@ -48,6 +48,8 @@ async function open(list = LIST, currency = 'EUR') {
   await settle();
 }
 
+const defaultShowDeals = state.globalProfile.show_deals;
+
 beforeEach(async () => {
   Object.assign(replies, { owned_games: [], open_deal_page: null, deal_prices: { list: [], silent: [] } });
   state.dealSheet = null;
@@ -63,6 +65,10 @@ beforeEach(async () => {
 
 afterEach(() => assert.deepEqual(errors.splice(0), []));
 after(() => setTimeout(() => process.exit(), 50));
+
+test('la Boutique est éteinte par défaut', () => {
+  assert.equal(defaultShowDeals, false);
+});
 
 test('l’onglet est le dernier, et rien n’est lu avant qu’on l’ouvre', async () => {
   assert.equal(tab().textContent, fr['nav.deals']);

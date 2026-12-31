@@ -36,7 +36,7 @@ const FAME = 40;
 /** Epic ne dit pas ce qu'en pensent les joueurs (`liked` à 0) : un avis moyen, pour le classer parmi les autres */
 const UNRATED = 80;
 
-export const dealsShown = () => state.globalProfile.show_deals !== false;
+export const dealsShown = () => state.globalProfile.show_deals === true;
 const onDeals = () => state.screen === 'deals';
 
 /* Les rayons */

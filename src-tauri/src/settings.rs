@@ -173,8 +173,8 @@ pub struct GlobalTvProfile {
     /// Games Epic Games and Steam give away (free_games.rs)
     #[serde(default = "default_true")]
     pub show_free_games: bool,
-    /// Games on sale on Steam, GOG and Epic Games, in their own tab (deals.rs)
-    #[serde(default = "default_true")]
+    /// Games on sale on Steam, GOG and Epic Games, in their own tab (deals.rs). Off until turned on
+    #[serde(default)]
     pub show_deals: bool,
     /// Keeps the last seconds of each game, to save them as a clip
     #[serde(default)]
@@ -304,7 +304,7 @@ impl Default for GlobalTvProfile {
             show_luna: false,
             show_gfn: false,
             show_free_games: true,
-            show_deals: true,
+            show_deals: false,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),
@@ -1467,6 +1467,8 @@ mod tests {
         assert!(parsed.global_profile.guide_wake_enabled);
         assert_eq!(parsed.global_profile.desktop_launch_mode, "ask");
         assert!(parsed.global_profile.global_hotkeys_enabled);
+        assert!(!parsed.global_profile.show_deals);
+        assert!(!GlobalTvProfile::default().show_deals);
         assert_eq!(
             parsed
                 .game_overrides

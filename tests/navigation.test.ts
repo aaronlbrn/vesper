@@ -54,17 +54,17 @@ test('bibliothèque : grille, filtres et retour', async () => {
 
 test('L1 / R1 ne changent que d’écran, en boucle, quel que soit l’onglet ouvert', async () => {
   const seen = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     await press('rb');
     seen.push(state.screen);
     if (state.screen === 'library') await press('rt', 'up');
   }
-  assert.deepEqual(seen, ['library', 'media', 'deals', 'home']);
-  for (let i = 0; i < 4; i++) {
+  assert.deepEqual(seen, ['library', 'media', 'home']);
+  for (let i = 0; i < 3; i++) {
     await press('lb');
     seen.push(state.screen);
   }
-  assert.deepEqual(seen.slice(4), ['deals', 'media', 'library', 'home']);
+  assert.deepEqual(seen.slice(3), ['media', 'library', 'home']);
   state.activeFilter = 'all';
 });
 
