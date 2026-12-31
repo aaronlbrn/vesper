@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const TICK: Duration = Duration::from_secs(2);
 /// HDMI links drop for a few seconds on every resolution or HDR change.
@@ -375,6 +375,7 @@ pub fn start(app: AppHandle) {
                     slept.as_secs(),
                     if on_tv { "sur la télé" } else { "au Bureau" }
                 ));
+                let _ = app.emit("vesper://pc-woke", ());
                 if on_tv {
                     presence.woke(Instant::now());
                 }

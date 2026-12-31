@@ -5,6 +5,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ## [Unreleased]
 
 ### New
+- **A code for your profile**: in Profile → Players, "Set a Code" protects your profile with 4 digits, to keep brothers, sisters and friends out of your favorites, collections, notes and statuses. Vesper asks for it at startup, when the PC wakes up and when someone picks your profile, with the controller, the keyboard or a finger. A padlock shows which profiles have one. While your profile is locked, the PS or Guide button only offers to put the PC to sleep or shut it down, or takes you back to the open game. After 5 wrong codes, you wait 30 seconds. The first player can remove the code of the others; if they forget their own, "Forgot your code?" asks Windows for the PIN, face or fingerprint of the PC, and without one the code goes away after 24 hours. It is free and optional. Games, clips and settings stay shared, so another profile can still start your games.
 - **Nintendo Switch button icons**: with a Switch controller, Vesper now shows its own buttons, such as A on the right, ZL, ZR, + and −, everywhere a button is named, and the controller test draws them where they are. You can also always show them, in white or in color, in Settings → Controller.
 
 ### Changed

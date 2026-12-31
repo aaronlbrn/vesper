@@ -50,6 +50,7 @@ import { dropTouchHold } from './touch.js';
 import { tourAction } from './tour.js';
 import { shopAction } from './theme-shop.js';
 import { tvCheckAction } from './tv-check.js';
+import { lockedGuide } from './player-lock.js';
 import { whoAction } from './players.js';
 import { yearAction } from './year.js';
 import type { PadBrand } from './types.js';
@@ -124,6 +125,10 @@ function runPadAction(action: string) {
   if (sessionEndAction(action)) return;
   if (action === 'guide' || action === 'guide_hold') {
     leaveLaunch();
+    if (state.locked) {
+      lockedGuide();
+      return;
+    }
     finishArrange();
     if (action === 'guide') toggleQuickMenu();
     else openSwitcher();

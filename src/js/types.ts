@@ -2,8 +2,8 @@
 import type { YearReview } from './year.js';
 import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
-  Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EaAccount, EpicAccount, Found, FolderScanResult, GameDetails,
-  GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
+  Code, Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EaAccount, EpicAccount, Found, FolderScanResult, GameDetails,
+  GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, GuideEvent, IgdbAccount, LaunchTarget, Layout,
   FreeGame, Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
@@ -459,6 +459,22 @@ export interface PlayerLooks {
   avatar: string | null;
   theme: string | null;
   look: Look | null;
+  /** Sans ses chiffres, que le moteur garde */
+  code?: Code;
+}
+
+/** Le pavé de chiffres. `waitUntil` : après trop d'essais */
+export interface CodePad {
+  player: string;
+  goal: 'open' | 'set' | 'change' | 'remove';
+  step: 'open' | 'old' | 'new' | 'again';
+  index: number;
+  typed: string;
+  old: string;
+  first: string;
+  error: string;
+  waitUntil: number;
+  busy: boolean;
 }
 
 /* Stockage */
@@ -670,7 +686,10 @@ export interface AppState {
   collections: Collection[];
   night: { from: number | null; to: number | null; until?: number } | null;
   players: PlayerLooks[];
-  who: { index: number } | null;
+  /** `over` : ouvert, verrouillé, par-dessus un jeu ou le Bureau */
+  who: { index: number; pad: CodePad | null; power: { index: number; game: string } | null; over: GuideEvent | null } | null;
+  /** Le profil attend son code, voir player-lock.ts */
+  locked: boolean;
   /** La liste des jeux offerts, ouverte */
   gifts: { index: number; id: string } | null;
   year: YearState | null;

@@ -40,6 +40,7 @@ import { hasTauri, state } from './state.js';
 import { minimizeToDesktop, toggleTvModeHardware } from './tv.js';
 import { toggleNight } from './night.js';
 import { closeGifts } from './free-games.js';
+import { lockAfterSleep } from './player-lock.js';
 import { closeWho, openWho } from './players.js';
 import { getNightLightItems, getTimerItems, powerTimerRow, powerTimerText } from './power-timer.js';
 import { isUpdating, updatesSummary } from './updates.js';
@@ -791,6 +792,11 @@ async function runPowerAction(action: string, note = '') {
   setBusy(null);
 }
 
+/** Depuis un profil verrouillé. Rien ne le dit d'avance : le compte à rebours prévient qu'un jeu est ouvert */
+export function powerOffLocked(action: string, game: string) {
+  sayGoodNight(() => sendPower(action), action, game ? t('quick.power.game_open_prefix', { title: game }).trim() : '');
+}
+
 /** `false` : le PC ne va ni s'endormir ni s'éteindre */
 async function sendPower(action: string) {
   if (!hasTauri) {
@@ -799,6 +805,7 @@ async function sendPower(action: string) {
   }
   try {
     await invokeBackend('power_action', { action });
+    if (action === 'sleep') lockAfterSleep(); // la réponse arrive au réveil : l'accueil ne se montre pas entre-temps
     return true;
   } catch (err) {
     showToast(String(err), true);
@@ -977,14 +984,14 @@ export async function openQuickMenu(title: string | null = null) {
 
 /** Le PC se réveille : un jeu laissé ouvert se reprend d'un appui. Derrière lui ou l'écran verrouillé, on attend d'être vu */
 export async function offerResumeAfterSleep() {
-  if (!hasTauri || state.quickMenu.open) return;
+  if (!hasTauri || state.quickMenu.open || state.locked) return;
   if (!document.hasFocus()) {
     window.removeEventListener('focus', offerResumeAfterSleep);
     window.addEventListener('focus', offerResumeAfterSleep, { once: true });
     return;
   }
   const title = await invokeBackend('resumable_game').catch(() => null);
-  if (!title || state.quickMenu.open || !document.hasFocus()) return;
+  if (!title || state.quickMenu.open || state.locked || !document.hasFocus()) return;
   openQuickMenu(title);
   const at = getActivityCards().findIndex((card) => card.id === 'resume');
   if (at < 0) return;
@@ -1681,8 +1688,12 @@ export function handleQuickMenuClick(e: MouseEvent) {
   }
 }
 
+/** Verrouillé par-dessus un jeu ou le Bureau : on y retourne sans rien ouvrir */
+export const returnUnder = (over: GuideEvent) => (over.desktop_overlay ? dismissDesktopOverlay() : resumeGame());
+
 // Bouton PS : ouvre le Centre de contrôle, ou le referme en rendant la main au jeu / bureau
 export function toggleQuickMenu(title: string | null = null) {
+  if (state.locked) return;
   if (state.quickMenu.open) {
     const desktopOverlay = Boolean(state.quickMenu.fromDesktopOverlay);
     const resume = !desktopOverlay && !leadsToGame() && Boolean(state.quickMenu.resumeTitle);

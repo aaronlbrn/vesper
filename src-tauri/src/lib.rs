@@ -49,6 +49,7 @@ pub(crate) mod pad_test;
 pub mod password_lock;
 pub mod play;
 pub mod pictures;
+pub mod player_code;
 mod planets;
 pub mod playtime_sources;
 pub mod playstation;
@@ -1507,6 +1508,9 @@ pub fn run() {
             commands::durations::save_collections,
             commands::players::save_player,
             commands::players::switch_player,
+            commands::players::open_player,
+            commands::players::set_player_code,
+            commands::players::forget_player_code,
             commands::players::remove_player,
             commands::players::save_layout,
             commands::players::save_game_meta,

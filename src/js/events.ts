@@ -121,7 +121,9 @@ import { applyTvCheck, tvCheckAction } from './tv-check.js';
 import { toggleFullscreenWindow, toggleTvModeHardware } from './tv.js';
 import { applyUpdates } from './updates.js';
 import { endBoot, isBooting } from './boot.js';
-import { closeWho, whoAction } from './players.js';
+import { padKey } from './player-code.js';
+import { lockAfterSleep, lockOver } from './player-lock.js';
+import { closeWho, handleWhoClick, whoAction } from './players.js';
 import { applyPowerTimer } from './power-timer.js';
 import { loadAchievements } from './profile.js';
 import { closeSessionEnd, renderSessionEnd, sessionEndAction, showSessionEnd } from './session-end.js';
@@ -176,10 +178,7 @@ export function bindEvents() {
     if (tab) chooseHomeRow(tab.getAttribute('data-home-row'));
   };
   document.getElementById('boot')!.onclick = () => endBoot();
-  document.getElementById('whoScreen')!.onclick = (e) => {
-    const card = (e.target as HTMLElement).closest<HTMLElement>('[data-who]');
-    if (card) whoAction('confirm', Number(card.getAttribute('data-who')));
-  };
+  document.getElementById('whoScreen')!.onclick = handleWhoClick;
   document.getElementById('giftPanel')!.onclick = handleGiftsClick;
   // Comme les récits sur téléphone : à gauche on revient, ailleurs on avance
   document.getElementById('yearReview')!.onclick = (e) => {
@@ -602,6 +601,7 @@ export function bindEvents() {
 
     if (state.who) {
       e.preventDefault();
+      if (padKey(e)) return;
       const action = SETTINGS_KEYS[e.key];
       if (action) withFeedback(action, () => whoAction(action));
       return;
@@ -865,6 +865,8 @@ export function bindEvents() {
       if (ev) applyUpdates(ev.payload);
     });
 
+    window.__TAURI__!.event.listen('vesper://pc-woke', () => lockAfterSleep());
+
     window.__TAURI__!.event.listen('vesper://power-timer', (ev) => {
       applyPowerTimer(ev && ev.payload);
       renderRestStatus();
@@ -881,6 +883,11 @@ export function bindEvents() {
 
     window.__TAURI__!.event.listen('vesper://guide-over-game', (ev) => {
       endBoot(true);
+      if (state.locked) {
+        wakeUp();
+        lockOver(ev.payload);
+        return;
+      }
       closeWho();
       closeGifts();
       wakeUp();

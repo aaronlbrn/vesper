@@ -187,7 +187,8 @@ export const state: AppState = {
   collections: [], // { id, name, game_ids }
   night: null, // mode nuit : { from, to }, volumes avant et pendant
   players: [], // { id, name, color, avatar, theme, look }, celui qui joue compris
-  who: null, // écran « Qui joue ? » : { index }
+  who: null, // écran « Qui joue ? » : { index, pad, power, over }
+  locked: false,
   gifts: null, // liste des jeux offerts : { index, id }
   year: null, // bilan de l'année affiché : { index, pages }
   padTest: false, // le test de la manette est ouvert

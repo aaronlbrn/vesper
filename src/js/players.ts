@@ -14,14 +14,17 @@ import { t } from './i18n.js';
 import { askForSquares, lookFromPrefs, showLook, usualLook } from './look.js';
 import { loadMoments } from './moments.js';
 import { refreshSky } from './planets.js';
+import { LOCK_ICON, codeRows, hasCode, openPad, padAction, padHtml } from './player-code.js';
+import { lockPlayer, lockedGuide, lockedPowerAction, lockedPowerHtml, unlocked } from './player-lock.js';
 import { prefersReducedMotion, savePrefs } from './prefs.js';
+import { openMenuFromGame } from './quick-menu.js';
 import { openSettings, renderSettings } from './settings.js';
 import { OWNER, hasTauri, rememberProfile, state } from './state.js';
 import { applyTheme } from './theme.js';
-import type { PlayerLooks, SettingsRow } from './types.js';
+import type { PadHint, PlayerLooks, SettingsRow } from './types.js';
 import type { PersistedState } from './backend-types.js';
 
-const looks = ({ id, name, color, avatar, theme, look }: PlayerLooks) => ({ id, name, color, avatar: avatar || null, theme: theme || null, look: look || null });
+const looks = ({ id, name, color, avatar, theme, look, code }: PlayerLooks) => ({ id, name, color, avatar: avatar || null, theme: theme || null, look: look || null, ...(code && { code }) });
 
 /** Avant la boutique, l'apparence était celle du PC : chaque joueur la reçoit, et rien ne change à l'écran */
 function giveLooks() {
@@ -103,16 +106,36 @@ export function playProfileTransition(profile: PlayerLooks) {
   if (profileVeilTimer && typeof profileVeilTimer.unref === 'function') profileVeilTimer.unref();
 }
 
+/** Celui qui a un code doit d'abord le taper. Celui qui joue déjà reste, sauf si Vesper est verrouillé */
 export async function switchPlayer(id: string) {
-  if (id !== state.profile.id) {
-    applyPlayers(await invokeBackend('switch_player', { id }));
-    loadMoments();
-    playProfileTransition(state.profile);
-    const greeting = t('players.hello', { name: state.profile.name });
-    showToast(greeting, false, { kind: 'success', title: greeting });
+  const isNew = id !== state.profile.id;
+  if ((isNew || state.locked) && hasCode(state.players.find((p) => p.id === id))) {
+    openPad(id);
+    return;
   }
-  renderStage();
+  if (isNew || state.locked) enter(isNew ? await invokeBackend('switch_player', { id }) : null);
+  else {
+    closeWho();
+    renderStage();
+  }
 }
+
+/** Le profil s'ouvre. `kept` : quelqu'un avait dit son code oublié */
+export function enter(settings: PersistedState | null, kept = false) {
+  const over = state.who?.over;
+  applyPlayers(settings);
+  closeWho();
+  loadMoments();
+  playProfileTransition(state.profile);
+  const greeting = t('players.hello', { name: state.profile.name });
+  showToast(greeting, false, { kind: 'success', title: greeting, ...(kept && { body: t('players.code_kept') }) });
+  renderStage();
+  if (state.settings.mode) renderSettings();
+  unlocked();
+  if (over) openMenuFromGame(over);
+}
+
+export const ownerName = () => state.players.find((p) => p.id === OWNER)?.name || t('profile.default_name');
 
 async function addPlayer(name: string) {
   if (!name) return;
@@ -131,6 +154,7 @@ function removePlayer(player: PlayerLooks) {
     onConfirm: async () => {
       try {
         applyPlayers(await invokeBackend('remove_player', { id: player.id }));
+        lockPlayer(); // le premier joueur prend la place, et il a peut-être un code
         renderStage();
         if (state.settings.mode) renderSettings();
       } catch (err) {
@@ -158,6 +182,7 @@ export function getPlayerRows(): SettingsRow[] {
       input: { current: '', maxLength: 24, note: t('players.add_note'), save: addPlayer }
     },
     ...(others.length ? [{ label: t('players.who_screen'), hint: t('players.who_screen_hint'), run: openWho }] : []),
+    ...codeRows(),
     ...(state.profile.id !== OWNER
       ? [{ label: t('players.remove_label', { name: state.profile.name }), danger: true, run: () => removePlayer(state.profile) }]
       : [])
@@ -166,10 +191,12 @@ export function getPlayerRows(): SettingsRow[] {
 
 /* « Qui joue ? » */
 
-const choices = (): Pick<PlayerLooks, 'id' | 'name'>[] => [...state.players, { id: 'add', name: t('header.add') }];
+// Ajouter un joueur ouvre les Réglages du profil : pas tant qu'il est verrouillé
+const choices = (): Pick<PlayerLooks, 'id' | 'name'>[] => [...state.players, ...(state.locked ? [] : [{ id: 'add', name: t('header.add') }])];
 
 export function openWho() {
-  state.who = { index: Math.max(0, state.players.findIndex((p) => p.id === state.profile.id)) };
+  if (state.locked) return;
+  state.who = { index: Math.max(0, state.players.findIndex((p) => p.id === state.profile.id)), pad: null, power: null, over: null };
   renderWho();
 }
 
@@ -184,19 +211,29 @@ function whoCardHtml(player: Pick<PlayerLooks, 'id' | 'name'> & Partial<PlayerLo
   const color = isNew ? '' : `style="background:${bg};color:${inkOn(bg)}"`;
   return `<button type="button" class="who-card ${index === state.who!.index ? 'focused-row' : ''}" data-who="${index}" tabindex="-1">
       <span class="settings-avatar" ${color}>${isNew ? '+' : avatarHtml(player as PlayerLooks)}</span>
+      ${hasCode(player as PlayerLooks) ? `<i class="who-lock" role="img" aria-label="${escapeHtml(t('players.code_locked'))}">${LOCK_ICON}</i>` : ''}
       <strong>${escapeHtml(player.name)}</strong>
     </button>`;
 }
 
-function renderWho() {
-  const el = document.getElementById('whoScreen');
-  el!.classList.add('open');
-  el!.innerHTML = `<h1>${escapeHtml(t('common.who_plays'))}</h1>
+function listHtml() {
+  const { over } = state.who!;
+  const leave: PadHint = !state.locked
+    ? ['cancel', t('players.stay_as', { name: escapeHtml(state.profile.name) })]
+    : over
+      ? ['cancel', t(over.desktop_overlay ? 'players.back_to_desktop' : 'quick.resume_game')]
+      : ['menu', t('quick.power')];
+  return `<h1>${escapeHtml(t('common.who_plays'))}</h1>
     <div class="who-list">${choices().map(whoCardHtml).join('')}</div>
-    <footer>${padHintsHtml([
-      ['confirm', t('settings.choose')],
-      ['cancel', t('players.stay_as', { name: escapeHtml(state.profile.name) })]
-    ])}</footer>`;
+    <footer>${padHintsHtml([['confirm', t('settings.choose')], leave])}</footer>`;
+}
+
+export function renderWho() {
+  const el = document.getElementById('whoScreen');
+  const { pad, power } = state.who!;
+  el!.classList.add('open');
+  el!.classList.toggle('is-locked', state.locked);
+  el!.innerHTML = power ? lockedPowerHtml(power.index) : pad ? padHtml(pad) : listHtml();
   refreshGlyphs();
 }
 
@@ -205,16 +242,31 @@ function applyWhoFocus() {
   cards.forEach((card, i) => card.classList.toggle('focused-row', i === state.who!.index));
 }
 
-export async function whoAction(action: string, index = state.who!.index) {
+export function handleWhoClick(e: MouseEvent) {
+  const at = (name: string) => (e.target as HTMLElement).closest<HTMLElement>(`[data-${name}]`)?.getAttribute(`data-${name}`);
+  const chosen = at('who') ?? at('key') ?? at('who-power');
+  if (chosen != null) whoAction('confirm', Number(chosen));
+}
+
+export async function whoAction(action: string, chosenIndex?: number) {
+  const { pad, power, over } = state.who!;
+  const index = chosenIndex ?? state.who!.index;
+  if (state.locked && (action === 'menu' || (action === 'cancel' && over && !pad && !power))) {
+    lockedGuide();
+    return;
+  }
+  if (power) return lockedPowerAction(action, chosenIndex);
+  if (pad) return padAction(action, chosenIndex);
   const list = choices();
   if (action === 'left' || action === 'right') {
     state.who!.index = Math.max(0, Math.min(list.length - 1, index + (action === 'right' ? 1 : -1)));
     applyWhoFocus();
-  } else if (action === 'cancel') closeWho();
-  else if (action === 'confirm') {
+  } else if (action === 'cancel') {
+    if (!state.locked) closeWho();
+  } else if (action === 'confirm') {
     const chosen = list[index];
-    closeWho();
     if (chosen.id === 'add') {
+      closeWho();
       openSettings('profile', 'add-player');
       return;
     }

@@ -1261,3 +1261,150 @@ html.input-pad .year-close-btn {
   transform: scale(1.06);
 }
 
+
+/* Le cadenas d'un profil protégé, sur le bord de son image */
+.who-card {
+  position: relative;
+}
+
+.who-lock {
+  position: absolute;
+  top: 6.7rem;
+  right: 1rem;
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.who-lock svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Le code d'un profil */
+.code-pad {
+  display: grid;
+  justify-items: center;
+  width: 24rem;
+}
+
+.code-pad .settings-avatar {
+  width: 5rem;
+  height: 5rem;
+  margin: 0 0 1.2rem;
+  font-size: 2.1rem;
+}
+
+.code-pad h1 {
+  font-size: 1.9rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.code-dots {
+  display: flex;
+  gap: 1.2rem;
+  margin: 1.5rem 0 0.9rem;
+}
+
+.code-dots i {
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 2px solid var(--ink-soft);
+  border-radius: 50%;
+}
+
+.code-dots i.on {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.code-dots.refused {
+  animation: code-refused 0.36s var(--ease);
+}
+
+@keyframes code-refused {
+  25% {
+    transform: translateX(-0.5rem);
+  }
+
+  50% {
+    transform: translateX(0.4rem);
+  }
+
+  75% {
+    transform: translateX(-0.2rem);
+  }
+}
+
+/* La place de deux lignes : le pavé ne bouge pas quand un message arrive */
+.code-message {
+  display: grid;
+  place-items: center;
+  width: 46rem;
+  min-height: 3.2rem;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 1.1rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.code-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 5.4rem);
+  gap: 0.9rem 1.2rem;
+  margin-top: 0.7rem;
+}
+
+.code-key {
+  display: grid;
+  place-items: center;
+  height: 4.2rem;
+  border-radius: 1.2rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  font-size: 1.7rem;
+  font-weight: 500;
+}
+
+.code-key svg {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.code-key:active {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.code-forgot {
+  margin-top: 1.3rem;
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 1.1rem;
+}
+
+.code-forgot.focused-row {
+  color: var(--ink);
+}
+
+.who-power {
+  display: flex;
+  gap: 1.6rem;
+}
+
+/* Verrouillé : le profil ne se devine pas pendant un fondu */
+.who-screen.is-locked.open {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-dots.refused {
+    animation: none;
+  }
+}
