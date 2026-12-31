@@ -70,7 +70,7 @@ impl Default for StreamProfile {
 /// Global TV profile applied when switching from Desktop to TV.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlobalTvProfile {
-    /// "auto" | "xbox" | "playstation"
+    /// "auto" | "xbox" | "playstation" | "nintendo", each also with "_color"
     pub button_style: String,
     /// Monitor device path (`\\?\DISPLAY#...`) or "primary"
     pub target_display: String,

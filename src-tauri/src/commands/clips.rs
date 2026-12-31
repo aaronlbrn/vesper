@@ -217,6 +217,8 @@ fn offer(gesture: CreateGesture, key: CaptureKey, since: Option<Duration>) -> Of
 fn shown_pad(button_style: &str) -> &'static str {
     if button_style.starts_with("playstation") {
         "playstation"
+    } else if button_style.starts_with("nintendo") {
+        "nintendo"
     } else if button_style.starts_with("xbox") {
         "xbox"
     } else {
@@ -462,6 +464,7 @@ mod tests {
     #[test]
     fn the_message_names_the_buttons_chosen_in_the_settings() {
         assert_eq!(shown_pad("playstation_color"), "playstation");
+        assert_eq!(shown_pad("nintendo_color"), "nintendo");
         assert_eq!(shown_pad("xbox"), "xbox");
     }
 }

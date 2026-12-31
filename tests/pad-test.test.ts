@@ -111,6 +111,28 @@ test('l’aide du bas suit la manette qui sert', () => {
   assert.notEqual(drawn(), before);
 });
 
+test('une manette Nintendo est dessinée comme elle est : A à droite, B en bas, X en haut', () => {
+  state.globalProfile.button_style = 'auto';
+  state.detectedPadBrand = 'nintendo';
+  openPadTest();
+  pad({ brand: 'nintendo' });
+  const at = (name: string) => $(`#padTest [data-b="${name}"]`)!.style;
+  const x = (name: string) => parseFloat(at(name).left);
+  const y = (name: string) => parseFloat(at(name).top);
+  assert.ok(x('confirm') > x('cancel') && y('confirm') < y('cancel'), 'A à droite, B en bas');
+  assert.ok(x('west') < x('north') && y('north') < y('west'), 'Y à gauche, X en haut');
+  const said = (name: string) => $(`#padTest [data-b="${name}"]`)!.textContent!.trim();
+  assert.deepEqual(['lb', 'rb', 'lt', 'rt'].map(said), ['L', 'R', 'ZL', 'ZR']);
+
+  // Même quand les réglages montrent toujours les icônes Xbox
+  state.globalProfile.button_style = 'xbox';
+  openPadTest();
+  pad({ brand: 'nintendo' });
+  assert.ok(x('confirm') > x('cancel'));
+  assert.equal(said('lt'), 'ZL');
+  state.globalProfile.button_style = 'auto';
+});
+
 test('un stick lâché donne sa dérive et ce qu’elle vaut', () => {
   openPadTest();
   pad({ lx: 0.12, ry: -0.01 });

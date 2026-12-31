@@ -32,6 +32,8 @@ export const BUTTON_STYLE_MODES = [
   'xbox_color',
   'playstation',
   'playstation_color',
+  'nintendo',
+  'nintendo_color',
   'auto',
   'auto_color'
 ];
@@ -48,6 +50,12 @@ export const BUTTON_STYLE_LABELS: Record<string, string> = {
   },
   get playstation_color() {
     return t('settings.btn_style.playstation_color');
+  },
+  get nintendo() {
+    return t('settings.btn_style.nintendo');
+  },
+  get nintendo_color() {
+    return t('settings.btn_style.nintendo_color');
   },
   get auto() {
     return t('settings.btn_style.auto');

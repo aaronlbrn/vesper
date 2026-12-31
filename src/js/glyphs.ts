@@ -1,4 +1,4 @@
-/* Jeu d'icônes vectorielles filaires Xbox & PlayStation (variantes Blanc et Couleur) */
+/* Jeu d'icônes vectorielles filaires Xbox, PlayStation & Nintendo (variantes Blanc et Couleur) */
 (function () {
   'use strict';
 
@@ -28,6 +28,21 @@
     cancel: '#b81943',
     west: '#c24889',
     north: '#149456'
+  };
+
+  // Les couleurs de la Super Nintendo : les boutons de la Switch n'en ont pas
+  const NINTENDO_COLORS: Record<string, string> = {
+    confirm: '#e03232', // A (Rouge)
+    cancel: '#ecc018',  // B (Jaune)
+    west: '#28b846',    // Y (Vert)
+    north: '#2574e8'    // X (Bleu)
+  };
+
+  const NINTENDO_COLORS_ON_LIGHT: Record<string, string> = {
+    confirm: '#c92424',
+    cancel: '#b89008',
+    west: '#1c9636',
+    north: '#1b60c7'
   };
 
   // Clic d'un stick : le stick vu de dessus, avec son nom
@@ -123,25 +138,50 @@
       </svg>`;
     }
 
-    let glyphPath = '';
-    if (btn === 'confirm') {
-      // A
-      glyphPath = `<path d="M8.6 16.3L12 7.4L15.4 16.3M9.7 13.5H14.3" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`;
-    } else if (btn === 'cancel') {
-      // B
-      glyphPath = `<path d="M9.3 7.5V16.5H12.7C14.2 16.5 15.1 15.6 15.1 14.2C15.1 12.9 14.2 12 12.6 12H9.3M9.3 7.5H12.4C13.8 7.5 14.7 8.3 14.7 9.7C14.7 11 13.8 12 12.4 12" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`;
-    } else if (btn === 'west') {
-      // X
-      glyphPath = `<path d="M8.9 7.6L15.1 16.4M15.1 7.6L8.9 16.4" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round"/>`;
-    } else if (btn === 'north') {
-      // Y
-      glyphPath = `<path d="M8.7 7.6L12 12.3L15.3 7.6M12 12.3V16.5" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`;
-    }
+    return letterIcon({ confirm: 'A', cancel: 'B', west: 'X', north: 'Y' }[btn!], stroke);
+  }
 
+  const LETTERS: Record<string, string> = {
+    A: 'M8.6 16.3L12 7.4L15.4 16.3M9.7 13.5H14.3',
+    B: 'M9.3 7.5V16.5H12.7C14.2 16.5 15.1 15.6 15.1 14.2C15.1 12.9 14.2 12 12.6 12H9.3M9.3 7.5H12.4C13.8 7.5 14.7 8.3 14.7 9.7C14.7 11 13.8 12 12.4 12',
+    X: 'M8.9 7.6L15.1 16.4M15.1 7.6L8.9 16.4',
+    Y: 'M8.7 7.6L12 12.3L15.3 7.6M12 12.3V16.5'
+  };
+
+  // Un signe tracé dans un rond
+  function roundIcon(path: string, stroke: string) {
     return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle cx="12" cy="12" r="9.6" stroke="${stroke}" stroke-width="1.85"/>
-      ${glyphPath}
+      ${path && `<path d="${path}" stroke="${stroke}" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>`}
     </svg>`;
+  }
+
+  const letterIcon = (letter: string | undefined, stroke: string) => roundIcon(letter ? LETTERS[letter] : '', stroke);
+
+  // Nintendo Switch : les lettres de Xbox à d'autres places, un X en haut et un A à droite
+  function nintendoIcon(btn: string | null, onLight: boolean, colored: boolean) {
+    const baseFg = onLight ? '#0b0d11' : '#f5f6f8';
+    if (btn === 'l3' || btn === 'r3') return stickIcon(btn.toUpperCase(), baseFg);
+    if (btn === 'menu') return roundIcon('M12 7.6V16.4M7.6 12H16.4', baseFg);
+    if (btn === 'view') return roundIcon('M7.6 12H16.4', baseFg);
+    if (btn === 'guide') return roundIcon('M7 12L12 7.4L17 12M8.8 11V16.2H15.2V11', baseFg);
+    // L et R : une barre arrondie du côté extérieur. ZL et ZR : la même, plus haute
+    const shoulder = { lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR' }[btn!];
+    if (shoulder) {
+      const path =
+        shoulder.length === 1
+          ? 'M11.5 5.4H26.4C28 5.4 29 6.4 29 8V16C29 17.6 28 18.6 26.4 18.6H5.6C4 18.6 3 17.6 3 16V13.9C3 8.8 6.4 5.4 11.5 5.4Z'
+          : 'M14.5 3H26.4C28 3 29 4 29 5.6V18.4C29 20 28 21 26.4 21H5.6C4 21 3 20 3 18.4V14.5C3 7.6 7.6 3 14.5 3Z';
+      const mirror = shoulder.endsWith('R') ? ' transform="matrix(-1 0 0 1 32 0)"' : '';
+      return `<svg width="32" height="24" viewBox="0 0 32 24" fill="none" aria-hidden="true">
+        <path d="${path}"${mirror} stroke="${baseFg}" stroke-width="1.85" stroke-linejoin="round"/>
+        <text x="16" y="15.2" text-anchor="middle" fill="${baseFg}" font-size="8.8" font-weight="700" font-family="Sora, sans-serif">${shoulder}</text>
+      </svg>`;
+    }
+    const letter = { confirm: 'A', cancel: 'B', west: 'Y', north: 'X' }[btn!];
+    if (!letter) return xboxIcon(btn, onLight, colored); // la croix et le stick incliné
+    const palette = onLight ? NINTENDO_COLORS_ON_LIGHT : NINTENDO_COLORS;
+    return letterIcon(letter, colored ? palette[btn!] : baseFg);
   }
 
   function playstationIcon(btn: string | null, onLight: boolean, colored: boolean) {
@@ -230,11 +270,13 @@
     if (mode === 'playstation_color') return { family: 'playstation', colored: true };
     if (mode === 'xbox_color') return { family: 'xbox', colored: true };
     if (mode === 'xbox') return { family: 'xbox', colored: false };
-    const fam = detectedBrand === 'playstation' ? 'playstation' : 'xbox';
+    if (mode === 'nintendo_color') return { family: 'nintendo', colored: true };
+    if (mode === 'nintendo') return { family: 'nintendo', colored: false };
+    const fam = detectedBrand === 'playstation' || detectedBrand === 'nintendo' ? detectedBrand : 'xbox';
     return {
       family: fam,
       colored: mode === 'auto_color',
-      label: fam === 'playstation' ? 'Auto (PS)' : 'Auto (Xbox)'
+      label: { playstation: 'Auto (PS)', nintendo: 'Auto (Nintendo)' }[fam as string] || 'Auto (Xbox)'
     };
   }
 
@@ -290,9 +332,8 @@
     swapped: false, // Accessibilité : les boutons Valider et Retour sont échangés
     render(family, name, onLight, colored) {
       const btn = (this.swapped && { confirm: 'cancel', cancel: 'confirm' }[name!]) || name;
-      return family === 'playstation'
-        ? playstationIcon(btn, Boolean(onLight), Boolean(colored))
-        : xboxIcon(btn, Boolean(onLight), Boolean(colored));
+      const icon = family === 'playstation' ? playstationIcon : family === 'nintendo' ? nintendoIcon : xboxIcon;
+      return icon(btn, Boolean(onLight), Boolean(colored));
     },
     keyLabelFor,
     applyAll(configuredMode, detectedBrand, usingPad = true, keyNames = null) {

@@ -185,6 +185,7 @@
   "Manette de retour": ["Controller is back", "El mando ha vuelto", "Controller wieder da", "Controller di nuovo connesso", "Controle de volta", "Геймпад снова на связи", "コントローラーが復帰しました", "手柄已恢复连接"],
   "Manette connectée": ["Controller connected", "Mando conectado", "Controller verbunden", "Controller connesso", "Controle conectado", "Геймпад подключён", "コントローラー接続", "手柄已连接"],
   "Manette PlayStation": ["PlayStation controller", "Mando PlayStation", "PlayStation-Controller", "Controller PlayStation", "Controle PlayStation", "Геймпад PlayStation", "PlayStation コントローラー", "PlayStation 手柄"],
+  "Manette Nintendo": ["Nintendo controller", "Mando de Nintendo", "Nintendo-Controller", "Controller Nintendo", "Controle Nintendo", "Геймпад Nintendo", "Nintendo コントローラー", "Nintendo 手柄"],
   "Manette Xbox": ["Xbox controller", "Mando Xbox", "Xbox-Controller", "Controller Xbox", "Controle Xbox", "Геймпад Xbox", "Xbox コントローラー", "Xbox 手柄"],
   "Manette déconnectée": ["Controller disconnected", "Mando desconectado", "Controller getrennt", "Controller scollegato", "Controle desconectado", "Геймпад отключён", "コントローラーが切断されました", "手柄已断开"],
   "Rallumez-la ou branchez-la pour continuer": ["Turn it on or plug it in to continue", "Enciéndelo o conéctalo para continuar", "Schalte ihn ein oder schließe ihn an, um weiterzuspielen", "Accendilo o collegalo per continuare", "Ligue-o ou conecte-o para continuar", "Включите или подключите его, чтобы продолжить", "続けるには電源を入れるか接続してください", "请打开或连接手柄以继续"],

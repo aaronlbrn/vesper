@@ -133,7 +133,7 @@ export const state: AppState = {
     outputs: [],
     focusIndex: 0
   },
-  detectedPadBrand: null, // 'xbox' | 'playstation' | null
+  detectedPadBrand: null, // 'xbox' | 'playstation' | 'nintendo' | null
   padBattery: null, // { percent, charging, rough } ; rough : quatre niveaux seulement
   pads: [], // toutes les manettes reliées, chacune avec sa batterie
   padConflicts: [], // [{ id, app_name, detail, advice }] (DS4Windows, Steam Big Picture…)

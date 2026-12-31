@@ -11,7 +11,7 @@ import type {
 
 /* Manette */
 
-export type PadBrand = 'xbox' | 'playstation' | (string & {});
+export type PadBrand = 'xbox' | 'playstation' | 'nintendo' | (string & {});
 export type ButtonStyle = string;
 export type Direction = 'left' | 'right' | 'up' | 'down';
 /** Bouton et ce qu'il fait, dans la barre du bas */

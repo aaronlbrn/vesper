@@ -4,6 +4,12 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Nintendo Switch button icons**: with a Switch controller, Vesper now shows its own buttons, such as A on the right, ZL, ZR, + and −, everywhere a button is named, and the controller test draws them where they are. You can also always show them, in white or in color, in Settings → Controller.
+
+### Fixed
+- **Wired Switch controllers no longer have their buttons mixed up**: on those made by PDP, PowerA, HORI and others, Y acted as A, A as X, the ZL and ZR triggers as − and +, and − and + as the stick clicks. Each button now does what is printed on it, and ZL, ZR and Home work.
+
 ## [1.4.0] — Your playtime, your volume and your Rockstar games
 
 ### New

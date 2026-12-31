@@ -85,16 +85,18 @@ export function padFamily() {
   const mode = (state.globalProfile && state.globalProfile.button_style) || 'auto';
   if (mode === 'playstation' || mode === 'playstation_color') return 'playstation';
   if (mode === 'xbox' || mode === 'xbox_color') return 'xbox';
-  return state.detectedPadBrand === 'playstation' ? 'playstation' : 'xbox';
+  if (mode === 'nintendo' || mode === 'nintendo_color') return 'nintendo';
+  const brand = state.detectedPadBrand;
+  return brand === 'playstation' || brand === 'nintendo' ? brand : 'xbox';
 }
 
-export function padLabels(forcePad = false, swapped = prefs.swap_confirm) {
-  const labels = labelsOf(forcePad);
+export function padLabels(forcePad = false, swapped = prefs.swap_confirm, family = padFamily()) {
+  const labels = labelsOf(forcePad, family);
   if (!swapped || (!forcePad && !state.usingPad)) return labels;
   return { ...labels, confirm: labels.cancel, cancel: labels.confirm };
 }
 
-function labelsOf(forcePad: boolean) {
+function labelsOf(forcePad: boolean, family: string) {
   if (!forcePad && !state.usingPad) {
     return {
       guide: t('quick.title'),
@@ -113,7 +115,25 @@ function labelsOf(forcePad: boolean) {
       tvCombo: 'Ctrl + Alt + T'
     };
   }
-  if (padFamily() === 'playstation') {
+  if (family === 'nintendo') {
+    return {
+      guide: t('padhelp.nintendo.guide'),
+      create: t('padhelp.nintendo.create'),
+      menu: t('padhelp.nintendo.menu'),
+      confirm: 'A',
+      cancel: 'B',
+      west: 'Y',
+      north: 'X',
+      lb: 'L',
+      rb: 'R',
+      lt: 'ZL',
+      rt: 'ZR',
+      l3: 'L3',
+      r3: 'R3',
+      tvCombo: `${t('padhelp.nintendo.menu')} + B`
+    };
+  }
+  if (family === 'playstation') {
     return {
       guide: t('padhelp.ps.guide'),
       create: 'Create',

@@ -1,7 +1,7 @@
 use crate::haptics::Haptic;
 use crate::playstation::PadBattery;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -527,20 +527,13 @@ fn give_desk_back(app: AppHandle) {
     });
 }
 
-static PLAYSTATION_LAST: AtomicBool = AtomicBool::new(false);
+static LAST_BRAND: Mutex<Option<&'static str>> = Mutex::new(None);
 
 /// Brand of the controller last seen, for the icons shown at startup. `None` before any controller.
 pub fn current_brand() -> Option<&'static str> {
-    SEEN.load(Ordering::Relaxed).then(|| {
-        if PLAYSTATION_LAST.load(Ordering::Relaxed) {
-            "playstation"
-        } else {
-            "xbox"
-        }
-    })
+    *LAST_BRAND.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-static SEEN: AtomicBool = AtomicBool::new(false);
 static XINPUT_CONNECTED_MASK: AtomicU8 = AtomicU8::new(0);
 static LAST_XINPUT_SLOT: AtomicU8 = AtomicU8::new(u8::MAX);
 
@@ -561,7 +554,7 @@ pub(crate) fn last_active_xinput_slot() -> Option<u32> {
 /// Battery of the controller in use, or of the other brand when that one says nothing.
 pub(crate) fn battery() -> Option<PadBattery> {
     let playstation = crate::playstation::battery;
-    if PLAYSTATION_LAST.load(Ordering::Relaxed) {
+    if current_brand() == Some("playstation") {
         playstation().or_else(xbox_battery)
     } else {
         xbox_battery().or_else(playstation)
@@ -863,17 +856,16 @@ fn listen(app: AppHandle) {
         let r3 = stick_click(cur.r3, cur.rx, cur.ry);
 
         if cur.connected && (cur.any_pressed() || !prev.connected) {
-            PLAYSTATION_LAST.store(brand == "playstation", Ordering::Relaxed);
-            SEEN.store(true, Ordering::Relaxed);
+            *LAST_BRAND.lock().unwrap_or_else(|e| e.into_inner()) = Some(brand);
         }
 
         if started_at.elapsed() >= Duration::from_secs(3) {
             if cur.connected && !prev.connected {
                 let title = if lost.is_some() { tr!("Manette de retour") } else { tr!("Manette connectée") };
-                let mut detail = if brand == "playstation" {
-                    tr!("Manette PlayStation")
-                } else {
-                    tr!("Manette Xbox")
+                let mut detail = match brand {
+                    "playstation" => tr!("Manette PlayStation"),
+                    "nintendo" => tr!("Manette Nintendo"),
+                    _ => tr!("Manette Xbox"),
                 };
                 if let Some(level) = battery().map(|b| b.text()) {
                     detail.push_str(&format!(" · {level}"));
@@ -1419,6 +1411,106 @@ fn poll_wgi_gamepad() -> PadButtons {
     out
 }
 
+/// Where the first four raw buttons of a Nintendo Switch controller are. The next ones are always the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SwitchOrder {
+    /// B, A, Y, X: Nintendo itself, and those that pass for its Pro Controller
+    Nintendo,
+    /// Y, B, A, X: almost all the wired ones, whoever makes them
+    Wired,
+}
+
+/// Wired controllers sold for the Switch, by maker and model (from the lists of SDL). The same makers also sell
+/// PlayStation and Xbox ones: the maker alone says nothing.
+const WIRED_SWITCH_PADS: [(u16, &[u16]); 3] = [
+    // HORI
+    (0x0F0D, &[0x0092, 0x00AA, 0x00C1]),
+    // PDP
+    (0x0E6F, &[0x0180, 0x0181, 0x0184, 0x0185, 0x0187, 0x0188, 0x0189, 0x018B]),
+    // PowerA
+    (0x20D6, &[0xA711, 0xA712, 0xA713, 0xA714, 0xA715, 0xA716, 0xA718, 0xA720]),
+];
+
+/// `shape`: how many buttons, crosses and axes it has. `None`: not a Switch controller.
+fn switch_order(vid: u16, pid: u16, shape: (usize, usize, usize), name: &str) -> Option<SwitchOrder> {
+    if matches!((vid, pid), (0x057E, _) | (0x0F0D, 0x00F6) | (0x10F5, 0x018F) | (0x11EC, 0xA7E1)) {
+        return Some(SwitchOrder::Nintendo);
+    }
+    if vid == 0x054C {
+        return None;
+    }
+    let known = WIRED_SWITCH_PADS.iter().any(|(maker, models)| *maker == vid && models.contains(&pid));
+    let name = name.to_lowercase();
+    let named = name.contains("switch") || name.contains("nintendo");
+    // The console only accepts this shape, so the unknown ones copy it: 14 buttons with Home and Capture, one cross,
+    // two sticks and no analog trigger. PlayStation 3 controllers have 13 buttons, PlayStation 4 ones have 6 axes
+    (known || named || shape == (14, 1, 4)).then_some(SwitchOrder::Wired)
+}
+
+/// Names the numbered buttons of a controller that only gives raw ones: their order depends on who made it.
+fn raw_buttons(vid: u16, order: Option<SwitchOrder>, btns: &[bool]) -> PadButtons {
+    let on = |i: usize| btns.get(i).copied().unwrap_or(false);
+    let pulled = |i: usize| if on(i) { 1.0 } else { 0.0 };
+    if order.is_none() && vid != 0x054C {
+        return PadButtons {
+            connected: true,
+            brand: "xbox",
+            confirm: on(0),
+            cancel: on(1),
+            west: on(2),
+            north: on(3),
+            lb: on(4),
+            rb: on(5),
+            create: on(6),
+            menu: on(7),
+            l3: on(8),
+            r3: on(9),
+            ..Default::default()
+        };
+    }
+    // As printed on the controller: on a Nintendo one, A confirms from the right and B goes back from the bottom
+    let (brand, [confirm, cancel, west, north]) = match order {
+        None => ("playstation", [1, 2, 0, 3]),
+        Some(SwitchOrder::Nintendo) => ("nintendo", [1, 0, 2, 3]),
+        Some(SwitchOrder::Wired) => ("nintendo", [2, 1, 0, 3]),
+    };
+    PadButtons {
+        connected: true,
+        brand,
+        confirm: on(confirm),
+        cancel: on(cancel),
+        west: on(west),
+        north: on(north),
+        lb: on(4),
+        rb: on(5),
+        lt: pulled(6),
+        rt: pulled(7),
+        create: on(8),
+        menu: on(9),
+        l3: on(10),
+        r3: on(11),
+        guide: on(12),
+        ..Default::default()
+    }
+}
+
+/// Looked up once per model, not at every reading. Also written in the log: without it, nothing tells which controller
+/// has its buttons in the wrong place.
+#[cfg(windows)]
+fn known_order(raw: &windows::Gaming::Input::RawGameController, vid: u16, pid: u16, shape: (usize, usize, usize)) -> Option<SwitchOrder> {
+    type Known = ((u16, u16), Option<SwitchOrder>);
+    static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, order)) = known.iter().find(|(model, _)| *model == (vid, pid)) {
+        return *order;
+    }
+    let name = raw.DisplayName().map(|name| name.to_string_lossy()).unwrap_or_default();
+    let order = switch_order(vid, pid, shape, &name);
+    crate::logs::info(format!("Manette {vid:04X}:{pid:04X} « {name} » {shape:?} lue bouton par bouton : {order:?}"));
+    known.push(((vid, pid), order));
+    order
+}
+
 #[cfg(windows)]
 fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
     use windows::Gaming::Input::{GameControllerSwitchPosition, Gamepad, RawGameController};
@@ -1433,6 +1525,7 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
             continue;
         };
         let vid = raw.HardwareVendorId().unwrap_or(0);
+        let pid = raw.HardwareProductId().unwrap_or(0);
 
         if vid == 0x054C && skip_sony {
             continue;
@@ -1462,69 +1555,7 @@ fn poll_wgi_raw(skip_sony: bool) -> PadButtons {
             continue;
         }
 
-        let mut pad = PadButtons {
-            connected: true,
-            ..Default::default()
-        };
-        if vid == 0x054C {
-            pad.brand = "playstation";
-            pad.west = *btns.first().unwrap_or(&false);
-            pad.confirm = *btns.get(1).unwrap_or(&false);
-            pad.cancel = *btns.get(2).unwrap_or(&false);
-            pad.north = *btns.get(3).unwrap_or(&false);
-            pad.lb = *btns.get(4).unwrap_or(&false);
-            pad.rb = *btns.get(5).unwrap_or(&false);
-            pad.lt = if *btns.get(6).unwrap_or(&false) {
-                1.0
-            } else {
-                0.0
-            };
-            pad.rt = if *btns.get(7).unwrap_or(&false) {
-                1.0
-            } else {
-                0.0
-            };
-            pad.create = *btns.get(8).unwrap_or(&false);
-            pad.menu = *btns.get(9).unwrap_or(&false);
-            pad.guide = *btns.get(12).unwrap_or(&false);
-            pad.l3 = *btns.get(10).unwrap_or(&false);
-            pad.r3 = *btns.get(11).unwrap_or(&false);
-        } else if vid == 0x057E {
-            pad.brand = "xbox";
-            pad.cancel = *btns.first().unwrap_or(&false);
-            pad.confirm = *btns.get(1).unwrap_or(&false);
-            pad.west = *btns.get(2).unwrap_or(&false);
-            pad.north = *btns.get(3).unwrap_or(&false);
-            pad.lb = *btns.get(4).unwrap_or(&false);
-            pad.rb = *btns.get(5).unwrap_or(&false);
-            pad.lt = if *btns.get(6).unwrap_or(&false) {
-                1.0
-            } else {
-                0.0
-            };
-            pad.rt = if *btns.get(7).unwrap_or(&false) {
-                1.0
-            } else {
-                0.0
-            };
-            pad.create = *btns.get(8).unwrap_or(&false);
-            pad.menu = *btns.get(9).unwrap_or(&false);
-            pad.guide = *btns.get(12).unwrap_or(&false);
-            pad.l3 = *btns.get(10).unwrap_or(&false);
-            pad.r3 = *btns.get(11).unwrap_or(&false);
-        } else {
-            pad.brand = "xbox";
-            pad.confirm = *btns.first().unwrap_or(&false);
-            pad.cancel = *btns.get(1).unwrap_or(&false);
-            pad.west = *btns.get(2).unwrap_or(&false);
-            pad.north = *btns.get(3).unwrap_or(&false);
-            pad.lb = *btns.get(4).unwrap_or(&false);
-            pad.rb = *btns.get(5).unwrap_or(&false);
-            pad.create = *btns.get(6).unwrap_or(&false);
-            pad.menu = *btns.get(7).unwrap_or(&false);
-            pad.l3 = *btns.get(8).unwrap_or(&false);
-            pad.r3 = *btns.get(9).unwrap_or(&false);
-        }
+        let mut pad = raw_buttons(vid, known_order(&raw, vid, pid, (btn_len, sw_len, ax_len)), &btns);
 
         if let Some(&hat) = sws.first() {
             pad.dpad_up = matches!(
@@ -2015,6 +2046,67 @@ mod tests {
         assert!(!PadButtons { cancel: false, ..both.clone() }.tv_combo());
         assert!(!PadButtons { menu: false, ..both.clone() }.tv_combo());
         assert!(!PadButtons { lb: true, ..both }.tv_combo());
+    }
+
+    /// What one raw button does, by the name of the field it fills
+    fn raw_press(vid: u16, pid: u16, shape: (usize, usize, usize), button: usize) -> (&'static str, Vec<&'static str>) {
+        let btns: Vec<bool> = (0..shape.0).map(|i| i == button).collect();
+        let p = raw_buttons(vid, switch_order(vid, pid, shape, ""), &btns);
+        let all = [
+            ("confirm", p.confirm), ("cancel", p.cancel), ("west", p.west), ("north", p.north), ("lb", p.lb), ("rb", p.rb),
+            ("lt", p.lt == 1.0), ("rt", p.rt == 1.0), ("create", p.create), ("menu", p.menu), ("l3", p.l3), ("r3", p.r3),
+            ("guide", p.guide),
+        ];
+        (p.brand, all.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect())
+    }
+
+    // Y, B, A, X, L, R, ZL, ZR, -, +, L3, R3, Home. On a Switch controller, A is on the right and confirms
+    const WIRED_SWITCH: [&str; 13] =
+        ["west", "cancel", "confirm", "north", "lb", "rb", "lt", "rt", "create", "menu", "l3", "r3", "guide"];
+
+    #[test]
+    fn a_wired_switch_controller_has_its_buttons_in_the_right_place() {
+        // PDP Faceoff, PowerA, HORIPAD, one that declares 16 buttons, and one that no list knows
+        for (vid, pid, buttons) in
+            [(0x0E6F, 0x0180, 14), (0x20D6, 0xA711, 14), (0x0F0D, 0x00C1, 14), (0x0F0D, 0x0092, 16), (0x1234, 0x5678, 14)]
+        {
+            for (i, name) in WIRED_SWITCH.into_iter().enumerate() {
+                assert_eq!(raw_press(vid, pid, (buttons, 1, 4), i), ("nintendo", vec![name]), "{vid:04X}:{pid:04X}, button {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_switch_controller_is_found_by_its_name() {
+        let named = |vid, name| switch_order(vid, 0x5678, (16, 1, 4), name);
+        assert_eq!(named(0x1234, "Wired Pro Controller for Nintendo SWITCH"), Some(SwitchOrder::Wired));
+        assert_eq!(named(0x1234, "USB Gamepad"), None);
+        assert_eq!(named(0x054C, "Switch"), None, "Sony has its own order");
+    }
+
+    #[test]
+    fn a_nintendo_controller_keeps_its_own_order() {
+        // B, A, Y, X, then the same as the wired ones
+        for (vid, pid) in [(0x057E, 0x2009), (0x0F0D, 0x00F6)] {
+            for (i, name) in ["cancel", "confirm", "west", "north"].into_iter().chain(WIRED_SWITCH[4..].iter().copied()).enumerate() {
+                assert_eq!(raw_press(vid, pid, (16, 1, 4), i), ("nintendo", vec![name]), "{vid:04X}:{pid:04X}, button {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_raw_controllers_do_not_move() {
+        let xbox = ["confirm", "cancel", "west", "north", "lb", "rb", "create", "menu", "l3", "r3"];
+        for (i, name) in xbox.into_iter().enumerate() {
+            assert_eq!(raw_press(0x1234, 0x5678, (10, 1, 5), i), ("xbox", vec![name]));
+        }
+        let sony = ["west", "confirm", "cancel", "north", "lb", "rb", "lt", "rt", "create", "menu", "l3", "r3", "guide"];
+        for (i, name) in sony.into_iter().enumerate() {
+            assert_eq!(raw_press(0x054C, 0x0CE6, (14, 1, 6), i), ("playstation", vec![name]));
+        }
+        // Made by the same brands, for other consoles: a PS4 controller has two more axes, its triggers
+        assert_eq!(raw_press(0x0F0D, 0x0066, (14, 1, 6), 0).0, "xbox");
+        assert_eq!(raw_press(0x0E6F, 0x0128, (13, 1, 4), 0).0, "xbox");
     }
 
     #[test]

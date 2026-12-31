@@ -114,6 +114,8 @@ test('une touche se lit de la même façon avec Maj, AltGr ou un autre clavier',
   assert.match(read({ key: 'Home', keyCode: 36, ctrlKey: true }), /\?$/);
   assert.equal(keysWords('Ctrl+Shift+S'), 'Ctrl + Maj + S');
   assert.equal(padWords('tap:confirm+dpad_up', 'playstation'), 'Croix + ↑');
+  assert.equal(padWords('tap:create', 'nintendo'), 'Moins (−)');
+  assert.equal(padWords('tap:lt+west+north', 'nintendo'), 'ZL + Y + X');
 });
 
 test('des réglages à la manette : le geste, puis Garder', async () => {

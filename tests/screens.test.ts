@@ -1085,6 +1085,17 @@ test('mode Console portable (Handheld), glyphes Xbox LT/RT, média universel et 
   assert.match(window.VesperGlyphs.render('xbox', 'lt'), />LT</);
   assert.match(window.VesperGlyphs.render('xbox', 'rt'), />RT</);
 
+  // Glyphes Nintendo : les mêmes lettres que sur Xbox, mais X et Y ont échangé leur place
+  const glyph = (family: string, btn: string) => window.VesperGlyphs.render(family, btn);
+  assert.equal(glyph('nintendo', 'confirm'), glyph('xbox', 'confirm'));
+  assert.equal(glyph('nintendo', 'cancel'), glyph('xbox', 'cancel'));
+  assert.equal(glyph('nintendo', 'west'), glyph('xbox', 'north'));
+  assert.equal(glyph('nintendo', 'north'), glyph('xbox', 'west'));
+  for (const [btn, label] of [['lb', 'L'], ['rb', 'R'], ['lt', 'ZL'], ['rt', 'ZR'], ['l3', 'L3'], ['r3', 'R3']]) {
+    assert.match(glyph('nintendo', btn), new RegExp(`>${label}<`));
+  }
+  assert.ok(new Set(['menu', 'view', 'dpad', 'dpad_up', 'dpad_down', 'rs'].map((btn) => glyph('nintendo', btn))).size === 6);
+
   const prevHandheld = state.globalProfile.handheld_mode;
   const prevDesktopOnly = state.globalProfile.desktop_only;
   replies.system_battery = { present: true, percent: 68, charging: true, plugged_in: true, power_saver: false, remaining_minutes: null };

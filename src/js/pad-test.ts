@@ -57,6 +57,7 @@ const FACE = ['north', 'cancel', 'confirm', 'west'];
 const TOP: Record<string, Place> = { lt: [262, 34], rt: [738, 34], lb: [262, 92], rb: [738, 92] };
 const PLACES: Record<string, Record<string, Place>> = {
   xbox: { ...TOP, ...AROUND(392, 372, 44, DPAD), ...AROUND(718, 246, 62, FACE), l3: [282, 246], r3: [608, 372], create: [440, 246], menu: [560, 246], guide: [500, 172] },
+  nintendo: { ...TOP, ...AROUND(392, 372, 44, DPAD), ...AROUND(718, 246, 62, ['north', 'confirm', 'cancel', 'west']), l3: [282, 246], r3: [608, 372], create: [426, 190], menu: [574, 190], guide: [540, 256] },
   playstation: { ...TOP, ...AROUND(282, 250, 46, DPAD), ...AROUND(718, 250, 62, FACE), l3: [380, 382], r3: [620, 382], create: [366, 168], menu: [634, 168], touchpad: [500, 206], guide: [500, 330], mute: [500, 396] }
 };
 const BODY =
@@ -91,11 +92,17 @@ function faceHtml(name: string) {
     return glyphs.render(layout, drawn, false, String(state.globalProfile.button_style).endsWith('_color'));
   }
   if (name === 'touchpad' || name === 'mute') return `<span>${escapeHtml(t(`padtest.${name}`))}</span>`;
+  if (name === 'guide' && layout === 'nintendo') return window.VesperGlyphs.render(layout, name);
   if (name === 'guide') return `<span>${layout === 'playstation' ? 'PS' : 'Xbox'}</span>`;
-  return `<span>${escapeHtml(labels()[name as 'lb'])}</span>`;
+  return `<span>${escapeHtml(padLabels(true, false, layout)[name as 'lb'])}</span>`;
 }
 
-const labels = () => (layout === padFamily() ? padLabels(true, false) : { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', l3: 'L3', r3: 'R3' });
+/** Le dessin suit la manette tenue : sur celles de Nintendo, A et B ne sont pas à la même place */
+function layoutOf(now: PadState) {
+  if (now.touchpad != null) return 'playstation';
+  if (now.brand === 'nintendo') return 'nintendo';
+  return padFamily() === 'nintendo' ? 'xbox' : padFamily();
+}
 
 const stickHtml = (side: Side) => `<section class="pt-stick" data-stick="${side}">
   <h3>${escapeHtml(t(`padtest.stick_${side}`))}</h3>
@@ -181,7 +188,7 @@ export function applyPadState(now: PadState) {
     setUsingPad(true);
     if (!known) refreshGlyphs();
   }
-  const drawn = now.touchpad != null ? 'playstation' : padFamily();
+  const drawn = layoutOf(now);
   if (now.connected && (drawn !== layout || names().some((b) => !button(b)))) {
     layout = drawn;
     renderButtons();

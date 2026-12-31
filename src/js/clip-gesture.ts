@@ -20,7 +20,25 @@ export const chosenGestures = (chosen: Chosen) => ({
 
 /** Le nom imprimé sur chaque bouton, dans l'ordre où l'on dit une combinaison */
 export function padButtonNames(family: string): Record<string, string> {
-  const ps = family === 'playstation';
+  if (family === 'nintendo') return { ...printedNames(false), ...nintendoNames() };
+  return printedNames(family === 'playstation');
+}
+
+const nintendoNames = () => ({
+  create: t('padhelp.nintendo.create'),
+  menu: t('padhelp.nintendo.menu'),
+  guide: t('padhelp.nintendo.guide'),
+  lb: 'L',
+  lt: 'ZL',
+  l3: 'L3',
+  rb: 'R',
+  rt: 'ZR',
+  r3: 'R3',
+  west: 'Y',
+  north: 'X'
+});
+
+function printedNames(ps: boolean): Record<string, string> {
   return {
     create: ps ? 'Create' : t('padhelp.xbox.create'),
     menu: ps ? 'Options' : 'Menu',
