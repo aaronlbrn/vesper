@@ -69,6 +69,7 @@ const deskScreensOptions = () => [
 ];
 
 const setting = (key: keyof GlobalProfile, rest: SettingsRow): SettingsRow => ({
+  id: key,
   value: state.globalProfile[key],
   set: (value: SettingValue) => {
     state.globalProfile[key] = value as never;
@@ -200,6 +201,7 @@ function padRows(): SettingsRow[] {
       toggle: true
     }),
     {
+      id: 'pad_conflicts',
       label: t('settings.pad_conflicts'),
       text: conflicts.length ? conflicts.map((c) => c.app_name).join(', ') : t('settings.pad_conflicts_none'),
       hint: conflicts.length
@@ -343,6 +345,7 @@ function gamesRows(): SettingsRow[] {
   const moments = setting('moments_enabled', { label: t('settings.moments'), hint: t('settings.moments_hint'), toggle: true });
   return [
     {
+      id: 'lib_add',
       label: t('settings.lib.add'),
       hint: found
         ? tCount(found, 'settings.lib.add_found_one', 'settings.lib.add_found_many')
@@ -353,9 +356,10 @@ function gamesRows(): SettingsRow[] {
     pageRow('clips', t('settings.clips_hint')),
     pageRow('collections', t('settings.collections_note')),
     pageRow('online', t('settings.online_hint')),
-    { label: t('settings.lib.rescan'), run: leaving(rescanAllStores) },
+    { id: 'lib_rescan', label: t('settings.lib.rescan'), run: leaving(rescanAllStores) },
     pageRow('emulation', t('settings.emulation_note')),
     {
+      id: 'lib_hidden',
       label: t('settings.lib.hidden'),
       text: hidden ? String(hidden) : t('settings.none'),
       run: leaving(() => openLibraryModal('hidden', null))
@@ -426,9 +430,10 @@ function generalRows(): SettingsRow[] {
 function helpRows(): SettingsRow[] {
   return [
     { id: 'report', label: t('settings.report'), hint: t('settings.report_hint'), run: askReport },
-    { label: t('settings.tour'), hint: t('settings.tour_hint'), run: leaving(startTour) },
-    { label: t('settings.setup_wizard'), hint: t('settings.setup_wizard_hint'), run: leaving(openSetupWizard) },
+    { id: 'tour', label: t('settings.tour'), hint: t('settings.tour_hint'), run: leaving(startTour) },
+    { id: 'setup_wizard', label: t('settings.setup_wizard'), hint: t('settings.setup_wizard_hint'), run: leaving(openSetupWizard) },
     {
+      id: 'logs',
       label: t('settings.open_logs'),
       hint: t('settings.open_logs_hint'),
       run: () => invokeBackend('open_logs').catch((err) => showToast(String(err), true))
@@ -488,6 +493,7 @@ function streamRows(): SettingsRow[] {
   }
   const sp = gp.stream_profile;
   const streamSetting = (key: keyof StreamProfile, rest: SettingsRow): SettingsRow => ({
+    id: `stream_${key}`,
     value: sp[key],
     set: (value: SettingValue) => {
       sp[key] = value as never;

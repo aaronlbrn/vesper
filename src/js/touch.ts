@@ -10,6 +10,7 @@ import { wakeBy } from './idle.js';
 import { openGameMenu } from './launch.js';
 import { focusModalField } from './library.js';
 import { chooseMediaApp, typeMediaField } from './media-apps.js';
+import { openSettingsSearch } from './settings.js';
 import { state } from './state.js';
 
 const HOLD_MS = 500; // comme sur un téléphone
@@ -80,6 +81,7 @@ function startTouchHold(e: PointerEvent) {
 function typeByTouch(input: HTMLInputElement) {
   if (input.classList.contains('typing')) return;
   if (input.id === 'librarySearch') openSearch();
+  else if (input.id === 'settingsSearch') openSettingsSearch();
   else if (state.mediaApps.editing) typeMediaField(input);
   else {
     focusModalField(input);

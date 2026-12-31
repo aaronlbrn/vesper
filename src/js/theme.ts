@@ -187,6 +187,7 @@ export function previewSoundPack(pack: string) {
 
 /** Une ligne de Réglages pour un goût de ce PC */
 export const prefRow = (key: keyof Prefs, rest: SettingsRow): SettingsRow => ({
+  id: key,
   value: prefs[key],
   set: (value: SettingValue) => {
     setPref(key, value);
@@ -221,6 +222,7 @@ export const densityRow = () =>
 export function getSoundRows(): SettingsRow[] {
   return [
     {
+      id: 'menu_sounds',
       label: t('settings.sounds'),
       hint: t('settings.sounds_hint'),
       toggle: true,

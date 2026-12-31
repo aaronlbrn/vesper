@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **Find a setting in your own words**: a "What do you want to change?" field now sits at the top of the settings. Type "the picture is cut off at the edges", "no sound" or "text too small", and the settings that answer show as you type, with where they live and their current value. Change them right there. Open it with Y / Triangle, with "/" or Ctrl + F, or by moving up from the first category. It works in all nine languages, forgives typos, and stays entirely on your PC: nothing you type is sent anywhere.
+
 ### Changed
 - **Clearer settings**: every setting now has one obvious place, and most categories fit on one screen. "Advanced" is gone: what it held now sits with its subject. "General" has the language, where you play, PC startup and sleep, notifications, accounts, backup and updates; "Help" has the guided tour, the setup assistant and problem reports. What happens when a game starts or ends on the TV is in "TV and picture". Lines that open a page now show an arrow, names are plainer, such as "Frame color" instead of "Outline", and explanations are shorter. In each category, what you change most often comes first. "Nightfall" is now called "Reduce blue light in the evening". None of your choices change.
 

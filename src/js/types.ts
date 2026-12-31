@@ -293,6 +293,9 @@ export interface SettingsView {
   category: number;
   row: number;
   zone: string;
+  /** Page « search » : la phrase tapée, et les réglages trouvés (settings-search.ts) */
+  query?: string;
+  found?: string[];
   playerFocus?: string;
   picker: SettingsPicker | null;
   /** L'écran d'où l'on vient */

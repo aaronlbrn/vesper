@@ -105,7 +105,11 @@ import {
   openSettings,
   refreshSettings,
   renderSettings,
+  enterSearch,
+  openSettingsSearch,
+  setSettingsQuery,
   settingsAction,
+  showFound,
   showSettingsCategory
 } from './settings.js';
 import { loadSignIn } from './power-on.js';
@@ -225,6 +229,10 @@ export function bindEvents() {
   const quickMenuEl = document.getElementById('quickMenu');
   quickMenuEl!.onclick = handleQuickMenuClick;
   quickMenuEl!.addEventListener('pointerdown', handleQuickMenuPointerDown);
+
+  const settingsSearch = document.getElementById('settingsSearch') as HTMLInputElement;
+  settingsSearch.addEventListener('focus', enterSearch);
+  settingsSearch.addEventListener('input', () => setSettingsQuery(settingsSearch.value));
 
   // Image introuvable ou hors ligne : garder la case vide
   for (const id of ['settingsRows', 'settingsCategories']) {
@@ -543,6 +551,13 @@ export function bindEvents() {
       if (action && !e.repeat) withFeedback(action, () => goodNightAction(action));
       return;
     }
+    if (document.activeElement && document.activeElement.id === 'settingsSearch' && ['ArrowDown', 'Enter', 'Escape'].includes(e.key)) {
+      if (e.isComposing) return; // Entrée choisit d'abord les signes, en japonais et en chinois
+      e.preventDefault();
+      showFound();
+      if (e.key === 'Escape') leaveSettings();
+      return;
+    }
     if (document.activeElement && document.activeElement.tagName === 'INPUT') {
       if (state.libraryModal.open && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
         e.preventDefault();
@@ -717,8 +732,14 @@ export function bindEvents() {
     }
 
     if (state.settings.mode) {
+      const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (!state.settings.picker && !e.altKey && (e.key === '/' || (e.ctrlKey && low === 'f'))) {
+        e.preventDefault();
+        openSettingsSearch();
+        return;
+      }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
-      const action = SETTINGS_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      const action = low === 'y' ? 'north' : SETTINGS_KEYS[low];
       e.preventDefault();
       if (action) withFeedback(action, () => settingsAction(action));
       return;
