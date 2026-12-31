@@ -505,18 +505,19 @@ mod tests {
         }
     }
 
-    /// Asks for the copy as the page does, and waits for it.
+    /// Asks for the copy, and waits until the work is over: the copy is there before the older ones have left.
     fn copy_of(copies: &Copies, original: &Path, version: &str, kind: ArtKind) -> Option<PathBuf> {
         let bytes = fs::read(original).unwrap();
+        if !copies.ask(original, version, kind, &bytes) {
+            return None;
+        }
+        let stem = Copies::stem(original, version, kind);
         let since = Instant::now();
-        while copies.ask(original, version, kind, &bytes) {
-            if let Some(copy) = copies.find(original, version, kind) {
-                return Some(copy);
-            }
+        while copies.work.lock().unwrap().pending.contains(&stem) {
             assert!(since.elapsed() < Duration::from_secs(60), "no copy");
             thread::sleep(Duration::from_millis(20));
         }
-        None
+        copies.find(original, version, kind)
     }
 
     fn photo(x: u32, y: u32) -> [u8; 4] {
