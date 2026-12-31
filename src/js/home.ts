@@ -33,7 +33,7 @@ import {
   isSortedByName,
   minecraftVersion
 } from './games.js';
-import { focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
+import { fitHeader, focusedHeaderLabel, getHeaderButtons, renderHeader } from './header.js';
 import { dockLabel, homeLook, isRail, moveInDock, placeName, pressDock, renderDock, renderSides, showLookOnStage } from './home-looks.js';
 import { t, tCount } from './i18n.js';
 import { activatePrimaryAction, isRunning } from './launch.js';
@@ -781,6 +781,7 @@ export function changeHomeRow(delta: number) {
 /** La disposition de l'accueil. Cinéma et Minimal montrent l'image du jeu en grand */
 function showHomeLook(look: HomeLook, current: VisibleItem | null = null, isCapture = false) {
   showLookOnStage(look);
+  fitHeader(); // Console range ses écrans autrement
   const large = look === 'cinema' || look === 'minimal';
   const { classList } = document.querySelector<HTMLElement>('.backdrop')!;
   classList.toggle('cinema', large);

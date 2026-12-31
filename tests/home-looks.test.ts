@@ -9,6 +9,7 @@ import { calls, chosen, dispatchControllerAction, errors, press, replies, settle
 const { getLayoutRows, startArrange } = await import('../src/js/arrange.js');
 const { closeConfirmModal } = await import('../src/js/confirm.js');
 const { getHomeRows, getVisibleItems, homeColumns } = await import('../src/js/games.js');
+const { fitHeader } = await import('../src/js/header.js');
 const { goHome, renderStage, showScreen } = await import('../src/js/home.js');
 const { homeLook } = await import('../src/js/home-looks.js');
 const { setLocale } = await import('../src/js/i18n.js');
@@ -123,6 +124,36 @@ test('Console : Bas va aux icônes, Haut et ○ en reviennent', async () => {
   assert.equal(state.zone, 'cards');
   await press('up');
   assert.equal(state.zone, 'header');
+});
+
+test('Console : les écrans se mettent au milieu, et les rangées restent sous eux', () => {
+  choose('console');
+  const header = $('#tvHeader')!;
+  const tabs = [...document.querySelectorAll<HTMLElement>('.screen-tab:not([hidden])')];
+  const place = (el: HTMLElement, left: number, width: number) => {
+    Object.defineProperty(el, 'offsetLeft', { value: left, configurable: true });
+    Object.defineProperty(el, 'offsetWidth', { value: width, configurable: true });
+  };
+  Object.defineProperty(header, 'clientWidth', { value: 1800, configurable: true });
+  const nav = $('.screen-tabs')!;
+  const right = $('.tv-header-right')!;
+  place(nav, 200, 600);
+  tabs.forEach((tab, i) => place(tab, (i * 600) / tabs.length, 600 / tabs.length));
+  const shift = (rightAt: number) => {
+    place(right, rightAt, 300);
+    fitHeader(true);
+    return [header.style.getPropertyValue('--tabs-x'), $('#rowName')!.style.getPropertyValue('--rows-x')];
+  };
+  try {
+    assert.deepEqual(shift(1500), ['400px', '0px']);
+    assert.deepEqual(shift(1100), ['300px', '-100px'], 'arrêtés par les boutons de droite, les rangées les suivent');
+    choose('covers');
+    fitHeader(true);
+    assert.equal(header.style.getPropertyValue('--tabs-x'), '', 'à gauche sur les autres accueils');
+  } finally {
+    for (const el of [nav, right, ...tabs]) for (const key of ['offsetLeft', 'offsetWidth']) delete (el as never)[key];
+    delete (header as never)['clientWidth'];
+  }
 });
 
 test('Console : chaque icône ouvre son écran', async () => {

@@ -6,7 +6,7 @@ import { escapeHtml, safeColor } from './format.js';
 import { getVisibleGames } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
 import { renderAddGameBadge, renderStoreTabs } from './home.js';
-import { homeLook, renderDock } from './home-looks.js';
+import { renderDock } from './home-looks.js';
 import { t } from './i18n.js';
 import { renderGiftButton, renderGifts } from './free-games.js';
 import { onPassTab } from './game-pass.js';
@@ -148,19 +148,43 @@ export function fitHeader(force = false) {
     root.className,
     root.dataset.density,
     root.dataset.brand,
-    homeLook() === 'console' && state.zone, // la photo du profil n'y est avec les autres que si l'on y monte
+    onConsole() && state.zone === 'header', // là où l'en-tête se déroule, au-dessus des rangées
+    onConsole(),
     ...shown.map((el) => el.id + el.textContent.trim().length)
   ].join('|');
   // Mesurer coûte un calcul de la page : seulement quand l'en-tête a changé
   if (!force && key === fittedFor) return;
   fittedFor = key;
   const right = header!.querySelector<HTMLElement>('.tv-header-right');
+  header!.style.removeProperty('--tabs-x');
   for (let tight = 0; tight <= MAX_TIGHT; tight++) {
     header!.dataset.tight = String(tight);
     if (right!.scrollWidth <= right!.clientWidth + 1) break;
   }
+  if (onConsole()) centerTabs(header!, right!);
   positionTabIndicator();
   renderHeaderTip();
+}
+
+const onConsole = () => document.querySelector<HTMLElement>('.tv-stage')!.classList.contains('look-console');
+
+/** Console : les écrans se déroulent au milieu, ou aussi près que les boutons de droite le permettent. Les rangées, dessous,
+    s'alignent sur eux */
+function centerTabs(header: HTMLElement, right: HTMLElement) {
+  const nav = header.querySelector<HTMLElement>('.screen-tabs')!;
+  const tabs = [...nav.querySelectorAll<HTMLElement>('.screen-tab:not([hidden])')];
+  const last = tabs[tabs.length - 1];
+  const middle = nav.offsetLeft + (tabs[0].offsetLeft + last.offsetLeft + last.offsetWidth) / 2;
+  const room = right.offsetLeft - nav.offsetLeft - nav.offsetWidth - parseFloat(getComputedStyle(header).columnGap || '0');
+  const wanted = header.clientWidth / 2 - middle;
+  const shift = Math.max(0, Math.min(room, wanted)) || 0;
+  header.style.setProperty('--tabs-x', `${shift}px`);
+  // Poussées d'une ligne, ou entre l'en-tête et le nom du jeu s'il y a moins de place
+  const rows = document.getElementById('rowName')!;
+  const title = document.querySelector<HTMLElement>('main.hero')!;
+  const between = (header.offsetTop + header.offsetHeight + title.offsetTop) / 2 - (rows.offsetTop + rows.offsetHeight / 2);
+  rows.style.setProperty('--rows-x', `${shift - wanted || 0}px`);
+  rows.style.setProperty('--rows-y', `${Math.max(0, between) || 0}px`);
 }
 
 let hoveredHeaderBtn: HTMLElement | null = null;
@@ -174,7 +198,7 @@ function isHeaderIcon(btn: HTMLElement | null | undefined, header: HTMLElement) 
   }
   const tight = Number(header.dataset.tight) >= 2;
   const disabled = (btn as HTMLButtonElement).disabled;
-  if (btn.id === 'btnToggleTvMode') return !disabled && tight;
+  if (btn.id === 'btnToggleTvMode') return !disabled && (tight || onConsole());
   if (btn.id === 'btnAppUpdate') return !disabled && tight;
   if (btn.id === 'btnCloseRunning') return tight;
   return false;

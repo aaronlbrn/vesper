@@ -22,7 +22,7 @@ html .tv-stage:is(.look-console, .look-grid) #gameRail .poster.selected:is(:acti
   margin-top: 1rem;
 }
 
-.tv-stage:is(.look-console, .look-minimal).header-focus .row-name {
+.tv-stage.look-minimal.header-focus .row-name {
   visibility: hidden;
 }
 
@@ -30,12 +30,92 @@ html .tv-stage:is(.look-console, .look-grid) #gameRail .poster.selected:is(:acti
    Console : une rangée au milieu, le nom au-dessus de sa jaquette, les menus dessous
    -------------------------------------------------------------------------- */
 
-.tv-stage.look-console:not(.header-focus) :is(.header-brand, .screen-tabs, .tv-header-right) {
+/* En montant, l'en-tête se déroule depuis le haut et pousse les rangées d'une ligne. Des transitions : le mouvement
+   se retourne d'où il en est */
+.tv-stage.look-console {
+  --unroll: 0.28s var(--ease);
+}
+
+.tv-stage.look-console :is(.header-brand, .screen-tabs, .tv-header-right > :not(.avatar-btn)) {
+  transition: translate var(--unroll), visibility var(--unroll), background 0.18s ease;
+}
+
+.tv-stage.look-console:not(.header-focus) :is(.header-brand, .screen-tabs, .tv-header-right > :not(.avatar-btn)) {
   visibility: hidden;
+  translate: 0 -5.4rem;
+  pointer-events: none;
+}
+
+.tv-stage.look-console .screen-tabs {
+  left: var(--tabs-x, 0px); /* au milieu, au-dessus des rangées (header.ts) */
+}
+
+/* Ce bloc coupe ce qui dépasse : il monte jusqu'au bord de l'écran, d'où viennent ses boutons */
+.tv-stage.look-console .tv-header-right {
+  gap: 0.1rem; /* des icônes serrées laissent le milieu aux écrans */
+  padding-top: 1.9rem;
+  margin-top: -1.9rem;
+}
+
+.tv-stage.look-console .header-icon-btn {
+  padding-inline: 0.5rem;
+}
+
+html .tv-stage.look-console .tv-switch-btn:not(:disabled) {
+  padding: 0.3rem 0.45rem;
+  font-size: 0;
+  border-color: transparent;
+  background: none;
+}
+
+.tv-stage.look-console .tv-switch-btn:not(:disabled)::before {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.tv-stage.look-console .tv-switch-btn:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.tv-stage.look-console .row-name {
+  transition: translate var(--unroll), opacity var(--unroll);
+}
+
+.tv-stage.look-console.header-focus .row-name {
+  translate: var(--rows-x, 0px) min(4.4rem, var(--rows-y, 4.4rem)); /* sous les écrans, même quand ils n'ont pas pu se mettre au milieu */
+  opacity: 0.72;
+}
+
+/* Le bandeau l'a déjà descendue */
+.tv-stage.look-console.header-focus .recovery-banner.visible ~ .row-name {
+  translate: none;
+}
+
+.tv-stage.look-console .row-name .bumper-hint {
+  transition: opacity var(--unroll);
+}
+
+.tv-stage.look-console.header-focus .row-name .bumper-hint {
+  opacity: 0;
+}
+
+/* La photo est seule à gauche, puis avec les autres boutons. Sa place parmi eux reste : ils ne se décalent pas en se repliant */
+.tv-stage.look-console:not(.header-focus) .tv-header-right::after {
+  content: '';
+  order: 1;
+  width: 3rem;
+}
+
+.tv-stage.look-console .close-game-btn {
+  order: 2;
+}
+
+.tv-stage.look-console .avatar-btn {
+  animation: avatar-unroll var(--unroll);
 }
 
 .tv-stage.look-console:not(.header-focus) .avatar-btn {
-  visibility: visible;
+  animation: avatar-alone var(--unroll);
   position: absolute;
   top: 0;
   left: 0;
@@ -43,6 +123,18 @@ html .tv-stage:is(.look-console, .look-grid) #gameRail .poster.selected:is(:acti
   height: 2.9rem;
   margin: 0;
   font-size: 1.2rem;
+}
+
+@keyframes avatar-unroll {
+  from {
+    translate: 0 -5.4rem;
+  }
+}
+
+@keyframes avatar-alone {
+  from {
+    opacity: 0;
+  }
 }
 
 .tv-stage.look-console .row-name {
