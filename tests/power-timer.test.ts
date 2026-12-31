@@ -129,14 +129,85 @@ test('un jeu ouvert : la veille demande toujours', async () => {
   await press('cancel');
 });
 
-test('le PC se redémarre aussi d’ici', async () => {
+test('éteindre et redémarrer : cinq secondes affichées pour annuler', async () => {
+  const night = $('#goodNight')!;
+  const left = () => $('#goodNightSeconds')!.textContent;
+  const sent = () => calls.filter((c) => c.cmd === 'power_action').length;
+  const before = sent();
+  const open = async (label: string) => {
+    openQuickMenu(null);
+    showQuickPage('power');
+    await choose(label);
+  };
+
+  await open('Éteindre le PC');
+  assert.equal(state.confirmModal.open, false, 'le compte à rebours remplace la question');
+  assert.match(night.textContent!, /Arrêt du PC/);
+  assert.equal(night.getAttribute('aria-label'), 'Arrêt du PC…');
+  assert.equal(left(), '5');
+  await new Promise((r) => setTimeout(r, 1300));
+  assert.equal(left(), '4');
+  await press('cancel');
+  assert.equal(state.goodNight, null);
+
+  // Un double appui ne doit pas éteindre le PC sans laisser le temps d'annuler
+  await open('Redémarrer le PC');
+  assert.match(night.textContent!, /Redémarrage du PC/);
+  assert.doesNotMatch(night.textContent!, /Bonne nuit|À bientôt/);
+  await press('confirm');
+  assert.equal(night.classList.contains('asleep'), false);
+  assert.equal(sent(), before);
+
+  // Passé ce délai, Croix n'attend pas la fin
+  await new Promise((r) => setTimeout(r, 1100));
+  await press('confirm');
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(sent(), before + 1);
+  assert.deepEqual(lastCall('power_action')!.args, { action: 'restart' });
+  assert.ok(night.classList.contains('asleep'), 'l’accueil ne revient pas pendant que Windows se ferme');
+  await new Promise((r) => setTimeout(r, 2500));
+  await press('confirm');
+  assert.equal(state.goodNight, null, 'un arrêt bloqué par une application : un appui rend l’écran');
+});
+
+test('sans réponse, le PC s’éteint à la fin du compte ; un refus rend l’écran', async (t) => {
+  replies.power_action = () => {
+    throw 'Impossible d’éteindre le PC.';
+  };
   openQuickMenu(null);
   showQuickPage('power');
-  await choose('Redémarrer le PC');
-  assert.match($('#confirmModal')!.textContent, /Redémarrer le PC \?/);
+  const row = [...document.querySelectorAll<HTMLElement>('#quickMenu .quick-row')].find((r) => r.textContent!.includes('Éteindre le PC'))!;
+  // L'horloge est simulée : inutile d'attendre cinq vraies secondes
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  const before = calls.filter((c) => c.cmd === 'power_action').length;
+  row.click();
+  t.mock.timers.tick(4900);
+  assert.equal($('#goodNightSeconds')!.textContent, '1');
+  assert.equal($('#goodNight')!.classList.contains('asleep'), false);
+  t.mock.timers.tick(100);
+  assert.ok($('#goodNight')!.classList.contains('asleep'));
+  assert.equal(calls.filter((c) => c.cmd === 'power_action').length, before);
+  t.mock.timers.tick(900);
+  t.mock.timers.reset();
+  await settle();
+  assert.deepEqual(lastCall('power_action')!.args, { action: 'shut_down' });
+  assert.equal(state.goodNight, null);
+  assert.match($('#notifStack')!.textContent!, /Impossible d’éteindre le PC/);
+  delete replies.power_action;
+});
+
+test('un jeu ouvert : la question d’abord, puis le compte à rebours', async () => {
+  const before = calls.filter((c) => c.cmd === 'power_action').length;
+  openQuickMenu('Jeu 1');
+  showQuickPage('power');
+  await choose('Éteindre le PC');
+  assert.match($('#confirmModal')!.textContent!, /Jeu 1 est encore ouvert/);
+  assert.equal(state.goodNight, null);
   await press('right', 'confirm');
   await settle();
-  assert.deepEqual(lastCall('power_action')!.args, { action: 'restart' });
+  assert.equal($('#goodNightSeconds')!.textContent, '5');
+  await press('cancel');
+  assert.equal(calls.filter((c) => c.cmd === 'power_action').length, before);
 });
 
 test('sur la télé, la veille y reste ; seul l’arrêt annonce le retour des écrans du bureau', async () => {
@@ -152,8 +223,9 @@ test('sur la télé, la veille y reste ; seul l’arrêt annonce le retour des �
   openQuickMenu(null);
   showQuickPage('power');
   await choose('Éteindre le PC');
-  assert.match(message(), /écrans de bureau/);
+  assert.match($('#goodNight')!.textContent!, /écrans de bureau/, 'dit sous le compte à rebours');
   await press('cancel');
+  openQuickMenu(null);
   // Un écran virtuel ne se voit de personne au réveil
   state.tvStatus.stream_mode_active = true;
   showQuickPage('power');

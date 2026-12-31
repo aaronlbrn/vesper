@@ -1,5 +1,5 @@
-/* « Bonne nuit » : la mise en veille, sans question. Cinq secondes pour changer d'avis, puis le noir.
-   La question reste quand un jeu est ouvert ou quand les écrans du bureau doivent se rallumer (quick-menu.ts) */
+/* « Bonne nuit » : la mise en veille, l'arrêt et le redémarrage, avec un compte à rebours pour changer d'avis, puis le noir.
+   Quand un jeu est ouvert, la question vient d'abord (quick-menu.ts) */
 import { padHintsHtml } from './controller-help.js';
 import { playSound, refreshGlyphs } from './feedback.js';
 import { escapeHtml, formatPlayed } from './format.js';
@@ -10,11 +10,20 @@ import { prefersReducedMotion } from './prefs.js';
 import { state } from './state.js';
 
 export const GOOD_NIGHT_MS = 5000;
+const DOUBLE_PRESS_MS = 1000; // un double appui sur « Éteindre » ne saute pas le compte
+const LEAVING_MS = 8000; // Windows se ferme : l'accueil ne revient pas entre-temps
 const FADE_MS = 900; // comme .good-night::after
 const STUCK_MS = 3000; // toujours là dans le noir : un appui rend l'écran
 const DAY_STARTS = 5; // à 1 h du matin, la soirée n'est pas finie
 
+const STATES: Record<string, string> = {
+  sleep: 'quick.power.sleeping',
+  shut_down: 'quick.power.shutting_down',
+  restart: 'quick.power.restarting'
+};
+
 let timer: ReturnType<typeof setTimeout> | null = null;
+let ticking: ReturnType<typeof setInterval> | null = null;
 
 /** Les parties de la journée, sans compter ce qui a été joué avant 5 h du matin */
 export function playedToday(now = new Date()) {
@@ -28,16 +37,28 @@ export function playedToday(now = new Date()) {
 
 const isEvening = (hour: number) => hour >= 19 || hour < DAY_STARTS;
 
-/** `sleep` met le PC en veille. L'écran se referme quand elle a répondu, donc au réveil */
-export function sayGoodNight(sleep: () => unknown) {
-  clearTimeout(timer!);
-  state.goodNight = { sleep, end: Date.now() + GOOD_NIGHT_MS, asleepAt: 0 };
+/** `run` met le PC en veille, l'éteint ou le redémarre, et répond `false` en cas d'échec.
+    Après une veille, l'écran se referme quand elle a répondu, donc au réveil. `note` : ce qu'il faut savoir avant */
+export function sayGoodNight(run: () => unknown, action = 'sleep', note = '') {
+  stopTimers();
+  state.goodNight = { run, action, note, startedAt: Date.now(), end: Date.now() + GOOD_NIGHT_MS, asleepAt: 0 };
   render();
   timer = setTimeout(fallAsleep, GOOD_NIGHT_MS);
+  if (action !== 'sleep') ticking = setInterval(showSeconds, 250);
+}
+
+function stopTimers() {
+  clearTimeout(timer!);
+  clearInterval(ticking!);
+}
+
+function showSeconds() {
+  const left = document.getElementById('goodNightSeconds');
+  if (left && state.goodNight) left.textContent = String(Math.max(0, Math.ceil((state.goodNight.end - Date.now()) / 1000)));
 }
 
 function close() {
-  clearTimeout(timer!);
+  stopTimers();
   state.goodNight = null;
   document.getElementById('goodNight')!.classList.remove('open', 'asleep');
 }
@@ -45,21 +66,23 @@ function close() {
 async function fallAsleep() {
   const night = state.goodNight;
   if (!night || night.asleepAt) return;
-  clearTimeout(timer!);
+  stopTimers();
   night.asleepAt = Date.now();
   playSound('goodNight');
   document.getElementById('goodNight')!.classList.add('asleep');
   if (!prefersReducedMotion()) await new Promise((r) => setTimeout(r, FADE_MS));
-  await night.sleep();
+  const done = await night.run();
+  if (night.action !== 'sleep' && done !== false) await new Promise((r) => setTimeout(r, LEAVING_MS));
   if (state.goodNight === night) close();
 }
 
 export function goodNightAction(action: string) {
-  const { asleepAt } = state.goodNight!;
+  const { asleepAt, startedAt, action: power } = state.goodNight!;
   if (asleepAt) {
     if (Date.now() - asleepAt > STUCK_MS) close();
-  } else if (action === 'confirm') fallAsleep();
-  else if (action === 'cancel' || action === 'guide') close();
+  } else if (action === 'confirm') {
+    if (power === 'sleep' || Date.now() - startedAt >= DOUBLE_PRESS_MS) fallAsleep();
+  } else if (action === 'cancel' || action === 'guide') close();
 }
 
 const BEAR_SVG = `<svg class="good-night-bear" viewBox="-10 -10 532 532" aria-hidden="true">
@@ -71,7 +94,11 @@ const BEAR_SVG = `<svg class="good-night-bear" viewBox="-10 -10 532 532" aria-hi
 
 function render() {
   const el = document.getElementById('goodNight');
+  const { action, note } = state.goodNight!;
+  const stateKey = STATES[action];
+  const restarts = action === 'restart'; // on revient tout de suite : ni « Bonne nuit », ni bilan de la journée
   const now = new Date();
+  const title = restarts ? stateKey : isEvening(now.getHours()) ? 'night.title' : 'night.title_day';
   const { sessions, seconds } = playedToday(now);
   // Le dernier joué d'abord, chacun une fois
   const played = [...new Map(sessions.map((s) => [s.game_id, s])).values()].sort((a, b) => b.start - a.start);
@@ -83,20 +110,28 @@ function render() {
     ${image ? `<img class="good-night-image" src="${escapeHtml(image)}" alt="" />` : ''}
     <div class="good-night-body">
       ${BEAR_SVG}
-      <h2>${escapeHtml(t(isEvening(now.getHours()) ? 'night.title' : 'night.title_day'))}</h2>
+      <h2>${escapeHtml(t(title))}</h2>
       ${
-        seconds >= 60
+        seconds >= 60 && !restarts
           ? `<p class="good-night-played">${escapeHtml(t('night.played', { time: formatPlayed(seconds) }))}</p>
              <p class="good-night-games">${escapeHtml(played.slice(0, 3).map((s) => s.title).join(' · '))}</p>`
           : ''
       }
-      <p class="good-night-state">${escapeHtml(t('quick.power.sleeping'))}<span class="good-night-bar" aria-hidden="true"></span></p>
+      <p class="good-night-state">
+        ${restarts ? '' : escapeHtml(t(stateKey))}
+        ${action === 'sleep' ? '' : '<strong id="goodNightSeconds" class="good-night-count mono"></strong>'}
+        <span class="good-night-bar" aria-hidden="true"></span>
+        ${note ? `<span>${escapeHtml(note)}</span>` : ''}
+      </p>
     </div>
     <div class="launch-hints">
       <span class="pad-only">${padHintsHtml([['confirm', t('night.now')], ['cancel', t('common.cancel')]])}</span>
       <button type="button" class="btn-secondary pointer-only" id="btnGoodNightCancel">${escapeHtml(t('common.cancel'))}</button>
     </div>`;
   (document.getElementById('btnGoodNightCancel') as HTMLButtonElement).onclick = () => goodNightAction('cancel');
+  el!.setAttribute('data-i18n-aria', stateKey);
+  el!.setAttribute('aria-label', t(stateKey));
+  showSeconds();
   el!.classList.remove('asleep');
   el!.classList.add('open');
   refreshGlyphs();

@@ -670,7 +670,7 @@ function getPowerItems(isTv: boolean): QuickItem[] {
   const game = state.quickMenu.resumeTitle
     ? t('quick.power.game_open_prefix', { title: state.quickMenu.resumeTitle })
     : '';
-  // Rien à perdre, rien à rallumer : pas de question, cinq secondes pour annuler suffisent
+  // Rien à perdre, rien à rallumer : pas de question, le compte à rebours suffit pour annuler
   const atOnce = !game && !screens('sleep') && !state.quickMenu.fromDesktopOverlay;
   const power = (action: string, title: string, confirmLabel: string, note = '') => () =>
     confirmFromMenu({
@@ -679,6 +679,11 @@ function getPowerItems(isTv: boolean): QuickItem[] {
       confirmLabel,
       onConfirm: () => runPowerAction(action)
     });
+  // Le compte à rebours dit lui-même que les écrans du bureau se rallument : la question ne reste que par-dessus un jeu ou le Bureau
+  const powerOff = (action: string, title: string, confirmLabel: string) =>
+    game || state.quickMenu.fromDesktopOverlay
+      ? power(action, title, confirmLabel)
+      : () => runPowerAction(action, screens(action).trim());
   const timerRow = powerTimerRow(showQuickPage, redrawMenu);
   return [
     ...(state.powerTimer ? [timerRow] : []),
@@ -689,11 +694,11 @@ function getPowerItems(isTv: boolean): QuickItem[] {
     },
     {
       label: t('quick.power.shutdown'),
-      run: power('shut_down', t('quick.power.shutdown_title'), t('quick.power.shutdown_confirm'))
+      run: powerOff('shut_down', t('quick.power.shutdown_title'), t('quick.power.shutdown_confirm'))
     },
     {
       label: t('quick.power.restart'),
-      run: power('restart', t('quick.power.restart_title'), t('quick.power.restart_confirm'))
+      run: powerOff('restart', t('quick.power.restart_title'), t('quick.power.restart_confirm'))
     },
     ...(state.players.length > 1
       ? [{ label: t('quick.power.switch_player'), sub: t('quick.power.playing_now', { name: state.profile.name }), run: openWho }]
@@ -767,23 +772,29 @@ export function showQuickPage(page: string | undefined) {
   if (page === 'brightness') refreshBrightness().then(() => state.quickMenu.open && renderQuickMenu());
 }
 
-const POWER_STATES: Record<string, string> = { sleep: 'quick.power.sleeping', shut_down: 'quick.power.shutting_down', restart: 'quick.power.restarting' };
-
-async function runPowerAction(action: string) {
-  setBusy(t(POWER_STATES[action]));
+async function runPowerAction(action: string, note = '') {
+  // Même après la question : on peut encore changer d'avis avant que tout se ferme
+  if (action !== 'sleep') {
+    sayGoodNight(() => sendPower(action), action, note);
+    return;
+  }
+  setBusy(t('quick.power.sleeping'));
   await sendPower(action);
   setBusy(null);
 }
 
+/** `false` : le PC ne va ni s'endormir ni s'éteindre */
 async function sendPower(action: string) {
   if (!hasTauri) {
     showToast(t('quick.power.simulated'));
-    return;
+    return false;
   }
   try {
     await invokeBackend('power_action', { action });
+    return true;
   } catch (err) {
     showToast(String(err), true);
+    return false;
   }
 }
 
