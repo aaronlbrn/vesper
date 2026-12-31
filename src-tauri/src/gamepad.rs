@@ -822,6 +822,9 @@ fn listen(app: AppHandle) {
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
         // Poll fast (12ms) when Vesper is focused, gently (45ms) when sleeping in background tray
         let fast = fg || captures.is_busy() || share_press.is_busy();
+        if fast {
+            crate::playstation::watch_closely();
+        }
         thread::sleep(Duration::from_millis(if fast { 12 } else { 45 }));
 
         let fg = is_vesper_foreground() || crate::launch::pad_is_ours();
@@ -1262,6 +1265,25 @@ fn normalize_i16_axis(v: i16) -> f32 {
     }
 }
 
+/// Windows searches for a controller each time an empty slot is read, which costs far more than reading one.
+const EMPTY_SLOTS_EVERY: Duration = Duration::from_secs(2);
+
+/// Which of the four slots to read: those with a controller, and the empty ones from time to time.
+#[derive(Default)]
+struct XinputSlots {
+    all_read_at: Option<Instant>,
+}
+
+impl XinputSlots {
+    fn to_read(&mut self, connected: u8, now: Instant) -> u8 {
+        if self.all_read_at.is_some_and(|at| now.saturating_duration_since(at) < EMPTY_SLOTS_EVERY) {
+            return connected;
+        }
+        self.all_read_at = Some(now);
+        0b1111
+    }
+}
+
 #[cfg(windows)]
 fn poll_xinput() -> PadButtons {
     use windows::Win32::Foundation::ERROR_SUCCESS;
@@ -1277,8 +1299,12 @@ fn poll_xinput() -> PadButtons {
     const DEADZONE: i16 = 16500;
     let mut out = PadButtons::default();
     let mut mask: u8 = 0;
+    static SLOTS: Mutex<XinputSlots> = Mutex::new(XinputSlots { all_read_at: None });
+    // Held to the end: another thread must not see a slot as empty while it is being read
+    let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    let to_read = slots.to_read(XINPUT_CONNECTED_MASK.load(Ordering::Relaxed), Instant::now());
 
-    for slot in 0..4u32 {
+    for slot in (0..4u32).filter(|slot| to_read & (1 << slot) != 0) {
         let mut st = XINPUT_STATE::default();
         if xinput_get_state_ex(slot, &mut st) != ERROR_SUCCESS.0 {
             continue;
@@ -1605,6 +1631,40 @@ mod tests {
             lb: other,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn empty_xbox_slots_are_only_read_from_time_to_time() {
+        let t = Instant::now();
+        let at = |ms: u64| t + Duration::from_millis(ms);
+        let mut slots = XinputSlots::default();
+        assert_eq!(slots.to_read(0, at(0)), 0b1111, "the first time, nothing is known");
+        assert_eq!(slots.to_read(0b0001, at(45)), 0b0001, "the controller is read every time");
+        assert_eq!(slots.to_read(0, at(1999)), 0, "unplugged meanwhile");
+        assert_eq!(slots.to_read(0b0001, at(2000)), 0b1111, "a second one may have come");
+        assert_eq!(slots.to_read(0b0011, at(2045)), 0b0011);
+    }
+
+    /// `cargo test --lib -- --ignored --nocapture what_reading_the_controllers_costs`
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "a measure, on this PC and its controllers"]
+    fn what_reading_the_controllers_costs() {
+        let time = |name: &str, look: &dyn Fn()| {
+            look();
+            let start = Instant::now();
+            (0..200).for_each(|_| look());
+            println!("{name}: {:?}", start.elapsed() / 200);
+        };
+        time("the four Xbox slots", &|| {
+            for slot in 0..4 {
+                let _ = xinput_get_state_ex(slot, &mut Default::default());
+            }
+        });
+        time("Xbox, as Vesper reads them", &|| drop(poll_xinput()));
+        time("Windows.Gaming.Input", &|| drop(poll_wgi_gamepad()));
+        time("raw controllers", &|| drop(poll_wgi_raw(true)));
+        time("everything", &|| drop(poll_all_controllers()));
     }
 
     /// The old `joyGetPosEx` left 9 handles behind at each call, i.e. millions per day.

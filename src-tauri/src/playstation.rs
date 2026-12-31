@@ -246,12 +246,15 @@ pub(crate) struct KnownPad {
 #[cfg(windows)]
 pub use reader::battery;
 #[cfg(windows)]
-pub(crate) use reader::{active_pad, known_pads, connected, poll, poll_missed_by_browsers, start, turn_off};
+pub(crate) use reader::{active_pad, known_pads, connected, poll, poll_missed_by_browsers, start, turn_off, watch_closely};
 
 #[cfg(not(windows))]
 pub(crate) fn poll_missed_by_browsers() -> PadButtons {
     PadButtons::default()
 }
+
+#[cfg(not(windows))]
+pub(crate) fn watch_closely() {}
 
 #[cfg(not(windows))]
 pub(crate) fn active_pad() -> Option<ActivePadInfo> {
@@ -278,6 +281,26 @@ pub fn battery() -> Option<PadBattery> {
     None
 }
 
+/// What a batch of reports says, oldest first.
+struct Batch<'a> {
+    /// Everything pressed at any moment of the batch: a short press is seen like a long one
+    held: PadButtons,
+    /// How the controller was left
+    last: PadButtons,
+    last_report: &'a [u8],
+}
+
+fn read_batch(model: Model, reports: &[u8], report_len: usize) -> Option<Batch<'_>> {
+    let mut batch: Option<Batch> = None;
+    for report in reports.chunks(report_len.max(1)) {
+        let Some(buttons) = parse_report(model, report, report_len) else { continue };
+        let mut held = batch.map_or_else(PadButtons::default, |b| b.held);
+        held.merge(&buttons);
+        batch = Some(Batch { held, last: buttons, last_report: report });
+    }
+    batch
+}
+
 /// "a1b2c3d4e5f6", the serial number of a Bluetooth controller, is its address.
 fn bluetooth_address(serial: &str) -> Option<u64> {
     let digits: String = serial.chars().filter(char::is_ascii_hexdigit).collect();
@@ -294,7 +317,7 @@ mod reader {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Mutex, MutexGuard, OnceLock};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use windows::core::{Owned, PCWSTR};
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_List_SizeW,
@@ -302,7 +325,7 @@ mod reader {
     };
     use windows::Win32::Devices::HumanInterfaceDevice::{
         HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData,
-        HidD_GetSerialNumberString, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
+        HidD_GetSerialNumberString, HidD_SetNumInputBuffers, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
     };
     use windows::Win32::Foundation::{GENERIC_READ, HANDLE};
     use windows::Win32::Storage::FileSystem::{
@@ -325,6 +348,15 @@ mod reader {
     /// when something changes, so a state stays valid until the next one or the disconnection.
     static PADS: OnceLock<Mutex<HashMap<String, PadState>>> = OnceLock::new();
     static INPUT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    /// A DualSense sends up to 800 reports per second, even when nobody touches it. Out of the menus, they are
+    /// read together: the listener only looks every 45 ms.
+    const UNWATCHED_PAUSE: Duration = Duration::from_millis(40);
+    /// Reports kept by Windows meanwhile. Beyond, the oldest are lost.
+    const KEPT_REPORTS: u32 = 64;
+    static WATCHED: Mutex<Option<Instant>> = Mutex::new(None);
+    /// Longer than the slowest look of those who call `watch_closely`.
+    const WATCHED_FOR: Duration = Duration::from_millis(250);
 
     fn pads() -> MutexGuard<'static, HashMap<String, PadState>> {
         PADS.get_or_init(Default::default)
@@ -386,6 +418,21 @@ mod reader {
         }))
     }
 
+    fn update(path: &str, change: impl FnOnce(&mut PadState)) {
+        if let Some(pad) = pads().get_mut(path) {
+            change(pad);
+        }
+    }
+
+    /// Someone looks at the controllers closely: every report counts, as soon as it comes.
+    pub(crate) fn watch_closely() {
+        *WATCHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    fn is_watched() -> bool {
+        WATCHED.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|at| at.elapsed() < WATCHED_FOR)
+    }
+
     /// Looks for controllers in the background, with one blocking reader thread per controller.
     pub(crate) fn start() {
         thread::spawn(|| loop {
@@ -410,23 +457,24 @@ mod reader {
                     };
                     pads().insert(path.clone(), idle);
                     thread::spawn(move || {
-                        while let Some(report) = device.read() {
-                            if let Some(buttons) =
-                                parse_report(device.model, &report, device.report_len)
-                            {
-                                let bat = parse_battery(device.model, &report, device.report_len);
-                                let pressed = buttons.any_pressed();
-                                let mut guard = pads();
-                                if let Some(entry) = guard.get_mut(&path) {
-                                    entry.buttons = buttons;
-                                    entry.battery = bat;
-                                    entry.browsers_miss_it = browsers_miss(device.model, &report);
-                                    if pressed {
-                                        entry.last_input =
-                                            INPUT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
-                                    }
+                        let mut buf = device.buffer();
+                        while let Some(reports) = device.read(&mut buf) {
+                            let Some(batch) = read_batch(device.model, reports, device.report_len) else {
+                                continue;
+                            };
+                            update(&path, |pad| {
+                                if batch.held.any_pressed() {
+                                    pad.last_input = INPUT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
                                 }
+                                pad.buttons = batch.held;
+                                pad.battery = parse_battery(device.model, batch.last_report, device.report_len);
+                                pad.browsers_miss_it = browsers_miss(device.model, batch.last_report);
+                            });
+                            if !is_watched() {
+                                thread::sleep(UNWATCHED_PAUSE);
                             }
+                            // Over Bluetooth, the next report may only come with the next press
+                            update(&path, |pad| pad.buttons = batch.last);
                         }
                         // Unplugged or switched off
                         pads().remove(&path);
@@ -552,6 +600,8 @@ mod reader {
                 if status != HIDP_STATUS_SUCCESS || (caps.UsagePage, caps.Usage) != (1, 5) {
                     return None;
                 }
+                // Refused, Windows keeps the last 32: enough for most controllers
+                HidD_SetNumInputBuffers(*handle, KEPT_REPORTS);
                 Some(Self {
                     handle,
                     model,
@@ -578,13 +628,17 @@ mod reader {
             }
         }
 
-        /// Waits for the next report. `None` once the controller is gone.
-        pub(super) fn read(&self) -> Option<Vec<u8>> {
-            let mut buf = vec![0u8; self.report_len];
+        /// Room for every report Windows may keep.
+        pub(super) fn buffer(&self) -> Vec<u8> {
+            vec![0u8; self.report_len * KEPT_REPORTS as usize]
+        }
+
+        /// Every report since the last time, or the next one when there is none yet. `None` once the controller
+        /// is gone.
+        pub(super) fn read<'a>(&self, buf: &'a mut [u8]) -> Option<&'a [u8]> {
             let mut read = 0u32;
-            unsafe { ReadFile(*self.handle, Some(&mut buf), Some(&mut read), None) }.ok()?;
-            buf.truncate(read as usize);
-            Some(buf)
+            unsafe { ReadFile(*self.handle, Some(&mut *buf), Some(&mut read), None) }.ok()?;
+            buf.get(..read as usize)
         }
     }
 }
@@ -665,6 +719,32 @@ mod tests {
             assert!(!p.left && !p.up && !p.down, "{name}");
             assert_eq!(p.brand, "playstation");
         }
+    }
+
+    #[test]
+    fn a_short_press_inside_a_batch_is_seen_then_let_go() {
+        let at_rest = report(78, 0x31, 2, 9, [8, 0, 0]);
+        let ps = report(78, 0x31, 2, 9, [8, 0, 1]);
+        let batch = |reports: &[&Vec<u8>]| {
+            let bytes: Vec<u8> = reports.iter().flat_map(|r| r.iter().copied()).collect();
+            read_batch(Model::DualSense, &bytes, 78).map(|b| (b.held.guide, b.last.guide))
+        };
+        assert_eq!(batch(&[&at_rest, &at_rest]), Some((false, false)));
+        assert_eq!(batch(&[&at_rest, &ps, &at_rest]), Some((true, false)), "pressed and let go between two looks");
+        assert_eq!(batch(&[&at_rest, &ps]), Some((true, true)), "still held");
+        assert_eq!(batch(&[&ps, &at_rest]), Some((true, false)));
+        let unknown = report(78, 0x05, 2, 9, [8, 0, 1]);
+        assert_eq!(batch(&[&ps, &unknown]), Some((true, true)), "a report about something else changes nothing");
+        assert_eq!(batch(&[&unknown]), None);
+        assert_eq!(batch(&[]), None);
+    }
+
+    #[test]
+    fn a_compact_report_alone_is_a_batch() {
+        let compact = report(10, 0x01, 1, 5, [8, 0, 1]);
+        let batch = read_batch(Model::DualSense, &compact, 78).unwrap();
+        assert!(batch.last.guide);
+        assert_eq!(batch.last_report.len(), 10);
     }
 
     #[test]
@@ -1049,27 +1129,28 @@ mod tests {
             println!("{:?} report_len={}", device.model, device.report_len);
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                while let Some(r) = device.read() {
-                    let state = parse_report(device.model, &r, device.report_len);
-                    if tx.send((r, state)).is_err() {
-                        break;
+                let mut buf = device.buffer();
+                // First the reports one after the other, then what 40 ms of absence leave
+                for pause in [0u64, 40] {
+                    let (start, mut reads, mut reports, mut most, mut uneven) = (std::time::Instant::now(), 0, 0, 0, 0);
+                    let mut last = None;
+                    while start.elapsed() < std::time::Duration::from_secs(4) {
+                        let Some(bytes) = device.read(&mut buf) else { return };
+                        let count = bytes.len().div_ceil(device.report_len);
+                        (reads, reports, most) = (reads + 1, reports + count, most.max(count));
+                        uneven += usize::from(bytes.len() % device.report_len != 0);
+                        let known = bytes.chunks(device.report_len).filter(|r| r[0] == bytes[0]).count();
+                        assert_eq!(known, count, "each report starts where the one before ends");
+                        last = read_batch(device.model, bytes, device.report_len).map(|b| (b.last, b.last_report[0]));
+                        std::thread::sleep(std::time::Duration::from_millis(pause));
                     }
+                    let _ = tx.send(format!(
+                        "pause {pause} ms: {reads} reads, {reports} reports, at most {most} at once, {uneven} uneven\n{last:?}"
+                    ));
                 }
             });
-            let (mut count, mut last) = (0, None);
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while let Some(left) = end.checked_duration_since(std::time::Instant::now()) {
-                let Ok(v) = rx.recv_timeout(left) else { break };
-                count += 1;
-                last = Some(v);
-            }
-            println!("{count} reports in 5 s");
-            if let Some((r, state)) = last {
-                println!(
-                    "len={} first={:02x?}\n{state:?}",
-                    r.len(),
-                    &r[..12.min(r.len())]
-                );
+            while let Ok(line) = rx.recv_timeout(std::time::Duration::from_secs(10)) {
+                println!("{line}");
             }
         }
     }

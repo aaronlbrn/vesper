@@ -88,6 +88,7 @@ impl PointerProfile {
     }
 
     fn poll_pad(self) -> PadButtons {
+        crate::playstation::watch_closely();
         if self == Self::AppRemote {
             // The app reads every other controller itself: each press would count twice
             crate::playstation::poll_missed_by_browsers()
