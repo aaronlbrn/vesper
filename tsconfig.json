@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "src-tauri/src/*.ts", "tests", "scripts", "site/*.ts", ".github/*.ts"]
+  "include": ["src", "src-tauri/src/*.ts", "tests", "scripts", ".github/*.ts"]
 }

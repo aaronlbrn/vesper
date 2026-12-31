@@ -22,7 +22,3 @@ data/
 # Interface traduite en JavaScript par scripts/build-ui.ts
 /dist/
 /src-tauri/generated/
-
-# Site fabriqué par site/build.ts
-/site/dist/
-/site/.wrangler/
