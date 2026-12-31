@@ -955,8 +955,10 @@ pub(crate) fn is_companion_process(process_path: &str) -> bool {
     let file = process_path.rsplit('\\').next().unwrap_or(process_path);
     let stem = file.to_ascii_lowercase();
     let stem = stem.strip_suffix(".exe").unwrap_or(&stem);
-    !matches!(stem, "java" | "javaw" | "python" | "pythonw" | "node" | "dotnet")
-        && crate::stores::manual::is_obvious_non_game_exe(file)
+    // GeForce NOW leaves this one behind, without a window
+    stem == "geforcenowcontainer"
+        || (!matches!(stem, "java" | "javaw" | "python" | "pythonw" | "node" | "dotnet")
+            && crate::stores::manual::is_obvious_non_game_exe(file))
 }
 
 /// Processes of the game, which may be several.
@@ -1210,6 +1212,8 @@ mod tests {
 
     #[test]
     fn helpers_left_behind_are_not_the_game() {
+        assert!(is_companion_process(r"C:\NVIDIA Corporation\GeForceNOW\CEF\GeForceNOWContainer.exe"));
+        assert!(!is_companion_process(r"C:\NVIDIA Corporation\GeForceNOW\CEF\GeForceNOWStreamer.exe"));
         assert!(is_companion_process(r"C:\Games\Foo\UnityCrashHandler64.exe"));
         assert!(is_companion_process(r"C:\Games\Foo\Engine\CrashReportClient.exe"));
         assert!(!is_companion_process(r"C:\Games\Foo\Foo-Win64-Shipping.exe"));

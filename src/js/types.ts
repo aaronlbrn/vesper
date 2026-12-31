@@ -4,7 +4,7 @@ import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
   Code, GuideEvent, Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EaAccount, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
-  Deal, FreeGame, Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
+  GfnMatch, Deal, FreeGame, Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
   StorePrice, VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
@@ -100,7 +100,7 @@ export interface LunaEntry extends Game {
   installed: boolean;
 }
 
-/** Un jeu de Xbox Cloud Gaming, joué sans l'installer */
+/** Un jeu de Xbox Cloud Gaming ou de GeForce NOW, joué sans l'installer */
 export interface CloudEntry extends Game {
   /** Il l'est aussi sur ce PC */
   installed: boolean;
@@ -114,8 +114,8 @@ interface ShownGame<K extends string, G extends Game> {
 }
 
 /** 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass ; 'luna' : sur Amazon Luna ;
-    'xcloud' : sur Xbox Cloud Gaming */
-export type GameItem = ShownGame<'game', Game> | ShownGame<'owned', MissingGame> | ShownGame<'pass', PassEntry> | ShownGame<'luna', LunaEntry> | ShownGame<'xcloud', CloudEntry>;
+    'xcloud' : sur Xbox Cloud Gaming ; 'gfn' : sur GeForce NOW */
+export type GameItem = ShownGame<'game', Game> | ShownGame<'owned', MissingGame> | ShownGame<'pass', PassEntry> | ShownGame<'luna', LunaEntry> | ShownGame<'xcloud', CloudEntry> | ShownGame<'gfn', CloudEntry>;
 
 export interface SeeAllItem {
   kind: 'see-all';
@@ -561,6 +561,8 @@ export interface AppToLaunch extends Partial<Pick<Game, 'logo_data_url' | 'hero_
   title: string;
   image: string;
   poster: string;
+  /** Le moteur dit quand elle est à l'écran, comme pour un jeu */
+  followed?: boolean;
 }
 
 export interface GameForm {
@@ -650,6 +652,7 @@ export interface AppState {
   passFilters: { show: string; genre: string };
   cloudFilters: { show: string };
   lunaFilters: { show: string };
+  gfnFilters: { show: string };
   ownedStore: string;
   filterDrawer: { open: boolean; focusIndex: number; picker: { rowId: string; index: number } | null };
   batchMode: boolean;
@@ -679,6 +682,8 @@ export interface AppState {
   passGames: PassGame[];
   cloudGames: PassGame[];
   lunaGames: LunaGame[];
+  gfnGames: GfnMatch[];
+  gfnInstalled: boolean;
   freeGames: FreeGame[];
   /** `indexes` : l'offre choisie dans chaque rayon */
   deals: { currency: string; list: Deal[]; status: '' | 'loading' | 'error'; error: string; shelf: string; indexes: Record<string, number> };

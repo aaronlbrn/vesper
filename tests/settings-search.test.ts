@@ -98,8 +98,8 @@ test('chaque réglage décrit existe, avec ses mots dans les neuf langues', () =
   const { langs, words } = searchWordsTable();
   assert.deepEqual([...langs].sort(), Object.keys(DICTIONARIES).sort());
   const ids = new Set([...getGlobalSettings(), ...getSettingsPages()].flatMap((c) => c.rows.map((r) => r.id)));
-  // Là seulement avec une formule, un dossier lu, un code demandé par Windows, ou la musique allumée
-  const sometimes = ['xcloud', 'clips_folder', 'wake_password', 'ambience_volume'];
+  // Là seulement avec une formule, une application installée, un dossier lu, un code demandé par Windows, ou la musique allumée
+  const sometimes = ['xcloud', 'gfn', 'clips_folder', 'wake_password', 'ambience_volume'];
   for (const [id, lines] of Object.entries(words)) {
     assert.ok(ids.has(id) || sometimes.includes(id), `${id} n’existe pas`);
     assert.equal(lines.length, langs.length, id);

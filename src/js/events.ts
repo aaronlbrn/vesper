@@ -85,6 +85,7 @@ import { checkPassPlan, loadPassGames } from './game-pass.js';
 import { handlePricesClick, pricesAction } from './deal-prices.js';
 import { handleDealsClick, loadDeals } from './deals.js';
 import { checkClaimed, closeGifts, giftsAction, handleGiftsClick, loadFreeGames, openGifts } from './free-games.js';
+import { loadGfnGames } from './gfn.js';
 import { loadLunaGames } from './luna.js';
 import { loadPlayTime } from './play-time.js';
 import {
@@ -377,6 +378,7 @@ export function bindEvents() {
         else if (key!.startsWith('pass-')) state.passFilters[key!.slice(5) as keyof typeof state.passFilters] = '';
         else if (key === 'luna-show') state.lunaFilters.show = '';
         else if (key === 'cloud-show') state.cloudFilters.show = '';
+        else if (key === 'gfn-show') state.gfnFilters.show = '';
         else (state.libraryFilters as unknown as Record<string, string | boolean>)[key!] = key === 'unplayed' ? false : '';
         state.selectedIndex = 0;
         renderStage();
@@ -850,6 +852,7 @@ export function bindEvents() {
     loadOwnedGames();
     loadPassGames();
     loadLunaGames();
+    loadGfnGames();
     loadFreeGames();
     if (state.screen === 'deals') loadDeals();
     if (state.settings.mode) renderSettings();

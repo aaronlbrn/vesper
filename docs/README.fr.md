@@ -63,7 +63,7 @@ En quittant, chaque écran et chaque réglage du Bureau retrouve sa place. Et su
 
 ### Tous vos jeux, une seule bibliothèque
 
-Steam, Epic Games, Xbox, Game Pass et Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, HoYoPlay, Wuthering Waves et d’autres jeux qui ont leur propre launcher, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page, où vous pouvez **ajouter vos propres sites** et masquer ce qui ne vous sert pas.
+Steam, Epic Games, Xbox, Game Pass et Xbox Cloud Gaming, GeForce NOW, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, HoYoPlay, Wuthering Waves et d’autres jeux qui ont leur propre launcher, vos émulateurs, et les jeux que vous ajoutez à la main. Netflix, YouTube, Plex et les autres ont aussi leur page, où vous pouvez **ajouter vos propres sites** et masquer ce qui ne vous sert pas.
 
 ![La bibliothèque : les jaquettes de toutes les boutiques](images/bibliotheque.jpg)
 

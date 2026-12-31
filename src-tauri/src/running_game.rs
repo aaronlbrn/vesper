@@ -164,10 +164,11 @@ pub fn kill(target: &WatchTarget) -> Result<(), String> {
 }
 
 /// Minecraft 1.8 in Lunar Client loses its window when Windows asks it to close, and runs on without it.
+/// GeForce NOW can do the same, and would not start another game.
 fn is_stuck_without_window(target: &WatchTarget, had_window: bool, has_window: bool) -> bool {
-    let is_lunar = matches!(target, WatchTarget::Folder(dir)
-        if dir.to_ascii_lowercase().ends_with(r"\.lunarclient"));
-    is_lunar && had_window && !has_window
+    let may_be_stuck = matches!(target, WatchTarget::Folder(dir)
+        if [r"\.lunarclient", r"\geforcenow\cef"].iter().any(|end| dir.to_ascii_lowercase().ends_with(end)));
+    may_be_stuck && had_window && !has_window
 }
 
 fn wait_for_exit(target: &WatchTarget) -> bool {
@@ -676,7 +677,10 @@ mod tests {
     }
 
     #[test]
-    fn only_lunar_client_is_ended_once_its_window_has_gone() {
+    fn only_lunar_client_and_geforce_now_are_ended_once_their_window_has_gone() {
+        let gfn = WatchTarget::Folder(r"C:\Users\Alice\AppData\Local\NVIDIA Corporation\GeForceNOW\CEF".to_string());
+        assert!(is_stuck_without_window(&gfn, true, false));
+        assert!(!is_stuck_without_window(&gfn, true, true));
         let lunar = WatchTarget::Folder(r"C:\Users\Alice\.lunarclient".to_string());
         assert!(is_stuck_without_window(&lunar, true, false));
         // It may be saving, or asking something

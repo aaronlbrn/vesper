@@ -51,7 +51,7 @@ export const lunaTitle = ({ title }: Pick<Game, 'title'>) => `${title} (Luna)`;
 export const isLunaRunning = (game: Pick<Game, 'title'>) => (state.tvStatus || {}).active_game_title === lunaTitle(game);
 
 /** Sous le titre */
-export function lunaLine(game: LunaEntry) {
+export function lunaLine(game: Pick<LunaEntry, 'id' | 'installed'>) {
   const played = playedSeconds(game.id);
   return ['Amazon Luna', game.installed && t('luna.installed'), played >= 60 && t('home.played_time', { time: formatPlayed(played) })]
     .filter(Boolean)

@@ -21,6 +21,8 @@ import { invalidateGameThemeCache, refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
 import { prefs } from './prefs.js';
 import { isEmulated, isFavorite } from './games.js';
+import { gfnCopy } from './gfn.js';
+import { playOnGfn } from './launch.js';
 import {
   applyLibrarySettingsUpdate,
   hideGameFromVesper,
@@ -260,7 +262,21 @@ export function getGameSettings(game: Game): SettingsCategory[] {
     }
   );
 
+  const online = gfnCopy(game);
   const library: SettingsRow[] = [
+    ...(online
+      ? [
+          {
+            id: 'gfn',
+            label: t('gfn.play'),
+            hint: t('gfn.play_hint'),
+            run: () => {
+              closeSettings();
+              return playOnGfn(online);
+            }
+          }
+        ]
+      : []),
     {
       label: t('gameopt.open_hub'),
       hint: t('gameopt.open_hub_hint'),

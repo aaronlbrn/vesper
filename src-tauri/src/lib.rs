@@ -27,6 +27,7 @@ pub mod game_exit;
 pub mod gamepad;
 pub mod gamepass;
 pub mod handheld;
+pub mod gfn;
 pub mod haptics;
 pub mod hardware;
 pub mod hotkeys;
@@ -1599,6 +1600,9 @@ pub fn run() {
             commands::library::deal_logos,
             commands::library::deal_prices,
             commands::library::open_deal_page,
+            commands::gfn::gfn_installed,
+            commands::gfn::gfn_games,
+            commands::gfn::launch_gfn_game,
             commands::luna::luna_games,
             commands::luna::launch_luna_game,
             commands::xcloud::xcloud_games,

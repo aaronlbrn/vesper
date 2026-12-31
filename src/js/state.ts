@@ -53,6 +53,7 @@ export const state: AppState = {
     show_game_pass: true, // le catalogue, pour un abonné
     show_xcloud: true, // Xbox Cloud Gaming, si la formule le permet
     show_luna: false, // rien ne dit qui est abonné : à demander
+    show_gfn: false, // GeForce NOW, si son application est sur ce PC : à demander
     show_free_games: true, // les jeux offerts par Epic Games et Steam
     show_deals: true, // l'onglet Boutique
     menu_sounds: true,
@@ -145,6 +146,7 @@ export const state: AppState = {
   libraryFilters: { status: '', collection: '', genre: '', duration: '', controller: '', unplayed: false },
   storage: { loading: false, loaded: false, data: null, drive: 'all', mode: 'games', focusIndex: 0 },
   cloudFilters: { show: '' }, // onglet « Xbox Cloud Gaming » ; show : '' | 'favorites'
+  gfnFilters: { show: '' }, // onglet « GeForce NOW », comme Luna
   lunaFilters: { show: '' }, // onglet « Amazon Luna » ; show : '' | 'favorites'
   passFilters: { show: '', genre: '' }, // onglet « Game Pass » ; show : '' | 'new' | 'leaving'
   ownedStore: '', // boutique affichée dans « À installer », '' : toutes
@@ -176,6 +178,8 @@ export const state: AppState = {
   passGames: [], // catalogue du Game Pass, voir game-pass.ts
   cloudGames: [], // jeux de Xbox Cloud Gaming, voir xcloud.ts
   lunaGames: [], // jeux d'Amazon Luna, voir luna.ts
+  gfnGames: [], // jeux du joueur sur GeForce NOW, voir gfn.ts
+  gfnInstalled: false,
   freeGames: [], // jeux offerts par les boutiques, voir free-games.ts
   deals: { currency: '', list: [], status: '', error: '', shelf: 'top', indexes: {} }, // jeux en promotion, voir deals.ts
   ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.ts

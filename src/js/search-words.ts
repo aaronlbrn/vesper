@@ -620,6 +620,17 @@ const WORDS: Record<string, string[]> = {
     'Prime Gaming, クラウド, アマゾン',
     'Prime Gaming, 云游戏, 亚马逊'
   ],
+  gfn: [
+    'GFN, Nvidia, cloud, sans installer',
+    'GFN, Nvidia, cloud, without installing',
+    'GFN, Nvidia, nube, sin instalar',
+    'GFN, Nvidia, Cloud, ohne Installation',
+    'GFN, Nvidia, cloud, senza installare',
+    'GFN, Nvidia, nuvem, sem instalar',
+    'GFN, Nvidia, облако, без установки',
+    'GFN, Nvidia, クラウド, インストールなし',
+    'GFN, 英伟达, 云游戏, 无需安装'
+  ],
   lib_rescan: [
     'rafraîchir, rescanner, jaquette manquante, image manquante, nouveau jeu n’apparaît pas, bibliothèque',
     'refresh, rescan, missing cover, missing artwork, new game not showing, library',

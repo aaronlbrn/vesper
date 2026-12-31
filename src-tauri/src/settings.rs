@@ -167,6 +167,9 @@ pub struct GlobalTvProfile {
     /// Amazon Luna catalogue (luna.rs): nothing on the PC tells who has a subscription, so off until asked for
     #[serde(default)]
     pub show_luna: bool,
+    /// Games of the player that GeForce NOW can start (gfn.rs). Nothing is asked to NVIDIA until it is turned on
+    #[serde(default)]
+    pub show_gfn: bool,
     /// Games Epic Games and Steam give away (free_games.rs)
     #[serde(default = "default_true")]
     pub show_free_games: bool,
@@ -299,6 +302,7 @@ impl Default for GlobalTvProfile {
             show_game_pass: true,
             show_xcloud: true,
             show_luna: false,
+            show_gfn: false,
             show_free_games: true,
             show_deals: true,
             clips_enabled: false,

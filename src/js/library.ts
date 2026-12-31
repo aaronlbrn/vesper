@@ -15,6 +15,7 @@ import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { loadPassGames } from './game-pass.js';
 import { loadFreeGames } from './free-games.js';
+import { loadGfnGames } from './gfn.js';
 import { loadLunaGames } from './luna.js';
 import { loadOwnedGames } from './owned.js';
 import { patchHtml } from './patch-html.js';
@@ -106,6 +107,7 @@ export async function rescanAllStores() {
     loadOwnedGames();
     loadPassGames();
     loadLunaGames();
+    loadGfnGames();
     loadFreeGames();
     const count = getVisibleGames().length;
     showToast(
