@@ -62,6 +62,7 @@ fn global_store() -> Arc<CoverStore> {
         }
     }
     let store = Arc::new(CoverStore::new(dir, INDEX_FLUSH_INTERVAL));
+    store.forget_shortcut_pictures();
     *guard = Some(Arc::clone(&store));
     store
 }

@@ -59,6 +59,8 @@ pub(super) struct ArtRecord {
     pub(super) icon_tried: bool,
     /// The user was told that no cover was found
     pub(super) missing_told: bool,
+    /// Saved since the games added to Steam by hand are looked up by their name
+    pub(super) by_name: bool,
 }
 
 impl ArtRecord {
@@ -177,7 +179,8 @@ impl CoverStore {
         {
             let mut data = self.index.lock().unwrap_or_else(|e| e.into_inner());
             self.ensure_index_loaded(&mut data);
-            change(data.index.entry(game_id.to_string()).or_default());
+            let new = || ArtRecord { by_name: true, ..Default::default() };
+            change(data.index.entry(game_id.to_string()).or_insert_with(new));
             if bump_recheck {
                 let rev = data.recheck_revs.entry(game_id.to_string()).or_insert(0);
                 *rev = rev.saturating_add(1);
@@ -192,6 +195,44 @@ impl CoverStore {
         } else {
             self.maybe_flush_index();
         }
+    }
+
+    /// Earlier versions gave the games added to Steam by hand the pictures of another one: those are looked up again.
+    /// Done once for each game, and what the user chose stays.
+    pub(super) fn forget_shortcut_pictures(&self) {
+        let mut wrong = Vec::new();
+        {
+            let mut data = self.index.lock().unwrap_or_else(|e| e.into_inner());
+            self.ensure_index_loaded(&mut data);
+            let mut changed = false;
+            for (id, record) in &mut data.index {
+                if record.by_name || !id.starts_with("steam:shortcut_") {
+                    continue;
+                }
+                record.by_name = true;
+                changed = true;
+                for kind in ArtKind::ALL.into_iter().chain([ArtKind::Square]) {
+                    let from_sgdb = record.versions.get(kind.name()).is_some_and(|v| v.contains("steamgriddb.com"));
+                    if from_sgdb && !record.is_pinned(kind) {
+                        record.versions.remove(kind.name());
+                        record.checked_at = 0;
+                        record.no_square_at = 0;
+                        wrong.push(kind.stem(id));
+                    }
+                }
+            }
+            if !changed {
+                return;
+            }
+            data.dirty = true;
+            data.dirty_since.get_or_insert_with(Instant::now);
+        }
+        for stem in wrong {
+            for ext in ART_EXTENSIONS {
+                self.remove_cached_file(&stem, ext);
+            }
+        }
+        self.flush_index();
     }
 
     pub(super) fn maybe_flush_index(&self) {
@@ -293,7 +334,6 @@ impl CoverStore {
         dir.files.insert(stem.to_ascii_lowercase(), slots);
     }
 
-    #[cfg(test)]
     pub(super) fn remove_cached_file(&self, stem: &str, ext: &str) {
         let Some(slot) = ext_slot(ext) else {
             return;

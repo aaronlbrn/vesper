@@ -15,6 +15,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **A clearer "Add games" window**: choose the file and Vesper fills in the name, so adding a game takes two presses. The path, arguments, working directory and cover are under "More Options". Games found in your folders now come first, already ticked, and the button says how many it will add. The arrows follow what is on screen, the title and the buttons stay in place while the list scrolls, and there is a single "Close".
 
 ### Fixed
+- **Games added to Steam by hand no longer show the pictures of another game**: with a SteamGridDB key, a game such as Red Dead Redemption 2 could get the logo of Skullgirls, and sometimes its cover and background too. Vesper now looks these games up by their name, and replaces the wrong pictures by itself. Those you chose yourself stay.
 - **Wired Switch controllers no longer have their buttons mixed up**: on those made by PDP, PowerA, HORI and others, Y acted as A, A as X, the ZL and ZR triggers as − and +, and − and + as the stick clicks. Each button now does what is printed on it, and ZL, ZR and Home work.
 - **Installed HoYoPlay games that did not show**: Vesper now looks where HoYoPlay itself keeps the folder of each game, worldwide and Chinese versions alike. The report in the settings also says which ones were found.
 
