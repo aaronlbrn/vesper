@@ -13,18 +13,19 @@ type Ask = (options: ConfirmOptions & { onConfirm: () => unknown }) => unknown;
 /** Le jeu ou l'application que Vesper a ouvert, tant qu'il l'est */
 export const openTitle = () => state.tvStatus?.active_game_title || null;
 
-/** `ask` : la question posée par-dessus un jeu doit pouvoir ramener au menu. `force` : il a déjà résisté */
-export function askToClose(title = openTitle(), ask: Ask = openConfirmModal, force = false) {
+/** `ask` : la question posée par-dessus un jeu doit pouvoir ramener au menu. `force` : il a déjà résisté.
+    `media` : une application du Multimédia, peut-être derrière ce qui est au premier plan */
+export function askToClose(title = openTitle(), ask: Ask = openConfirmModal, force = false, media = false) {
   if (!title) return;
   ask({
     title: force ? t('quick.close.still_open', { title }) : t('quick.close.title', { title }),
-    message: force ? t('quick.close.force_msg') : t('quick.close.normal_msg'),
-    confirmLabel: force ? t('quick.close.force_btn') : t('quick.close_game'),
-    onConfirm: () => closeGame(title, ask, force)
+    message: force ? t('quick.close.force_msg') : media ? '' : t('quick.close.normal_msg'),
+    confirmLabel: force ? t('quick.close.force_btn') : media ? t('header.close_running', { title }) : t('quick.close_game'),
+    onConfirm: () => closeGame(title, ask, force, media)
   });
 }
 
-export async function closeGame(title: string, ask: Ask = openConfirmModal, force = false) {
+export async function closeGame(title: string, ask: Ask = openConfirmModal, force = false, media = false) {
   if (!hasTauri) {
     showToast(t('quick.close.simulated'));
     return;
@@ -32,7 +33,7 @@ export async function closeGame(title: string, ask: Ask = openConfirmModal, forc
   setBusy(t('quick.close.closing', { title }));
   let closed: boolean | null = false;
   try {
-    closed = await invokeBackend('close_game', { force });
+    closed = await invokeBackend('close_game', media ? { force, title } : { force });
   } catch (err) {
     showToast(String(err), true);
     return;
@@ -40,16 +41,18 @@ export async function closeGame(title: string, ask: Ask = openConfirmModal, forc
     setBusy(null);
   }
   if (!closed) {
-    askToClose(title, ask, true);
+    askToClose(title, ask, true, media);
     return;
   }
+  // Sur la télé, le moteur annonce lui-même la fin de ce qu'il suit, et de rien d'autre
+  const told = state.tvStatus?.tv_mode_active && title === openTitle();
   forget(title);
-  if (!state.tvStatus?.tv_mode_active) showToast(t('quick.close.closed', { title }), false, { kind: 'success' });
+  if (!told) showToast(t('quick.close.closed', { title }), false, { kind: 'success' });
 }
 
 /** Le moteur le dira aussi, quelques secondes plus tard */
 function forget(title: string) {
-  state.quickMenu.resumeTitle = null;
+  if (state.quickMenu.resumeTitle === title) state.quickMenu.resumeTitle = null;
   if (openTitle() !== title) return;
   state.tvStatus.active_game_title = null;
   renderStage();

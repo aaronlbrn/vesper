@@ -6,10 +6,34 @@ use crate::media_apps::{
 use crate::pointer::PointerProfile;
 use crate::settings::MediaSite;
 use crate::switcher::WatchTarget;
-use crate::{discord_rpc, logs, pictures, settings, AppState, ExternalGame};
+use crate::{discord_rpc, logs, pictures, running_game, settings, switcher, AppState, ExternalGame};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
+
+/// Opened again, an app is the last one; it is never there twice.
+fn remember_open(open: &mut Vec<(String, WatchTarget)>, title: &str, target: &WatchTarget) {
+    open.retain(|(_, known)| known != target);
+    open.push((title.to_string(), target.clone()));
+}
+
+/// Media apps Vesper opened that still have a window, the last one at the end.
+pub(crate) fn open_media(state: &AppState) -> Vec<(String, WatchTarget, isize)> {
+    let Ok(mut open) = state.open_media.lock() else {
+        return Vec::new();
+    };
+    open.retain(|(_, target)| !switcher::find_game_pids(target).is_empty());
+    open.iter()
+        .map(|(title, target)| (title.clone(), target.clone(), running_game::window(target)))
+        .filter(|(_, _, window)| *window != 0)
+        .collect()
+}
+
+/// Titles of the media apps `close_game` can close, the last one opened first.
+#[tauri::command(async)]
+pub(crate) fn open_media_apps(state: State<'_, AppState>) -> Vec<String> {
+    open_media(&state).into_iter().rev().map(|(title, _, _)| title).collect()
+}
 
 #[tauri::command]
 pub fn media_apps_list(state: State<'_, AppState>) -> Result<Vec<MediaAppItem>, String> {
@@ -142,6 +166,10 @@ pub async fn launch_media_app(
         });
     }
 
+    if let Ok(mut open) = state.open_media.lock() {
+        remember_open(&mut open, &launched.name, &target);
+    }
+
     // Track in TV watchdog when TV mode is active so closing the media app brings Vesper back.
     if state.tv_mode_active.load(Ordering::SeqCst) {
         crate::switcher::spawn_game_watchdog(
@@ -208,4 +236,22 @@ pub(crate) fn app_keyboard_ready(app: AppHandle) -> Option<crate::app_keyboard::
 #[tauri::command]
 pub(crate) fn app_keyboard_input(input: crate::app_keyboard::Input, app: AppHandle) {
     crate::app_keyboard::input(&app, input);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_media_app_stays_known_when_another_one_opens() {
+        let youtube = WatchTarget::Process { pid: 1, exe: "chrome.exe".into() };
+        let stremio = WatchTarget::ExactExe("stremio.exe".into());
+        let mut open = Vec::new();
+        let titles = |open: &[(String, WatchTarget)]| open.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
+        remember_open(&mut open, "YouTube TV", &youtube);
+        remember_open(&mut open, "Stremio", &stremio);
+        assert_eq!(titles(&open), ["YouTube TV", "Stremio"]);
+        remember_open(&mut open, "YouTube TV", &youtube);
+        assert_eq!(titles(&open), ["Stremio", "YouTube TV"]);
+    }
 }

@@ -364,6 +364,8 @@ export interface QuickMenuState {
   dockIds?: string[];
   pressedShort?: boolean;
   resumeTitle: string | null;
+  /** Applications du Multimédia encore ouvertes, la dernière en premier */
+  openMedia?: string[];
   fromGame: boolean;
   fromDesktopOverlay?: boolean;
   volume: VolumeState | null;

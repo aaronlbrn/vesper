@@ -6,6 +6,7 @@ import { calls, emit, errors, press, replies, settle, state } from './helpers.js
 const { openGameHub, closeGameHub } = await import('../src/js/game-hub.js');
 const { setUsingPad } = await import('../src/js/feedback.js');
 const { getHeaderButtons } = await import('../src/js/header.js');
+const { closeQuickMenu, openQuickMenu, showQuickPage } = await import('../src/js/quick-menu.js');
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args);
@@ -142,6 +143,34 @@ test('dans la Bibliothèque, l’aide du bas dit que carré ferme le jeu', async
   assert.match(hint()!, /Favori/);
   open('Jeu 1');
   assert.match(hint()!, /Fermer/);
+});
+
+test('Centre de contrôle : chaque application du Multimédia encore ouverte peut se fermer', async () => {
+  const rows = () => [...document.querySelectorAll<HTMLElement>('#quickMenuItems .quick-row')];
+  const row = (label: string) => rows().find((el) => el.querySelector('.quick-row-label')!.textContent === label);
+  Object.assign(replies, { resumable_game: 'Stremio', open_media_apps: ['Stremio', 'YouTube TV'] });
+  await openQuickMenu('Stremio');
+  await settle();
+  showQuickPage('game');
+  assert.ok(row('Fermer Stremio'), 'une application n’est pas un jeu');
+  assert.equal(row('Fermer le jeu'), undefined);
+
+  // Celle d'avant, restée ouverte derrière
+  row('Fermer YouTube TV')!.click();
+  assert.match(question(), /Fermer YouTube TV/);
+  assert.doesNotMatch(question(), /partie/, 'rien à enregistrer');
+  await pad('right', 'confirm');
+  assert.deepEqual(sent('close_game'), [{ force: false, title: 'YouTube TV' }]);
+
+  // Pendant un jeu aussi, sans toucher à la ligne du jeu
+  Object.assign(replies, { resumable_game: 'Jeu 1', open_media_apps: ['YouTube TV'] });
+  await openQuickMenu('Jeu 1');
+  await settle();
+  showQuickPage('game');
+  assert.ok(row('Fermer le jeu'));
+  assert.ok(row('Fermer YouTube TV'));
+  closeQuickMenu();
+  Object.assign(replies, { resumable_game: null, open_media_apps: [] });
 });
 
 test('aucune erreur dans l’interface', () => assert.deepEqual(errors, []));

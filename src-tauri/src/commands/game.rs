@@ -51,7 +51,8 @@ pub(crate) fn active_game_info(state: &AppState) -> Option<(String, WatchTarget,
         }
     }
 
-    None
+    // The last media app was closed: the one opened before it may still be there
+    commands::media_apps::open_media(state).pop()
 }
 
 /// Window of the running game, 0 when there is none to go back to.
@@ -279,20 +280,27 @@ pub(crate) async fn set_admin_access(game_id: String, allowed: bool, app: AppHan
 
 /// Returns false when the game is still there, e.g. because it asks whether to save.
 #[tauri::command]
-pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, String> {
+pub(crate) async fn close_game(force: bool, title: Option<String>, app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        // `title`: a media app, which may be behind the game or the application in front
+        if let Some(title) = title {
+            let Some((_, target, _)) = commands::media_apps::open_media(&state).into_iter().rev().find(|(t, _, _)| *t == title) else {
+                return Ok(true);
+            };
+            // A followed game is never closed in its place, even one whose window is not found
+            let active = state.watchdog.running_target().or_else(|| active_game_info(&state).map(|(_, active, _)| active));
+            if active.as_ref() != Some(&target) {
+                return close_target(&target, force);
+            }
+        }
         if state.watchdog.running_target().is_some() {
             return close_running(&state.watchdog, force);
         }
         let Some((_, target, _)) = active_game_info(&state) else {
             return Ok(true);
         };
-        let closed = if force {
-            running_game::kill(&target).map(|_| true)
-        } else {
-            Ok(running_game::close(&target))
-        };
+        let closed = close_target(&target, force);
         if closed == Ok(true) {
             if let Ok(mut ext) = state.external_game.lock() {
                 *ext = None;
@@ -307,16 +315,20 @@ pub(crate) async fn close_game(force: bool, app: AppHandle) -> Result<bool, Stri
     .map_err(crate::lang::technical)?
 }
 
+fn close_target(target: &WatchTarget, force: bool) -> Result<bool, String> {
+    if force {
+        running_game::kill(target).map(|_| true)
+    } else {
+        Ok(running_game::close(target))
+    }
+}
+
 fn close_running(watchdog: &switcher::WatchdogState, force: bool) -> Result<bool, String> {
     let Some(target) = watchdog.running_target() else {
         return Ok(true);
     };
     watchdog.set_closing(true);
-    let closed = if force {
-        running_game::kill(&target).map(|_| true)
-    } else {
-        Ok(running_game::close(&target))
-    };
+    let closed = close_target(&target, force);
     if closed != Ok(true) {
         watchdog.set_closing(false);
     }

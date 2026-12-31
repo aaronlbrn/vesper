@@ -567,6 +567,8 @@ function recentGameItems(running: string | null): QuickItem[] {
 function getGameSwitcherItems(): QuickItem[] {
   const title = state.quickMenu.resumeTitle;
   if (!title) return recentGameItems(null);
+  const { openMedia = [] } = state.quickMenu;
+  const others = openMedia.filter((name) => name !== title);
   return [
     {
       label: t('quick.resume_game'),
@@ -578,17 +580,23 @@ function getGameSwitcherItems(): QuickItem[] {
     },
     ...recentGameItems(title),
     // Loin de Reprendre, et à garder appuyé : un appui de trop ne ferme pas une partie
-    {
-      label: t('quick.close_game'),
-      sub: state.quickMenu.pressedShort ? t('quick.close_hold') : title,
-      icon: PS_ICONS.close,
-      danger: true,
-      apart: true,
-      confirmLabel: t('quick.close_hold'),
-      run: () => askToClose(title, confirmFromMenu),
-      held: () => closeGame(title, confirmFromMenu)
-    }
+    ...others.map((name, i) => closeRow(name, true, !i)),
+    closeRow(title, openMedia.includes(title), !others.length)
   ];
+}
+
+/** `media` : une application du Multimédia, qui dit son nom : il peut y en avoir plusieurs, même derrière un jeu */
+function closeRow(title: string, media: boolean, apart: boolean): QuickItem {
+  return {
+    label: media ? t('header.close_running', { title }) : t('quick.close_game'),
+    sub: state.quickMenu.pressedShort ? t('quick.close_hold') : media ? '' : title,
+    icon: PS_ICONS.close,
+    danger: true,
+    apart,
+    confirmLabel: t('quick.close_hold'),
+    run: () => askToClose(title, confirmFromMenu, false, media),
+    held: () => closeGame(title, confirmFromMenu, false, media)
+  };
 }
 
 function getPopoverItems(page: string): QuickItem[] {
@@ -957,6 +965,9 @@ export async function openQuickMenu(title: string | null = null) {
   });
   fill('game_screen_rate', (hz) => {
     showToast(t('quick.game_screen_rate', { hz }), true, { kind: 'warning' });
+  });
+  fill('open_media_apps', (titles) => {
+    menu.openMedia = titles;
   });
   fill('resumable_game', (foundTitle) => {
     menu.resumeTitle = foundTitle;

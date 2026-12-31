@@ -1122,7 +1122,7 @@ export interface Commands {
   clips_list: { args: undefined; result: Clip[] };
   clips_place: { args: undefined; result: ClipsPlace };
   clips_status: { args: undefined; result: ClipStatus };
-  close_game: { args: { force: boolean }; result: boolean };
+  close_game: { args: { force: boolean; title?: string | null }; result: boolean };
   discord_set_screen: { args: { screen: string }; result: null };
   dismiss_desktop_overlay: { args: undefined; result: boolean };
   drive_space: { args: undefined; result: DriveSpace[] };
@@ -1178,6 +1178,7 @@ export interface Commands {
   open_howlongtobeat: { args: { gameId: string; title: string }; result: null };
   open_launcher: { args: { store: string }; result: null };
   open_logs: { args: undefined; result: null };
+  open_media_apps: { args: undefined; result: string[] };
   open_pcgamingwiki: { args: { title: string }; result: null };
   open_report_page: { args: undefined; result: null };
   open_sign_in: { args: { step: Step }; result: null };

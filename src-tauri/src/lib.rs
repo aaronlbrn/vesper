@@ -137,6 +137,8 @@ pub struct AppState {
     pub active_game_title: Mutex<Option<String>>,
     /// Fullscreen game in front when the PS/Guide button was pressed (even if launched outside Vesper)
     pub external_game: Mutex<Option<ExternalGame>>,
+    /// Media apps opened by Vesper, the last one at the end: opening another leaves them open behind
+    pub open_media: Mutex<Vec<(String, WatchTarget)>>,
     /// Window of the game left with the Guide / PS button, to go back to it
     pub game_window: AtomicIsize,
     /// Held while a game is being started
@@ -1277,6 +1279,7 @@ pub fn run() {
             transition_in_progress: AtomicBool::new(false),
             active_game_title: Mutex::new(None),
             external_game: Mutex::new(None),
+            open_media: Mutex::new(Vec::new()),
             game_window: AtomicIsize::new(0),
             launching: AtomicBool::new(false),
             last_launch: Mutex::new(None),
@@ -1452,6 +1455,7 @@ pub fn run() {
             commands::game::pick_game_program,
             commands::game::clear_game_program,
             commands::game::resumable_game,
+            commands::media_apps::open_media_apps,
             commands::game::pc_has_slept,
             commands::game::resume_game,
             commands::game::leave_launch,
