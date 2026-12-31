@@ -10,7 +10,7 @@ import { t } from './i18n.js';
 import { saveLook } from './look.js';
 import { getMediaApps } from './media-apps.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
-import { proTag, requirePro } from './pro.js';
+import { isPro, proTag, requirePro } from './pro.js';
 import { openQuickMenu, startDockEdit } from './quick-menu.js';
 import { closeSettings, renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
@@ -463,7 +463,7 @@ export function getLayoutRows(): SettingsRow[] {
       options: [
         { value: 'covers', label: t('cinema.covers'), sub: t('cinema.covers_sub') },
         ...['console', 'grid', 'minimal'].map((value) => ({ value, label: t(`cinema.${value}`), sub: t(`cinema.${value}_sub`) })),
-        { value: 'cinema', label: proTag(t('cinema.cinema')), sub: t('cinema.cinema_sub') }
+        { value: 'cinema', label: proTag(t('cinema.cinema')), sub: t('cinema.cinema_sub'), locked: !isPro() }
       ],
       set: (value) => {
         if (value === 'cinema' && !requirePro()) return;

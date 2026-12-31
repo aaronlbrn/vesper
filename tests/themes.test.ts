@@ -7,6 +7,7 @@ import type { Game } from '../src/js/types.js';
 import { calls, chosen, emit, errors, press, replies, settle, state } from './helpers.js';
 
 const { contrast } = await import('../src/js/accent.js');
+const { getLayoutRows } = await import('../src/js/arrange.js');
 const { getGameSettings } = await import('../src/js/settings-game.js');
 const { renderStage, showScreen } = await import('../src/js/home.js');
 const { cursorTarget } = await import('../src/js/cursor.js');
@@ -310,6 +311,49 @@ test('sans Vesper Pro, l’accueil Cinéma s’essaie sur un thème gratuit mais
   await shopAt('corail');
   await press('confirm', 'confirm');
   assert.equal(state.settings.mode, null);
+  assert.equal(state.profile.look!.home, 'cinema');
+});
+
+/** Ouvre la liste d'une ligne d'Apparence et va jusqu'à ce choix, à la manette : l'accueil le montre déjà */
+async function lookAt(id: string, value: string) {
+  openSettings('global', id);
+  await press('confirm');
+  const at = () => getHomeLookRows(getLayoutRows().find((r) => r.id === 'home_look')!).find((r) => r.id === id)!.options![state.settings.picker!.index].value;
+  for (let i = 0; i < 30 && at() !== value; i++) await press('down');
+  assert.equal(at(), value);
+}
+
+test('sans Vesper Pro, l’accueil Cinéma vu dans les Réglages s’en va quand on le confirme', async () => {
+  state.pro = { ...FREE };
+  await lookAt('home_look', 'cinema');
+  assert.equal(prefs.home_look, 'cinema', 'l’aperçu le montre');
+  await press('confirm');
+  assert.equal(state.settings.page, 'pro');
+  assert.equal(prefs.home_look, 'covers');
+  closeSettings();
+  assert.ok(!$('.tv-stage')!.classList.contains('cinema'));
+
+  // Un autre choix d'apparence n'enregistre pas Cinéma au passage
+  getHomeLookRows(getLayoutRows().find((r) => r.id === 'home_look')!).find((r) => r.id === 'shape')!.set!('square');
+  assert.equal(state.profile.look!.home, 'covers');
+});
+
+test('sans Vesper Pro, un fond Pro vu dans les Réglages s’en va quand on le confirme', async () => {
+  state.pro = { ...FREE };
+  state.themes = structuredClone(CATALOG);
+  const neon = CATALOG.find((th) => th.pro && th.wallpaper)!;
+  await lookAt('backdrop', neon.wallpaper);
+  assert.equal(prefs.wallpaper, neon.wallpaper, 'l’aperçu le montre');
+  await press('confirm');
+  assert.equal(state.settings.page, 'pro');
+  assert.deepEqual(lookFromPrefs(), look());
+});
+
+test('avec Vesper Pro, l’accueil Cinéma confirmé dans les Réglages est gardé', async () => {
+  await lookAt('home_look', 'cinema');
+  await press('confirm');
+  await settle();
+  assert.equal(prefs.home_look, 'cinema');
   assert.equal(state.profile.look!.home, 'cinema');
 });
 

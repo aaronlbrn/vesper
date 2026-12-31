@@ -17,6 +17,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **Installed Rockstar games that did not show**, such as a GTA V installed before the Rockstar Games Launcher existed: Vesper now looks where the launcher itself keeps the folder of each game, and no longer only in the list of programs of Windows. A Rockstar game you added to Steam yourself now shows under Rockstar Games, and no longer as a Steam game. The report in the settings also says which Rockstar games were found.
 - **The selection frame no longer gets lost in a game's options**: after opening the library filters, it could stay on an empty spot of the screen while you moved through the options or the settings.
 - **Roblox from the Microsoft Store opens in full screen**: it reopened the way it was last closed, so once left in a window, it stayed in one. Vesper now turns on Roblox's own full screen setting each time it starts it. The very first time Roblox opens on a PC, it has no settings yet and may still show in a window.
+- **Vesper Pro looks no longer stay on without Vesper Pro**: in Settings → Appearance, choosing the Cinema home screen or a Pro background opened the Vesper Pro page, but left the preview on screen, and it could then be saved with your next choice. You can still preview them; your own look now comes back.
 
 ## [1.3.0] — Free games, cloud gaming and your own buttons
 

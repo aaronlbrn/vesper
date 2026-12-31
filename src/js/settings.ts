@@ -33,6 +33,7 @@ import {
   progressHtml
 } from './profile.js';
 import { prefersReducedMotion } from './prefs.js';
+import { openProPage } from './pro.js';
 import { categoryIcon } from './setting-icons.js';
 import { ARTWORK_KINDS, EMPTY_OVERRIDE, getGameSettings } from './settings-game.js';
 import { getGlobalSettings, getSettingsPages } from './settings-global.js';
@@ -673,6 +674,12 @@ export async function confirmSettingsPicker(index: number) {
   if (picker!.kind === 'list') {
     const option = row.options![index];
     const unchanged = !option || option.value === picker!.value;
+    // L'aperçu s'en va avant la page Vesper Pro, sinon il resterait à l'écran et serait enregistré avec le choix suivant
+    if (!unchanged && option.locked) {
+      closeSettingsPicker();
+      openProPage();
+      return;
+    }
     // Un choix qui se règle encore : sa barre prend la place de la liste
     if (option && option.level) {
       if (!unchanged) row.set!(option.value);

@@ -176,6 +176,8 @@ export interface SettingsOption {
   wheel?: boolean;
   scene?: ThemeScene;
   level?: SettingsLevel;
+  /** Demande Vesper Pro : il se regarde, mais ne se garde pas */
+  locked?: boolean;
 }
 
 export interface SettingsInput {

@@ -315,10 +315,11 @@ function wallpaperOptions(): SettingsOption[] {
         value: th.wallpaper,
         label: needsPro(th.wallpaper) ? proTag(asTheme(th).name) : asTheme(th).name,
         sub: t('theme.backdrop.wallpaper_sub'),
+        locked: needsPro(th.wallpaper),
         scene: scenic(wallpaperUrl(th.wallpaper))
       })),
     ...(own ? [{ value: 'own', label: t('theme.backdrop.own'), scene: scenic(ownPicture(own)) }] : []),
-    { value: 'import', label: proTag(t(own ? 'theme.backdrop.import_other' : 'theme.backdrop.import')), sub: t('theme.backdrop.import_sub') }
+    { value: 'import', label: proTag(t(own ? 'theme.backdrop.import_other' : 'theme.backdrop.import')), sub: t('theme.backdrop.import_sub'), locked: !isPro() }
   ];
 }
 
