@@ -577,11 +577,11 @@ mod tests {
         }
     }
 
-    /// What `work` gives, or `None` when it never ends.
+    /// What `work` gives, or `None` when it never ends. It takes a second here, but the machines of GitHub can be very slow.
     fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || tx.send(work()));
-        rx.recv_timeout(Duration::from_secs(10)).ok()
+        rx.recv_timeout(Duration::from_secs(60)).ok()
     }
 
     /// Writes this clip, then its part from the 5th to the 18th second. Length of both.

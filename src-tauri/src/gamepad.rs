@@ -1275,7 +1275,7 @@ struct XinputSlots {
 }
 
 impl XinputSlots {
-    fn to_read(&mut self, connected: u8, now: Instant) -> u8 {
+    fn due(&mut self, connected: u8, now: Instant) -> u8 {
         if self.all_read_at.is_some_and(|at| now.saturating_duration_since(at) < EMPTY_SLOTS_EVERY) {
             return connected;
         }
@@ -1302,9 +1302,9 @@ fn poll_xinput() -> PadButtons {
     static SLOTS: Mutex<XinputSlots> = Mutex::new(XinputSlots { all_read_at: None });
     // Held to the end: another thread must not see a slot as empty while it is being read
     let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
-    let to_read = slots.to_read(XINPUT_CONNECTED_MASK.load(Ordering::Relaxed), Instant::now());
+    let due = slots.due(XINPUT_CONNECTED_MASK.load(Ordering::Relaxed), Instant::now());
 
-    for slot in (0..4u32).filter(|slot| to_read & (1 << slot) != 0) {
+    for slot in (0..4u32).filter(|slot| due & (1 << slot) != 0) {
         let mut st = XINPUT_STATE::default();
         if xinput_get_state_ex(slot, &mut st) != ERROR_SUCCESS.0 {
             continue;
@@ -1638,11 +1638,11 @@ mod tests {
         let t = Instant::now();
         let at = |ms: u64| t + Duration::from_millis(ms);
         let mut slots = XinputSlots::default();
-        assert_eq!(slots.to_read(0, at(0)), 0b1111, "the first time, nothing is known");
-        assert_eq!(slots.to_read(0b0001, at(45)), 0b0001, "the controller is read every time");
-        assert_eq!(slots.to_read(0, at(1999)), 0, "unplugged meanwhile");
-        assert_eq!(slots.to_read(0b0001, at(2000)), 0b1111, "a second one may have come");
-        assert_eq!(slots.to_read(0b0011, at(2045)), 0b0011);
+        assert_eq!(slots.due(0, at(0)), 0b1111, "the first time, nothing is known");
+        assert_eq!(slots.due(0b0001, at(45)), 0b0001, "the controller is read every time");
+        assert_eq!(slots.due(0, at(1999)), 0, "unplugged meanwhile");
+        assert_eq!(slots.due(0b0001, at(2000)), 0b1111, "a second one may have come");
+        assert_eq!(slots.due(0b0011, at(2045)), 0b0011);
     }
 
     /// `cargo test --lib -- --ignored --nocapture what_reading_the_controllers_costs`
@@ -1661,10 +1661,10 @@ mod tests {
                 let _ = xinput_get_state_ex(slot, &mut Default::default());
             }
         });
-        time("Xbox, as Vesper reads them", &|| drop(poll_xinput()));
-        time("Windows.Gaming.Input", &|| drop(poll_wgi_gamepad()));
-        time("raw controllers", &|| drop(poll_wgi_raw(true)));
-        time("everything", &|| drop(poll_all_controllers()));
+        time("Xbox, as Vesper reads them", &|| { poll_xinput(); });
+        time("Windows.Gaming.Input", &|| { poll_wgi_gamepad(); });
+        time("raw controllers", &|| { poll_wgi_raw(true); });
+        time("everything", &|| { poll_all_controllers(); });
     }
 
     /// The old `joyGetPosEx` left 9 handles behind at each call, i.e. millions per day.
