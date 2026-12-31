@@ -297,12 +297,12 @@ fn scroll_action(x: f32, y: f32) -> Option<&'static str> {
 
 /// Schmitt-trigger hysteresis for analog triggers so resting fingers never double-fire.
 #[derive(Debug, Default, Clone, Copy)]
-struct TriggerHysteresis {
+pub(crate) struct TriggerHysteresis {
     pressed: bool,
 }
 
 impl TriggerHysteresis {
-    fn update(&mut self, value: f32, connected: bool) -> bool {
+    pub(crate) fn update(&mut self, value: f32, connected: bool) -> bool {
         if !connected {
             self.pressed = false;
         } else if !self.pressed && value >= TRIGGER_PRESS {
@@ -802,6 +802,8 @@ fn listen(app: AppHandle) {
     let mut rt_repeat = HoldRepeat::default();
     let mut scroll_repeat = HoldRepeat::default();
     let mut west_repeat = HoldRepeat::default();
+    let mut lb_repeat = HoldRepeat::default();
+    let mut rb_repeat = HoldRepeat::default();
     // Some unknown pads report something else than a stick there: it must first be seen at rest
     let mut scroll_ready = false;
     let mut last_wake: Option<Instant> = None;
@@ -1038,6 +1040,8 @@ fn listen(app: AppHandle) {
             rt_repeat.suspend(rt_on.then_some("rt"));
             scroll_repeat.suspend(active_scroll);
             west_repeat.suspend(prev.west.then_some("west"));
+            lb_repeat.suspend(prev.lb.then_some("lb"));
+            rb_repeat.suspend(prev.rb.then_some("rb"));
             continue;
         }
 
@@ -1054,6 +1058,8 @@ fn listen(app: AppHandle) {
             rt_repeat.suspend(rt_on.then_some("rt"));
             scroll_repeat.suspend(active_scroll);
             west_repeat.suspend(prev.west.then_some("west"));
+            lb_repeat.suspend(prev.lb.then_some("lb"));
+            rb_repeat.suspend(prev.rb.then_some("rb"));
             continue;
         }
         tested = None;
@@ -1137,6 +1143,9 @@ fn listen(app: AppHandle) {
             (rt_repeat.update(rt_on.then_some("rt"), now), rt_repeat.is_repeating()),
             (scroll_repeat.update(active_scroll, now), scroll_repeat.is_repeating()),
             (west_repeat.update(cur.west.then_some("west"), now), west_repeat.is_repeating()),
+            // Their press is already sent above: only the cursor of the keyboard wants the rest
+            (lb_repeat.update(cur.lb.then_some("lb"), now).filter(|_| lb_repeat.is_repeating()), true),
+            (rb_repeat.update(cur.rb.then_some("rb"), now).filter(|_| rb_repeat.is_repeating()), true),
         ]
         .into_iter()
         .filter_map(|(action, repeat)| Some((action?, repeat)))

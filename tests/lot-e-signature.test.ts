@@ -229,7 +229,7 @@ test('W2 : changer de joueur joue le voile coloré et un flash DualSense', async
   assert.ok(ledCall, 'flash DualSense envoyé');
 });
 
-test('W3 : clavier rapide (barre d’adresse, curseur L2/R2, répétition □ gardée)', () => {
+test('W3 : clavier rapide (barre d’adresse, curseur L1/R1, répétition □ gardée)', () => {
   let value = '';
   let cursorPos = 0;
   window.VesperKeyboard.open({
@@ -246,17 +246,17 @@ test('W3 : clavier rapide (barre d’adresse, curseur L2/R2, répétition □ ga
   const snippets = [...document.querySelectorAll<HTMLElement>('#vesperKeyboard .vk-key-snippet')].map((el) => el.textContent);
   assert.deepEqual(snippets, ['https://', '.com', '.fr', '.tv', '.org']);
 
-  // L2 recule le curseur de 2 crans ('si|te'), puis clic sur 'x' ou insertion via snippet
-  window.VesperKeyboard.handle('lt');
-  window.VesperKeyboard.handle('lt');
+  // L1 recule le curseur de 2 crans ('si|te'), le second en restant appuyé
+  dispatchControllerAction('lb', 'playstation');
+  dispatchControllerAction('lb', 'playstation', true);
   assert.equal(cursorPos, 2);
   window.VesperKeyboard.handle('confirm'); // lettre 'a' (position par défaut inchangée)
   assert.equal(value, 'siate');
   assert.equal(cursorPos, 3);
 
-  // Clic sur '.fr' après être revenu à la fin (rt, rt)
-  window.VesperKeyboard.handle('rt');
-  window.VesperKeyboard.handle('rt');
+  // Clic sur '.fr' après être revenu à la fin (R1, le second en restant appuyé)
+  dispatchControllerAction('rb', 'playstation');
+  dispatchControllerAction('rb', 'playstation', true);
   document.querySelectorAll<HTMLElement>('#vesperKeyboard .vk-key-snippet')[2].click();
   assert.equal(value, 'siate.fr');
 
@@ -269,6 +269,34 @@ test('W3 : clavier rapide (barre d’adresse, curseur L2/R2, répétition □ ga
   const favBefore = [...state.favoriteGameIds];
   dispatchControllerAction('west', 'playstation', true);
   assert.deepEqual(state.favoriteGameIds, favBefore);
+});
+
+test('clavier : L2 maintenu ne change les majuscules qu’une fois', () => {
+  let value = '';
+  window.VesperKeyboard.open({ onInput: (v) => (value = v) });
+  dispatchControllerAction('lt', 'playstation');
+  dispatchControllerAction('lt', 'playstation', true);
+  window.VesperKeyboard.handle('confirm');
+  assert.equal(value, 'A');
+});
+
+test('clavier : R2 maintenu ne change la page de symboles qu’une fois', () => {
+  const keys = () => document.querySelector<HTMLElement>('#vesperKeyboard .vk-keys')!.textContent;
+  window.VesperKeyboard.open({});
+  const letters = keys();
+  dispatchControllerAction('rt', 'playstation');
+  const symbols = keys();
+  assert.notEqual(symbols, letters);
+  dispatchControllerAction('rt', 'playstation', true);
+  assert.equal(keys(), symbols);
+});
+
+test('L1 ou R1 maintenu hors du clavier ne fait pas défiler les écrans', () => {
+  const before = state.screen;
+  for (const button of ['lb', 'rb']) {
+    dispatchControllerAction(button, 'playstation', true);
+    assert.equal(state.screen, before, button);
+  }
 });
 
 test('C7 & W4 : ours sur « Bonne nuit », ours endormi en Mode nuit et ciel de boot horaire', () => {

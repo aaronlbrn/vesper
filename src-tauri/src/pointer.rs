@@ -609,6 +609,8 @@ impl VolumeTaps {
 #[derive(Debug, Default)]
 struct KeyboardTaps {
     repeat: crate::gamepad::HoldRepeat,
+    l2: crate::gamepad::TriggerHysteresis,
+    r2: crate::gamepad::TriggerHysteresis,
     /// Buttons down at the last tick
     was_down: [bool; 7],
     ready: bool,
@@ -627,8 +629,9 @@ impl KeyboardTaps {
             (pad.confirm, "confirm"),
             (pad.cancel, "cancel"),
             (pad.north, "north"),
-            (pad.lb, "lb"),
-            (pad.rb, "rb"),
+            // Not L1 / R1: they move the cursor of a field of Vesper, which this keyboard cannot see
+            (self.l2.update(pad.lt, pad.connected), "lt"),
+            (self.r2.update(pad.rt, pad.connected), "rt"),
             (pad.menu, "menu"),
         ];
         let down = buttons.map(|(down, _)| down && pad.connected);
@@ -1054,10 +1057,9 @@ fn pointer_loop(
                         pixels.reset();
                         scroll.reset();
                         taps.reset();
-                        let mut events = held.release_all();
-                        if let Some(key) = volume.update(&pad, now) {
-                            events.extend([ButtonEvent::Down(key), ButtonEvent::Up(key)]);
-                        }
+                        // L2 / R2 are the capitals and symbols of the keyboard: no volume until it closes
+                        volume.reset();
+                        let events = held.release_all();
                         if !events.is_empty() {
                             native::send_inputs(0, 0, 0, &events);
                         }
@@ -1921,14 +1923,36 @@ mod tests {
         for (pad, action) in [
             (PadButtons { cancel: true, ..pad() }, "cancel"),
             (PadButtons { north: true, ..pad() }, "north"),
-            (PadButtons { lb: true, ..pad() }, "lb"),
-            (PadButtons { rb: true, ..pad() }, "rb"),
+            (PadButtons { lt: 1.0, ..pad() }, "lt"),
+            (PadButtons { rt: 1.0, ..pad() }, "rt"),
             (PadButtons { menu: true, ..pad() }, "menu"),
             (r3, "cancel"),
         ] {
             keys.update(&PadButtons { connected: true, ..Default::default() }, at(1000), true);
             assert_eq!(keys.update(&pad, at(1008), true), [action]);
         }
+    }
+
+    #[test]
+    fn l2_and_r2_count_once_and_l1_r1_do_nothing_over_an_app() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut keys = KeyboardTaps::default();
+        let l2 = |lt| PadButtons { lt, ..pad() };
+        keys.update(&pad(), at(0), true);
+        assert!(keys.update(&l2(0.4), at(8), true).is_empty(), "barely touched");
+        assert_eq!(keys.update(&l2(0.6), at(16), true), ["lt"]);
+        assert!(keys.update(&l2(0.5), at(24), true).is_empty());
+        assert!(keys.update(&l2(0.6), at(32), true).is_empty(), "the finger trembles: still one press");
+        assert!(keys.update(&l2(1.0), at(900), true).is_empty(), "held: still one press");
+        keys.update(&pad(), at(908), true);
+        assert_eq!(keys.update(&l2(1.0), at(916), true), ["lt"]);
+        let r2 = PadButtons { rt: 1.0, ..pad() };
+        assert_eq!(keys.update(&r2, at(924), true), ["rt"]);
+        assert!(keys.update(&r2, at(1900), true).is_empty(), "held: still one press");
+        // The page would answer L1 / R1 with a cursor key, which closes the keyboard
+        assert!(keys.update(&PadButtons { lb: true, ..pad() }, at(1908), true).is_empty());
+        assert!(keys.update(&PadButtons { rb: true, ..pad() }, at(1916), true).is_empty());
     }
 
     #[test]

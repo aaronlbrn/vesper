@@ -65,7 +65,7 @@ test('S2 : le clavier à l’écran joue key / backspace / tab au lieu du gros a
     assert.equal(played.at(-1), 'backspace');
     tap('north'); // espace
     assert.equal(played.at(-1), 'key');
-    tap('lb'); // majuscules
+    tap('lt'); // majuscules
     assert.equal(played.at(-1), 'tab');
     tap('menu'); // valider
     assert.equal(played.at(-1), 'confirm');

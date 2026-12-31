@@ -234,8 +234,8 @@
 
   let rootEl: HTMLElement | null = null;
   let keysEl: HTMLElement | null = null;
-  let lbLabelEl: HTMLElement | null = null;
-  let rbLabelEl: HTMLElement | null = null;
+  let shiftLabelEl: HTMLElement | null = null;
+  let pageLabelEl: HTMLElement | null = null;
   let westLabelEl: HTMLElement | null = null;
   let northLabelEl: HTMLElement | null = null;
   let menuLabelEl: HTMLElement | null = null;
@@ -312,23 +312,23 @@
     const foot = document.createElement('footer');
     foot.className = 'vk-foot';
 
-    const lbHint = createHint('lb', 'Maj', false);
-    const rbHint = createHint('rb', 'Symboles', false);
+    const shiftHint = createHint('lt', 'Maj', false);
+    const pageHint = createHint('rt', 'Symboles', false);
     const westHint = createHint('west', 'Effacer', false);
     const northHint = createHint('north', 'Espace', false);
     const menuHint = createHint('menu', 'Valider', false);
     const cancelHint = createHint('cancel', 'Fermer', true);
 
-    lbLabelEl = lbHint.text;
-    rbLabelEl = rbHint.text;
+    shiftLabelEl = shiftHint.text;
+    pageLabelEl = pageHint.text;
     westLabelEl = westHint.text;
     northLabelEl = northHint.text;
     menuLabelEl = menuHint.text;
     cancelLabelEl = cancelHint.text;
     cancelBtnEl = cancelHint.el;
 
-    foot.appendChild(lbHint.el);
-    foot.appendChild(rbHint.el);
+    foot.appendChild(shiftHint.el);
+    foot.appendChild(pageHint.el);
     foot.appendChild(westHint.el);
     foot.appendChild(northHint.el);
     foot.appendChild(menuHint.el);
@@ -463,8 +463,8 @@
 
     const l = labels();
     if (rootEl) rootEl.setAttribute('aria-label', l.dialog);
-    if (lbLabelEl) lbLabelEl.textContent = l.shift;
-    if (rbLabelEl) rbLabelEl.textContent = state.page === 'symbols' ? l.letters : symbolsLabel(l.symbols);
+    if (shiftLabelEl) shiftLabelEl.textContent = l.shift;
+    if (pageLabelEl) pageLabelEl.textContent = state.page === 'symbols' ? l.letters : symbolsLabel(l.symbols);
     if (westLabelEl) westLabelEl.textContent = l.back;
     if (northLabelEl) northLabelEl.textContent = spaceLabel(l);
     if (menuLabelEl) menuLabelEl.textContent = l.confirm;
@@ -790,21 +790,21 @@
         insertChar(state.space);
         setSound('key');
         return true;
-      case 'lb':
+      case 'lt':
         toggleUppercase();
         flashKey(keyButtonOfType('shift'));
         setSound('tab');
         return true;
-      case 'rb':
+      case 'rt':
         togglePage();
         flashKey(keyButtonOfType('page'));
         setSound('tab');
         return true;
-      case 'lt':
+      case 'lb':
         moveCaret(-1);
         setSound('move');
         return true;
-      case 'rt':
+      case 'rb':
         moveCaret(1);
         setSound('move');
         return true;

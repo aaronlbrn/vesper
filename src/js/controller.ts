@@ -68,6 +68,9 @@ export function dispatchControllerAction(pressed: string, brand?: PadBrand | nul
   }
   // Maintien de □ (Effacer en continu) : actif uniquement sur le clavier à l'écran
   if (action === 'west' && held && !window.VesperKeyboard.isOpen()) return;
+  // L1 / R1 maintenus ne servent qu'à y déplacer le curseur ; L2 / R2 maintenus n'y changent les touches qu'une fois
+  if ((action === 'lb' || action === 'rb') && held && !window.VesperKeyboard.isOpen()) return;
+  if ((action === 'lt' || action === 'rt') && held && window.VesperKeyboard.isOpen()) return;
   if (brand && state.detectedPadBrand !== brand) {
     state.detectedPadBrand = brand;
     refreshGlyphs();

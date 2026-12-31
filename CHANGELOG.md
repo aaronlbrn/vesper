@@ -9,6 +9,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 - **A countdown before the PC shuts down or restarts**: "Shut Down PC" and "Restart PC" in the Control Center now show five seconds on screen, during which you can cancel or go right away. It replaces the question; with a game open, or over the desktop, Vesper still asks first.
 - **A volume for sound effects**: a new bar in Settings → Sound makes the sounds of the menus, startup and achievements louder or quieter, apart from the ambient music. Each step plays at the new volume. At zero, the effects are silent and the music goes on.
 
+### Changed
+- **On-screen keyboard: L2 / LT now switches to capitals and R2 / RT to symbols**, while L1 / R1 (LB / RB) move the cursor. They have traded places. Over a media app, L2 / R2 no longer change the volume while the keyboard is open.
+
 ### Fixed
 - **Every media app you left open can be closed from the Control Center**: opening Stremio after YouTube TV, for example, made Vesper forget the first one, which stayed open with no way to close it. The switcher now has a "Close" line with the name of each media app still open, even behind a game.
 - **Installed Rockstar games that did not show**, such as a GTA V installed before the Rockstar Games Launcher existed: Vesper now looks where the launcher itself keeps the folder of each game, and no longer only in the list of programs of Windows. A Rockstar game you added to Steam yourself now shows under Rockstar Games, and no longer as a Steam game. The report in the settings also says which Rockstar games were found.

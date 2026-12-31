@@ -36,11 +36,11 @@ const focused = () => window.document.querySelector<HTMLElement>('.vk-key.focuse
 test('les touches ne portent un nom français qu’en français', () => {
   const names = () => [...window.document.querySelectorAll<HTMLElement>('.vk-key')].map((k) => k.getAttribute('aria-label')).filter(Boolean);
   open();
-  act('rb');
+  act('rt');
   assert.ok(names().includes('Arobase'));
   act('cancel');
   open({ lang: 'en' });
-  act('rb');
+  act('rt');
   assert.ok(!names().includes('Arobase'), 'le lecteur d’écran lit « @ » dans sa langue');
   act('cancel');
   take();
@@ -60,10 +60,22 @@ test('Effacer marche aussi sur un texte que le clavier n’a pas écrit', () => 
   assert.deepEqual(take(), [{ key: 'backspace' }, { key: 'backspace' }]);
 });
 
-test('L1 passe en majuscules', () => {
+test('L2 passe en majuscules, et l’aide du bas le dit', () => {
   open();
-  act('lb', 'confirm');
+  act('lt', 'confirm');
   assert.deepEqual(take(), [{ text: 'A' }]);
+  const hint = window.document.querySelector<HTMLElement>('.vk-foot .vk-hint')!;
+  assert.equal(hint.dataset.press, 'lt');
+  assert.equal(hint.querySelector<HTMLElement>('.pad-glyph')!.dataset.padBtn, 'lt');
+});
+
+test('R2 passe aux symboles, et l’aide du bas le dit', () => {
+  open();
+  act('rt', 'confirm');
+  assert.notDeepEqual(take(), [{ text: 'a' }]);
+  assert.equal(window.document.querySelectorAll<HTMLElement>('.vk-foot .vk-hint')[1].dataset.press, 'rt');
+  act('cancel');
+  take();
 });
 
 test('Options valide et ferme, Rond ferme sans valider', () => {
