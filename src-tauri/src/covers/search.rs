@@ -279,10 +279,20 @@ pub(super) fn resolve_sgdb_game_id_with(
     api_key: &str,
     game: &DetectedGame,
 ) -> HttpFetch<Option<u64>> {
+    resolve_sgdb_game_id_at(SGDB_API_BASE, agent, rate_limiter, api_key, game)
+}
+
+pub(super) fn resolve_sgdb_game_id_at(
+    base: &str,
+    agent: &ureq::Agent,
+    rate_limiter: &RateLimiter,
+    api_key: &str,
+    game: &DetectedGame,
+) -> HttpFetch<Option<u64>> {
     let auth = format!("Bearer {api_key}");
 
-    if let Some(appid) = game.id.strip_prefix("steam:") {
-        let url = format!("{SGDB_API_BASE}/games/steam/{appid}");
+    if let Some(appid) = crate::stores::steam_appid(&game.id) {
+        let url = format!("{base}/games/steam/{appid}");
         match get_string_with_retry(agent, &url, Some(&auth), rate_limiter) {
             HttpFetch::Ok(body) => {
                 if let Ok(parsed) = serde_json::from_str::<SgdbSingleGameResp>(&body) {
@@ -304,7 +314,7 @@ pub(super) fn resolve_sgdb_game_id_with(
     } else {
         humanize_compact_title(game.search_title())
     };
-    let url = format!("{SGDB_API_BASE}/search/autocomplete/{}", url_encode(&clean));
+    let url = format!("{base}/search/autocomplete/{}", url_encode(&clean));
     let body = match get_string_with_retry(agent, &url, Some(&auth), rate_limiter) {
         HttpFetch::Ok(b) => b,
         HttpFetch::RateLimited => return HttpFetch::RateLimited,
@@ -473,7 +483,7 @@ pub(super) fn build_fallback_cover_urls(game: &DetectedGame) -> Vec<String> {
         urls.push(direct.clone());
     }
 
-    if let Some(appid) = game.id.strip_prefix("steam:") {
+    if let Some(appid) = crate::stores::steam_appid(&game.id) {
         urls.push(format!(
             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_hero.jpg"
         ));

@@ -945,3 +945,85 @@ fn real_steamgriddb_refuses_a_wrong_key() {
     println!("{answer}");
     assert!(answer.contains("reconna") || answer.contains("recognize"), "{answer}");
 }
+
+/// SteamGridDB answers a Steam number it cannot read with some other game.
+#[test]
+fn a_game_added_to_steam_by_hand_is_looked_up_by_its_name() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let body = if String::from_utf8_lossy(&buf[..n]).starts_with("GET /games/steam/") {
+                r#"{"success":true,"data":{"id":1,"name":"Skullgirls"}}"#
+            } else {
+                r#"{"success":true,"data":[{"id":2,"name":"Red Dead Redemption 2"}]}"#
+            };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(format!("{head}{body}").as_bytes());
+        }
+    });
+    let agent = build_download_agent();
+    let limiter = RateLimiter::new(Duration::from_millis(20), Duration::from_secs(1), 1);
+    let found = |id: &str| {
+        let game = fake_game(id, "steam", "Red Dead Redemption 2", 0);
+        match resolve_sgdb_game_id_at(&base, &agent, &limiter, "key", &game) {
+            HttpFetch::Ok(found) => found,
+            _ => panic!("no answer"),
+        }
+    };
+    assert_eq!(found("steam:shortcut_red-dead-redemption-2"), Some(2));
+    assert_eq!(found("steam:245170"), Some(1), "a game sold by Steam keeps its number");
+}
+
+#[test]
+fn a_shortcut_never_uses_its_id_as_a_steam_number() {
+    let urls = |id: &str| build_fallback_cover_urls(&fake_game(id, "steam", "Red Dead Redemption 2", 0));
+    assert!(urls("steam:shortcut_red-dead-redemption-2").is_empty());
+    assert_eq!(urls("steam:1174180").len(), 3);
+}
+
+#[test]
+fn wrong_pictures_of_shortcuts_are_forgotten_once() {
+    let dir = TempDir::new("shortcuts");
+    let (shortcut, chosen, sold) = ("steam:shortcut_red-dead", "steam:shortcut_mine", "steam:1");
+    let sgdb = "https://cdn2.steamgriddb.com/logo/a.png";
+    let save = |store: &CoverStore, id: &str, kind: ArtKind, version: &str| {
+        fs::write(dir.0.join(format!("{}.png", kind.stem(id))), b"x").unwrap();
+        store.update_record(id, true, false, |r| {
+            r.versions.insert(kind.name().into(), version.into());
+            r.checked_at = 42;
+        });
+    };
+    let old = CoverStore::new(dir.0.clone(), Duration::ZERO);
+    save(&old, shortcut, ArtKind::Logo, sgdb);
+    save(&old, shortcut, ArtKind::Square, sgdb);
+    save(&old, shortcut, ArtKind::Hero, "https://store-images.s-microsoft.com/image/a");
+    save(&old, chosen, ArtKind::Logo, sgdb);
+    save(&old, sold, ArtKind::Logo, sgdb);
+    for id in [shortcut, chosen, sold] {
+        old.update_record(id, true, false, |r| r.by_name = false);
+    }
+    old.update_record(chosen, true, false, |r| r.pinned.push("logo".into()));
+
+    let store = CoverStore::new(dir.0.clone(), Duration::ZERO);
+    store.forget_shortcut_pictures();
+    assert!(store.cached_art_file(shortcut, ArtKind::Logo).is_none());
+    assert!(store.cached_art_file(shortcut, ArtKind::Square).is_none());
+    assert!(store.cached_art_file(shortcut, ArtKind::Hero).is_some(), "the shop looks for the name");
+    let record = store.get_record(shortcut);
+    assert_eq!((record.checked_at, record.versions.len()), (0, 1), "looked up again");
+    assert!(store.cached_art_file(chosen, ArtKind::Logo).is_some(), "chosen by the user");
+    assert!(store.cached_art_file(sold, ArtKind::Logo).is_some());
+    assert_eq!(store.get_record(sold).checked_at, 42);
+
+    // The right one, found since then, stays
+    save(&store, shortcut, ArtKind::Logo, sgdb);
+    save(&store, "steam:shortcut_new", ArtKind::Logo, sgdb);
+    let next = CoverStore::new(dir.0.clone(), Duration::ZERO);
+    next.forget_shortcut_pictures();
+    assert!(next.cached_art_file(shortcut, ArtKind::Logo).is_some());
+    assert!(next.cached_art_file("steam:shortcut_new", ArtKind::Logo).is_some());
+}

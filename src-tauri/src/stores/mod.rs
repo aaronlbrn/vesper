@@ -142,6 +142,11 @@ impl DetectedGame {
     }
 }
 
+/// Number of a game sold by Steam. A game added to Steam by hand has none, and only its name says what it is.
+pub fn steam_appid(game_id: &str) -> Option<&str> {
+    game_id.strip_prefix("steam:").filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Same as `DetectedGame::search_title`, when only the id and the title are at hand.
 /// A Minecraft instance or profile is named after its version or by its player, which no shop knows.
 pub fn search_title<'a>(game_id: &str, title: &'a str) -> &'a str {

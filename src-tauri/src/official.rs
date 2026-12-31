@@ -227,7 +227,7 @@ pub(crate) fn shorten(description: &str) -> Option<String> {
 /* ---------- Steam ---------- */
 
 fn from_steam(agent: &ureq::Agent, game: &DetectedGame) -> Result<OfficialArt, ()> {
-    let appid = match game.id.strip_prefix("steam:") {
+    let appid = match crate::stores::steam_appid(&game.id) {
         Some(id) => id.to_string(),
         None => match crate::covers::lookup_steam_appid_by_title(agent, game.search_title())? {
             Some(id) => id.to_string(),
@@ -486,8 +486,8 @@ pub fn fetch_game_trailer(game: &DetectedGame) -> Option<String> {
         .timeout_global(Some(Duration::from_secs(6)))
         .build()
         .into();
-    let appid = match game.id.strip_prefix("steam:") {
-        Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Some(id.to_string()),
+    let appid = match crate::stores::steam_appid(&game.id) {
+        Some(id) => Some(id.to_string()),
         _ => crate::covers::lookup_steam_appid_by_title(&agent, game.search_title())
             .ok()?
             .map(|id| id.to_string()),
@@ -535,8 +535,8 @@ pub fn fetch_game_media(game: &DetectedGame) -> GameMedia {
         .timeout_global(Some(Duration::from_secs(6)))
         .build()
         .into();
-    let appid = match game.id.strip_prefix("steam:") {
-        Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(id.to_string())),
+    let appid = match crate::stores::steam_appid(&game.id) {
+        Some(id) => Ok(Some(id.to_string())),
         _ => crate::covers::lookup_steam_appid_by_title(&agent, game.search_title())
             .map(|found| found.map(|id| id.to_string())),
     };
