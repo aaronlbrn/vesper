@@ -1,4 +1,4 @@
-/* Statuts, notes et durées écrites à la main : à chaque joueur les siens, gardés dans settings.json */
+/* Statuts, notes, durées et temps de jeu écrits à la main : à chaque joueur les siens, gardés dans settings.json */
 import { invokeBackend } from './backend.js';
 import { GAME_HUB_META_KEY, GAME_STATUSES } from './constants.js';
 import { showToast } from './feedback.js';
@@ -15,7 +15,7 @@ export const isFinished = (status: string | undefined) => status === 'completed'
 
 /** Tout est vérifié ici : ce qui a été gardé peut avoir été abîmé */
 function cleanEntry(raw: unknown): GameMeta {
-  const { status, note, times, rating, title, completed_at: completedAt } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
+  const { status, note, times, rating, title, completed_at: completedAt, added_seconds: added } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
   const entry: GameMeta = {};
   if (status && GAME_STATUSES.some((s) => s.id === status)) entry.status = status;
   if (typeof note === 'string' && note.trim()) entry.note = note.trim().slice(0, 240);
@@ -33,6 +33,8 @@ function cleanEntry(raw: unknown): GameMeta {
   }
   const doneAt = Math.round(Number(completedAt));
   if (Number.isFinite(doneAt) && doneAt > 0) entry.completed_at = doneAt;
+  const addedSeconds = Math.round(Number(added));
+  if (Number.isFinite(addedSeconds) && addedSeconds) entry.added_seconds = addedSeconds;
   // Désinstallé, un jeu fini garde sa place sur le mur : il lui faut son nom
   if (typeof title === 'string' && title.trim() && isFinished(entry.status)) entry.title = title.trim().slice(0, 200);
   return entry;
@@ -106,8 +108,9 @@ export async function saveGameMeta(gameId: string, changes: GameMeta) {
     }
   }
   const entry = cleanEntry(next);
-  if (Object.keys(entry).length) state.gameMeta[gameId] = entry;
-  else delete state.gameMeta[gameId];
+  // Un nouvel objet : le temps de jeu se recalcule quand il change (play-time.ts)
+  const { [gameId]: _, ...others } = state.gameMeta;
+  state.gameMeta = Object.keys(entry).length ? { ...others, [gameId]: entry } : others;
   if ('status' in changes || 'completed_at' in changes) refreshSky();
   try {
     if (hasTauri) await invokeBackend('save_game_meta', { playerId: state.profile.id, gameId, meta: entry });

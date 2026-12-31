@@ -844,6 +844,7 @@ test('durées écrites à la main', async () => {
   assert.equal(parseHours('12'), 43200);
   assert.equal(parseHours('12,5'), 45000);
   assert.equal(parseHours('12 h 30'), 45000);
+  assert.equal(parseHours('12:30'), 45000, 'l’exemple donné en russe');
   assert.equal(parseHours('45 min'), 2700);
   assert.equal(parseHours('long'), null);
 });

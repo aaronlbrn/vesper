@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Cambia copertina quadrata",
   "gameopt.square_none": "Nessuna immagine quadrata",
   "gameopt.import_square": "Importa una copertina quadrata locale",
+  "gameopt.playtime_hint": "Scrivi quanto hai già giocato: le prossime partite si aggiungono",
+  "gameopt.playtime_note": "Es. 12 o 12h30 (vuoto per tornare al tempo contato da Vesper)",
   "cinema.console": "Console",
   "cinema.console_sub": "Una fila di copertine, con i menu in icone rotonde sotto",
   "cinema.grid": "Griglia",

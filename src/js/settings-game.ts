@@ -28,6 +28,7 @@ import {
   openRemoveManualConfirm,
   setGameFavorite
 } from './library.js';
+import { playedSeconds, saveTypedPlayTime, typedPlayTime } from './play-time.js';
 import { achievementsOfGame, openAchievements } from './profile.js';
 import { changeFinishDay } from './profile-home.js';
 import { changeSetting, closeSettings, openSettings, renderSettings } from './settings.js';
@@ -81,6 +82,23 @@ function playthroughRows(game: Game): SettingsRow[] {
             label: t('profile.finish_day'),
             text: finishedAt ? formatUnlockDate(finishedAt) : t('settings.unset'),
             run: () => changeFinishDay(game.title, [game.id], finishedAt || 0)
+          }
+        ]
+      : []),
+    // Aucune boutique ne compte le temps de ceux-là : ce qui a été joué avant Vesper s'écrit ici
+    ...(game.store_id === 'manual' || isEmulated(game)
+      ? [
+          {
+            id: 'playtime',
+            label: t('hub.playtime'),
+            hint: t('gameopt.playtime_hint'),
+            text: playedSeconds(game.id) >= 60 ? formatPlayed(playedSeconds(game.id)) : t('hub.dur_define'),
+            input: {
+              current: typedPlayTime(game.id),
+              maxLength: 10,
+              note: t('gameopt.playtime_note'),
+              save: (text: string) => saveTypedPlayTime(game, text)
+            }
           }
         ]
       : []),

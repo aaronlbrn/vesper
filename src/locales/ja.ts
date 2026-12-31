@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "正方形のカバーアートを変更",
   "gameopt.square_none": "正方形の画像なし",
   "gameopt.import_square": "ローカルの正方形カバーアートを読み込む",
+  "gameopt.playtime_hint": "これまでのプレイ時間を入力すると、次回以降のプレイが加算されます",
+  "gameopt.playtime_note": "例：12 または 12h30（空欄で Vesper が計測した時間に戻ります）",
   "cinema.console": "コンソール",
   "cinema.console_sub": "ジャケットを一列に並べ、その下に丸いアイコンのメニュー",
   "cinema.grid": "グリッド",

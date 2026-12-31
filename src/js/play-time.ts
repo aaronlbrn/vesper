@@ -1,14 +1,16 @@
 /* Temps de jeu */
 import { awayGame, playedAway } from './away.js';
 import { invokeBackend } from './backend.js';
+import { parseHours } from './durations.js';
 import { formatMoment, formatPlayed } from './format.js';
 import { renderGameHub } from './game-hub.js';
+import { saveGameMeta } from './game-meta.js';
 import { refreshGameFacts } from './home.js';
 import { t } from './i18n.js';
 import { sameName } from './owned.js';
 import { refreshSettings } from './settings.js';
 import { OWNER, state } from './state.js';
-import type { OwnedGame, PlayTime, Session } from './backend-types.js';
+import type { GameMeta, OwnedGame, PlayTime, Session } from './backend-types.js';
 import type { Game } from './types.js';
 
 /* Temps de jeu (play.rs) */
@@ -35,6 +37,10 @@ interface StorePart {
 interface StorePlay {
   total: number;
   parts: StorePart[];
+  /** Ce que Vesper et les boutiques ont compté, sans ce qui est écrit à la main */
+  counted: number;
+  /** Ce que le temps écrit à la main y ajoute, tous exemplaires du jeu réunis */
+  added: number;
 }
 
 interface MergedPlay {
@@ -42,16 +48,20 @@ interface MergedPlay {
   player: string | null;
   games: Game[] | null;
   owned: OwnedGame[] | null;
+  meta: Record<string, GameMeta> | null;
   list: Session[];
   last: Map<string, Session>;
   times: Map<string, StorePlay>;
 }
 
-let merged: MergedPlay = { play: null, player: null, games: null, owned: null, list: [], last: new Map(), times: new Map() };
+let merged: MergedPlay = { play: null, player: null, games: null, owned: null, meta: null, list: [], last: new Map(), times: new Map() };
 
 // Les parties de Vesper et celles notées par Playnite, rattachées au même jeu, sans compter deux fois la même
 function mergedPlay() {
-  if (merged.play === state.play && merged.games === state.games && merged.owned === state.ownedGames && merged.player === state.profile.id) return merged;
+  if (
+    merged.play === state.play && merged.games === state.games && merged.owned === state.ownedGames &&
+    merged.meta === state.gameMeta && merged.player === state.profile.id
+  ) return merged;
   const ids = new Map<string, string>(state.games.map((g) => [sameName(g.title), g.id]));
   const own = state.play.sessions.filter((s) => (s.player || OWNER) === state.profile.id);
   const others = ((isOwner() && state.play.playnite) || [])
@@ -60,7 +70,7 @@ function mergedPlay() {
   const list = [...own, ...others].sort((a, b) => a.start - b.start);
   const last = new Map<string, Session>();
   list.forEach((s) => last.set(s.game_id, s));
-  merged = { play: state.play, player: state.profile.id, games: state.games, owned: state.ownedGames, list, last, times: timesByGame(list) };
+  merged = { play: state.play, player: state.profile.id, games: state.games, owned: state.ownedGames, meta: state.gameMeta, list, last, times: timesByGame(list) };
   return merged;
 }
 
@@ -79,7 +89,7 @@ const STORE_NAMES: Record<string, string> = {
 // Vendus aussi par Steam et Epic, leurs jeux passent toujours par eux : ce sont les mêmes heures
 const RESOLD = ['steam', 'epic'];
 const RESELLERS = ['ubisoft', 'ea', 'rockstar', 'heroic'];
-const NOTHING: StorePlay = { total: 0, parts: [] };
+const NOTHING: StorePlay = { total: 0, parts: [], counted: 0, added: 0 };
 
 // Xbox compte aussi ce qui est joué dans son cloud : ce sont les mêmes heures
 const storeOf = (gameId: string) => gameId.split(':')[0].replace(/^xcloud$/, 'xbox');
@@ -98,7 +108,9 @@ function addStores(times: Map<string, number>): StorePlay {
   const total = sum(parts);
   // D'origine inconnue (ajout manuel, émulateur) : peut-être les mêmes heures
   const unknown = Math.max(0, ...all.filter((p) => !STORE_NAMES[p.store]).map((p) => p.seconds));
-  return unknown > total ? { total: unknown, parts: [] } : { total, parts: parts.sort((a, b) => b.seconds - a.seconds) };
+  return unknown > total
+    ? { total: unknown, parts: [], counted: unknown, added: 0 }
+    : { total, parts: parts.sort((a, b) => b.seconds - a.seconds), counted: total, added: 0 };
 }
 
 // Le même jeu dans deux boutiques n'a qu'un temps, le même pour ses deux exemplaires
@@ -121,13 +133,49 @@ function timesByGame(list: Session[]): Map<string, StorePlay> {
     const times = byKey.get(keys.get(id)!)!;
     Object.entries(stores).forEach(([store, seconds]) => times.set(store, Math.max(times.get(store) || 0, seconds)));
   });
-  const totals = new Map<string, StorePlay>([...byKey].map(([key, times]) => [key, addStores(times)]));
+  // Écrit à la main : gardé en écart avec ce qui était compté, pour que les parties suivantes s'y ajoutent
+  const added = new Map<string, number>();
+  Object.entries(state.gameMeta).forEach(([id, { added_seconds: seconds }]) => {
+    const key = seconds ? keys.get(id) : undefined;
+    if (key) added.set(key, (added.get(key) || 0) + seconds!);
+  });
+  const totals = new Map<string, StorePlay>(
+    [...byKey].map(([key, times]) => {
+      const play = addStores(times);
+      const extra = added.get(key);
+      // La part de chaque boutique ne ferait plus le total
+      return [key, extra ? { ...play, total: Math.max(0, play.counted + extra), parts: [], added: extra } : play];
+    })
+  );
   return new Map<string, StorePlay>([...keys].map(([id, key]) => [id, totals.get(key)!]));
 }
 
 /** Le temps de toutes les boutiques réunies, et la part de chacune, la plus grande d'abord */
 export const playedByStore = (gameId: string) => mergedPlay().times.get(gameId) || NOTHING;
 export const playedSeconds = (gameId: string) => playedByStore(gameId).total;
+
+const ownAdded = (gameId: string) => (state.gameMeta[gameId] || {}).added_seconds || 0;
+
+/** Le temps de jeu tel qu'il s'écrit à la main, relu par parseHours : « 12h05 ». Vide sans temps */
+export function typedPlayTime(gameId: string) {
+  const minutes = Math.floor(playedSeconds(gameId) / 60);
+  return minutes || ownAdded(gameId) ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}` : '';
+}
+
+/** Remplace le temps de jeu par celui écrit à la main ; vide, celui qui a été compté revient */
+export async function saveTypedPlayTime(game: Game, text: string) {
+  // Validé sans rien changer : les secondes que le texte ne dit pas restent
+  if (text === typedPlayTime(game.id)) return;
+  const typed = text ? parseHours(text) : null;
+  if (text && typed == null) throw new Error(t('dur.invalid_hours'));
+  // La partie en cours a pu avancer : ce qui est déjà joué est compris dans le temps écrit
+  await loadPlayTime();
+  // Un autre exemplaire du même jeu peut avoir le sien, qui compte aussi dans le total
+  const { counted, added } = playedByStore(game.id);
+  await saveGameMeta(game.id, { added_seconds: typed == null ? 0 : typed - counted - (added - ownAdded(game.id)) });
+  refreshGameFacts();
+  if (state.gameHub.open && state.gameHub.gameId === game.id) renderGameHub();
+}
 
 /** « Xbox 3 665 h · Epic 2 257 h », vide quand une seule boutique a compté */
 export function storeTimesText(gameId: string) {

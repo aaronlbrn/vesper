@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Change Square Cover",
   "gameopt.square_none": "No square image",
   "gameopt.import_square": "Import Local Square Cover",
+  "gameopt.playtime_hint": "Enter what you’ve already played: your next sessions are added to it",
+  "gameopt.playtime_note": "e.g. 12 or 12h30 (leave blank to go back to the time counted by Vesper)",
   "cinema.console": "Console",
   "cinema.console_sub": "One row of covers, with the menus as round icons below",
   "cinema.grid": "Grid",

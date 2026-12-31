@@ -332,6 +332,7 @@ export interface GameMeta {
   times?: Record<string, number>;
   rating?: number | null;
   completed_at?: number | null;
+  added_seconds?: number;
   title?: string;
 }
 

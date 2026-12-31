@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Quadratisches Cover ändern",
   "gameopt.square_none": "Kein quadratisches Bild",
   "gameopt.import_square": "Lokales quadratisches Cover importieren",
+  "gameopt.playtime_hint": "Gib ein, was du schon gespielt hast: Deine nächsten Sitzungen kommen dazu",
+  "gameopt.playtime_note": "Z. B. 12 oder 12h30 (leer für die von Vesper gezählte Zeit)",
   "cinema.console": "Konsole",
   "cinema.console_sub": "Eine Reihe Cover, darunter die Menüs als runde Symbole",
   "cinema.grid": "Raster",

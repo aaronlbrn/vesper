@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Cambiar la carátula cuadrada",
   "gameopt.square_none": "Sin imagen cuadrada",
   "gameopt.import_square": "Importar una carátula cuadrada local",
+  "gameopt.playtime_hint": "Escribe lo que ya has jugado: tus próximas partidas se sumarán",
+  "gameopt.playtime_note": "Ej. 12 o 12h30 (vacío para volver al tiempo contado por Vesper)",
   "cinema.console": "Consola",
   "cinema.console_sub": "Una fila de carátulas y los menús en iconos redondos debajo",
   "cinema.grid": "Cuadrícula",

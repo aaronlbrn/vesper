@@ -32,12 +32,12 @@ export function durationsOf(game: Game) {
   return out.main || out.extra || out.full ? out : null;
 }
 
-// « 12 », « 12,5 », « 12h30 », « 12 h 30 » ou « 45 min », en secondes
+// « 12 », « 12,5 », « 12h30 », « 12:30 », « 12 h 30 » ou « 45 min », en secondes
 export function parseHours(text: string) {
   const clean = String(text).trim().toLowerCase().replace(',', '.');
   const minutes = clean.match(/^(\d{1,3})\s*min$/);
   if (minutes) return Number(minutes[1]) * 60;
-  const match = clean.match(/^(\d+(?:\.\d+)?)\s*h?\s*(\d{1,2})?(?:\s*min)?$/);
+  const match = clean.match(/^(\d+(?:\.\d+)?)\s*[h:]?\s*(\d{1,2})?(?:\s*min)?$/);
   if (!match) return null;
   const seconds = Math.round(Number(match[1]) * 3600 + Number(match[2] || 0) * 60);
   return seconds <= 9999 * 3600 ? seconds : null;

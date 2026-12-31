@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Trocar capa quadrada",
   "gameopt.square_none": "Sem imagem quadrada",
   "gameopt.import_square": "Importar capa quadrada local",
+  "gameopt.playtime_hint": "Escreva o que já jogou: as próximas partidas são somadas",
+  "gameopt.playtime_note": "Ex.: 12 ou 12h30 (em branco para voltar ao tempo contado pelo Vesper)",
   "cinema.console": "Console",
   "cinema.console_sub": "Uma fileira de capas, com os menus em ícones redondos embaixo",
   "cinema.grid": "Grade",

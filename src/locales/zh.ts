@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "更换方形封面",
   "gameopt.square_none": "无方形图片",
   "gameopt.import_square": "导入本地方形封面",
+  "gameopt.playtime_hint": "填写你已经玩过的时长，之后的游玩会累加上去",
+  "gameopt.playtime_note": "例如 12 或 12h30（留空则恢复为 Vesper 统计的时长）",
   "cinema.console": "主机",
   "cinema.console_sub": "一排封面，下方是圆形图标菜单",
   "cinema.grid": "网格",

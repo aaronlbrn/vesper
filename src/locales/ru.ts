@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Сменить квадратную обложку",
   "gameopt.square_none": "Нет квадратного изображения",
   "gameopt.import_square": "Импортировать локальную квадратную обложку",
+  "gameopt.playtime_hint": "Укажите, сколько вы уже сыграли: следующие сессии добавятся к этому времени",
+  "gameopt.playtime_note": "Напр. 12 или 12:30 (пусто — вернуть время, подсчитанное Vesper)",
   "cinema.console": "Консоль",
   "cinema.console_sub": "Один ряд обложек, а под ним меню в виде круглых значков",
   "cinema.grid": "Сетка",

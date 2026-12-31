@@ -1982,6 +1982,8 @@ export default {
   "gameopt.change_square": "Changer la jaquette carrée",
   "gameopt.square_none": "Aucune image carrée",
   "gameopt.import_square": "Importer une jaquette carrée locale",
+  "gameopt.playtime_hint": "Écrivez ce que vous avez déjà joué : vos prochaines parties s’y ajoutent",
+  "gameopt.playtime_note": "Ex. 12 ou 12h30 (vide pour revenir au temps compté par Vesper)",
   "cinema.console": "Console",
   "cinema.console_sub": "Une rangée de jaquettes, et les menus en icônes rondes dessous",
   "cinema.grid": "Grille",

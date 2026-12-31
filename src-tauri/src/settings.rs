@@ -674,9 +674,19 @@ pub struct GameMeta {
     /// Unix timestamp when marked completed / platinum
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<u64>,
+    /// What the playtime typed by hand adds to the one that was counted, or takes from it
+    #[serde(skip_serializing_if = "is_zero")]
+    pub added_seconds: i64,
     /// Kept with a finished game, which stays on the wall once it is not on this PC
     #[serde(skip_serializing_if = "String::is_empty")]
     pub title: String,
+}
+
+/// No playtime typed by hand goes further than this.
+const MAX_ADDED_SECONDS: i64 = 100_000 * 3600;
+
+fn is_zero(seconds: &i64) -> bool {
+    *seconds == 0
 }
 
 impl GameMeta {
@@ -686,6 +696,7 @@ impl GameMeta {
         self.times.retain(|kind, seconds| matches!(kind.as_str(), "main" | "extra" | "full") && *seconds > 0);
         self.rating = self.rating.filter(|&r| (1..=5).contains(&r));
         self.completed_at = self.completed_at.filter(|&t| t > 0);
+        self.added_seconds = self.added_seconds.clamp(-MAX_ADDED_SECONDS, MAX_ADDED_SECONDS);
         self.title = self.title.trim().chars().take(200).collect();
         self
     }
@@ -696,6 +707,7 @@ impl GameMeta {
             && self.times.is_empty()
             && self.rating.is_none()
             && self.completed_at.is_none()
+            && self.added_seconds == 0
     }
 }
 
@@ -1210,6 +1222,11 @@ mod tests {
         assert_eq!(loaded.game_meta, s.game_meta);
         let _ = fs::remove_dir_all(path.parent().unwrap());
 
+        // A playtime typed by hand is enough to keep the entry, and may be lower than what was counted
+        let typed = GameMeta { added_seconds: -3600, ..Default::default() };
+        loaded.set_game_meta(OWNER, "manual:1", typed.clone()).unwrap();
+        assert_eq!(loaded.game_meta[OWNER]["manual:1"], typed);
+        assert_eq!(serde_json::to_string(&typed).unwrap(), r#"{"added_seconds":-3600}"#);
         loaded.set_game_meta(OWNER, "steam:1", GameMeta::default()).unwrap();
         assert!(!loaded.game_meta[OWNER].contains_key("steam:1"));
         loaded.remove_player("p2").unwrap();
