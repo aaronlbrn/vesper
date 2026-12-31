@@ -2,7 +2,7 @@
 //! Never a name, an address or a key. The user reads it and sends it, Vesper sends nothing.
 
 use crate::settings::GlobalTvProfile;
-use crate::AppState;
+use crate::{stores, AppState};
 use std::sync::atomic::Ordering;
 
 const PAGE: &str = "https://github.com/aaronlbrn/vesper/issues/new?template=probleme.yml";
@@ -31,8 +31,12 @@ fn describe(state: &AppState) -> String {
         _ if state.tv_mode_active.load(Ordering::SeqCst) => "TV",
         _ => "desktop",
     };
-    let rockstar = crate::stores::rockstar::summary().map(|line| line + "\n").unwrap_or_default();
-    format!("{}Now: {now}\n{}{rockstar}\n{}", system(), choices(&profile), journal())
+    let from_stores: String = [stores::rockstar::summary(), stores::hoyoplay::summary(), stores::own_launcher::summary()]
+        .into_iter()
+        .flatten()
+        .map(|line| line + "\n")
+        .collect();
+    format!("{}Now: {now}\n{}{from_stores}\n{}", system(), choices(&profile), journal())
 }
 
 fn journal() -> String {

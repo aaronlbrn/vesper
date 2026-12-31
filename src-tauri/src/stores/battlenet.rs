@@ -136,6 +136,7 @@ mod tests {
                 r#""C:\Agent\Blizzard Uninstaller.exe" --lang=frFR --uid={uid} --displayname="Overwatch""#
             ),
             display_icon: icon.display().to_string(),
+            ..Default::default()
         }
     }
 

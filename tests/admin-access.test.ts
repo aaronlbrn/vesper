@@ -77,6 +77,24 @@ test('aucune question si le jeu n’en a pas besoin, sans compte administrateur 
   assert.equal(count('launch_installed_game'), 3);
 });
 
+test('launcher administrateur : une souris est demandée avant, et rien n’est autorisé pour toujours', async () => {
+  const nikke = { ...game, id: 'publisher:nikke', store_id: 'publisher' };
+  access = { needed: true, allowed: false, possible: false, mouse_only: true };
+  await launchGame(nikke as never);
+  assert.equal(count('launch_installed_game'), 0);
+  assert.match($('confirmModalBody')!.textContent, /Vieux Jeu demande les droits administrateur.*souris/s);
+  assert.deepEqual(getAdminRows(nikke as never), []);
+  $('btnConfirmOk')!.click();
+  await settle();
+  assert.equal(count('launch_installed_game'), 1);
+  closeLaunchScreen();
+  // L’avertissement d’un jeu ne passe pas au suivant
+  access.mouse_only = false;
+  await launchGame({ ...nikke, id: 'publisher:snowbreak' } as never);
+  assert.equal(state.confirmModal.open, false);
+  assert.equal(count('launch_installed_game'), 2);
+});
+
 test('l’option du jeu montre l’état et prévient avant d’autoriser', async () => {
   assert.deepEqual(getAdminRows(game as never), [], 'rien tant que l’état n’est pas lu');
   await settle();

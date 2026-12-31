@@ -1,12 +1,12 @@
 //! Uninstalling a game: Vesper only opens the uninstaller of the game, or its store, which asks before removing anything.
 
 use super::launcher_common::{native_dir, uninstall_entries_with, UninstallEntry};
-use super::{open_uri, DetectedGame};
+use super::{open_uri, own_launcher, DetectedGame};
 use crate::switcher::normalize_windows_path;
 
 /// Stores whose games are installed on this PC. ROMs, shortcuts and games added by hand are not Vesper's to remove.
-const STORES: [&str; 10] = [
-    "steam", "epic", "gog", "xbox", "ubisoft", "ea", "battlenet", "riot", "rockstar", "amazon",
+const STORES: [&str; 11] = [
+    "steam", "epic", "gog", "xbox", "ubisoft", "ea", "battlenet", "riot", "rockstar", "amazon", "hoyoplay",
 ];
 
 /// What has just been opened, for the interface.
@@ -21,6 +21,12 @@ pub enum Opened {
 pub fn open(game: &DetectedGame) -> Result<Opened, String> {
     let not_found =
         || tr!("Vesper n’a pas trouvé comment désinstaller ce jeu. Passez par sa boutique ou par Windows.");
+    if game.store_id == own_launcher::STORE_ID {
+        return match own_launcher::uninstall_command(&game.id).as_deref().and_then(split_command) {
+            Some((exe, args)) => run(&exe, &args).map(|()| Opened::Uninstaller),
+            None => own_launcher::open_launcher(&game.id).map(|()| Opened::Store),
+        };
+    }
     if !STORES.contains(&game.store_id.as_str()) {
         return Err(not_found());
     }
@@ -76,7 +82,7 @@ fn find_command(entries: &[UninstallEntry], game: &DetectedGame) -> Option<Strin
 }
 
 /// Program and arguments of an uninstall command, whose path is not always quoted.
-fn split_command(command: &str) -> Option<(String, String)> {
+pub(super) fn split_command(command: &str) -> Option<(String, String)> {
     let command = command.trim();
     let (exe, args) = if let Some(quoted) = command.strip_prefix('"') {
         quoted.split_once('"')?

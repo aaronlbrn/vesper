@@ -6,12 +6,15 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### New
 - **Nintendo Switch button icons**: with a Switch controller, Vesper now shows its own buttons, such as A on the right, ZL, ZR, + and −, everywhere a button is named, and the controller test draws them where they are. You can also always show them, in white or in color, in Settings → Controller.
+- **HoYoPlay games work like those of the other stores**: when one does not start, for example because it needs an update, the launch screen now has a button to open HoYoPlay. The games HoYoPlay knows on this PC but that are not installed show in the "To install" tab, and "Uninstall" opens HoYoPlay, where you remove the game. Petit Planet joins Genshin Impact, Honkai: Star Rail, Zenless Zone Zero and Honkai Impact 3rd.
+- **Wuthering Waves and 12 other games with a launcher of their own**: Punishing: Gray Raven, Arknights, Arknights: Endfield, Infinity Nikki, Neverness to Everness, Tower of Fantasy, Girls' Frontline 2, Snowbreak, Duet Night Abyss, NIKKE, Reverse: 1999 and Stella Sora now show in the library once installed, under "Official launcher". Wuthering Waves and Punishing: Gray Raven start directly; if they ask for administrator rights, "Always allow this game" works for them. The others open their launcher, where the controller acts as a mouse to press "Play". When that launcher itself needs administrator rights, Windows blocks the controller there: Vesper tells you beforehand to use a mouse. The copies from Steam and Epic stay with their store.
 
 ### Changed
 - **A clearer "Add games" window**: choose the file and Vesper fills in the name, so adding a game takes two presses. The path, arguments, working directory and cover are under "More Options". Games found in your folders now come first, already ticked, and the button says how many it will add. The arrows follow what is on screen, the title and the buttons stay in place while the list scrolls, and there is a single "Close".
 
 ### Fixed
 - **Wired Switch controllers no longer have their buttons mixed up**: on those made by PDP, PowerA, HORI and others, Y acted as A, A as X, the ZL and ZR triggers as − and +, and − and + as the stick clicks. Each button now does what is printed on it, and ZL, ZR and Home work.
+- **Installed HoYoPlay games that did not show**: Vesper now looks where HoYoPlay itself keeps the folder of each game, worldwide and Chinese versions alike. The report in the settings also says which ones were found.
 
 ## [1.4.0] — Your playtime, your volume and your Rockstar games
 

@@ -224,7 +224,7 @@ export async function loadStorageOverview(force = false) {
 }
 
 // Les boutiques qui savent retirer un jeu (stores/uninstall.rs). Ni les ROM, ni les jeux ajoutés à la main
-const CAN_UNINSTALL = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar', 'amazon'];
+const CAN_UNINSTALL = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar', 'amazon', 'hoyoplay', 'publisher'];
 // Une icône, pas le mot : trois boutons de texte ne laissaient plus de place au nom du jeu
 const TRASH_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';

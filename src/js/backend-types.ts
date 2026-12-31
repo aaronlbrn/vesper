@@ -36,6 +36,7 @@ export interface AdminAccess {
   needed: boolean;
   allowed: boolean;
   possible: boolean;
+  mouse_only: boolean;
 }
 
 /** mixer.rs */
@@ -1180,6 +1181,7 @@ export interface Commands {
   open_launcher: { args: { store: string }; result: null };
   open_logs: { args: undefined; result: null };
   open_media_apps: { args: undefined; result: string[] };
+  open_own_launcher: { args: { gameId: string }; result: null };
   open_pcgamingwiki: { args: { title: string }; result: null };
   open_report_page: { args: undefined; result: null };
   open_sign_in: { args: { step: Step }; result: null };

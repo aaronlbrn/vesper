@@ -83,6 +83,7 @@ export const lastPlayed = (game: Game) =>
 
 // Les noms courts des boutiques dont le temps s'additionne
 const STORE_NAMES: Record<string, string> = {
+  get publisher() { return t('stores.own_launcher'); },
   steam: 'Steam', epic: 'Epic', gog: 'GOG', xbox: 'Xbox', ubisoft: 'Ubisoft', ea: 'EA', rockstar: 'Rockstar', battlenet: 'Battle.net',
   riot: 'Riot', amazon: 'Amazon', itch: 'itch.io', hoyoplay: 'HoYoPlay', heroic: 'Heroic', prism: 'Prism', lunar: 'Lunar', luna: 'Luna'
 };

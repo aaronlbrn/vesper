@@ -6,9 +6,10 @@
 //!   games from add-ons. Without it, GOG Galaxy when it is linked to Epic.
 //! - GOG: GOG Galaxy.
 //! - Rockstar: the games its launcher has already installed here, see `rockstar`.
+//! - HoYoPlay: the games its launcher knows here, all free, see `hoyoplay`.
 
 use super::steam_owned::{self, OwnedGame};
-use super::{epic, epic_launcher, rockstar, TempSqliteCopy};
+use super::{epic, epic_launcher, hoyoplay, rockstar, TempSqliteCopy};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -32,6 +33,7 @@ pub fn games() -> Vec<OwnedGame> {
     );
     games.extend(from_galaxy("gog").unwrap_or_default());
     games.extend(rockstar::owned_games(&games));
+    games.extend(hoyoplay::owned_games());
     games
 }
 
@@ -64,6 +66,9 @@ fn install_uri_with(
         Some(("steam", _)) => steam_owned::install_uri(game_id),
         Some(("rockstar", id)) => {
             rockstar::install_uri(id).ok_or_else(|| crate::lang::text(NOT_INSTALLABLE).to_string())
+        }
+        Some(("hoyoplay", key)) => {
+            hoyoplay::install_uri(key).ok_or_else(|| crate::lang::text(NOT_INSTALLABLE).to_string())
         }
         _ => Err(crate::lang::text(NOT_INSTALLABLE).to_string()),
     }
@@ -480,12 +485,13 @@ mod tests {
             "com.epicgames.launcher://apps/ns%3Ait%3ASugar?action=install"
         );
         assert_eq!(uri("rockstar:rdr2").unwrap(), "rockstar://");
+        assert!(uri("hoyoplay:genshin_impact").unwrap().starts_with("hyp-"));
         // Known from Galaxy only
         assert_eq!(
             uri("epic:Potoo").unwrap(),
             "com.epicgames.launcher://apps/Potoo?action=install"
         );
-        for bad in ["gog:", "gog:1/../2", "epic:", "epic:a?action=uninstall", "epic:a b", "rockstar:", "rockstar:x", "xbox:1", "620"] {
+        for bad in ["gog:", "gog:1/../2", "epic:", "epic:a?action=uninstall", "epic:a b", "rockstar:", "rockstar:x", "hoyoplay:", "hoyoplay:x", "xbox:1", "620"] {
             assert!(uri(bad).is_err(), "{bad}");
         }
     }

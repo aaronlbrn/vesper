@@ -15,6 +15,8 @@ pub struct AdminAccess {
     pub allowed: bool,
     /// False without an administrator account, or when Windows never asks
     pub possible: bool,
+    /// « Play » is pressed in a launcher with these rights: Windows lets the controller do nothing there
+    pub mouse_only: bool,
 }
 
 const FOLDER: &str = r"\Vesper";
@@ -111,7 +113,7 @@ fn manifest_asks(manifest: &[u8]) -> bool {
 }
 
 #[cfg(windows)]
-pub use native::{access, allow, elevated, forget, forget_all, run, stop, system_tool, TaskRun};
+pub use native::{access, access_of_launcher, allow, elevated, forget, forget_all, run, stop, system_tool, TaskRun};
 #[cfg(windows)]
 pub(crate) use native::{find_task, service, user, Com};
 
@@ -220,7 +222,17 @@ mod native {
             needed: needs_admin(&launch.exe),
             allowed: is_allowed(game_id, launch),
             possible: windows_asks(),
+            mouse_only: false,
         }
+    }
+
+    /// For a game started from its launcher. Never allowed once for all: a launcher that has these rights without
+    /// needing them would only shut the controller out.
+    pub fn access_of_launcher(launch: &ExecutableLaunch) -> AdminAccess {
+        let needed = needs_admin(&launch.exe);
+        // With the same rights as the launcher, Vesper may click there
+        let equal = unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool();
+        AdminAccess { needed, mouse_only: needed && !equal, ..Default::default() }
     }
 
     /// An administrator whose programs start with ordinary rights: the usual account of a home PC.
@@ -587,6 +599,9 @@ mod other {
     pub fn access(_: &str, _: &ExecutableLaunch) -> AdminAccess {
         AdminAccess::default()
     }
+    pub fn access_of_launcher(_: &ExecutableLaunch) -> AdminAccess {
+        AdminAccess::default()
+    }
     pub fn allow(_: &str, _: &str, _: &ExecutableLaunch) -> Result<(), String> {
         Err("Disponible uniquement sous Windows.".to_string())
     }
@@ -609,7 +624,7 @@ mod other {
     pub fn stop(_: &[String]) {}
 }
 #[cfg(not(windows))]
-pub use other::{access, allow, forget, forget_all, run, stop, TaskRun};
+pub use other::{access, access_of_launcher, allow, forget, forget_all, run, stop, TaskRun};
 
 #[cfg(test)]
 mod tests {

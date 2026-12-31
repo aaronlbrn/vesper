@@ -1482,6 +1482,7 @@ pub fn run() {
             commands::game::game_moments,
             commands::game::forget_moments,
             commands::game::open_launcher,
+            commands::game::open_own_launcher,
             commands::game::installed_launchers,
             commands::game::open_download_page,
             commands::game::uninstall_game,

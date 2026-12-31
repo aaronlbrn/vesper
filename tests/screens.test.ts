@@ -126,18 +126,22 @@ test('un lancement raté reste à l’écran, dit pourquoi, et propose de quoi s
 
 // --- Passage sur la télé
 
-test('un jeu Rockstar qui ne démarre pas : son launcher s’ouvre d’ici', async () => {
+for (const [store, name, button, command, args] of [
+  ['rockstar', 'Rockstar Games', 'Ouvrir Rockstar Games', 'open_launcher', { store: 'rockstar' }],
+  ['hoyoplay', 'HoYoPlay', 'Ouvrir HoYoPlay', 'open_launcher', { store: 'hoyoplay' }],
+  ['publisher', 'Launcher officiel', 'Ouvrir son launcher', 'open_own_launcher', { gameId: 'steam:1' }]
+] as const) test(`un jeu ${name} qui ne démarre pas : son launcher s’ouvre d’ici`, async () => {
   state.tvStatus = status(true);
   const game = state.games.find((g) => g.id === 'steam:1')!;
   const { store_id, store_name } = game;
-  Object.assign(game, { store_id: 'rockstar', store_name: 'Rockstar Games' });
+  Object.assign(game, { store_id: store, store_name: name });
   replies.launch_installed_game = () => Promise.reject('Raté.');
   try {
     await pad('confirm');
     const labels = [...$('launchScreen')!.querySelectorAll<HTMLElement>('[data-launch]')].map((b) => b.textContent);
-    assert.deepEqual(labels, ['Réessayer', 'Ouvrir Rockstar Games']);
+    assert.deepEqual(labels, ['Réessayer', button]);
     await pad('right', 'confirm');
-    assert.deepEqual(last('open_launcher'), { store: 'rockstar' });
+    assert.deepEqual(last(command), args);
     assert.equal(state.launching, null);
   } finally {
     Object.assign(game, { store_id, store_name });

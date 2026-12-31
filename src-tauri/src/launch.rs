@@ -20,6 +20,8 @@ const FOLLOW_UP: Duration = Duration::from_secs(12);
 const SLOW_AFTER: Duration = Duration::from_secs(25);
 /// Lunar Client updates itself first, then Minecraft takes about twenty seconds to open a window.
 const LUNAR_SLOW_AFTER: Duration = Duration::from_secs(60);
+/// The launcher needs a moment to open, and then waits for the player.
+const PLAY_THERE_AFTER: Duration = Duration::from_secs(3);
 const REFUSED_AFTER: Duration = Duration::from_secs(8);
 /// Games restart themselves: gone for that long, it has closed.
 const GONE_AFTER: Duration = Duration::from_secs(15);
@@ -374,7 +376,11 @@ const LAUNCHERS: &[&str] = &[
     "riotclient", "galaxyclient", "galaxyclient helper", "launcher", "launcherpatcher",
     "rockstargameslauncher", "socialclubhelper", "xboxpcapp", "gamingservicesui", "applicationframehost",
     "explorer", "easyanticheat", "easyanticheat_eos", "start_protected_game", "beservice", "consent",
-    "conhost", "cmd", "prismlauncher", "multimc", "lunar client", "longshotlauncher",
+    "conhost", "cmd", "prismlauncher", "multimc", "lunar client", "longshotlauncher", "hyp",
+    // Those of a single game, see `stores::own_launcher`
+    "games", "xstarter", "ntelauncher", "ntegloballauncher", "ntegame", "nteglobalgame", "hottalauncher", "hottagame",
+    "wmgplauncher", "pclauncher", "snow_launcher", "emlauncher", "nikke_launcher", "reverse1999-launcher",
+    "stellasora_en_gamelauncher", "arknights_en_gamelauncher",
 ];
 
 /// Where launchers ask to sign in
@@ -431,16 +437,21 @@ pub fn screen_is_free() -> bool {
     who_is_in_front(&[]) != InFront::Other
 }
 
-/// Follows the game just started until it is in front.
-pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, exit: Option<GameExit>) {
+/// Follows the game just started until it is in front. `play_there`: « Play » is still to be pressed in its launcher,
+/// which must not stay hidden.
+pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarget, exit: Option<GameExit>, play_there: bool) {
     let on_tv = app.state::<crate::AppState>().tv_mode_active.load(Ordering::SeqCst);
-    let hides = if on_tv { Hides::Everything } else { Hides::Launchers };
-    start(app, game_id, title, target, hides, exit);
+    let hides = match () {
+        _ if play_there => Hides::Nothing,
+        _ if on_tv => Hides::Everything,
+        _ => Hides::Launchers,
+    };
+    start(app, game_id, title, target, hides, exit, play_there);
 }
 
 /// For a game that restarted itself while the home screen was already back.
 pub fn bring_back_when_ready(app: &AppHandle, title: String, target: WatchTarget) {
-    start(app, String::new(), title, target, Hides::Nothing, None);
+    start(app, String::new(), title, target, Hides::Nothing, None, false);
 }
 
 fn start(
@@ -450,6 +461,7 @@ fn start(
     target: WatchTarget,
     hides: Hides,
     mut exit: Option<GameExit>,
+    play_there: bool,
 ) {
     cancel();
     let turn = CURRENT.load(Ordering::SeqCst);
@@ -476,7 +488,7 @@ fn start(
         }
 
         let start = Instant::now();
-        let mut follower = Follower::new(slow_after(&game_id));
+        let mut follower = Follower::new(if play_there { PLAY_THERE_AFTER } else { slow_after(&game_id) });
         let mut desk = Desk::default();
         loop {
             thread::sleep(POLL);
@@ -527,7 +539,7 @@ fn start(
             match step {
                 Step::Wait => {}
                 Step::Show(window) => show(&app, window),
-                Step::Tell(state) => emit(&app, &game_id, state, message(state, &title, seen.running)),
+                Step::Tell(state) => emit(&app, &game_id, state, message(state, &title, seen.running, play_there)),
                 Step::Stop(state) => {
                     if state == LaunchState::Failed {
                         // Trying again is not one press too many
@@ -542,7 +554,7 @@ fn start(
                     }
                     let message = crash
                         .map(|code| game_exit::reason(&title, code))
-                        .or_else(|| message(state, &title, seen.running));
+                        .or_else(|| message(state, &title, seen.running, play_there));
                     emit(&app, &game_id, state, message);
                     return;
                 }
@@ -551,9 +563,10 @@ fn start(
     });
 }
 
-fn message(state: LaunchState, title: &str, running: bool) -> Option<String> {
+fn message(state: LaunchState, title: &str, running: bool, play_there: bool) -> Option<String> {
     match state {
         LaunchState::Slow if running => Some(tr!("{title} est ouvert, mais n’affiche encore rien. Il se prépare peut-être.", title)),
+        LaunchState::Slow if play_there => Some(tr!("Appuyez sur « Jouer » dans le launcher de {title}.", title)),
         LaunchState::Slow => Some(
             tr!("La boutique attend peut-être quelque chose : une mise à jour ou une connexion."),
         ),
@@ -805,6 +818,7 @@ mod tests {
     fn knows_the_launchers() {
         assert!(is_launcher(r"C:\Program Files (x86)\Steam\steam.exe"));
         assert!(is_launcher(r"A:\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
+        assert!(is_launcher(r"C:\Program Files\HoYoPlay\1.6.0\HYP.exe"));
         // Rockstar opens this one first, to update its launcher
         assert!(is_launcher(r"C:\Program Files\Rockstar Games\Launcher\LauncherPatcher.exe"));
         assert!(!is_launcher(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));

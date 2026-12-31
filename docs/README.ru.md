@@ -63,7 +63,7 @@
 
 ### Все ваши игры в одной библиотеке
 
-Steam, Epic Games, Xbox, Game Pass и Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, ваши эмуляторы и игры, добавленные вручную. У Netflix, YouTube, Plex и других тоже есть своя страница: туда можно **добавить свои сайты** и скрыть то, чем вы не пользуетесь.
+Steam, Epic Games, Xbox, Game Pass и Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, HoYoPlay, Wuthering Waves и другие игры с собственным лаунчером, ваши эмуляторы и игры, добавленные вручную. У Netflix, YouTube, Plex и других тоже есть своя страница: туда можно **добавить свои сайты** и скрыть то, чем вы не пользуетесь.
 
 ![Библиотека: обложки из всех магазинов](images/library.jpg)
 

@@ -13,6 +13,7 @@ pub(crate) mod launcher_common;
 pub mod lunar;
 pub mod manual;
 pub mod minecraft;
+pub mod own_launcher;
 pub mod owned;
 pub mod playnite;
 pub mod recomp;
@@ -195,6 +196,7 @@ pub fn registered_connectors() -> Vec<Box<dyn StoreConnector>> {
         Box::new(riot::RiotConnector),
         Box::new(rockstar::RockstarConnector),
         Box::new(hoyoplay::HoYoPlayConnector),
+        Box::new(own_launcher::OwnLauncherConnector),
         Box::new(minecraft::PrismConnector),
         Box::new(lunar::LunarConnector),
     ]
@@ -420,6 +422,9 @@ pub fn scan_all_stores(
         }
         if connector.id() != "manual" {
             drop_resold_games(&mut detected, &all_games);
+        }
+        if ["hoyoplay", own_launcher::STORE_ID].contains(&connector.id()) {
+            hoyoplay::drop_games_of_epic(&mut detected, &all_games);
         }
         if connector.id() == recomp::STORE_ID {
             recomp::drop_added_by_hand(&mut detected, manual_games);

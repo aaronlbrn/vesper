@@ -256,14 +256,21 @@ fn direct_launch(game_id: &str, state: &AppState) -> Result<Option<(String, stor
 /// Will Windows ask for permission before this game, and was it given once for all?
 #[tauri::command(async)]
 pub(crate) fn admin_access(game_id: String, state: State<'_, AppState>) -> Result<admin_games::AdminAccess, String> {
-    Ok(direct_launch(&game_id, &state)?.map(|(_, launch)| admin_games::access(&game_id, &launch)).unwrap_or_default())
+    let through_launcher = stores::own_launcher::through_launcher(&game_of(&game_id, &state)?);
+    Ok(match direct_launch(&game_id, &state)? {
+        Some((_, launch)) if through_launcher => admin_games::access_of_launcher(&launch),
+        Some((_, launch)) => admin_games::access(&game_id, &launch),
+        None => admin_games::AdminAccess::default(),
+    })
 }
 
 /// Windows asks here, and no more when the game starts. Not allowed: it asks again each time.
 #[tauri::command]
 pub(crate) async fn set_admin_access(game_id: String, allowed: bool, app: AppHandle) -> Result<admin_games::AdminAccess, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some((title, launch)) = direct_launch(&game_id, &app.state::<AppState>())? else {
+        let state = app.state::<AppState>();
+        let through_launcher = stores::own_launcher::through_launcher(&game_of(&game_id, &state)?);
+        let Some((title, launch)) = direct_launch(&game_id, &state)?.filter(|_| !through_launcher) else {
             return Err(tr!("Ce jeu est lancé par sa boutique : c’est elle qui demande les droits."));
         };
         if allowed {
@@ -581,6 +588,12 @@ pub(crate) fn open_launcher(store: String) -> Result<(), String> {
     updates::open_launcher(&store)
 }
 
+/// The same for a game whose launcher is its own.
+#[tauri::command(async)]
+pub(crate) fn open_own_launcher(game_id: String) -> Result<(), String> {
+    stores::own_launcher::open_launcher(&game_id)
+}
+
 #[tauri::command(async)]
 pub(crate) fn installed_launchers() -> Vec<&'static str> {
     updates::installed_launchers()
@@ -650,7 +663,7 @@ pub(crate) async fn launch_installed_game(
         let state = app.state::<AppState>();
 
         let added = launch_of(&game_id, &state)?;
-        let (target, install_dir, title, store_name, is_manual, is_emulated, is_minecraft) = {
+        let (target, install_dir, title, store_name, is_manual, is_emulated, is_minecraft, play_there) = {
             let lib = state
                 .library
                 .lock()
@@ -668,6 +681,7 @@ pub(crate) async fn launch_installed_game(
                 g.store_id == "manual",
                 emulation::is_emulated(&g.store_id),
                 g.store_id == "prism",
+                stores::own_launcher::through_launcher(g),
             )
         };
 
@@ -806,6 +820,8 @@ pub(crate) async fn launch_installed_game(
         }
 
         let watch_target = match resolved_exe {
+            // The launcher was started, and is not the game
+            Some(_) if play_there => WatchTarget::Folder(install_dir),
             // The game is a file of another folder: only the emulator can be followed
             Some(exe_path) if is_emulated => WatchTarget::ExactExe(exe_path),
             Some(exe_path) if is_minecraft => WatchTarget::JavaOf(exe_path),
@@ -819,7 +835,13 @@ pub(crate) async fn launch_installed_game(
         if let Ok(mut last) = state.launch_target.lock() {
             *last = Some(watch_target.clone());
         }
-        launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), exit);
+        launch::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), exit, play_there);
+        if play_there {
+            // Waits for the launcher to be in front, and stops with the game
+            if let Err(err) = pointer::set_active(&app, true) {
+                logs::error(err);
+            }
+        }
         play::follow(&app, game_id.clone(), title.clone(), watch_target.clone(), is_emulated.then_some(store_name), added.after);
 
         if state.tv_mode_active.load(Ordering::SeqCst) {

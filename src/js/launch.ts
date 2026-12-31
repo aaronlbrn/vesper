@@ -1,5 +1,5 @@
 /* Lancement : du bouton Jouer jusqu’au jeu affiché */
-import { isDirect, setAdminAccess, willAskWindows } from './admin-access.js';
+import { isDirect, needsMouse, setAdminAccess, willAskWindows } from './admin-access.js';
 import { arrangeNow } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
@@ -193,7 +193,7 @@ const WAITING_CHOICES = [
 ];
 
 // Boutiques que Vesper sait ouvrir (updates.rs)
-const LAUNCHERS = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar'];
+const LAUNCHERS = ['steam', 'epic', 'gog', 'xbox', 'ubisoft', 'ea', 'battlenet', 'riot', 'rockstar', 'hoyoplay', 'publisher'];
 
 interface LaunchButton {
   readonly label: string;
@@ -219,7 +219,7 @@ function getLaunchChoices(): LaunchButton[] {
   return [
     { label: t('launch.retry'), run: () => startGame(game, launching!.targetMode) },
     LAUNCHERS.includes(game.store_id)
-      ? { label: t('launch.open_store', { store: game.store_name }), run: () => openLauncher(game) }
+      ? { label: ownsLauncher(game) ? t('launch.open_own_launcher') : t('launch.open_store', { store: game.store_name }), run: () => openLauncher(game) }
       : { label: t('hero.hub'), run: () => backToHub(game) }
   ];
 }
@@ -244,9 +244,13 @@ function backToHub(game: Game) {
   closeLaunchScreen();
 }
 
+/** Son launcher n’est qu’à lui (stores/own_launcher.rs) */
+const ownsLauncher = (game: Game) => game.store_id === 'publisher';
+
 /** Ouvre la boutique du jeu ; la manette y tient la souris */
 async function openStoreOf(game: Game) {
-  await invokeBackend('open_launcher', { store: game.store_id });
+  if (ownsLauncher(game)) await invokeBackend('open_own_launcher', { gameId: game.id });
+  else await invokeBackend('open_launcher', { store: game.store_id });
   if (state.usingPad) await invokeBackend('set_pointer', { on: true });
 }
 
@@ -709,7 +713,15 @@ export async function launchGame(g: Game) {
   if (state.busyMessage) return;
   // La manette ne répond pas toujours à la question de Windows : autant l'éviter avant de quitter l'accueil
   if (isDirect(g) && !isRunning(g) && (await willAskWindows(g))) openLaunchModeModal('admin', g);
-  else await chooseWhere(g);
+  else if (!isRunning(g) && needsMouse(g)) {
+    openConfirmModal({
+      title: t('admin.title', { title: g.title }),
+      message: t('admin.launcher_mouse'),
+      confirmLabel: t('hero.play'),
+      isSafe: true,
+      onConfirm: () => chooseWhere(g)
+    });
+  } else await chooseWhere(g);
 }
 
 async function chooseWhere(g: Game) {

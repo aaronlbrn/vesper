@@ -10,6 +10,8 @@ pub struct UninstallEntry {
     pub key: String,
     pub display_name: String,
     pub install_location: String,
+    /// Written by some launchers instead of the usual one above
+    pub install_path: String,
     pub uninstall_string: String,
     pub display_icon: String,
 }
@@ -48,6 +50,7 @@ pub fn uninstall_entries_with(marker: &str) -> Vec<UninstallEntry> {
             out.push(UninstallEntry {
                 display_name: read("DisplayName"),
                 install_location: read("InstallLocation"),
+                install_path: read("InstallPath"),
                 display_icon: read("DisplayIcon"),
                 uninstall_string,
                 key,
@@ -75,6 +78,17 @@ pub fn command_arg_value(command: &str, prefix: &str) -> Option<String> {
         None => rest.split(|c: char| c.is_whitespace() || c == '"').next()?,
     };
     (!value.is_empty()).then(|| value.to_string())
+}
+
+/// `C:\Game\game.exe,0` → the file
+pub fn strip_icon_index(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('"');
+    match trimmed.rsplit_once(',') {
+        Some((before, after)) if after.trim().chars().all(|c| c.is_ascii_digit() || c == '-') => {
+            before.trim().trim_matches('"').to_string()
+        }
+        _ => trimmed.to_string(),
+    }
 }
 
 /// Native separators and no trailing one, so that paths compare with those of other stores.

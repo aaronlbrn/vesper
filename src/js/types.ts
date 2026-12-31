@@ -596,7 +596,7 @@ export interface AppState {
   favoriteGameIds: string[];
   layout: Layout;
   gameLaunch: (GameLaunchInfo & { id: string }) | null;
-  adminAccess: { id: string; needed?: boolean; allowed?: boolean; possible?: boolean } | null;
+  adminAccess: { id: string; needed?: boolean; allowed?: boolean; possible?: boolean; mouse_only?: boolean } | null;
   arrange: ArrangeState | null;
   /** Jeux installés et pas encore lancés : la date de leur arrivée, voir arrivals.ts */
   arrivals: Record<string, number>;

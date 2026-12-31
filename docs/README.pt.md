@@ -63,7 +63,7 @@ Ao sair, cada tela e cada configuração da Área de trabalho volta ao lugar. E 
 
 ### Todos os seus jogos em uma só biblioteca
 
-Steam, Epic Games, Xbox, Game Pass e Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, seus emuladores e os jogos que você adiciona à mão. Netflix, YouTube, Plex e outros também têm a própria página, onde você pode **adicionar seus sites** e ocultar o que não usa.
+Steam, Epic Games, Xbox, Game Pass e Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, HoYoPlay, Wuthering Waves e outros jogos com launcher próprio, seus emuladores e os jogos que você adiciona à mão. Netflix, YouTube, Plex e outros também têm a própria página, onde você pode **adicionar seus sites** e ocultar o que não usa.
 
 ![A biblioteca: as capas de todas as lojas](images/library.jpg)
 

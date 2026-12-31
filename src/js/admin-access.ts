@@ -22,6 +22,9 @@ export async function willAskWindows(game: Game) {
   return Boolean(needed && possible && !allowed);
 }
 
+/** « Jouer » se trouve dans un launcher où Windows bloque la manette. À lire après `willAskWindows` */
+export const needsMouse = (game: Game) => state.adminAccess?.id === game.id && Boolean(state.adminAccess.mouse_only);
+
 /** Vrai si c'est fait. Refuser dans la fenêtre de Windows ne change rien */
 export async function setAdminAccess(game: Game, allowed: boolean) {
   setBusy(t('admin.waiting'));
