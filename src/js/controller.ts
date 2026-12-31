@@ -5,6 +5,7 @@ import { viewerAction } from './clips.js';
 import { askToClose } from './close-game.js';
 import { closeConfirmModal, moveInConfirmModal } from './confirm.js';
 import { refreshBattery } from './controller-help.js';
+import { pricesAction } from './deal-prices.js';
 import { bump, hidePointer, refreshGlyphs, setUsingPad, withFeedback } from './feedback.js';
 import { giftsAction } from './free-games.js';
 import { galaxyAction } from './galaxy.js';
@@ -143,6 +144,10 @@ function runPadAction(action: string) {
   }
   if (state.gifts) {
     giftsAction(action);
+    return;
+  }
+  if (state.dealSheet) {
+    pricesAction(action);
     return;
   }
   if (state.year) {

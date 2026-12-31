@@ -54,6 +54,7 @@ export const state: AppState = {
     show_xcloud: true, // Xbox Cloud Gaming, si la formule le permet
     show_luna: false, // rien ne dit qui est abonné : à demander
     show_free_games: true, // les jeux offerts par Epic Games et Steam
+    show_deals: true, // l'onglet Boutique
     menu_sounds: true,
     menu_vibrations: true,
     dualsense_effects: true,
@@ -163,7 +164,7 @@ export const state: AppState = {
   loadError: null,
   emptyFocus: 0, // bouton choisi quand il n'y a aucun jeu à afficher
   launching: null, // { id, pending, message, focus } : jeu en cours de démarrage, voir launch.rs
-  screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux) | 'media' (media-apps.ts)
+  screen: 'home', // 'home' (jeux récents) | 'library' (tous les jeux) | 'media' (media-apps.ts) | 'deals' (deals.ts)
   mediaApps: { index: 0, list: [], editing: false, showHidden: false }, // editing : une adresse est en train d'être tapée
   zone: 'cards', // 'cards' | 'header' | 'moment' | 'dock' (les menus de l'accueil Console)
   headerIndex: 0,
@@ -176,6 +177,7 @@ export const state: AppState = {
   cloudGames: [], // jeux de Xbox Cloud Gaming, voir xcloud.ts
   lunaGames: [], // jeux d'Amazon Luna, voir luna.ts
   freeGames: [], // jeux offerts par les boutiques, voir free-games.ts
+  deals: { currency: '', list: [], status: '', error: '', shelf: 'top', indexes: {} }, // jeux en promotion, voir deals.ts
   ownedGames: [], // jeux possédés (Steam, Epic, GOG), installés ou non, voir owned.ts
   achievements: null, // { games, recent, retro_user… }, voir achievements.rs
   retroAccount: { user: '', api_key: '' },
@@ -189,6 +191,7 @@ export const state: AppState = {
   players: [], // { id, name, color, avatar, theme, look }, celui qui joue compris
   who: null, // écran « Qui joue ? » : { index }
   gifts: null, // liste des jeux offerts : { index, id }
+  dealSheet: null, // les prix d'une offre de la Boutique, voir deal-prices.ts
   year: null, // bilan de l'année affiché : { index, pages }
   padTest: false, // le test de la manette est ouvert
   gesture: null, // le choix d'un geste : { kind, found, bad, warn, focus }, voir gesture-recorder.ts

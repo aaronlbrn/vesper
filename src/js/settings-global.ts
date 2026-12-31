@@ -315,6 +315,9 @@ function freeGamesRow(): SettingsRow {
   };
 }
 
+/** Éteinte, son onglet s'en va et plus rien n'est demandé aux boutiques */
+const dealsRow = () => setting('show_deals', { id: 'deals', label: t('nav.deals'), hint: t('settings.deals_hint'), toggle: true });
+
 /** Ce que les amis voient. Pendant un jeu PC, Vesper se retire : Discord, ou le jeu, le montre mieux */
 function discordRow(): SettingsRow {
   const row = setting('discord_rpc_enabled', { id: 'discord_status', label: t('settings.discord_rpc'), hint: t('settings.discord_rpc_hint'), toggle: true });
@@ -349,6 +352,7 @@ function gamesRows(): SettingsRow[] {
     },
     pageRow('collections', t('settings.collections_note')),
     pageRow('clips', t('settings.clips.enabled_hint')),
+    dealsRow(),
     freeGamesRow(),
     gamePassRow(),
     ...cloudRow(),

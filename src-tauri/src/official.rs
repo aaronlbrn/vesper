@@ -321,9 +321,13 @@ pub(crate) fn steam_asset(assets: &Value, names: &[&str]) -> Option<RemoteImage>
     })
 }
 
+pub(crate) fn steam_logo_url(appid: impl std::fmt::Display) -> String {
+    format!("{STEAM_ASSETS}/steam/apps/{appid}/logo.png")
+}
+
 /// Logos are not listed by Steam, and keep their address when they change: the ETag tells them apart.
 fn steam_logo(agent: &ureq::Agent, appid: &str) -> Result<Option<RemoteImage>, ()> {
-    let url = format!("{STEAM_ASSETS}/steam/apps/{appid}/logo.png");
+    let url = steam_logo_url(appid);
     match agent.head(&url).call() {
         Ok(resp) => {
             let tag = resp

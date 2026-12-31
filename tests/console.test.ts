@@ -264,8 +264,8 @@ test('l’écran arrive du côté du bouton, et des appuis qui s’enchaînent n
   assert.ok((await after('rb')).some(([who, from]) => who === 'gameRail' || (who === 'stage-rail-wrap' && from === 'translateX(6rem)')));
   assert.equal(state.screen, 'library');
   assert.ok((await after('lb')).every(([, from]) => from === 'translateX(-6rem)'));
-  // De Jeux à Multimédia par la gauche : le tour se fait dans le même sens
-  assert.deepEqual(await after('lb'), [['mediaStage', 'translateX(-6rem)']]);
+  // De Jeux à la Boutique par la gauche : le tour se fait dans le même sens
+  assert.deepEqual(await after('lb'), [['dealsStage', 'translateX(-6rem)']]);
   // Deuxième appui tout de suite : plus aucun mouvement
   await after('rb');
   moves = [];

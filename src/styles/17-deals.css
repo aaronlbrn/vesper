@@ -1,0 +1,412 @@
+/* La Boutique (deals.ts) : les plus belles offres en grand, puis des rangées d'images larges vers le bas */
+
+.media-stage.deals-stage {
+  padding-top: 0;
+}
+
+.deals-stage [hidden] {
+  display: none;
+}
+
+.deals-page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--stage-x));
+  overflow: hidden auto;
+  scrollbar-width: none;
+  /* Les rangées s'effacent sous l'en-tête et au-dessus des aides, au lieu d'être coupées net */
+  mask-image: linear-gradient(transparent, #000 1.4rem calc(100% - 2rem), transparent);
+}
+
+.deals-page::-webkit-scrollbar {
+  display: none;
+}
+
+/* Le haut de la première rangée dépasse : on voit qu'il y a une suite */
+.deals-hero {
+  min-height: calc(100% - 12.5rem);
+  margin: 0;
+  padding: 1.4rem var(--stage-x) 2rem;
+}
+
+/* Le même dessin que le premier démarrage : un titre moins gras, des lignes posées, une pilule blanche */
+.deals-hero .hero-title {
+  font-weight: 600;
+}
+
+/* Le logo du jeu, sans ses bords vides : posé sur la ligne du dessous, contre la marge */
+.deals-hero .hero-logo {
+  width: 27rem;
+  height: 8.4rem;
+  max-width: 100%;
+  max-height: none;
+}
+
+.deals-hero .hero-title:has(> .hero-logo) {
+  max-width: none;
+  margin-bottom: 1.2rem;
+}
+
+.deals-hero .hero-title.is-waiting {
+  animation: deal-name 0.2s 0.8s ease both;
+}
+
+@keyframes deal-name {
+  from {
+    opacity: 0;
+  }
+}
+
+.deal-about {
+  max-width: 42rem;
+  margin-top: 0.9rem;
+  font-size: 1.1rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Le prix d'abord, toujours au même endroit : l'ancien et la remise le suivent, plus discrets */
+.deal-price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
+}
+
+.deal-price strong {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.deal-price small {
+  font-size: 0.72em;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.deal-price s {
+  color: var(--ink-soft);
+  text-decoration-thickness: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deal-price b {
+  flex: none;
+  margin-block: -0.3rem; /* la ligne garde sa hauteur, avec ou sans remise */
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-size: 0.86em;
+  font-weight: 600;
+  line-height: 1.2;
+  text-shadow: none;
+}
+
+.deals-hero .deal-price {
+  gap: 0.9rem;
+  margin-top: 1.5rem;
+  font-size: 1.2rem;
+}
+
+.deals-hero .deal-price strong {
+  font-size: 2.7rem;
+  line-height: 1.1;
+}
+
+.deals-hero .deal-price b {
+  background: rgb(var(--bg-rgb) / 0.5);
+}
+
+.deals-hero .hero-meta {
+  margin-top: 0.8rem;
+}
+
+.deals-hero .hero-actions {
+  margin-top: 1.5rem;
+}
+
+.deal-dots {
+  display: flex;
+  margin-left: 1rem;
+}
+
+.deal-dot {
+  padding: 0.6rem 0.25rem;
+}
+
+.deal-dot::before {
+  content: '';
+  display: block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  background: rgba(245, 246, 248, 0.4);
+  transition: width 0.24s var(--ease), background 0.24s ease;
+}
+
+.deal-dot.active::before {
+  width: 1.6rem;
+  background: var(--ink);
+}
+
+/* Les rangées */
+
+.deal-row {
+  padding-bottom: 1.2rem;
+}
+
+.deal-row h2 {
+  padding: 1rem var(--stage-x) 0;
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-soft);
+  transition: color 0.2s ease;
+}
+
+.deal-row.current h2 {
+  color: var(--ink);
+}
+
+.deals-page .deal-rail {
+  --card: 17.4rem;
+  --card-gap: 1.3rem;
+  margin: 0;
+  padding: 1rem var(--stage-x) 0.6rem;
+}
+
+.deal {
+  flex: none;
+  width: var(--card);
+}
+
+.deal-poster {
+  display: block;
+  aspect-ratio: 616 / 353;
+  transform-origin: center;
+  will-change: auto; /* des centaines d'images : pas une couche chacune */
+}
+
+.deals-page .deal-poster.selected {
+  transform: scale(1.05);
+  box-shadow: 0 0.6rem 1.4rem rgba(0, 0, 0, 0.6);
+}
+
+.deals-page .deal-poster.selected:is(:active, .is-pressed) {
+  transform: scale(1.02);
+}
+
+.deal .deal-price {
+  margin-top: 1rem;
+  font-size: 0.95rem;
+}
+
+.deal .deal-price strong {
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+
+/* La remise se range au bord de l'image */
+.deal .deal-price b {
+  margin-left: auto;
+}
+
+.deal-line {
+  margin-top: 0.3rem;
+  overflow: hidden;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Le choix est dans l'en-tête : le bouton reste marqué, sans cadre fort */
+.header-focus .deals-hero .focused-row {
+  outline-color: rgba(245, 246, 248, 0.35);
+}
+
+/* Rien à montrer : l'ours dort au milieu, comme à l'accueil */
+.tv-stage .deals-stage > .game-rail:has(.empty-box:not(.is-loading)) {
+  flex: 1;
+  align-items: center;
+  margin-bottom: 0;
+  padding-block: 0;
+}
+
+/* La fiche d'une offre (deal-prices.ts) : son prix dans chaque boutique */
+
+.deal-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  display: grid;
+  place-items: center;
+  background: rgb(var(--bg-rgb) / 0.72);
+  color: var(--ink);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease), visibility 0.18s;
+}
+
+.deal-sheet.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.deal-box {
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, calc(100vw - 2 * var(--screen-x)));
+  max-height: calc(100vh - 3rem);
+  padding: 1.6rem 1.6rem 1.3rem;
+  border-radius: 1.45rem;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface), white 4%), rgb(var(--surface-rgb) / 0.97));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 1.5rem 4rem rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translateY(0.6rem);
+  transition: transform 0.22s var(--ease);
+}
+
+.deal-sheet.open .deal-box {
+  transform: none;
+}
+
+.deal-box header {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+
+.deal-box header > div {
+  min-width: 0;
+}
+
+.deal-box-picture {
+  flex: none;
+  width: 13rem;
+  aspect-ratio: 616 / 353;
+  border-radius: 0.8rem;
+  overflow: hidden;
+  background: linear-gradient(160deg, hsl(var(--poster-hue, 220) 36% 30%), hsl(var(--poster-hue, 220) 26% 13%));
+}
+
+.deal-box-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.deal-box h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 1.6rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.deal-box header p {
+  margin-top: 0.4rem;
+  color: var(--ink-soft);
+}
+
+/* La place des trois boutiques est gardée : rien ne bouge quand les prix arrivent */
+.deal-stores {
+  --store: 4.6rem;
+  display: grid;
+  grid-auto-rows: var(--store);
+  align-content: start;
+  gap: 0.4rem;
+  flex: none;
+  min-height: calc(3 * var(--store) + 0.8rem);
+  margin: 1.3rem -0.5rem 0;
+}
+
+.deal-store {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 1.1rem;
+  border-radius: 1.05rem;
+  text-align: left;
+}
+
+.deal-store:is(:hover, .focused-row) {
+  background: var(--focus-fill);
+}
+
+.deal-store-name {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.deal-store-name strong {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.deal-store-name small {
+  overflow: hidden;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deal-store-name small:empty {
+  display: none;
+}
+
+.deal-cheapest {
+  flex: none;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.deal-store .deal-price {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Les prix sont l'un sous l'autre, au bord : c'est eux qu'on compare */
+.deal-store .deal-price strong {
+  order: 3;
+  min-width: 5.6rem;
+  font-size: 1.5rem;
+  text-align: right;
+}
+
+.deal-status {
+  margin: 0.6rem 1.1rem 0;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.deal-status:empty {
+  display: none;
+}
+
+.deal-box footer {
+  padding: 1.1rem 0.6rem 0;
+}

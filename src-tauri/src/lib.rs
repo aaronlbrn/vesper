@@ -76,6 +76,8 @@ pub mod switcher;
 pub mod themes;
 pub mod transfer;
 pub mod tray;
+pub mod deal_prices;
+pub mod deals;
 pub mod desk_watch;
 pub mod tv_check;
 pub mod tv_page;
@@ -1589,6 +1591,10 @@ pub fn run() {
             commands::library::open_game_pass_page,
             commands::library::free_games,
             commands::library::open_free_game_page,
+            commands::library::deals,
+            commands::library::deal_logos,
+            commands::library::deal_prices,
+            commands::library::open_deal_page,
             commands::luna::luna_games,
             commands::luna::launch_luna_game,
             commands::xcloud::xcloud_games,

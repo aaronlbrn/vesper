@@ -2,6 +2,7 @@
 import { invokeBackend } from './backend.js';
 import { showToast } from './feedback.js';
 import { normalizeText } from './format.js';
+import { plainName } from './game-pass.js';
 import { compareText, isEmulated } from './games.js';
 import { renderStage } from './home.js';
 import { t } from './i18n.js';
@@ -75,6 +76,18 @@ export function renderOwnedNote() {
     : [];
   note.hidden = !unknown.length;
   note.textContent = unknown.map((id) => t('owned.no_list', { launcher: LIBRARY_OF[id] })).join(' ');
+}
+
+let mine: { owned: OwnedGame[] | null; games: Game[] | null; ids: Set<string>; names: Set<string> } = { owned: null, games: null, ids: new Set(), names: new Set() };
+
+/** Ce jeu d'une boutique est-il déjà à soi, installé ou non, là ou ailleurs ? */
+export function isMine({ id, title }: { id: string; title: string }) {
+  const { ownedGames: owned, games } = state;
+  if (mine.owned !== owned || mine.games !== games) {
+    const all = [...games.filter((g) => !isEmulated(g)), ...owned];
+    mine = { owned, games, ids: new Set(all.map((g) => g.id)), names: new Set(all.map((g) => plainName(g.title))) };
+  }
+  return mine.ids.has(id) || mine.names.has(plainName(title));
 }
 
 let lastLoad = 0;

@@ -113,6 +113,7 @@ function initModalA11y() {
     { id: 'gestureScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'whoScreen', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'giftPanel', open: (el: HTMLElement) => el.classList.contains('open') },
+    { id: 'dealSheet', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'goodNight', open: (el: HTMLElement) => el.classList.contains('open') },
     { id: 'tvCheck', open: (el: HTMLElement) => el.classList.contains('open') }
   ];

@@ -106,7 +106,7 @@ test('la visite guidée montre l’accueil habituel, puis l’autre revient', as
 
 test('Console : Bas va aux icônes, Haut et ○ en reviennent', async () => {
   choose('console');
-  assert.deepEqual(dock().map((el) => el.dataset.dock).filter((id) => id !== 'tv'), ['library', 'media', 'search', 'pads', 'settings', 'power']);
+  assert.deepEqual(dock().map((el) => el.dataset.dock).filter((id) => id !== 'tv'), ['library', 'media', 'deals', 'search', 'pads', 'settings', 'power']);
   await press('right', 'down');
   assert.equal(state.zone, 'dock');
   assert.equal(onDock(), 'library');

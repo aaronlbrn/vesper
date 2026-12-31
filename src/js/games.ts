@@ -316,7 +316,7 @@ const itemOf = (kind: GameItem['kind'], game: Game) => ({
 }) as GameItem;
 
 export function getVisibleItems(): VisibleItem[] {
-  if (state.screen === 'media') return []; // les boutons des jeux n'y font rien
+  if (state.screen === 'media' || state.screen === 'deals') return []; // les boutons des jeux n'y font rien
   const visible = getVisibleGames();
   const words = getSearchWords();
   const home = state.screen === 'home';

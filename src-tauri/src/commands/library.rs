@@ -73,6 +73,40 @@ pub(crate) fn open_free_game_page(game_id: String, with_pad: bool, app: AppHandl
     Ok(())
 }
 
+/// Games on sale on Steam, GOG and Epic Games. Asked only once the player opens their tab.
+#[tauri::command]
+pub(crate) async fn deals() -> Result<deals::Deals, String> {
+    tauri::async_runtime::spawn_blocking(deals::deals)
+        .await
+        .map_err(crate::lang::technical)?
+}
+
+/// Addresses where the logo of a game on sale may be.
+#[tauri::command]
+pub(crate) async fn deal_logos(game_id: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || deals::logos_of(&game_id))
+        .await
+        .map_err(crate::lang::technical)
+}
+
+/// The price of a game on sale in the other stores.
+#[tauri::command]
+pub(crate) async fn deal_prices(game_id: String) -> Result<deal_prices::Prices, String> {
+    tauri::async_runtime::spawn_blocking(move || deal_prices::prices(&game_id))
+        .await
+        .map_err(crate::lang::technical)?
+}
+
+/// The game is bought on the page of its store, outside Vesper.
+#[tauri::command(async)]
+pub(crate) fn open_deal_page(game_id: String, with_pad: bool, app: AppHandle) -> Result<(), String> {
+    stores::open_uri(&deals::page_of(&game_id)?)?;
+    if with_pad {
+        let _ = pointer::set_active(&app, true);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn pick_game_file(app: AppHandle) -> Result<Option<PickedGameFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {

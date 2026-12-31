@@ -61,7 +61,7 @@ enum Running {
 struct RpcRuntime {
     enabled: AtomicBool,
     in_menus: AtomicBool,
-    /// Screen of the interface: "home", "library" or "media"
+    /// Screen of the interface: "home", "library", "media" or "deals"
     screen: Mutex<String>,
     /// Media app opened from Vesper, until it closes
     media: Mutex<Option<(Running, WatchTarget)>>,
@@ -179,6 +179,7 @@ pub fn activity_for_screen(screen: &str, tv_mode: bool, handheld: bool) -> Prese
     let details = match screen {
         "library" => tr!("Parcourt sa bibliothèque"),
         "media" => tr!("Onglet Multimédia"),
+        "deals" => tr!("Regarde les offres"),
         _ => tr!("Écran d’accueil"),
     };
     let mode = if tv_mode {

@@ -6,11 +6,10 @@ import { invokeBackend } from './backend.js';
 import { padHintsHtml } from './controller-help.js';
 import { refreshGlyphs, showToast } from './feedback.js';
 import { escapeHtml, formatTime } from './format.js';
-import { plainName } from './game-pass.js';
-import { compareText, isEmulated } from './games.js';
+import { compareText } from './games.js';
 import { fallbackHue, renderStage } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
-import { loadOwnedGames, whenOwnedKnown } from './owned.js';
+import { isMine, loadOwnedGames, whenOwnedKnown } from './owned.js';
 import { keepInPage } from './page-store.js';
 import { pointerHelpText } from './quick-menu.js';
 import { hasTauri, state } from './state.js';
@@ -74,10 +73,8 @@ let known: { from: FreeGame[] | null; games: Game[] | null; owned: OwnedGame[] |
 function notOwned() {
   const { freeGames: from, games, ownedGames: owned } = state;
   if (known.from !== from || known.games !== games || known.owned !== owned) {
-    const names = new Set([...games.filter((g) => !isEmulated(g)), ...owned].map((g) => plainName(g.title)));
-    const ids = new Set(owned.map((g) => g.id));
     const list = from
-      .filter((gift) => !ids.has(gift.id) && !names.has(plainName(gift.title)))
+      .filter((gift) => !isMine(gift))
       .sort((a, b) => (a.until ?? Infinity) - (b.until ?? Infinity) || compareText(a.title, b.title));
     known = { from, games, owned, list };
   }
@@ -92,7 +89,7 @@ export function getGifts(): FreeGame[] {
 }
 
 /** « jusqu’à 17:00 », « jusqu’à demain, 17:00 », puis la date */
-function untilText({ until }: FreeGame) {
+export function untilText({ until }: Pick<FreeGame, 'until'>) {
   if (until === null) return '';
   const end = new Date(until * 1000);
   const days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY_MS);
@@ -299,12 +296,15 @@ export async function loadFreeGames(loud = false) {
 
 let claimedAt = 0;
 
+/** Le joueur est parti prendre ou acheter un jeu : ses jeux seront relus à son retour */
+export const expectGame = () => (claimedAt = Date.now());
+
 /** Le jeu se récupère sur sa page, qui passe devant Vesper. La liste reste ouverte pour le retour */
 async function openGiftPage(gift: FreeGame) {
   const withPad = state.usingPad;
   try {
     await invokeBackend('open_free_game_page', { gameId: gift.id, withPad });
-    claimedAt = Date.now();
+    expectGame();
     const body = t('gifts.opening', { help: withPad ? pointerHelpText() : '' }).trim();
     showToast(`${gift.title}. ${body}`, false, { kind: 'info', title: gift.title, body });
   } catch (err) {

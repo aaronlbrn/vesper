@@ -1,6 +1,6 @@
 # Privacy Policy — Vesper
 
-**Short version:** Vesper has no user accounts, no telemetry, no analytics, and no servers of its own. Your games, playtime, notes, ratings, settings, and captures stay on your PC.
+**Short version:** Vesper has no user accounts, no telemetry, and no analytics. Its only server is its website. Your games, playtime, notes, ratings, settings, and captures stay on your PC.
 
 ## What stays on your PC
 
@@ -19,6 +19,7 @@ To display artwork, game details, lyrics, and app updates, Vesper makes direct r
 - **GitHub, for the theme shop** (`raw.githubusercontent.com/aaronlbrn/vesper`): reads the list of themes and their backgrounds when you open the shop, and downloads the background you chose if it is missing from your PC. These are plain file downloads: nothing about you or your games is sent.
 - **Steam Store & Steam CDN** (`store.steampowered.com`, `api.steampowered.com`, `steamstatic.com`): fetches public cover art, backdrops, descriptions, trailers, screenshots, reviews, and global achievement percentages for installed games.
 - **Games given away** (`store-site-backend-static.ak.epicgames.com`, `store.steampowered.com`, `api.steampowered.com`): reads the public lists of the games Epic Games and Steam give away, a few times a day. Only a country and a language are sent: no account, nothing about you or your games. To stop it, turn off "Free games" in Settings → Games and storage.
+- **The Shop** (`store.steampowered.com`, `api.steampowered.com`, `catalog.gog.com`, `gamesdb.gog.com`, `playvesper.app`, and the image servers of Steam, GOG, and Epic Games): reads the lists of games on sale when you open the Shop tab, then at most a few times a day. Only a country and a language are sent, then the number or the title of the few deals shown in large, to find their logos, and the title of a deal you choose, to compare its price in these stores: no account, nothing about you or your games. Epic Games has no public list, so its deals and prices come from [egdata.app](https://egdata.app), an independent site, through Vesper's own website, hosted by Cloudflare: egdata never sees your PC, and Vesper keeps no record of these requests. To stop it, turn off "Shop" in Settings → Games and storage.
 - **Microsoft Store / Xbox Game Pass catalog** (`catalog.gamepass.com`, `store-images.s-microsoft.com`): fetches public artwork and Game Pass catalog entries. With a plan that includes it, also reads the public list of Xbox Cloud Gaming games.
 - **Xbox Cloud Gaming** (`play.xbox.com`): opened only when you start a game there, in Edge or Chrome, in a browser profile kept for it. You sign in with Microsoft on that page, and Vesper never reads your account or your password. What you do there is covered by Microsoft's own privacy policy.
 - **Microsoft Store catalog** (`displaycatalog.mp.microsoft.com`): looks up some games by title to find their public artwork and details (sends the game's title, and your language and region).

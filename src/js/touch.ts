@@ -3,6 +3,7 @@
 import { arrangeNow } from './arrange.js';
 import { pressHint } from './controller.js';
 import { openKeyboardFor } from './controller-help.js';
+import { chooseShelfInView } from './deals.js';
 import { setUsingPad, withFeedback } from './feedback.js';
 import { getVisibleItems } from './games.js';
 import { chooseInView, openSearch, renderStage } from './home.js';
@@ -14,7 +15,7 @@ import { state } from './state.js';
 
 const HOLD_MS = 500; // comme sur un téléphone
 const SHAKE = 10; // px : un doigt posé bouge toujours un peu
-const RAILS = '#gameRail, #mediaRail';
+const RAILS = '#gameRail, #mediaRail, .deal-rail, #dealsPage';
 const CARDS = '#gameRail .poster, #mediaRail .poster';
 const FIELDS = 'input[type="text"], input[type="password"]';
 
@@ -113,12 +114,18 @@ export function bindTouch() {
     dropTouchHold();
     if (isFinger(e)) swiped = (e.target as HTMLElement).closest?.<HTMLElement>(RAILS) || null;
   });
-  document.querySelectorAll<HTMLElement>(RAILS).forEach((rail) =>
-    rail.addEventListener('scrollend', () => {
-      if (swiped !== rail) return;
+  // Vu d'ici, et non de chaque rangée : celles de la Boutique sont redessinées
+  document.addEventListener(
+    'scrollend',
+    (e) => {
+      const moved = e.target as HTMLElement;
+      const page = moved.id === 'dealsPage'; // le doigt posé sur une rangée peut faire défiler la page
+      if (!swiped || (page ? !moved.contains(swiped) : moved !== swiped)) return;
       swiped = null;
-      chooseInView(rail);
-    })
+      if (page) chooseShelfInView();
+      else chooseInView(moved);
+    },
+    true
   );
   window.addEventListener(
     'click',

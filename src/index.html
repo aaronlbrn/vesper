@@ -46,6 +46,7 @@
         <button type="button" class="screen-tab" data-nav data-screen="home" data-i18n="nav.games">Jeux</button>
         <button type="button" class="screen-tab" data-nav data-screen="library" data-i18n="nav.library">Bibliothèque</button>
         <button type="button" class="screen-tab" data-nav data-screen="media" data-i18n="nav.media">Multimédia</button>
+        <button type="button" class="screen-tab" data-nav data-screen="deals" data-i18n="nav.deals">Boutique</button>
         <span class="bumper-hint" data-pad-btn="rb"></span>
         <span id="screenTabIndicator" class="screen-tab-indicator" aria-hidden="true"></span>
       </nav>
@@ -206,6 +207,15 @@
       <div id="mediaHero" class="hero"></div>
     </section>
 
+    <!-- Boutique : les jeux en promotion, voir deals.ts -->
+    <section id="dealsStage" class="media-stage deals-stage" aria-label="Boutique" data-i18n-aria="nav.deals" hidden>
+      <div id="dealsEmpty" class="game-rail"></div>
+      <div id="dealsPage" class="deals-page">
+        <div id="dealsHero" class="hero deals-hero"></div>
+        <div id="dealRows"></div>
+      </div>
+    </section>
+
     <!-- Accueil, vers le bas : accès rapide à la Fiche du jeu choisi -->
     <button type="button" id="detailsPeek" class="details-peek" tabindex="-1" hidden></button>
     <div id="stageHints" class="stage-hints" aria-hidden="true"></div>
@@ -316,6 +326,11 @@
   <!-- Jeux offerts par les boutiques -->
   <section id="giftPanel" class="gift-panel" role="dialog" aria-modal="true" aria-label="Offerts en ce moment" data-i18n-aria="gifts.title" aria-hidden="true" inert>
     <div class="gift-box"></div>
+  </section>
+
+  <!-- Boutique : le prix d'un jeu dans chaque boutique -->
+  <section id="dealSheet" class="deal-sheet" role="dialog" aria-modal="true" aria-label="Comparer les prix" data-i18n-aria="deals.compare" aria-hidden="true" inert>
+    <div class="deal-box"></div>
   </section>
 
   <!-- Accueil laissé affiché : vos images défilent, puis presque noir -->

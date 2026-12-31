@@ -4,9 +4,9 @@ import type {
   Achievement, AppUpdateStatus, AudioOutputInfo, BluetoothDeviceItem, BrightnessState, Clip, ClipsPlace, ClipStatus,
   Collection, DisplayInfo, DriveSpace, EmulationSettings, EmulationSystem, EaAccount, EpicAccount, Found, FolderScanResult, GameDetails,
   GameDuration, GameMeta, GameProgress, GameTvOverride, GameUpdate, GlobalTvProfile, IgdbAccount, LaunchTarget, Layout,
-  FreeGame, Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
+  Deal, FreeGame, Look, LunaGame, LyricsResult, ManualGameEntry, MediaAppItem, MusicState, OwnedGame, Overview, PadBattery, PadConflict, GameLaunchInfo, PadLevel, PassGame, PlayTime,
   Playlist, ProStatus, RetroAccount, SgdbChoicesPayload, ShopTheme, SignIn, SoundMixer, SpotifyAccount, StoreSummary, SystemBattery, TvModeStatus,
-  VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
+  StorePrice, VolumeState, WatchedCandidates, XboxAccount, ActiveSessionInfo
 } from './backend-types.js';
 
 /* Manette */
@@ -659,6 +659,8 @@ export interface AppState {
   cloudGames: PassGame[];
   lunaGames: LunaGame[];
   freeGames: FreeGame[];
+  /** `indexes` : l'offre choisie dans chaque rayon */
+  deals: { currency: string; list: Deal[]; status: '' | 'loading' | 'error'; error: string; shelf: string; indexes: Record<string, number> };
   ownedGames: OwnedGame[];
   achievements: Overview | null;
   retroAccount: RetroAccount;
@@ -673,6 +675,8 @@ export interface AppState {
   who: { index: number } | null;
   /** La liste des jeux offerts, ouverte */
   gifts: { index: number; id: string } | null;
+  /** `moved` : le joueur a déjà choisi une boutique */
+  dealSheet: { offer: Deal; prices: StorePrice[]; silent: string[]; searching: boolean; index: number; moved: boolean } | null;
   year: YearState | null;
   /** `tried` : le thème qu'on essaie sur l'accueil. `wall` : le fond choisi, quand leur rangée est ouverte */
   shop: { index: number; tried: string | null; wall: number | null } | null;

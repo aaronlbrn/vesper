@@ -17,15 +17,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const EPIC_LIST: &str = "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions";
 const EPIC_SITE: &str = "https://store.epicgames.com/p/";
 const EPIC_BUNDLES: &str = "bundles/";
-const STEAM: &str = "https://store.steampowered.com";
+pub(crate) const STEAM: &str = "https://store.steampowered.com";
 /// Games in the answer of Steam: real gifts are never that many
 const STEAM_COUNT: usize = 50;
 
-const FRESH: u64 = 6 * 3600;
+pub(crate) const FRESH: u64 = 6 * 3600;
 /// A store did not answer: asked again sooner
-const RETRY: u64 = 1800;
+pub(crate) const RETRY: u64 = 1800;
 /// The lists take a moment to follow when a gift starts or ends
-const LATE: u64 = 60;
+pub(crate) const LATE: u64 = 60;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,7 +64,7 @@ fn load() -> Catalogue {
         .unwrap_or_default()
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -101,7 +101,7 @@ pub fn games() -> Result<Vec<FreeGame>, String> {
 }
 
 /// A clock set back must not keep an old list for ever.
-fn is_fresh(next: u64, now: u64) -> bool {
+pub(crate) fn is_fresh(next: u64, now: u64) -> bool {
     now < next && next - now <= FRESH + LATE
 }
 
@@ -209,7 +209,7 @@ fn epic_slug(offer: &Value) -> Option<String> {
 }
 
 /// Epic makes any size of its pictures: the original weighs several megabytes.
-fn epic_image(url: &str, size: &str) -> Option<String> {
+pub(crate) fn epic_image(url: &str, size: &str) -> Option<String> {
     let host = url.strip_prefix("https://")?.split('/').next()?;
     host.ends_with(".epicgames.com").then(|| {
         let plain = url.split('?').next().unwrap_or(url).replace(' ', "%20");
@@ -217,11 +217,11 @@ fn epic_image(url: &str, size: &str) -> Option<String> {
     })
 }
 
-fn is_slug(slug: &str) -> bool {
+pub(crate) fn is_slug(slug: &str) -> bool {
     !slug.is_empty() && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 
-fn text(value: &Value) -> Option<String> {
+pub(crate) fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
@@ -233,29 +233,39 @@ fn read_steam(agent: &ureq::Agent) -> Option<Vec<FreeGame>> {
         "{STEAM}/search/results/?maxprice=free&specials=1&infinite=1&count={STEAM_COUNT}&cc={country}&l={language}"
     );
     let found = crate::official::get_json(agent, &search).ok()?;
-    let ids = steam_ids(found["results_html"].as_str()?);
+    let ids = steam_ids(found["results_html"].as_str()?, 100);
     if ids.is_empty() {
         return Some(Vec::new());
     }
+    let items = steam_items(agent, &ids, language, country, serde_json::json!({ "include_assets": true }))?;
+    Some(items.iter().filter_map(steam_gift).collect())
+}
+
+/// What Steam says of these games. `data`: the parts wanted besides their name and price.
+pub(crate) fn steam_items(agent: &ureq::Agent, ids: &[u32], language: &str, country: &str, data: Value) -> Option<Vec<Value>> {
     let request = serde_json::json!({
         "ids": ids.iter().map(|id| serde_json::json!({ "appid": id })).collect::<Vec<_>>(),
         "context": { "language": language, "country_code": country },
-        "data_request": { "include_assets": true },
+        "data_request": data,
     });
     let url = format!(
         "https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={}",
         crate::covers::url_encode(&request.to_string())
     );
-    let answer = crate::official::get_json(agent, &url).ok()?;
-    Some(answer["response"]["store_items"].as_array()?.iter().filter_map(steam_gift).collect())
+    let mut answer = crate::official::get_json(agent, &url).ok()?;
+    match answer["response"]["store_items"].take() {
+        Value::Array(items) => Some(items),
+        _ => None,
+    }
 }
 
-/// Steam also lists there what is only cheaper: the whole price must be off.
-fn steam_ids(html: &str) -> Vec<u32> {
+/// Games of a page of results with at least this percentage off. Steam lists what is only cheaper among the gifts too.
+pub(crate) fn steam_ids(html: &str, least_off: u32) -> Vec<u32> {
+    let number = |text: &str| text.split('"').next()?.parse::<u32>().ok();
     html.split("data-ds-appid=\"")
         .skip(1)
-        .filter(|row| row.contains("data-discount=\"100\""))
-        .filter_map(|row| row.split('"').next()?.parse().ok())
+        .filter(|row| row.split("data-discount=\"").nth(1).and_then(number).is_some_and(|off| off >= least_off))
+        .filter_map(number)
         .collect()
 }
 
@@ -389,7 +399,10 @@ mod tests {
     #[test]
     fn steam_gives_only_whole_games_that_cost_nothing() {
         let row = |id: &str, off: u32| format!(r#"<a href="x" data-ds-appid="{id}" class="y"><div data-discount="{off}"></div></a>"#);
-        assert_eq!(steam_ids(&[row("24010", 80), row("620", 100), row("1,2", 100)].concat()), [620]);
+        let page = [row("24010", 80), row("620", 100), row("1,2", 100)].concat();
+        assert_eq!(steam_ids(&page, 100), [620]);
+        assert_eq!(steam_ids(&page, 80), [24010, 620]);
+        assert_eq!(steam_ids(&page, 81), [620]);
 
         let item = |kind: u32, offer: Value| json!({
             "appid": 620, "type": kind, "name": "Portal 2", "best_purchase_option": offer,

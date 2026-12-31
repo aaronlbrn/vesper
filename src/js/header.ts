@@ -1,6 +1,7 @@
 /* En-tête et image du profil */
 import { openTitle } from './close-game.js';
 import { AVATARS } from './constants.js';
+import { dealsShown } from './deals.js';
 import { escapeHtml, safeColor } from './format.js';
 import { getVisibleGames } from './games.js';
 import { isNoTvMode, renderSystemBatteryHeader } from './handheld.js';
@@ -18,6 +19,7 @@ import type { PickerImage } from './types.js';
 
 export function renderHeader() {
   const inHeader = state.zone === 'header';
+  document.querySelector<HTMLElement>('[data-screen="deals"]')!.hidden = !dealsShown();
   document.querySelectorAll<HTMLElement>('[data-screen]').forEach((btn) => {
     const active = btn.getAttribute('data-screen') === state.screen;
     btn.classList.toggle('active', active);
@@ -258,7 +260,7 @@ function tabMark() {
   return active ? `${active.dataset.screen}|${active.textContent}` : '';
 }
 
-/** Barre lumineuse glissante sous l'onglet actif (Jeux / Bibliothèque / Multimédia). La mesurer à chaque appui
+/** Barre lumineuse glissante sous l'onglet actif (Jeux / Bibliothèque / Multimédia / Boutique). La mesurer à chaque appui
     recalculerait la page : renderHeader ne la replace que si l'onglet change, fitHeader si la place change */
 export function positionTabIndicator() {
   const indicator = document.getElementById('screenTabIndicator');

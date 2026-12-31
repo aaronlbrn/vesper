@@ -12,6 +12,7 @@ const LAYERS = [
   '#gestureScreen.open',
   '#whoScreen.open',
   '#giftPanel.open',
+  '#dealSheet.open',
   '#confirmModal.open',
   '#launchScreen.open',
   '#launchModeModal.open',

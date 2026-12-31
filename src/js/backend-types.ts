@@ -155,6 +155,30 @@ export interface CoverReadyEvent {
   details: GameDetails | null;
 }
 
+/** deals.rs */
+export interface Deal {
+  id: string;
+  store: string;
+  title: string;
+  card: string | null;
+  hero: string | null;
+  price: number;
+  full_price: number;
+  off: number;
+  discreet: boolean;
+  liked: number;
+  until: number | null;
+  about: string | null;
+  genres: string[];
+  page: string;
+}
+
+/** deals.rs */
+export interface Deals {
+  currency: string;
+  list: Deal[];
+}
+
 /** stores.rs */
 export interface DetectedGame {
   id: string;
@@ -422,6 +446,7 @@ export interface GlobalTvProfile {
   show_xcloud: boolean;
   show_luna: boolean;
   show_free_games: boolean;
+  show_deals: boolean;
   clips_enabled: boolean;
   clips_seconds: number;
   clips_height: number;
@@ -869,6 +894,12 @@ export interface PowerTimer {
   seconds_left: number | null;
 }
 
+/** deal_prices.rs */
+export interface Prices {
+  list: StorePrice[];
+  silent: string[];
+}
+
 /** pro.rs */
 export interface ProStatus {
   active: boolean;
@@ -982,6 +1013,17 @@ export interface StorageOverview {
   total_games_bytes: number;
   drives: DriveSummary[];
   games: GameStorageItem[];
+}
+
+/** deal_prices.rs */
+export interface StorePrice {
+  id: string;
+  store: string;
+  price: number;
+  full_price: number;
+  off: number;
+  discreet: boolean;
+  until: number | null;
 }
 
 /** stores.rs */
@@ -1125,6 +1167,9 @@ export interface Commands {
   clips_place: { args: undefined; result: ClipsPlace };
   clips_status: { args: undefined; result: ClipStatus };
   close_game: { args: { force: boolean; title?: string | null }; result: boolean };
+  deal_logos: { args: { gameId: string }; result: string[] };
+  deal_prices: { args: { gameId: string }; result: Prices };
+  deals: { args: undefined; result: Deals };
   discord_set_screen: { args: { screen: string }; result: null };
   dismiss_desktop_overlay: { args: undefined; result: boolean };
   drive_space: { args: undefined; result: DriveSpace[] };
@@ -1173,6 +1218,7 @@ export interface Commands {
   music_state: { args: undefined; result: MusicState };
   music_volume: { args: { delta: number }; result: MusicState };
   open_bluetooth_settings: { args: undefined; result: null };
+  open_deal_page: { args: { gameId: string; withPad: boolean }; result: null };
   open_download_page: { args: { program: string }; result: null };
   open_free_game_page: { args: { gameId: string; withPad: boolean }; result: null };
   open_game_folder: { args: { installDir: string }; result: null };
@@ -1234,7 +1280,7 @@ export interface Commands {
   save_epic_account: { args: { accountId?: string | null }; result: EpicAccount };
   save_game_meta: { args: { playerId: string; gameId: string; meta: Partial<GameMeta> }; result: null };
   save_game_tv_override: { args: { gameId: string; overrideCfg: WithDefaults<GameTvOverride, 'resolution' | 'refresh_hz' | 'hdr_mode' | 'audio_device_id' | 'vrr_fullscreen_hint'> }; result: PersistedState };
-  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_xcloud' | 'show_luna' | 'show_free_games' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'music_app' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
+  save_global_profile: { args: { profile: WithDefaults<GlobalTvProfile, 'target_display_name' | 'custom_playnite_path' | 'steamgriddb_api_key' | 'setup_completed' | 'desktop_only' | 'handheld_mode' | 'tour_completed' | 'guide_wake_enabled' | 'guide_hold_switcher' | 'tv_on_pad' | 'quiet_windows' | 'global_hotkeys_enabled' | 'start_with_windows' | 'start_in_foreground' | 'start_on_tv' | 'desktop_launch_mode' | 'menu_sounds' | 'menu_vibrations' | 'dualsense_effects' | 'overlay_notifications' | 'message_scale' | 'tv_margin' | 'moments_enabled' | 'show_game_pass' | 'show_xcloud' | 'show_luna' | 'show_free_games' | 'show_deals' | 'clips_enabled' | 'clips_seconds' | 'clips_height' | 'clips_folder' | 'clips_old_folders' | 'idle_sleep' | 'clip_pad' | 'screenshot_pad' | 'clip_keys' | 'screenshot_keys' | 'clip_share_button' | 'stream_profile' | 'discord_rpc_enabled' | 'discord_in_menus' | 'music_app' | 'show_whats_new' | 'last_seen_version' | 'profile_version'> }; result: PersistedState };
   save_igdb_account: { args: { clientId: string; clientSecret: string }; result: IgdbAccount };
   save_layout: { args: { layout: Partial<Layout> }; result: null };
   save_media_app_url: { args: { appId: string; url: string }; result: MediaAppItem[] };

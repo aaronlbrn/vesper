@@ -42,7 +42,7 @@ function openAt(index: number) {
 
 test('l’onglet est dans l’en-tête, et L1 / R1 font le tour des écrans', async () => {
   assert.equal(document.querySelector<HTMLElement>('[data-screen="media"]')!.textContent, 'Multimédia');
-  await press('lb');
+  await press('lb', 'lb');
   await settle();
   assert.equal(state.screen, 'media');
   assert.equal(stage()!.hidden, false);
@@ -50,7 +50,7 @@ test('l’onglet est dans l’en-tête, et L1 / R1 font le tour des écrans', as
   await press('lb');
   assert.equal(state.screen, 'library');
   showScreen('media');
-  await press('rb');
+  await press('rb', 'rb');
   assert.equal(state.screen, 'home');
   assert.equal(stage()!.hidden, true);
 });

@@ -82,6 +82,8 @@ import { musicCommand, runApplePlayerAction } from './music.js';
 import { loadMediaApps, mediaNorth, mediaWest } from './media-apps.js';
 import { loadOwnedGames } from './owned.js';
 import { checkPassPlan, loadPassGames } from './game-pass.js';
+import { handlePricesClick, pricesAction } from './deal-prices.js';
+import { handleDealsClick, loadDeals } from './deals.js';
 import { checkClaimed, closeGifts, giftsAction, handleGiftsClick, loadFreeGames, openGifts } from './free-games.js';
 import { loadLunaGames } from './luna.js';
 import { loadPlayTime } from './play-time.js';
@@ -181,6 +183,8 @@ export function bindEvents() {
     if (card) whoAction('confirm', Number(card.getAttribute('data-who')));
   };
   document.getElementById('giftPanel')!.onclick = handleGiftsClick;
+  document.getElementById('dealsStage')!.onclick = handleDealsClick;
+  document.getElementById('dealSheet')!.onclick = handlePricesClick;
   // Comme les récits sur téléphone : à gauche on revient, ailleurs on avance
   document.getElementById('yearReview')!.onclick = (e) => {
     if (state.year) yearAction(e.clientX < window.innerWidth / 4 ? 'left' : 'confirm');
@@ -398,6 +402,8 @@ export function bindEvents() {
       { passive: false }
     );
   }
+  // La Boutique défile de haut en bas, et ses rangées sont redessinées
+  for (const type of ['wheel', 'pointerdown']) document.getElementById('dealsPage')!.addEventListener(type, forgetRailGoal, { passive: true });
   window.addEventListener('mousedown', leaveTab, true);
   const search = document.getElementById('librarySearch') as HTMLInputElement;
   search.addEventListener('input', () => setSearchQuery(search.value));
@@ -484,6 +490,7 @@ export function bindEvents() {
   window.addEventListener('focus', () => lookForGames());
   window.addEventListener('focus', () => {
     if (state.screen === 'media') loadMediaApps(); // Chrome a pu être installé entre-temps
+    if (state.screen === 'deals') loadDeals(); // un jeu a pu être acheté, une offre finir
   });
   window.addEventListener('focus', () => {
     if (state.setupOpen && state.setupStep === 'signin') loadSignIn();
@@ -612,6 +619,13 @@ export function bindEvents() {
       const low = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const action = low === 'f' ? 'west' : SETTINGS_KEYS[low];
       if (action) withFeedback(action, () => giftsAction(action));
+      return;
+    }
+
+    if (state.dealSheet) {
+      e.preventDefault();
+      const action = SETTINGS_KEYS[e.key];
+      if (action) withFeedback(action, () => pricesAction(action));
       return;
     }
 
@@ -816,6 +830,7 @@ export function bindEvents() {
     loadPassGames();
     loadLunaGames();
     loadFreeGames();
+    if (state.screen === 'deals') loadDeals();
     if (state.settings.mode) renderSettings();
     if (state.gameHub.open) renderGameHub();
     if (state.quickMenu.open) renderQuickMenu();

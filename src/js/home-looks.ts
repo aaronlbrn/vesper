@@ -61,6 +61,11 @@ const DOCK: DockButton[] = [
     icon: icon('<rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/>')
   },
   { id: 'media', from: '[data-screen="media"]', icon: icon('<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="m10.3 8.3 4.4 2.7-4.4 2.7zM8.5 20.5h7"/>') },
+  {
+    id: 'deals',
+    from: '[data-screen="deals"]',
+    icon: icon('<path d="M12.4 3.5H19a1.5 1.5 0 0 1 1.5 1.5v6.6L12 20.1a1.7 1.7 0 0 1-2.4 0l-5.7-5.7a1.7 1.7 0 0 1 0-2.4z"/><path d="M16.2 7.8h.01"/>')
+  },
   { id: 'search', from: '#btnSearch' },
   { id: 'tv', from: '#btnToggleTvMode', icon: icon('<path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7M3 12a5 5 0 0 1 5 5M3 16h.01M9 20.5h8"/>') },
   { id: 'updates', from: '#btnUpdates' },

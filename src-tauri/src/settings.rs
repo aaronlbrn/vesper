@@ -169,6 +169,9 @@ pub struct GlobalTvProfile {
     /// Games Epic Games and Steam give away (free_games.rs)
     #[serde(default = "default_true")]
     pub show_free_games: bool,
+    /// Games on sale on Steam, GOG and Epic Games, in their own tab (deals.rs)
+    #[serde(default = "default_true")]
+    pub show_deals: bool,
     /// Keeps the last seconds of each game, to save them as a clip
     #[serde(default)]
     pub clips_enabled: bool,
@@ -296,6 +299,7 @@ impl Default for GlobalTvProfile {
             show_xcloud: true,
             show_luna: false,
             show_free_games: true,
+            show_deals: true,
             clips_enabled: false,
             clips_seconds: default_clip_seconds(),
             clips_height: default_clip_height(),

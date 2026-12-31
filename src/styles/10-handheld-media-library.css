@@ -251,7 +251,7 @@ body.handheld-mode .setup-panel {
 
 /* --- Onglet Multimédia façon PS5 --- */
 .tv-stage.media-mode .library-bar,
-.tv-stage.media-mode .row-name,
+.tv-stage.media-mode > .row-name,
 .tv-stage.media-mode .stage-rail-wrap,
 .tv-stage.media-mode > .hero,
 .tv-stage.media-mode .details-peek,

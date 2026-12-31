@@ -22,7 +22,8 @@ export function cursorTarget() {
   if (layer && !layer.classList.contains('trying')) return { el: layer.querySelector<HTMLElement>('.who-card.focused-row .settings-avatar, .focused-row:not(.who-card)'), layer };
   if (root.classList.contains('over-game')) return { el: null, layer: null };
   const stage = document.querySelector<HTMLElement>('.tv-stage');
-  const rail = state.screen === 'media' ? '#mediaStage:not(.editing) .poster.selected' : '#gameRail .poster.selected, #gameRail .focused-row';
+  const rails: Record<string, string> = { media: '#mediaStage:not(.editing) .poster.selected', deals: '#dealsStage .poster.selected, #dealsStage .focused-row' };
+  const rail = rails[state.screen] || '#gameRail .poster.selected, #gameRail .focused-row';
   const chosen = state.zone === 'header' ? '.nav-focus' : state.zone === 'moment' ? '#heroNote .focused-row' : state.zone === 'dock' ? '#homeDock .focused-row' : rail;
   return { el: stage!.querySelector<HTMLElement>(chosen), layer: state.screen };
 }

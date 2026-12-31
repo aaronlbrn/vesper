@@ -7,6 +7,7 @@ import { arrangeHints, renderArrange, rowArrowHtml } from './arrange.js';
 import { invokeBackend } from './backend.js';
 import { GAME_STATUSES, LIBRARY_SORTS } from './constants.js';
 import { openKeyboardFor, padHintsHtml } from './controller-help.js';
+import { backToTopDeals, chooseDeal, dealsHints, dealsShown, enterDeals, moveInDeals, openDeal, renderDeals } from './deals.js';
 import { effectivePresetForGame } from './displays.js';
 import { durationsOf } from './durations.js';
 import { bump, refreshGlyphs, sayDone, showToast } from './feedback.js';
@@ -219,6 +220,7 @@ function canPlayBackdropVideo() {
     (state.filterDrawer && state.filterDrawer.open) ||
     state.who ||
     state.gifts ||
+    state.dealSheet ||
     state.year ||
     state.shop
   ) {
@@ -257,6 +259,7 @@ function scheduleBackdropVideo(item: VisibleItem | null | undefined) {
       (state.filterDrawer && state.filterDrawer.open) ||
       state.who ||
       state.gifts ||
+      state.dealSheet ||
       state.year ||
       state.shop
     );
@@ -590,6 +593,7 @@ export function showScreen(screen: string | null, { fresh = false, side = SCREEN
   state.selectedIndex = 0;
   if (place && place.view === viewKey() && !(place.id && selectGame(place.id))) state.selectedIndex = place.index;
   if (screen === 'media') loadMediaApps();
+  if (screen === 'deals') enterDeals();
   if (window.__TAURI__ && window.__TAURI__.core) {
     invokeBackend('discord_set_screen', { screen: screen! }).catch(() => {});
   }
@@ -673,7 +677,8 @@ const SLIDE_MS = 220;
 const SCREEN_PARTS: Record<string, string[]> = {
   home: ['#rowName', '#gameRail', 'main.hero', '#homeDock'],
   library: ['.library-bar', '.stage-rail-wrap', 'main.hero'],
-  media: ['#mediaStage']
+  media: ['#mediaStage'],
+  deals: ['#dealsStage']
 };
 let sliding: Animation[] = [];
 let slideStart = -1000;
@@ -790,10 +795,12 @@ export function renderStage() {
   forgetHomeRows();
   // Une console disparaît avec son dernier jeu : son onglet ne peut pas rester ouvert
   if (!getStoreFilters().some((f) => f.id === state.activeFilter)) state.activeFilter = 'all';
-  const media = state.screen === 'media';
+  // Éteinte pendant qu'elle est ouverte derrière les Réglages
+  if (state.screen === 'deals' && !dealsShown()) state.screen = 'home';
+  const apart = state.screen === 'media' || state.screen === 'deals'; // leur propre rangée, sans les jeux
   const tvStage = document.querySelector<HTMLElement>('.tv-stage');
-  tvStage!.classList.toggle('media-mode', media);
-  if (media) {
+  tvStage!.classList.toggle('media-mode', apart);
+  if (apart) {
     tvStage!.classList.remove('library-mode');
     document.querySelector<HTMLElement>('.backdrop')!.classList.remove('dimmed', 'is-capture', 'has-wallpaper');
     stopBackdropVideo();
@@ -802,8 +809,9 @@ export function renderStage() {
     showHomeLook('covers');
   }
   renderMediaStage();
+  renderDeals();
   renderArrange();
-  if (media) return;
+  if (apart) return;
   const items = getVisibleItems();
   keepChoice(items);
   renderHeader();
@@ -895,10 +903,9 @@ export function scrollRail(rail: HTMLElement, index: number, behavior: ScrollBeh
   const room = rail.clientWidth - 2 * parseFloat(railStyle.paddingLeft) + parseFloat(railStyle.getPropertyValue('--card-gap')) * rem;
   const fits = Math.max(1, Math.floor(room / step) || 1);
   // Pendant un défilement, on part de là où la rangée s'arrêtera
-  const moving = isHeadingTo(rail, 'left');
-  const first = Math.round((moving ? railGoal!.left : rail.scrollLeft)! / step) || 0;
+  const first = Math.round((goalOf(rail, 'left') ?? rail.scrollLeft) / step) || 0;
   const left = railFirst(first, index, rail.querySelectorAll<HTMLElement>('.poster').length, fits) * step;
-  railGoal = { rail, left, until: performance.now() + 700 };
+  railGoals.set(rail, { left, until: performance.now() + 700 });
   rail.scrollTo({ left, behavior });
 }
 
@@ -911,26 +918,33 @@ export function gridTop(from: number, { top, height, margin, view, max }: { top:
 
 // Positions sans les transformations : la jaquette grandit pendant que la grille défile
 function scrollGrid(rail: HTMLElement | null, el: HTMLElement, behavior: ScrollBehavior) {
-  const from = isHeadingTo(rail, 'top') ? railGoal!.top : rail!.scrollTop;
-  const top = gridTop(from!, {
+  const top = gridTop(goalOf(rail!, 'top') ?? rail!.scrollTop, {
     top: el.offsetTop - (el.offsetParent === rail ? 0 : rail!.offsetTop),
     height: el.offsetHeight,
     margin: parseFloat(getComputedStyle(el).scrollMarginTop) || 0,
     view: rail!.clientHeight,
     max: rail!.scrollHeight - rail!.clientHeight
   });
-  railGoal = { rail: rail!, top, until: performance.now() + 1000 };
-  rail!.scrollTo({ top, behavior });
+  scrollDown(rail!, top, behavior);
 }
 
-/** Où la rangée ou la grille s'arrêtera */
-let railGoal: { rail: HTMLElement; left?: number; top?: number; until: number } | null = null;
+/** De haut en bas : la grille, ou les rangées de la Boutique */
+export function scrollDown(list: HTMLElement, top: number, behavior: ScrollBehavior = isMovingFast() || prefersReducedMotion() ? 'instant' : 'smooth') {
+  railGoals.set(list, { top, until: performance.now() + 1000 });
+  list.scrollTo({ top, behavior });
+}
 
-const isHeadingTo = (rail: HTMLElement | null, side: string) => Boolean(railGoal) && railGoal!.rail === rail && side in railGoal! && performance.now() < railGoal!.until;
+/** Où chaque rangée ou grille s'arrêtera */
+let railGoals = new WeakMap<Element, { left?: number; top?: number; until: number }>();
+
+function goalOf(rail: Element, side: 'left' | 'top') {
+  const goal = railGoals.get(rail);
+  return goal && performance.now() < goal.until ? goal[side] : undefined;
+}
 
 /** La molette ou le doigt reprend la main : la rangée ne va plus où on l'envoyait */
 export function forgetRailGoal() {
-  railGoal = null;
+  railGoals = new WeakMap();
 }
 
 /** Le doigt a fait défiler les jaquettes : le choix suit, sinon Jouer lancerait un jeu sorti de l'écran.
@@ -948,7 +962,7 @@ export function chooseInView(rail: HTMLElement) {
   const seen = boxes.filter(({ box }) => isIn(box.left, box.top) && isIn(box.right, box.bottom));
   if (!seen.length) return;
   const media = state.screen === 'media';
-  const from = media ? state.mediaApps.index : state.selectedIndex;
+  const from = chosen ? boxes.find((b) => b.chosen)!.index : state.selectedIndex;
   const before = from < seen[0].index;
   let index: number;
   if (state.screen === 'library') {
@@ -961,6 +975,7 @@ export function chooseInView(rail: HTMLElement) {
   }
   state.zone = 'cards';
   if (media) chooseMediaApp(index);
+  else if (state.screen === 'deals') chooseDeal(rail.dataset.shelf!, index);
   else {
     state.selectedIndex = index;
     renderStage();
@@ -969,15 +984,19 @@ export function chooseInView(rail: HTMLElement) {
 
 /** Ce qu'il reste à défiler : le curseur attend la jaquette là où elle s'arrêtera, au lieu de courir après */
 export function railOffset(el: HTMLElement) {
-  const rail = el.parentElement;
+  const rail = el.closest('.game-rail');
+  // Dans la Boutique, la page descend pendant que sa rangée va de côté
+  const list = el.closest('.deals-page') || rail;
+  const left = rail ? goalOf(rail, 'left') : undefined;
+  const top = list ? goalOf(list, 'top') : undefined;
   return {
-    x: isHeadingTo(rail, 'left') ? rail!.scrollLeft - Math.min(railGoal!.left!, rail!.scrollWidth - rail!.clientWidth) : 0,
-    y: isHeadingTo(rail, 'top') ? rail!.scrollTop - Math.min(railGoal!.top!, rail!.scrollHeight - rail!.clientHeight) : 0
+    x: left === undefined ? 0 : rail!.scrollLeft - Math.min(left, rail!.scrollWidth - rail!.clientWidth),
+    y: top === undefined ? 0 : list!.scrollTop - Math.min(top, list!.scrollHeight - list!.clientHeight)
   };
 }
 
 // Rien à afficher : on cherche encore, la recherche a échoué, ou il n'y a vraiment rien
-interface EmptyState {
+export interface EmptyState {
   title: string;
   text?: string;
   loading?: boolean;
@@ -1068,11 +1087,9 @@ function showAllGames() {
 
 const SLEEPING_BEAR = '<svg class="empty-bear" viewBox="0 0 512 512" aria-hidden="true"><use href="#vesperBear"/></svg>';
 
-function renderEmptyLibrary(rail: HTMLElement) {
-  const { title, text, loading, error, actions } = emptyState();
-  state.emptyFocus = Math.max(0, Math.min(actions.length - 1, state.emptyFocus));
-  const ghosts = loading ? '<span class="poster poster-ghost" aria-hidden="true"></span>'.repeat(state.screen === 'library' ? 14 : 8) : '';
-  rail.innerHTML = `
+/** Le message quand il n'y a rien à montrer. `ghosts` : jaquettes vides pendant qu'on cherche. `focus` : le bouton choisi */
+export function emptyHtml({ title, text, loading, error, actions }: EmptyState, ghosts: number, focus = -1) {
+  return `
     <div class="empty-box ${loading ? 'is-loading' : ''} ${error ? 'is-error' : ''}" role="${error ? 'alert' : 'status'}">
       ${loading ? '<span class="busy-spinner" aria-hidden="true"></span>' : SLEEPING_BEAR}
       <div class="empty-copy"><strong>${escapeHtml(title)}</strong>${text ? `<p>${escapeHtml(text)}</p>` : ''}</div>
@@ -1081,12 +1098,19 @@ function renderEmptyLibrary(rail: HTMLElement) {
           ? `<div class="empty-actions">${actions
               .map(
                 ({ label }, i) =>
-                  `<button type="button" class="${i ? 'btn-secondary' : 'btn-play'} ${i === state.emptyFocus ? 'focused-row' : ''}" data-empty-action="${i}">${label}</button>`
+                  `<button type="button" class="${i ? 'btn-secondary' : 'btn-play'} ${i === focus ? 'focused-row' : ''}" data-empty-action="${i}">${label}</button>`
               )
               .join('')}</div>`
           : ''
       }
-    </div>${ghosts}`;
+    </div>${loading ? '<span class="poster poster-ghost" aria-hidden="true"></span>'.repeat(ghosts) : ''}`;
+}
+
+function renderEmptyLibrary(rail: HTMLElement) {
+  const empty = emptyState();
+  const { actions } = empty;
+  state.emptyFocus = Math.max(0, Math.min(actions.length - 1, state.emptyFocus));
+  rail.innerHTML = emptyHtml(empty, state.screen === 'library' ? 14 : 8, state.emptyFocus);
   rail.querySelectorAll<HTMLElement>('[data-empty-action]').forEach((btn) => {
     btn.onclick = () => actions[Number(btn.getAttribute('data-empty-action'))].run();
   });
@@ -1362,6 +1386,7 @@ export function renderStageHints() {
     hints = [['confirm', t('moment.open')], ['west', t(hasNote ? 'session.edit_note' : 'session.leave_note')], ['cancel', t('settings.back')], ['view', t('hero.hub')]];
   }
   else if (state.screen === 'media') hints = mediaHints();
+  else if (state.screen === 'deals') hints = dealsHints();
   // Aucun jeu : seuls les boutons du message servent
   else if (!getVisibleItems().length) {
     hints = [
@@ -2356,11 +2381,12 @@ function jumpLetter(items: VisibleItem[], delta: number) {
   return true;
 }
 
-const SCREENS = ['home', 'library', 'media'];
+const SCREENS = ['home', 'library', 'media', 'deals'];
 
 /** L1 / R1 : l'écran voisin, partout pareil */
 export function changeScreen(delta: number) {
-  showScreen(SCREENS[(SCREENS.indexOf(state.screen) + delta + SCREENS.length) % SCREENS.length], { side: delta });
+  const screens = SCREENS.filter((screen) => screen !== 'deals' || dealsShown());
+  showScreen(screens[loopStep(screens.indexOf(state.screen), delta, screens.length)], { side: delta });
 }
 
 /** L2 / R2 : l'onglet voisin dans l'écran, rangée de l'accueil ou boutique */
@@ -2387,10 +2413,10 @@ export function moveSelection(direction: string) {
     return;
   }
 
-  if (state.screen === 'media') {
-    if (moveMediaSelection(direction)) return;
+  if (state.screen === 'media' || state.screen === 'deals') {
+    if (state.screen === 'media' ? moveMediaSelection(direction) : moveInDeals(direction)) return;
     state.zone = 'header';
-    state.headerIndex = 2;
+    state.headerIndex = SCREENS.indexOf(state.screen);
     renderStage();
     return;
   }
@@ -2480,6 +2506,10 @@ export function confirmFocus() {
     launchMediaApp();
     return;
   }
+  if (state.screen === 'deals') {
+    openDeal();
+    return;
+  }
   const current = getVisibleItems()[state.selectedIndex];
   if (current && current.kind === 'see-all') {
     openSeeAll(current);
@@ -2510,6 +2540,7 @@ export function goBack() {
   } else if (state.zone === 'moment' || state.zone === 'dock') enterZone('cards');
   else if (state.screen === 'library' && state.batchMode) runBatchAction('cancel');
   else if (state.searchQuery) clearSearch();
+  else if (state.screen === 'deals' && backToTopDeals()) return true;
   else if (state.screen !== 'home') showScreen('home');
   else if (state.selectedIndex > 0) {
     state.selectedIndex = 0;
