@@ -1,5 +1,6 @@
 /* Fenêtre overlay transparente : reçoit les notifications Rust et les affiche en haut à droite */
 import { isAllowed, keepNotification } from './notif-log.js';
+import { applySoundsVolume } from './dusk.js';
 import { closeNotification, pushNotification, translated } from './notifications.js';
 import { plainError } from './plain-error.js';
 import { prefersReducedMotion, prefs, reloadPrefs } from './prefs.js';
@@ -45,6 +46,7 @@ function show(message: NotificationLike) {
   if (!allowed) return;
   pushNotification(stack, notif);
   if (notif.kind === 'trophy' && !localStorage.getItem('vesper.night') && !localStorage.getItem('vesper.muted')) {
+    applySoundsVolume();
     window.VesperSounds.play('trophy', { always: true });
   }
 }

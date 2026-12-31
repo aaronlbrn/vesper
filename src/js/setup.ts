@@ -209,7 +209,8 @@ export function setupScreenChanged() {
 
 /* Le son */
 
-const playTest = () => window.VesperSounds.play('boot');
+// Toujours au volume d'origine : baissé dans les Réglages, il ferait croire à une sortie muette
+const playTest = () => window.VesperSounds.play('boot', { volume: 1 });
 
 const pluggedOutputs = () => state.hardware.audio_outputs.filter((o) => !o.is_unplugged);
 

@@ -54,6 +54,7 @@ export interface SoundHow {
   pan?: number;
   pitch?: number;
   always?: boolean;
+  volume?: number; // à la place du volume choisi
 }
 
 /* Jeux */

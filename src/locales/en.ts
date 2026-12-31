@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "Sound Pack",
   "settings.sounds": "Vesper Sounds",
   "settings.sounds_hint": "Menus, startup, achievements, and ambient music",
+  "settings.sounds_volume": "Sound Effects Volume",
+  "settings.sounds_volume_hint": "Menus, startup, and achievements. Music has its own volume",
   "settings.storage_hint": "How much space each game takes",
   "settings.stream.activate": "Switch to Streaming Mode Now",
   "settings.stream.activate_hint": "Turns on the virtual display and turns off your desktop monitors",

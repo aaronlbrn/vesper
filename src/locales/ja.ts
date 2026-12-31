@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "サウンドパック",
   "settings.sounds": "Vesperのサウンド",
   "settings.sounds_hint": "メニュー操作音、起動音、実績音、アンビエントBGM",
+  "settings.sounds_volume": "効果音の音量",
+  "settings.sounds_volume_hint": "メニュー操作音、起動音、実績音。音楽の音量は別に調整できます",
   "settings.storage_hint": "各ゲームの使用容量",
   "settings.stream.activate": "今すぐストリーミングモードに切り替え",
   "settings.stream.activate_hint": "仮想ディスプレイを有効化し、デスクトップモニターをオフにします",

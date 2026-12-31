@@ -1,6 +1,7 @@
 /* Souris, clavier et événements envoyés par Vesper (Rust) */
 import { dragAmbienceVolume, dragLevel } from './ambience-volume.js';
 import { setTextSize } from './setup-comfort.js';
+import { setSoundsVolume } from './sounds-volume.js';
 import { setTvMargin } from './tv-margin.js';
 import { applyAppUpdateStatus, installAppUpdate } from './app-update.js';
 import { arrangeAction, arrangeClick, cancelHold, releaseHold, startHold } from './arrange.js';
@@ -217,6 +218,7 @@ export function bindEvents() {
     if (!(e.target as HTMLElement).closest<HTMLElement>('#sessionCard, #vesperKeyboard')) closeSessionEnd();
   });
   document.addEventListener('pointerdown', dragAmbienceVolume);
+  document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-sounds-volume]', setSoundsVolume));
   document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-tv-margin]', setTvMargin));
   document.addEventListener('pointerdown', (e) => dragLevel(e, '[data-text-size]', setTextSize));
   window.addEventListener('vesper-device', renderStageHints);

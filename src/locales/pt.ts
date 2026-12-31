@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "Pacote de sons",
   "settings.sounds": "Sons do Vesper",
   "settings.sounds_hint": "Menus, inicialização, conquistas e música ambiente",
+  "settings.sounds_volume": "Volume dos efeitos sonoros",
+  "settings.sounds_volume_hint": "Menus, inicialização e conquistas. A música tem seu próprio volume",
   "settings.storage_hint": "O espaço que cada jogo ocupa",
   "settings.stream.activate": "Ativar modo Streaming agora",
   "settings.stream.activate_hint": "Liga a tela virtual e desliga os monitores da área de trabalho",

@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "音效包",
   "settings.sounds": "Vesper 音效",
   "settings.sounds_hint": "菜单交互、启动、成就提示与环境音乐",
+  "settings.sounds_volume": "音效音量",
+  "settings.sounds_volume_hint": "菜单交互、启动与成就提示。音乐有单独的音量",
   "settings.storage_hint": "每款游戏占用的空间",
   "settings.stream.activate": "立即进入串流模式",
   "settings.stream.activate_hint": "启用虚拟显示器并关闭桌面显示器",

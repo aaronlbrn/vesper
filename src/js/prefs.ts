@@ -12,6 +12,7 @@ const DEFAULTS = {
   boot_sound: true,
   saver: 'images',
   sounds: 'auto',
+  sounds_volume: 50, // les effets sonores. 50 : le volume d'origine, 100 : le double
   shape: 'portrait', // 'portrait' | 'square' : les jaquettes de l'accueil et de la bibliothèque
   outline: 'auto', // 'auto' (clair, teinté par le jeu) | 'theme' | 'game' | '#rrggbb' : la couleur du cadre
   backdrop: 'game', // 'game' | 'captures' (ses propres captures) | 'soft' | 'color' | 'wallpaper'

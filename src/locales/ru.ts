@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "Набор звуков",
   "settings.sounds": "Звуки Vesper",
   "settings.sounds_hint": "Меню, запуск, достижения и фоновая музыка",
+  "settings.sounds_volume": "Громкость звуковых эффектов",
+  "settings.sounds_volume_hint": "Меню, запуск и достижения. У музыки своя громкость",
   "settings.storage_hint": "Сколько места занимает каждая игра",
   "settings.stream.activate": "Включить режим Стриминга сейчас",
   "settings.stream.activate_hint": "Включает виртуальный экран и отключает мониторы ПК",

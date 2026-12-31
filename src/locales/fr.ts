@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "Famille de sons",
   "settings.sounds": "Sons de Vesper",
   "settings.sounds_hint": "Menus, démarrage, succès et musique d’ambiance",
+  "settings.sounds_volume": "Volume des effets sonores",
+  "settings.sounds_volume_hint": "Menus, démarrage et succès. La musique a son propre volume",
   "settings.storage_hint": "La place que prend chaque jeu",
   "settings.stream.activate": "Passer en mode Streaming maintenant",
   "settings.stream.activate_hint": "Allume l’écran virtuel et coupe vos écrans du bureau",

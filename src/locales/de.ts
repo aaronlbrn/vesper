@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "Soundpaket",
   "settings.sounds": "Vesper-Sounds",
   "settings.sounds_hint": "Menüs, Start, Erfolge und Hintergrundmusik",
+  "settings.sounds_volume": "Lautstärke der Soundeffekte",
+  "settings.sounds_volume_hint": "Menüs, Start und Erfolge. Die Musik hat ihre eigene Lautstärke",
   "settings.storage_hint": "Wie viel Platz jedes Spiel braucht",
   "settings.stream.activate": "Jetzt in den Streaming-Modus wechseln",
   "settings.stream.activate_hint": "Aktiviert den virtuellen Bildschirm und schaltet Desktop-Monitore aus",

@@ -26,5 +26,10 @@ export function showDusk(level: number) {
   // Au matin, le voile s'efface d'abord ; il est retiré au passage suivant
   root.classList.toggle('dusk', Boolean(level || shown));
   shown = level;
-  window.VesperSounds.volume = 1 - (1 - QUIETEST) * level;
+  applySoundsVolume();
+}
+
+/** Le volume choisi pour les effets sonores, baissé le soir */
+export function applySoundsVolume() {
+  window.VesperSounds.volume = ((1 - (1 - QUIETEST) * shown) * prefs.sounds_volume) / 50;
 }

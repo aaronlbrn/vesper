@@ -1166,6 +1166,8 @@ export default {
   "settings.sound_pack": "Pacchetto suoni",
   "settings.sounds": "Suoni di Vesper",
   "settings.sounds_hint": "Menu, avvio, obiettivi e musica di sottofondo",
+  "settings.sounds_volume": "Volume degli effetti sonori",
+  "settings.sounds_volume_hint": "Menu, avvio e obiettivi. La musica ha il suo volume",
   "settings.storage_hint": "Lo spazio occupato da ogni gioco",
   "settings.stream.activate": "Passa alla modalità Streaming ora",
   "settings.stream.activate_hint": "Accende lo schermo virtuale e spegne gli schermi del desktop",

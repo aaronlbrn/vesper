@@ -1,7 +1,7 @@
 /* Thèmes : couleurs, cadre, fond de l'accueil et timbre des sons */
 import { ACCENTS, accentOfHue, HUE_STEP, hueOf, isAccent, readableAccent, rgbOf } from './accent.js';
 import { checkAmbience } from './ambience.js';
-import { ambienceVolumeHtml, ambienceVolumeText, dragLevel, nudgeAmbienceVolume } from './ambience-volume.js';
+import { ambienceVolumeHtml, dragLevel, nudgeAmbienceVolume, volumeText } from './ambience-volume.js';
 import { clearGameAmbilight, refreshDualSenseLightbar, syncThemeLightbar } from './ambilight.js';
 import { previewBoot } from './boot.js';
 import { DUSK_HOURS, duskLevel, showDusk } from './dusk.js';
@@ -17,6 +17,7 @@ import { isPro, proTag, requirePro } from './pro.js';
 import type { Prefs } from './prefs.js';
 import { saveProfile, state } from './state.js';
 import { renderSettings } from './settings.js';
+import { nudgeSoundsVolume, soundsVolumeHtml } from './sounds-volume.js';
 import { applyTvMargin } from './tv-margin.js';
 import { openShop } from './theme-shop.js';
 import type { SettingsOption, SettingsRow, SettingValue, ThemeScene, ThemeSpec } from './types.js';
@@ -236,6 +237,9 @@ export function getSoundRows(): SettingsRow[] {
       preview: previewSoundPack,
       cancelPreview: applyTheme
     }),
+    ...(areVesperSoundsMuted()
+      ? []
+      : [{ id: 'sounds_volume', label: t('settings.sounds_volume'), hint: t('settings.sounds_volume_hint'), level: { html: soundsVolumeHtml, nudge: nudgeSoundsVolume }, text: volumeText('sounds_volume') }]),
     prefRow('ambience', {
       label: t('settings.ambience'),
       hint: t('settings.ambience_hint'),
@@ -243,7 +247,7 @@ export function getSoundRows(): SettingsRow[] {
     }),
     ...(prefs.ambience
       ? [
-          { id: 'ambience_volume', label: t('settings.ambience_volume'), level: { html: ambienceVolumeHtml, nudge: nudgeAmbienceVolume }, text: ambienceVolumeText() },
+          { id: 'ambience_volume', label: t('settings.ambience_volume'), level: { html: ambienceVolumeHtml, nudge: nudgeAmbienceVolume }, text: volumeText('ambience_volume') },
           prefRow('ambience_mood', {
             label: t('settings.ambience_mood'),
             hint: t('settings.ambience_mood_hint'),
