@@ -31,7 +31,7 @@ test('ajouter puis retirer un dossier surveillé met la bibliothèque à jour', 
   assert.equal(tab()?.label, 'Recomp (1)');
 
   replies.look_for_games = library(LAST.games, 0);
-  document.querySelector<HTMLElement>('[data-remove-folder-idx="0"]')!.click();
+  document.querySelector<HTMLElement>('[data-modal-action="remove-folder-0"]')!.click();
   await settle();
   assert.ok(!state.games.some((g) => g.id === KART.id));
   assert.equal(tab(), undefined, 'pas d’onglet vide');

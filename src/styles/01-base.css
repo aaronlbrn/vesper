@@ -137,11 +137,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Un chemin de fichier se lit lettre à lettre */
-:is(.modal-item-title, .modal-item-sub).mono {
-  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-
 button {
   font-family: inherit;
   color: inherit;

@@ -314,6 +314,7 @@ test('à la souris, ou sur un PC de bureau, le champ reste un champ ordinaire', 
 
 test('ajouter un jeu : chaque champ touché s’écrit avec le clavier de Vesper', () => {
   openAddGame();
+  $('#btnMoreOptions').click();
   const title = $('#manualTitleInput');
   touch(title);
   assert.ok(title.classList.contains('typing'));

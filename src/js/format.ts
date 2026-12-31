@@ -199,14 +199,3 @@ export function formatUnlockDate(unix: number) {
   if (!unix) return t('format.unlocked');
   return new Date(unix * 1000).toLocaleDateString(getIntlLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
-
-export function formatSizeMb(bytes: number) {
-  if (!bytes || bytes < 1024) return t('format.size_mb_lt_01');
-  const mb = bytes / (1024 * 1024);
-  const loc = getIntlLocale();
-  const num =
-    loc === 'fr-FR'
-      ? mb.toFixed(mb >= 10 ? 0 : 1).replace('.', ',')
-      : mb.toLocaleString(loc, { minimumFractionDigits: mb >= 10 ? 0 : 1, maximumFractionDigits: mb >= 10 ? 0 : 1 });
-  return `${num} ${t('format.unit_mb')}`;
-}

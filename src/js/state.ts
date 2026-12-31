@@ -107,6 +107,7 @@ export const state: AppState = {
     tab: 'form', // 'form' | 'folders' | 'hidden'
     editingId: null,
     focusIndex: 0,
+    moreOpen: false,
     form: {
       title: '',
       exePath: '',

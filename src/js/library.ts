@@ -4,10 +4,10 @@ import { applyBootstrap } from './app.js';
 import { receiveArrivals } from './arrivals.js';
 import { invokeBackend } from './backend.js';
 import { openConfirmModal } from './confirm.js';
-import { openKeyboardFor, padHintsHtml } from './controller-help.js';
+import { openKeyboardFor } from './controller-help.js';
 import { applyEmulation } from './emulation.js';
 import { claimFeedback, feedback, refreshGlyphs, sayDone, showToast } from './feedback.js';
-import { escapeHtml, formatSizeMb, normalizeText } from './format.js';
+import { escapeHtml, formatBytes, normalizeText } from './format.js';
 import { getHiddenGames, getVisibleGames, getVisibleItems } from './games.js';
 import { watchMissingCovers } from './missing-covers.js';
 import { getStoreFilters, renderAddGameBadge, renderStage, slideIn } from './home.js';
@@ -17,6 +17,7 @@ import { loadPassGames } from './game-pass.js';
 import { loadFreeGames } from './free-games.js';
 import { loadLunaGames } from './luna.js';
 import { loadOwnedGames } from './owned.js';
+import { patchHtml } from './patch-html.js';
 import { prefersReducedMotion } from './prefs.js';
 import { closeSettings, renderSettings } from './settings.js';
 import { hasTauri, state } from './state.js';
@@ -239,6 +240,14 @@ export function openAddGame() {
   openLibraryModal(state.watchedCandidates.count ? 'folders' : 'form', null);
 }
 
+const emptyForm = () => ({ title: '', exePath: '', arguments: '', workingDir: '', coverPath: '' });
+
+/** Un réglage facultatif est rempli : on le montre */
+const hasExtras = () => {
+  const f = state.libraryModal.form;
+  return Boolean(f.arguments.trim() || f.workingDir.trim() || f.coverPath.trim());
+};
+
 function showWatchedCandidates() {
   const lm = state.libraryModal;
   const found = state.watchedCandidates;
@@ -250,7 +259,7 @@ function showWatchedCandidates() {
     if (!known.has(c.exe_path)) lm.selectedCandidates[c.exe_path] = true;
   });
   lm.scanResult = {
-    folder: t('library.all_watched_folders'),
+    folder: '',
     allFolders: true,
     candidates: found.candidates.slice(),
     truncated: found.truncated
@@ -261,70 +270,61 @@ export function applyWatchedCandidates(found: WatchedCandidates) {
   state.watchedCandidates = found;
   renderAddGameBadge();
   const lm = state.libraryModal;
-  if (!lm.open || lm.tab !== 'folders' || lm.scanningFolder) return;
-  if (lm.scanResult ? lm.scanResult.allFolders : found.count) {
-    // La liste change de longueur : le même bouton garde le focus
-    const actionAt = (el: Element) => el && el.getAttribute('data-modal-action');
-    const focused = actionAt(getLibraryModalActionElements()[lm.focusIndex]);
-    showWatchedCandidates();
-    renderLibraryModal();
-    const idx = getLibraryModalActionElements().findIndex((el) => actionAt(el) === focused);
-    if (idx >= 0) {
-      lm.focusIndex = idx;
-      applyLibraryModalFocus();
-    }
-  }
+  if (!lm.open || lm.scanningFolder) return;
+  if (lm.tab === 'folders' && (lm.scanResult ? lm.scanResult.allFolders : found.count)) showWatchedCandidates();
+  renderLibraryModal(); // le nombre de jeux trouvés se lit de tous les onglets
 }
 
 export function openLibraryModal(tab: string, editingManualId?: string | null) {
   const lm = state.libraryModal;
   lm.open = true;
-  lm.tab = tab || 'form';
   lm.editingId = editingManualId || null;
-  lm.focusIndex = 0;
-
-  if (lm.editingId) {
-    const existing = state.manualGames.find((m) => m.id === lm.editingId);
-    if (existing) {
-      lm.form = {
-        title: existing.title || '',
-        exePath: existing.exe_path || '',
-        arguments: existing.arguments || '',
-        workingDir: existing.working_dir || '',
-        coverPath: existing.cover_path || ''
-      };
-    }
-  } else if (lm.tab === 'form') {
-    lm.form = {
-      title: '',
-      exePath: '',
-      arguments: '',
-      workingDir: '',
-      coverPath: ''
-    };
-  } else if (lm.tab === 'folders' && state.watchedCandidates.count) {
+  lm.form = emptyForm();
+  if (!lm.scanningFolder) {
     lm.scanResult = null;
     lm.selectedCandidates = {};
-    showWatchedCandidates();
   }
 
-  renderLibraryModal();
-  document.getElementById('libraryModal')!.classList.add('open');
-  if (lm.scanResult && lm.scanResult.allFolders) {
-    lm.focusIndex = Math.max(
-      0,
-      getLibraryModalActionElements().findIndex((el) => el.id === 'btnAddSelectedCandidates')
-    );
-    applyLibraryModalFocus();
+  const existing = lm.editingId && state.manualGames.find((m) => m.id === lm.editingId);
+  if (existing) {
+    lm.form = {
+      title: existing.title || '',
+      exePath: existing.exe_path || '',
+      arguments: existing.arguments || '',
+      workingDir: existing.working_dir || '',
+      coverPath: existing.cover_path || ''
+    };
   }
+  lm.moreOpen = hasExtras();
+
+  showLibraryTab(tab || 'form');
+  document.getElementById('libraryModal')!.classList.add('open');
+}
+
+function showLibraryTab(tab: string) {
+  const lm = state.libraryModal;
+  lm.tab = tab;
+  if (tab !== 'form') leaveManualEdit();
+  if (tab === 'folders' && !lm.scanResult && !lm.scanningFolder && state.watchedCandidates.count) showWatchedCandidates();
+  renderLibraryModal();
+  document.querySelector('#libraryModalBody .add-mid')!.scrollTop = 0;
+  // « Tout réafficher » est en haut : on ne part pas dessus
+  focusModalAction({ folders: 'add-selected', hidden: 'unhide-0' }[tab]);
+}
+
+/** Le choix part sur ce bouton, ou sur le premier s'il n'est pas là */
+function focusModalAction(action?: string) {
+  state.libraryModal.focusIndex = Math.max(0, getLibraryModalActionElements().findIndex((el) => el.dataset.modalAction === action));
+  applyLibraryModalFocus();
 }
 
 // Quitter la modification d'un jeu ne doit pas laisser un formulaire d'ajout prérempli (doublon)
-export function leaveManualEdit() {
+function leaveManualEdit() {
   const lm = state.libraryModal;
   if (!lm.editingId) return;
   lm.editingId = null;
-  lm.form = { title: '', exePath: '', arguments: '', workingDir: '', coverPath: '' };
+  lm.form = emptyForm();
+  lm.moreOpen = false;
 }
 
 export function closeLibraryModal() {
@@ -332,38 +332,33 @@ export function closeLibraryModal() {
   document.getElementById('libraryModal')!.classList.remove('open');
 }
 
-export function syncLibraryFormFromDom() {
-  const f = state.libraryModal.form;
-  const elTitle = (document.getElementById('manualTitleInput') as HTMLInputElement | null);
-  const elExe = (document.getElementById('manualExeInput') as HTMLInputElement | null);
-  const elArgs = (document.getElementById('manualArgsInput') as HTMLInputElement | null);
-  const elWd = (document.getElementById('manualWdInput') as HTMLInputElement | null);
-  const elCover = (document.getElementById('manualCoverInput') as HTMLInputElement | null);
-  if (elTitle) f.title = elTitle.value;
-  if (elExe) f.exePath = elExe.value;
-  if (elArgs) f.arguments = elArgs.value;
-  if (elWd) f.workingDir = elWd.value;
-  if (elCover) f.coverPath = elCover.value;
+const FORM_FIELDS = {
+  title: 'manualTitleInput',
+  exePath: 'manualExeInput',
+  arguments: 'manualArgsInput',
+  workingDir: 'manualWdInput'
+} as const;
+const formFields = () =>
+  (Object.keys(FORM_FIELDS) as (keyof typeof FORM_FIELDS)[]).map((name) => ({ name, input: document.getElementById(FORM_FIELDS[name]) as HTMLInputElement | null }));
+
+function syncLibraryFormFromDom() {
+  if (state.libraryModal.tab !== 'form') return;
+  for (const { name, input } of formFields()) if (input) state.libraryModal.form[name] = input.value;
 }
 
 export function getLibraryModalActionElements() {
-  return Array.from(document.querySelectorAll<HTMLElement>('#libraryModalBody [data-modal-action]'));
+  return Array.from(document.querySelectorAll<HTMLElement>('#libraryModalBody [data-modal-action]:not(:disabled)'));
 }
 
 export function applyLibraryModalFocus() {
+  const lm = state.libraryModal;
   const els = getLibraryModalActionElements();
   if (!els.length) return;
-  if (state.libraryModal.focusIndex >= els.length) {
-    state.libraryModal.focusIndex = els.length - 1;
-  }
-  if (state.libraryModal.focusIndex < 0) {
-    state.libraryModal.focusIndex = 0;
-  }
-  els.forEach((el, idx) => {
-    el.classList.toggle('focused-row', idx === state.libraryModal.focusIndex);
-  });
-  const target = els[state.libraryModal.focusIndex];
-  if (target && typeof target.scrollIntoView === 'function') {
+  lm.focusIndex = Math.max(0, Math.min(els.length - 1, lm.focusIndex));
+  const target = els[lm.focusIndex];
+  document.querySelectorAll('#libraryModalBody .focused-row').forEach((el) => el !== target && el.classList.remove('focused-row'));
+  target.classList.add('focused-row');
+  if (typeof target.scrollIntoView === 'function') {
     target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
   }
 }
@@ -378,521 +373,471 @@ export function focusModalField(input: HTMLInputElement) {
 
 const MODAL_TABS = ['form', 'folders', 'hidden'];
 
+/** Les boutons ligne par ligne, comme à l'écran */
+function modalRows() {
+  const rows: { box: Element | null; els: HTMLElement[] }[] = [];
+  for (const el of getLibraryModalActionElements()) {
+    const box = el.closest('[data-modal-row]');
+    const last = rows[rows.length - 1];
+    if (box && last && last.box === box) last.els.push(el);
+    else rows.push({ box, els: [el] });
+  }
+  return rows;
+}
+
+function moveInModal(direction: string) {
+  const lm = state.libraryModal;
+  const els = getLibraryModalActionElements();
+  if (!els.length) return;
+  const rows = modalRows();
+  const row = Math.max(0, rows.findIndex((r) => r.els.includes(els[lm.focusIndex])));
+  const { els: line } = rows[row];
+  const col = Math.max(0, line.indexOf(els[lm.focusIndex]));
+  let target: HTMLElement;
+  if (direction === 'left' || direction === 'right') {
+    target = line[Math.max(0, Math.min(line.length - 1, col + (direction === 'right' ? 1 : -1)))];
+  } else {
+    const to = loopStep(row, direction === 'down' ? 1 : -1, rows.length);
+    const next = rows[to].els;
+    if (to === row) return;
+    // En bas, le bouton principal est le dernier. D'un dossier à l'autre, on garde la colonne
+    const isFoot = (at: number) => rows[at].box?.classList.contains('add-foot');
+    target = next[isFoot(to) ? next.length - 1 : !isFoot(row) && next.length === line.length ? col : 0];
+  }
+  lm.focusIndex = els.indexOf(target);
+  applyLibraryModalFocus();
+}
+
 // Manette et clavier
 export function libraryModalAction(action: string) {
   const lm = state.libraryModal;
   if (action === 'cancel') {
     closeLibraryModal();
   } else if (action === 'lb' || action === 'rb') {
-    if (lm.tab === 'form') syncLibraryFormFromDom();
+    syncLibraryFormFromDom();
     const delta = action === 'rb' ? 1 : -1;
-    lm.tab = MODAL_TABS[(MODAL_TABS.indexOf(lm.tab) + delta + MODAL_TABS.length) % MODAL_TABS.length];
-    if (lm.tab !== 'form') leaveManualEdit();
-    lm.focusIndex = 0;
-    renderLibraryModal();
+    showLibraryTab(MODAL_TABS[(MODAL_TABS.indexOf(lm.tab) + delta + MODAL_TABS.length) % MODAL_TABS.length]);
   } else if (['up', 'down', 'left', 'right'].includes(action)) {
-    const count = getLibraryModalActionElements().length;
-    if (!count) return;
-    const delta = action === 'down' || action === 'right' ? 1 : -1;
-    lm.focusIndex = loopStep(lm.focusIndex, delta, count);
-    applyLibraryModalFocus();
+    moveInModal(action);
   } else if (action === 'confirm') {
     const target = getLibraryModalActionElements()[lm.focusIndex];
-    if (!target || (target as HTMLButtonElement).disabled) return;
+    if (!target) return;
     if (target.tagName !== 'INPUT') target.click();
     else if (state.usingPad) openKeyboardFor(target as HTMLInputElement);
     else target.focus();
   }
 }
 
-export function renderLibraryModal() {
-  const body = document.getElementById('libraryModalBody');
+const icon = (path: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const ICONS = {
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  pad: icon('<path d="M7.5 7h9a5 5 0 0 1 4.9 4.1l.7 4a2.7 2.7 0 0 1-4.7 2.2L15.6 15H8.4l-1.8 2.3a2.7 2.7 0 0 1-4.7-2.2l.7-4A5 5 0 0 1 7.5 7Z"/><path d="M8.2 9.6v3M6.7 11.1h3M15.6 10.2h.01M17.4 12h.01"/>'),
+  folder: icon('<path d="M3.5 7.2A2.2 2.2 0 0 1 5.7 5h3.5l2.1 2.4h7a2.2 2.2 0 0 1 2.2 2.2v7.2a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2Z"/>'),
+  hidden: icon('<path d="M3 12s3.3-5.8 9-5.8S21 12 21 12s-3.3 5.8-9 5.8S3 12 3 12Z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 19.5l15-15"/>'),
+  check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  more: icon('<path d="M9 5l7 7-7 7"/>')
+};
+
+/** « D:\Jeux\Celeste\Celeste.exe » : le fichier et son dossier */
+function splitPath(path: string) {
+  const cut = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'));
+  return { name: path.slice(cut + 1) || path, folder: cut > 0 ? path.slice(0, cut) : '' };
+}
+
+const textHtml = (title: string, sub = '') =>
+  `<span class="add-text"><b>${escapeHtml(title)}</b>${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</span>`;
+
+const buttonHtml = (action: string, label: string, attrs = '') =>
+  `<button type="button" class="btn-secondary btn-compact" data-modal-action="${action}" ${attrs}>${escapeHtml(label)}</button>`;
+
+const emptyHtml = (drawing: string, title: string, note: string, button = '') =>
+  `<div class="add-empty"><span class="add-tile">${drawing}</span><h3>${escapeHtml(title)}</h3><p>${escapeHtml(note)}</p>${button}</div>`;
+
+function fieldHtml(name: keyof typeof FORM_FIELDS, label: string, placeholder: string, mono = true) {
+  const id = FORM_FIELDS[name];
+  return `
+    <div class="add-field">
+      <label class="add-label" for="${id}">${escapeHtml(label)}</label>
+      <input type="text" id="${id}" data-modal-action="type-${name}" class="form-input ${mono ? 'mono' : ''}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(state.libraryModal.form[name])}" />
+    </div>`;
+}
+
+type ModalPart = { body: string; main?: string };
+
+function formTabHtml(): ModalPart {
+  const { form: f, moreOpen, editingId } = state.libraryModal;
+  const path = f.exePath.trim();
+  const { name, folder } = splitPath(path);
+  let body = `
+    <button type="button" class="add-pick" id="btnPickGameFile" data-modal-action="pick-exe">
+      <span class="add-tile">${path ? ICONS.pad : ICONS.plus}</span>
+      ${path ? textHtml(name, folder) : textHtml(t('library.form.pick'), t('library.form.pick_note'))}
+      ${path ? `<span class="add-change">${escapeHtml(t('library.form.change'))}</span>` : ''}
+    </button>`;
+  // Un chemin tapé à la main demande aussi un nom
+  if (path || f.title.trim() || moreOpen) body += fieldHtml('title', t('library.form.title_label'), t('library.form.title_placeholder'), false);
+  body += `
+    <button type="button" class="add-more" id="btnMoreOptions" data-modal-action="more" aria-expanded="${moreOpen}">
+      ${ICONS.more}<span>${escapeHtml(t('library.form.more'))}</span><small>${escapeHtml(t('library.form.more_note'))}</small>
+    </button>`;
+  if (moreOpen) {
+    body += `
+      <div class="add-extras">
+        ${fieldHtml('exePath', t('library.form.exe_label'), t('library.form.exe_placeholder'))}
+        ${fieldHtml('arguments', t('library.form.args_label'), t('library.form.args_placeholder'))}
+        ${fieldHtml('workingDir', t('library.form.wd_label'), t('library.form.wd_placeholder'))}
+        <div class="add-field">
+          <span class="add-label">${escapeHtml(t('library.form.cover_label'))}</span>
+          <div class="add-cover" data-modal-row>
+            ${textHtml(f.coverPath ? splitPath(f.coverPath).name : t('library.form.cover_auto'))}
+            ${buttonHtml('pick-cover', t('library.form.pick_cover'), 'id="btnPickCoverFile"')}
+            ${f.coverPath ? buttonHtml('clear-cover', t('library.form.clear'), 'id="btnClearCoverFile"') : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+  return {
+    body,
+    main: `<button type="button" class="btn-play" id="btnSubmitManualForm" data-modal-action="submit" ${path ? '' : 'disabled'}>${escapeHtml(editingId ? t('common.save') : t('library.form.add_btn'))}</button>`
+  };
+}
+
+function foldersTabHtml(): ModalPart {
   const lm = state.libraryModal;
-  const hiddenGames = getHiddenGames();
-  const isEditing = Boolean(lm.editingId);
-
-  let html = `
-    <div class="modal-header">
-      <div>
-        <h2 class="setup-title" style="margin-top: 0;">${escapeHtml(isEditing ? t('library.modal.title_edit') : t('library.modal.title_add'))}</h2>
-        <p class="setup-sub">${escapeHtml(t('library.modal.subtitle'))}</p>
-      </div>
-      <button type="button" class="btn-secondary btn-compact" id="btnCloseLibModalTop">${escapeHtml(t('common.close'))}</button>
-    </div>
-    <div class="modal-tabs" role="tablist">
-      <button type="button" class="modal-tab ${lm.tab === 'form' ? 'active' : ''}" data-lib-tab="form">${escapeHtml(isEditing ? t('library.tab.edit_game') : t('library.tab.add_game'))}</button>
-      <button type="button" class="modal-tab ${lm.tab === 'folders' ? 'active' : ''}" data-lib-tab="folders">${escapeHtml(t('library.tab.folders', { count: state.watchedFolders.length }))}</button>
-      <button type="button" class="modal-tab ${lm.tab === 'hidden' ? 'active' : ''}" data-lib-tab="hidden">${escapeHtml(t('library.tab.hidden', { count: hiddenGames.length }))}</button>
-    </div>
-  `;
-
-  if (lm.tab === 'form') {
-    const f = lm.form;
-    html += `
-      <div class="modal-form">
-        <div class="form-field">
-          <label class="form-label" for="manualExeInput">${escapeHtml(t('library.form.exe_label'))}</label>
-          <div class="form-row">
-            <input type="text" id="manualExeInput" data-modal-action="type-exe" class="form-input mono" placeholder="${escapeHtml(t('library.form.exe_placeholder'))}" value="${escapeHtml(f.exePath)}" />
-            <button type="button" class="btn-secondary btn-compact" id="btnPickGameFile" data-modal-action="pick-exe">${escapeHtml(t('library.form.browse'))}</button>
-          </div>
-        </div>
-
-        <div class="form-field">
-          <label class="form-label" for="manualTitleInput">${escapeHtml(t('library.form.title_label'))}</label>
-          <input type="text" id="manualTitleInput" data-modal-action="type-title" class="form-input" placeholder="${escapeHtml(t('library.form.title_placeholder'))}" value="${escapeHtml(f.title)}" />
-        </div>
-
-        <div class="form-field">
-          <label class="form-label" for="manualArgsInput">${escapeHtml(t('library.form.args_label'))}</label>
-          <input type="text" id="manualArgsInput" data-modal-action="type-args" class="form-input mono" placeholder="${escapeHtml(t('library.form.args_placeholder'))}" value="${escapeHtml(f.arguments)}" />
-        </div>
-
-        <div class="form-field">
-          <label class="form-label" for="manualWdInput">${escapeHtml(t('library.form.wd_label'))}</label>
-          <input type="text" id="manualWdInput" data-modal-action="type-wd" class="form-input mono" placeholder="${escapeHtml(t('library.form.wd_placeholder'))}" value="${escapeHtml(f.workingDir)}" />
-        </div>
-
-        <div class="form-field">
-          <label class="form-label" for="manualCoverInput">${escapeHtml(t('library.form.cover_label'))}</label>
-          <div class="form-row">
-            <input type="text" id="manualCoverInput" data-modal-action="type-cover" class="form-input mono" placeholder="${escapeHtml(t('library.form.cover_placeholder'))}" value="${escapeHtml(f.coverPath)}" />
-            <button type="button" class="btn-secondary btn-compact" id="btnPickCoverFile" data-modal-action="pick-cover">${escapeHtml(t('library.form.pick_cover'))}</button>
-            ${f.coverPath ? `<button type="button" class="btn-secondary btn-compact" id="btnClearCoverFile" data-modal-action="clear-cover">${escapeHtml(t('library.form.clear'))}</button>` : ''}
-          </div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        ${padHintsHtml([['lb rb', t('library.hint.tabs')], ['confirm', t('settings.choose')], ['cancel', t('common.close')]])}
-        <div class="modal-footer-actions">
-          <button type="button" class="btn-secondary btn-compact" id="btnCancelManualForm" data-modal-action="cancel">${escapeHtml(t('common.cancel'))}</button>
-          <button type="button" class="btn-play btn-compact" id="btnSubmitManualForm" data-modal-action="submit">
-            ${escapeHtml(isEditing ? t('common.save') : t('library.form.add_btn'))}
-          </button>
-        </div>
-      </div>
-    `;
-  } else if (lm.tab === 'folders') {
-    const scan = lm.scanResult;
-    const selectedCount = scan
-      ? scan.candidates.filter((c) => Boolean(lm.selectedCandidates[c.exe_path])).length
-      : 0;
-    const foldersNoteHtml = escapeHtml(t('library.folders.note', { example: '__EX__' })).replace(
-      '__EX__',
-      `<span class="mono">${escapeHtml(t('library.folders.example_path'))}</span>`
-    );
-
-    html += `
-      <div class="modal-section-head">
-        <p class="modal-note">${foldersNoteHtml}</p>
-        <button type="button" class="btn-secondary btn-compact" id="btnPickWatchedFolder" data-modal-action="pick-folder" ${lm.scanningFolder ? 'disabled' : ''}>
-          ${escapeHtml(lm.scanningFolder ? t('library.folders.scanning') : t('library.folders.pick_btn'))}
-        </button>
-      </div>
-    `;
-
-    if (state.watchedFolders.length) {
-      html += `<div class="setting-group-title" style="padding: 0; margin-top: 1rem;">${escapeHtml(t('library.folders.saved_title'))}</div><div class="modal-list">`;
-      state.watchedFolders.forEach((folder, idx) => {
-        const isScanning = lm.scanningFolder === folder;
-        html += `
-          <div class="modal-list-item">
-            <div class="modal-item-main">
-              <div class="modal-item-title mono">${escapeHtml(folder)}</div>
-            </div>
-            <div class="modal-item-actions">
-              <button type="button" class="btn-secondary btn-compact" data-scan-folder-idx="${idx}" data-modal-action="scan-folder-${idx}" ${lm.scanningFolder ? 'disabled' : ''}>
-                ${escapeHtml(isScanning ? t('library.folders.scanning_short') : t('library.folders.scan_btn'))}
-              </button>
-              <button type="button" class="btn-secondary btn-compact" data-remove-folder-idx="${idx}" data-modal-action="remove-folder-${idx}" ${lm.scanningFolder ? 'disabled' : ''}>
-                ${escapeHtml(t('library.folders.remove_btn'))}
-              </button>
-            </div>
-          </div>
-        `;
-      });
-      html += `</div>`;
-    } else {
-      html += `<p class="modal-note" style="margin-top: 0.9rem;">${escapeHtml(t('library.folders.empty'))}</p>`;
-    }
-
-    if (scan) {
-      html += `
-        <div class="modal-section-head" style="margin-top: 1.2rem;">
-          <div>
-            <div class="setting-group-title" style="padding: 0; margin: 0;">${escapeHtml(t('library.folders.candidates_title'))} — <span class="mono">${escapeHtml(scan.folder)}</span></div>
-            ${scan.truncated ? `<p class="modal-note">${escapeHtml(t('library.folders.truncated'))}</p>` : ''}
-          </div>
-          ${scan.candidates.length ? `
-            <div class="modal-item-actions">
-              <button type="button" class="btn-secondary btn-compact" id="btnTickAllCandidates" data-modal-action="tick-all">${escapeHtml(t('library.folders.tick_all'))}</button>
-              <button type="button" class="btn-secondary btn-compact" id="btnUntickAllCandidates" data-modal-action="untick-all">${escapeHtml(t('library.folders.untick_all'))}</button>
-            </div>
-          ` : ''}
-        </div>
-      `;
-
-      if (!scan.candidates.length) {
-        html += `<p class="modal-note" style="margin-top: 0.65rem;">${escapeHtml(t('library.folders.no_candidates'))}</p>`;
-      } else {
-        html += `<div class="modal-list">`;
-        scan.candidates.forEach((c, idx) => {
-          const checked = Boolean(lm.selectedCandidates[c.exe_path]);
-          html += `
-            <button type="button" class="candidate-row" data-cand-idx="${idx}" data-modal-action="cand-${idx}" role="checkbox" aria-checked="${checked}">
-              <span class="candidate-check ${checked ? 'checked' : ''}">${checked ? '✓' : ''}</span>
-              <div class="modal-item-main">
-                <div class="modal-item-title">${escapeHtml(c.title)}</div>
-                <div class="modal-item-sub mono">${escapeHtml(c.exe_path)} · ${escapeHtml(formatSizeMb(c.size_bytes))}</div>
-              </div>
-            </button>
-          `;
-        });
-        html += `</div>`;
-      }
-    }
-
-    html += `
-      <div class="modal-footer">
-        ${padHintsHtml([['lb rb', t('library.hint.tabs')], ['confirm', t('library.hint.validate')], ['cancel', t('common.close')]])}
-        <div class="modal-footer-actions">
-          <button type="button" class="btn-secondary btn-compact" id="btnCloseFoldersFooter" data-modal-action="close-folders">${escapeHtml(t('common.close'))}</button>
-          ${scan && scan.candidates.length ? `
-            <button type="button" class="btn-play" style="height: 2.45rem; padding: 0 1.2rem; font-size: 0.86rem;" id="btnAddSelectedCandidates" data-modal-action="add-selected" ${selectedCount === 0 ? 'disabled' : ''}>
-              ${escapeHtml(t('library.folders.add_selected', { count: selectedCount }))}
-            </button>
-          ` : ''}
-        </div>
-      </div>
-    `;
-  } else if (lm.tab === 'hidden') {
-    html += `
-      <div class="modal-section-head">
-        <p class="modal-note">${escapeHtml(t('library.hidden.note'))}</p>
-        ${hiddenGames.length > 1 ? `<button type="button" class="btn-secondary btn-compact" id="btnUnhideAll" data-modal-action="unhide-all">${escapeHtml(t('library.hidden.unhide_all'))}</button>` : ''}
-      </div>
-    `;
-
-    if (!hiddenGames.length) {
-      html += `<p class="modal-note" style="margin-top: 1rem;">${escapeHtml(t('library.hidden.empty'))}</p>`;
-    } else {
-      html += `<div class="modal-list">`;
-      hiddenGames.forEach((g, idx) => {
-        html += `
-          <div class="modal-list-item">
-            <div class="modal-item-main">
-              <div class="modal-item-title">${escapeHtml(g.title)}</div>
-              <div class="modal-item-sub">${escapeHtml(g.store_name)}</div>
-            </div>
-            <div class="modal-item-actions">
-              <button type="button" class="btn-secondary btn-compact" data-unhide-id="${escapeHtml(g.id)}" data-modal-action="unhide-${idx}">${escapeHtml(t('library.hidden.unhide_btn'))}</button>
-            </div>
-          </div>
-        `;
-      });
-      html += `</div>`;
-    }
-
-    html += `
-      <div class="modal-footer">
-        ${padHintsHtml([['lb rb', t('library.hint.tabs')], ['confirm', t('library.hint.validate')], ['cancel', t('common.close')]])}
-        <button type="button" class="btn-secondary btn-compact" id="btnCloseHiddenFooter" data-modal-action="close-hidden">${escapeHtml(t('common.close'))}</button>
-      </div>
-    `;
+  const found = lm.scanResult ? lm.scanResult.candidates : [];
+  const busy = lm.scanningFolder ? 'disabled' : '';
+  if (!state.watchedFolders.length && !found.length && !busy) {
+    return {
+      body: emptyHtml(
+        ICONS.folder,
+        t('library.folders.empty_title'),
+        t('library.folders.empty_note'),
+        `<button type="button" class="btn-play" id="btnPickWatchedFolder" data-modal-action="pick-folder">${escapeHtml(t('library.folders.empty_btn'))}</button>`
+      )
+    };
   }
 
-  body!.innerHTML = html;
+  const chosen = found.filter((c) => lm.selectedCandidates[c.exe_path]).length;
+  let body = '';
+  if (busy) {
+    body += `<p class="add-note" role="status">${escapeHtml(t('library.folders.scanning'))}</p>`;
+  } else if (!found.length) {
+    body += `<p class="add-note">${escapeHtml(t('library.folders.nothing_new'))}</p>`;
+  } else {
+    body += `
+      <div class="add-section">
+        <h3>${escapeHtml(tCount(found.length, 'library.folders.found_one', 'library.folders.found_many'))}</h3>
+        <button type="button" class="add-link" data-modal-action="tick-all">${escapeHtml(chosen === found.length ? t('library.folders.untick_all') : t('library.folders.tick_all'))}</button>
+      </div>
+      ${lm.scanResult!.truncated ? `<p class="add-note">${escapeHtml(t('library.folders.truncated'))}</p>` : ''}
+      <div class="add-list">
+        ${found
+          .map(
+            (c, idx) => `
+          <button type="button" class="add-row" data-modal-action="cand-${idx}" role="checkbox" aria-checked="${Boolean(lm.selectedCandidates[c.exe_path])}" title="${escapeHtml(c.exe_path)}">
+            <span class="add-check">${ICONS.check}</span>
+            ${textHtml(c.title, splitPath(c.exe_path).folder)}
+            <span class="add-size">${escapeHtml(formatBytes(c.size_bytes))}</span>
+          </button>`
+          )
+          .join('')}
+      </div>`;
+  }
 
+  body += `
+    <div class="add-section">
+      <h3>${escapeHtml(t('library.folders.saved_title'))}</h3>
+      ${buttonHtml('pick-folder', t('library.folders.pick_btn'), `id="btnPickWatchedFolder" ${busy}`)}
+    </div>
+    <div class="add-list">
+      ${state.watchedFolders
+        .map(
+          (folder, idx) => `
+        <div class="add-row" data-modal-row>
+          ${textHtml(folder)}
+          ${buttonHtml(`scan-folder-${idx}`, lm.scanningFolder === folder ? t('library.folders.scanning_short') : t('library.folders.scan_btn'), busy)}
+          ${buttonHtml(`remove-folder-${idx}`, t('library.folders.remove_btn'), busy)}
+        </div>`
+        )
+        .join('')}
+    </div>`;
+
+  return {
+    body,
+    main: found.length && !busy
+      ? `<button type="button" class="btn-play" id="btnAddSelectedCandidates" data-modal-action="add-selected" ${chosen ? '' : 'disabled'}>${escapeHtml(chosen ? tCount(chosen, 'library.folders.add_one', 'library.folders.add_many') : t('library.form.add_btn'))}</button>`
+      : ''
+  };
+}
+
+function hiddenTabHtml(): ModalPart {
+  const hidden = getHiddenGames();
+  if (!hidden.length) return { body: emptyHtml(ICONS.hidden, t('library.hidden.empty_title'), t('library.hidden.empty_note')) };
+  return {
+    body: `
+      <div class="add-section">
+        <p class="add-note">${escapeHtml(t('library.hidden.note'))}</p>
+        ${hidden.length > 1 ? `<button type="button" class="add-link" data-modal-action="unhide-all">${escapeHtml(t('library.hidden.unhide_all'))}</button>` : ''}
+      </div>
+      <div class="add-list">
+        ${hidden
+          .map(
+            (g, idx) => `
+          <div class="add-row">
+            ${textHtml(g.title, g.store_name)}
+            ${buttonHtml(`unhide-${idx}`, t('library.hidden.unhide_btn'), `data-unhide-id="${escapeHtml(g.id)}"`)}
+          </div>`
+          )
+          .join('')}
+      </div>`
+  };
+}
+
+export function renderLibraryModal() {
+  const body = document.getElementById('libraryModalBody')!;
+  const lm = state.libraryModal;
+  const focused = getLibraryModalActionElements()[lm.focusIndex]?.dataset.modalAction;
+  const found = lm.scanResult ? lm.scanResult.candidates.length : state.watchedCandidates.count;
+  const { body: content, main = '' } = { form: formTabHtml, folders: foldersTabHtml, hidden: hiddenTabHtml }[lm.tab as 'form' | 'folders' | 'hidden']();
+  const tab = (id: string, label: string, count = 0) =>
+    `<button type="button" class="modal-tab ${lm.tab === id ? 'active' : ''}" role="tab" aria-selected="${lm.tab === id}" data-lib-tab="${id}">${escapeHtml(label)}${count ? `<span class="add-count">${count}</span>` : ''}</button>`;
+
+  // Redessiné en place : ni la saisie, ni le défilement, ni le choix ne bougent
+  patchHtml(
+    body,
+    `<div class="add-head">
+      <h2 class="add-title">${escapeHtml(lm.editingId ? t('library.modal.title_edit') : t('library.modal.title_add'))}</h2>
+      <div class="add-tabs" role="tablist">
+        <span class="pad-glyph" data-pad-btn="lb"></span>
+        ${tab('form', lm.editingId ? t('library.tab.edit_game') : t('library.tab.add_game'))}
+        ${tab('folders', t('library.tab.folders'), found)}
+        ${tab('hidden', t('library.tab.hidden'))}
+        <span class="pad-glyph" data-pad-btn="rb"></span>
+      </div>
+    </div>
+    <div class="add-mid">${content}</div>
+    <div class="add-foot" data-modal-row>
+      <button type="button" class="add-link" id="btnCloseLibModal" data-modal-action="close"><span class="pad-glyph" data-pad-btn="cancel"></span>${escapeHtml(t('common.close'))}</button>
+      ${main}
+    </div>`,
+    'focused-row'
+  );
+  // Un champ déjà modifié n'écoute plus son attribut `value`
+  if (lm.tab === 'form') for (const { name, input } of formFields()) if (input && input.value !== lm.form[name]) input.value = lm.form[name];
+
+  body.onclick = onLibraryModalClick;
+  body.oninput = () => {
+    syncLibraryFormFromDom();
+    renderLibraryModal();
+  };
   refreshGlyphs();
 
-  const btnTopClose = (document.getElementById('btnCloseLibModalTop') as HTMLButtonElement | null);
-  if (btnTopClose) btnTopClose.onclick = closeLibraryModal;
-
-  body!.querySelectorAll<HTMLElement>('[data-lib-tab]').forEach((tabBtn) => {
-    tabBtn.onclick = () => {
-      if (lm.tab === 'form') syncLibraryFormFromDom();
-      lm.tab = tabBtn.getAttribute('data-lib-tab')!;
-      if (lm.tab !== 'form') leaveManualEdit();
-      lm.focusIndex = 0;
-      renderLibraryModal();
-    };
-  });
-
-  if (lm.tab === 'form') {
-    const btnPickExe = (document.getElementById('btnPickGameFile') as HTMLButtonElement | null);
-    if (btnPickExe) {
-      btnPickExe.onclick = async () => {
-        syncLibraryFormFromDom();
-        if (!hasTauri) {
-          showToast(t('library.toast.picker_windows_only'));
-          return;
-        }
-        try {
-          const picked = await invokeBackend('pick_game_file');
-          if (picked) {
-            lm.form.exePath = picked.path || '';
-            if (!lm.form.title.trim() && picked.suggested_title) {
-              lm.form.title = picked.suggested_title;
-            }
-            if (!lm.form.arguments.trim() && picked.suggested_arguments) {
-              lm.form.arguments = picked.suggested_arguments;
-            }
-            if (!lm.form.workingDir.trim() && picked.suggested_working_dir) {
-              lm.form.workingDir = picked.suggested_working_dir;
-            }
-            renderLibraryModal();
-          }
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    }
-
-    const btnPickCover = (document.getElementById('btnPickCoverFile') as HTMLButtonElement | null);
-    if (btnPickCover) {
-      btnPickCover.onclick = async () => {
-        syncLibraryFormFromDom();
-        if (!hasTauri) {
-          showToast(t('library.toast.picker_windows_only'));
-          return;
-        }
-        try {
-          const path = await invokeBackend('pick_cover_image');
-          if (path) {
-            lm.form.coverPath = path;
-            renderLibraryModal();
-          }
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    }
-
-    const btnClearCover = (document.getElementById('btnClearCoverFile') as HTMLButtonElement | null);
-    if (btnClearCover) {
-      btnClearCover.onclick = () => {
-        syncLibraryFormFromDom();
-        lm.form.coverPath = '';
-        renderLibraryModal();
-      };
-    }
-
-    const btnCancel = (document.getElementById('btnCancelManualForm') as HTMLButtonElement | null);
-    if (btnCancel) btnCancel.onclick = closeLibraryModal;
-
-    const btnSubmit = (document.getElementById('btnSubmitManualForm') as HTMLButtonElement | null);
-    if (btnSubmit) {
-      btnSubmit.onclick = async () => {
-        syncLibraryFormFromDom();
-        const input = {
-          title: (lm.form.title || '').trim(),
-          exe_path: (lm.form.exePath || '').trim(),
-          arguments: (lm.form.arguments || '').trim() || null,
-          working_dir: (lm.form.workingDir || '').trim() || null,
-          cover_path: (lm.form.coverPath || '').trim() || null,
-          install_dir: null
-        };
-        if (!hasTauri) {
-          showToast(t('library.toast.add_windows_only'));
-          return;
-        }
-        try {
-          const update = lm.editingId
-            ? await invokeBackend('update_manual_game', { id: lm.editingId, input })
-            : await invokeBackend('add_manual_game', { input });
-          applyLibrarySettingsUpdate(update);
-          const savedTitle = input.title;
-          const wasEdit = Boolean(lm.editingId);
-          closeLibraryModal();
-          if (!wasEdit) {
-            state.screen = 'library';
-            state.activeFilter = 'manual';
-            state.selectedIndex = 0;
-            renderStage();
-          }
-          showToast(
-            wasEdit
-              ? t('library.toast.game_updated', { title: savedTitle })
-              : t('library.toast.game_added', { title: savedTitle }),
-            false,
-            { kind: 'success' }
-          );
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    }
-  } else if (lm.tab === 'folders') {
-    // Les jeux recompilés des dossiers surveillés entrent seuls dans la bibliothèque
-    const renewLibrary = async () => {
-      const library = await invokeBackend('look_for_games').catch(() => null);
-      if (library) applyLibrarySettingsUpdate({ library });
-    };
-
-    const scanFolder = async (folder: string, isNew = false) => {
-      if (!hasTauri) return;
-      lm.scanningFolder = folder;
-      renderLibraryModal();
-      try {
-        if (isNew) await renewLibrary();
-        const result = await invokeBackend('scan_watched_folder', { folder });
-        lm.scanResult = result;
-        lm.selectedCandidates = {};
-        if (result!.candidates.length) {
-          showToast(tCount(result!.candidates.length, 'library.toast.candidates_found_one', 'library.toast.candidates_found_many'));
-        } else {
-          showToast(t('library.toast.no_new_games'));
-        }
-      } catch (err) {
-        showToast(String(err), true);
-      } finally {
-        lm.scanningFolder = null;
-        renderLibraryModal();
-      }
-    };
-
-    const btnPickFolder = (document.getElementById('btnPickWatchedFolder') as HTMLButtonElement | null);
-    if (btnPickFolder) {
-      btnPickFolder.onclick = async () => {
-        if (!hasTauri) {
-          showToast(t('library.toast.scan_windows_only'));
-          return;
-        }
-        try {
-          const folder = await invokeBackend('pick_watched_folder');
-          if (!folder) return;
-          const updatedSettings = await invokeBackend('add_watched_folder', { folder });
-          if (updatedSettings) {
-            state.watchedFolders = updatedSettings.watched_folders || [];
-          }
-          await scanFolder(folder, true);
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    }
-
-    body!.querySelectorAll<HTMLElement>('[data-scan-folder-idx]').forEach((btn) => {
-      btn.onclick = () => {
-        const idx = Number(btn.getAttribute('data-scan-folder-idx'));
-        const folder = state.watchedFolders[idx];
-        if (folder) scanFolder(folder);
-      };
-    });
-
-    body!.querySelectorAll<HTMLElement>('[data-remove-folder-idx]').forEach((btn) => {
-      btn.onclick = async () => {
-        const idx = Number(btn.getAttribute('data-remove-folder-idx'));
-        const folder = state.watchedFolders[idx];
-        if (!folder || !hasTauri) return;
-        try {
-          const updatedSettings = await invokeBackend('remove_watched_folder', { folder });
-          state.watchedFolders = (updatedSettings && updatedSettings.watched_folders) || [];
-          if (lm.scanResult && lm.scanResult.folder === folder) {
-            lm.scanResult = null;
-            lm.selectedCandidates = {};
-          }
-          renderLibraryModal();
-          showToast(t('library.toast.folder_removed'), false, { kind: 'success' });
-          await renewLibrary();
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    });
-
-    const btnTickAll = (document.getElementById('btnTickAllCandidates') as HTMLButtonElement | null);
-    if (btnTickAll && lm.scanResult) {
-      btnTickAll.onclick = () => {
-        lm.scanResult!.candidates.forEach((c) => {
-          lm.selectedCandidates[c.exe_path] = true;
-        });
-        renderLibraryModal();
-      };
-    }
-
-    const btnUntickAll = (document.getElementById('btnUntickAllCandidates') as HTMLButtonElement | null);
-    if (btnUntickAll) {
-      btnUntickAll.onclick = () => {
-        lm.selectedCandidates = {};
-        renderLibraryModal();
-      };
-    }
-
-    body!.querySelectorAll<HTMLElement>('[data-cand-idx]').forEach((rowBtn) => {
-      rowBtn.onclick = () => {
-        if (!lm.scanResult) return;
-        const idx = Number(rowBtn.getAttribute('data-cand-idx'));
-        const cand = lm.scanResult.candidates[idx];
-        if (!cand) return;
-        lm.selectedCandidates[cand.exe_path] = !lm.selectedCandidates[cand.exe_path];
-        renderLibraryModal();
-      };
-    });
-
-    const btnAddSelected = (document.getElementById('btnAddSelectedCandidates') as HTMLButtonElement | null);
-    if (btnAddSelected && lm.scanResult) {
-      btnAddSelected.onclick = async () => {
-        const chosen = lm.scanResult!.candidates.filter((c) => Boolean(lm.selectedCandidates[c.exe_path]));
-        if (!chosen.length || !hasTauri) return;
-        const inputs = chosen.map((c) => ({
-          title: c.title,
-          exe_path: c.exe_path,
-          arguments: null,
-          working_dir: null,
-          cover_path: null,
-          install_dir: c.install_dir || null
-        }));
-        try {
-          const update = await invokeBackend('add_manual_games_batch', { inputs });
-          applyLibrarySettingsUpdate(update);
-          const addedSet = new Set(chosen.map((c) => c.exe_path));
-          lm.scanResult!.candidates = lm.scanResult!.candidates.filter((c) => !addedSet.has(c.exe_path));
-          lm.selectedCandidates = {};
-          renderLibraryModal();
-          showToast(tCount(chosen.length, 'library.toast.batch_added_one', 'library.toast.batch_added_many'), false, { kind: 'success' });
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    }
-
-    const btnCloseFolders = (document.getElementById('btnCloseFoldersFooter') as HTMLButtonElement | null);
-    if (btnCloseFolders) btnCloseFolders.onclick = closeLibraryModal;
-  } else if (lm.tab === 'hidden') {
-    const btnUnhideAll = (document.getElementById('btnUnhideAll') as HTMLButtonElement | null);
-    if (btnUnhideAll) {
-      btnUnhideAll.onclick = async () => {
-        if (!hasTauri) return;
-        try {
-          const update = await invokeBackend('unhide_all_games');
-          applyLibrarySettingsUpdate(update);
-          renderLibraryModal();
-          showToast(t('library.toast.all_unhidden'), false, { kind: 'success' });
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    }
-
-    body!.querySelectorAll<HTMLElement>('[data-unhide-id]').forEach((btn) => {
-      btn.onclick = async () => {
-        const gameId = btn.getAttribute('data-unhide-id');
-        if (!gameId || !hasTauri) return;
-        try {
-          const update = await invokeBackend('set_game_hidden', { gameId, hidden: false });
-          applyLibrarySettingsUpdate(update);
-          renderLibraryModal();
-          showToast(t('library.toast.game_unhidden'), false, { kind: 'success' });
-        } catch (err) {
-          showToast(String(err), true);
-        }
-      };
-    });
-
-    const btnCloseHidden = (document.getElementById('btnCloseHiddenFooter') as HTMLButtonElement | null);
-    if (btnCloseHidden) btnCloseHidden.onclick = closeLibraryModal;
-  }
-
+  const again = getLibraryModalActionElements().findIndex((el) => el.dataset.modalAction === focused);
+  if (again >= 0) lm.focusIndex = again;
   applyLibraryModalFocus();
+}
+
+function onLibraryModalClick(e: MouseEvent) {
+  const button = (e.target as Element).closest<HTMLElement>('button');
+  if (!button) return;
+  const tab = button.dataset.libTab;
+  if (tab) {
+    syncLibraryFormFromDom();
+    showLibraryTab(tab);
+    return;
+  }
+  const action = button.dataset.modalAction;
+  if (!action) return;
+  state.libraryModal.focusIndex = getLibraryModalActionElements().indexOf(button);
+  syncLibraryFormFromDom();
+  const [, name, index] = action.match(/^(.*?)(?:-(\d+))?$/)!;
+  const run = MODAL_ACTIONS[name];
+  if (run) Promise.resolve(run(Number(index))).catch((err) => showToast(String(err), true));
+}
+
+/** Ce que fait chaque bouton. Une erreur de Windows s'affiche, voir onLibraryModalClick */
+const MODAL_ACTIONS: Record<string, (index: number) => unknown> = {
+  close: closeLibraryModal,
+  more: () => {
+    state.libraryModal.moreOpen = !state.libraryModal.moreOpen;
+    renderLibraryModal();
+  },
+  'pick-exe': pickGameFile,
+  'pick-cover': pickCover,
+  'clear-cover': () => {
+    state.libraryModal.form.coverPath = '';
+    renderLibraryModal();
+    focusModalAction('pick-cover');
+  },
+  submit: submitManualGame,
+  'pick-folder': pickWatchedFolder,
+  'scan-folder': (index) => scanFolder(state.watchedFolders[index], `scan-folder-${index}`),
+  'remove-folder': removeWatchedFolder,
+  'tick-all': () => {
+    const lm = state.libraryModal;
+    const found = lm.scanResult ? lm.scanResult.candidates : [];
+    const on = found.some((c) => !lm.selectedCandidates[c.exe_path]);
+    lm.selectedCandidates = Object.fromEntries(found.map((c) => [c.exe_path, on]));
+    renderLibraryModal();
+  },
+  cand: (index) => {
+    const lm = state.libraryModal;
+    const cand = lm.scanResult && lm.scanResult.candidates[index];
+    if (!cand) return;
+    lm.selectedCandidates[cand.exe_path] = !lm.selectedCandidates[cand.exe_path];
+    renderLibraryModal();
+  },
+  'add-selected': addSelectedCandidates,
+  'unhide-all': async () => {
+    if (!hasTauri) return;
+    applyLibrarySettingsUpdate(await invokeBackend('unhide_all_games'));
+    renderLibraryModal();
+    showToast(t('library.toast.all_unhidden'), false, { kind: 'success' });
+  },
+  unhide: async (index) => {
+    const game = getHiddenGames()[index];
+    if (!game || !hasTauri) return;
+    applyLibrarySettingsUpdate(await invokeBackend('set_game_hidden', { gameId: game.id, hidden: false }));
+    renderLibraryModal();
+    showToast(t('library.toast.game_unhidden'), false, { kind: 'success' });
+  }
+};
+
+async function pickGameFile() {
+  const lm = state.libraryModal;
+  if (!hasTauri) {
+    showToast(t('library.toast.picker_windows_only'));
+    return;
+  }
+  const picked = await invokeBackend('pick_game_file');
+  if (!picked) return;
+  const f = lm.form;
+  f.exePath = picked.path || '';
+  if (!f.title.trim()) f.title = picked.suggested_title || '';
+  if (!f.arguments.trim()) f.arguments = picked.suggested_arguments || '';
+  if (!f.workingDir.trim()) f.workingDir = picked.suggested_working_dir || '';
+  lm.moreOpen = lm.moreOpen || hasExtras();
+  renderLibraryModal();
+  focusModalAction('submit'); // tout est rempli : un appui suffit
+}
+
+async function pickCover() {
+  if (!hasTauri) {
+    showToast(t('library.toast.picker_windows_only'));
+    return;
+  }
+  const path = await invokeBackend('pick_cover_image');
+  if (!path) return;
+  state.libraryModal.form.coverPath = path;
+  renderLibraryModal();
+}
+
+async function submitManualGame() {
+  const lm = state.libraryModal;
+  const input = {
+    title: lm.form.title.trim(),
+    exe_path: lm.form.exePath.trim(),
+    arguments: lm.form.arguments.trim() || null,
+    working_dir: lm.form.workingDir.trim() || null,
+    cover_path: lm.form.coverPath.trim() || null,
+    install_dir: null
+  };
+  if (!hasTauri) {
+    showToast(t('library.toast.add_windows_only'));
+    return;
+  }
+  const wasEdit = Boolean(lm.editingId);
+  const update = lm.editingId
+    ? await invokeBackend('update_manual_game', { id: lm.editingId, input })
+    : await invokeBackend('add_manual_game', { input });
+  applyLibrarySettingsUpdate(update);
+  closeLibraryModal();
+  if (!wasEdit) {
+    state.screen = 'library';
+    state.activeFilter = 'manual';
+    state.selectedIndex = 0;
+    renderStage();
+  }
+  showToast(
+    wasEdit ? t('library.toast.game_updated', { title: input.title }) : t('library.toast.game_added', { title: input.title }),
+    false,
+    { kind: 'success' }
+  );
+}
+
+// Les jeux recompilés des dossiers surveillés entrent seuls dans la bibliothèque
+async function renewLibrary() {
+  const library = await invokeBackend('look_for_games').catch(() => null);
+  if (library) applyLibrarySettingsUpdate({ library });
+}
+
+/** `from` : le bouton qui l'a demandé. Le choix y revient si rien n'est trouvé */
+async function scanFolder(folder: string | undefined, from: string, isNew = false) {
+  const lm = state.libraryModal;
+  if (!hasTauri || !folder) return;
+  lm.scanningFolder = folder;
+  renderLibraryModal();
+  try {
+    if (isNew) await renewLibrary();
+    const result = await invokeBackend('scan_watched_folder', { folder });
+    lm.scanResult = result;
+    lm.selectedCandidates = Object.fromEntries(result!.candidates.map((c) => [c.exe_path, true]));
+    if (!result!.candidates.length) showToast(t('library.toast.no_new_games'));
+  } finally {
+    lm.scanningFolder = null;
+    renderLibraryModal();
+    if (lm.open && lm.tab === 'folders') {
+      const found = lm.scanResult && lm.scanResult.candidates.length;
+      if (found) document.querySelector('#libraryModalBody .add-mid')!.scrollTop = 0;
+      focusModalAction(found ? 'add-selected' : from);
+    }
+  }
+}
+
+async function pickWatchedFolder() {
+  if (!hasTauri) {
+    showToast(t('library.toast.scan_windows_only'));
+    return;
+  }
+  const folder = await invokeBackend('pick_watched_folder');
+  if (!folder) return;
+  const settings = await invokeBackend('add_watched_folder', { folder });
+  if (settings) state.watchedFolders = settings.watched_folders || [];
+  await scanFolder(folder, 'pick-folder', true);
+}
+
+async function removeWatchedFolder(index: number) {
+  const lm = state.libraryModal;
+  const folder = state.watchedFolders[index];
+  if (!folder || !hasTauri) return;
+  const settings = await invokeBackend('remove_watched_folder', { folder });
+  state.watchedFolders = (settings && settings.watched_folders) || [];
+  if (lm.scanResult && lm.scanResult.folder === folder) {
+    lm.scanResult = null;
+    lm.selectedCandidates = {};
+  }
+  renderLibraryModal();
+  showToast(t('library.toast.folder_removed'), false, { kind: 'success' });
+  await renewLibrary();
+}
+
+async function addSelectedCandidates() {
+  const lm = state.libraryModal;
+  const chosen = lm.scanResult ? lm.scanResult.candidates.filter((c) => lm.selectedCandidates[c.exe_path]) : [];
+  if (!chosen.length || !hasTauri) return;
+  const inputs = chosen.map((c) => ({
+    title: c.title,
+    exe_path: c.exe_path,
+    arguments: null,
+    working_dir: null,
+    cover_path: null,
+    install_dir: c.install_dir || null
+  }));
+  applyLibrarySettingsUpdate(await invokeBackend('add_manual_games_batch', { inputs }));
+  const added = new Set(chosen.map((c) => c.exe_path));
+  if (lm.scanResult) lm.scanResult.candidates = lm.scanResult.candidates.filter((c) => !added.has(c.exe_path));
+  lm.selectedCandidates = {};
+  renderLibraryModal();
+  showToast(tCount(chosen.length, 'library.toast.batch_added_one', 'library.toast.batch_added_many'), false, { kind: 'success' });
 }

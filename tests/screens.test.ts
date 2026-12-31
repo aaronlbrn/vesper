@@ -209,7 +209,10 @@ test('télé absente : le message s’affiche et Vesper reste utilisable', async
 
 // --- Ajout de jeux
 
-const type = (id: string, value: any) => (($(id)! as HTMLInputElement).value = value);
+const type = (id: string, value: any) => {
+  ($(id)! as HTMLInputElement).value = value;
+  $(id)!.dispatchEvent(new window.Event('input', { bubbles: true }));
+};
 
 test('ajouter un jeu à la main', async () => {
   const added = { ...state.games[0], id: 'manual:1', store_id: 'manual', title: 'Celeste' };
@@ -219,6 +222,7 @@ test('ajouter un jeu à la main', async () => {
   };
   $('btnAddGame')!.click();
   assert.equal(state.libraryModal.open, true);
+  $('btnMoreOptions')!.click();
   type('manualExeInput', 'D:\\Celeste.exe');
   type('manualTitleInput', 'Celeste');
   $('btnSubmitManualForm')!.click();
@@ -233,6 +237,7 @@ test('ajouter un jeu à la main', async () => {
 test('la saisie survit au changement d’onglet, et un nom piégé reste du texte', async () => {
   const { openLibraryModal, closeLibraryModal } = await import('../src/js/library.js');
   openLibraryModal('form', null);
+  $('btnMoreOptions')!.click();
   type('manualTitleInput', '<img src=x onerror=alert(1)>"');
   await press('rb');
   assert.equal(state.libraryModal.tab, 'folders');

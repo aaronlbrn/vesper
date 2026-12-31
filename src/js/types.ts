@@ -609,6 +609,8 @@ export interface AppState {
     editingId: string | null;
     focusIndex: number;
     form: GameForm;
+    /** « Plus d'options » est déplié */
+    moreOpen: boolean;
     scanningFolder: string | null;
     scanResult: (FolderScanResult & { allFolders?: boolean }) | null;
     selectedCandidates: Record<string, boolean>;

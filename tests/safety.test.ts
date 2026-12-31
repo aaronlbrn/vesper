@@ -96,7 +96,7 @@ test('Tab reste dans la fenêtre ouverte et Entrée agit sur le bouton atteint',
     key('Tab');
     assert.ok(panel!.contains(document.activeElement), `sorti au bout de ${i + 1} Tab`);
   }
-  $('btnCloseLibModalTop')!.focus();
+  $('btnCloseLibModal')!.focus();
   key('Enter');
   assert.equal(state.libraryModal.open, false);
 });
@@ -104,10 +104,13 @@ test('Tab reste dans la fenêtre ouverte et Entrée agit sur le bouton atteint',
 test('les flèches parcourent la fenêtre d’ajout, même depuis un champ', () => {
   openLibraryModal('form');
   state.usingPad = false;
-  key('Enter');
-  assert.equal(document.activeElement!.id, 'manualExeInput');
   key('ArrowDown');
-  assert.equal(document.querySelector<HTMLElement>('#libraryModalBody .focused-row')!.id, 'btnPickGameFile');
+  key('Enter'); // « Plus d'options » montre le nom au-dessus
+  key('ArrowUp');
+  key('Enter');
+  assert.equal(document.activeElement!.id, 'manualTitleInput');
+  key('ArrowDown');
+  assert.equal(document.querySelector<HTMLElement>('#libraryModalBody .focused-row')!.id, 'btnMoreOptions');
   key('e');
   assert.equal(state.libraryModal.tab, 'folders');
   key('Escape');

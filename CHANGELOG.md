@@ -7,6 +7,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 ### New
 - **Nintendo Switch button icons**: with a Switch controller, Vesper now shows its own buttons, such as A on the right, ZL, ZR, + and −, everywhere a button is named, and the controller test draws them where they are. You can also always show them, in white or in color, in Settings → Controller.
 
+### Changed
+- **A clearer "Add games" window**: choose the file and Vesper fills in the name, so adding a game takes two presses. The path, arguments, working directory and cover are under "More Options". Games found in your folders now come first, already ticked, and the button says how many it will add. The arrows follow what is on screen, the title and the buttons stay in place while the list scrolls, and there is a single "Close".
+
 ### Fixed
 - **Wired Switch controllers no longer have their buttons mixed up**: on those made by PDP, PowerA, HORI and others, Y acted as A, A as X, the ZL and ZR triggers as − and +, and − and + as the stick clicks. Each button now does what is printed on it, and ZL, ZR and Home work.
 

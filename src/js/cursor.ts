@@ -50,6 +50,13 @@ let before = 0;
 function measure(el: HTMLElement) {
   const box = boxOf(el);
   if (!box.width || !box.height) return null;
+  // Parti sous le titre ou le bas de la fenêtre d'ajout, avec la molette : pas de cadre par-dessus eux
+  const list = el.closest<HTMLElement>('.add-mid');
+  if (list) {
+    const view = boxOf(list);
+    const middle = box.top + box.height / 2;
+    if (middle < view.top || middle > view.top + view.height) return null;
+  }
   if (el !== elAt) {
     elAt = el;
     radius = getComputedStyle(el).borderTopLeftRadius;
