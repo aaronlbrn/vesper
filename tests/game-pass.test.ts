@@ -116,8 +116,8 @@ test('abonné à l’instant : le retour sur Vesper suffit', async () => {
 
 test('Réglages : « Aucun abonnement », puis un interrupteur une fois la formule trouvée', async () => {
   await choose(null);
-  const { getGlobalSettings } = await import('../src/js/settings-global.js');
-  const row = () => getGlobalSettings().flatMap((c) => c.rows).find((r) => r.id === 'game_pass');
+  const { getSettingsPages } = await import('../src/js/settings-global.js');
+  const row = () => getSettingsPages().flatMap((c) => c.rows).find((r) => r.id === 'game_pass');
   assert.equal(row()!.text, 'Aucun abonnement');
   await row()!.run!();
   assert.match(cards().join(), /application Xbox/);

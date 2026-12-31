@@ -188,6 +188,8 @@ function settingsRowKey(row: SettingsRow, idx: number, seen: Map<string, number>
 const swatchHtml = ({ color, wheel }: Pick<SettingsOption, 'color' | 'wheel'>) =>
   `<span class="swatch ${wheel ? 'wheel' : ''}" style="background-color:${safeColor(color)}"></span>`;
 
+const MORE = '<svg class="set-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5"/></svg>';
+
 function settingsRowParts(row: SettingsRow) {
   let end = '';
   if (row.toggle) {
@@ -201,6 +203,7 @@ function settingsRowParts(row: SettingsRow) {
     const text = row.options ? (option ? option.label : t('settings.unset')) : row.text;
     if (text) end = `<span class="set-value">${option && option.color ? swatchHtml(option) : ''}${escapeHtml(text)}</span>`;
   }
+  if (row.page) end += MORE;
   const shape = row.wide != null ? 'wide' : row.poster != null ? 'poster' : row.cover != null ? 'cover' : row.icon != null ? 'icon' : '';
   const image = row.wide || row.poster || row.cover || row.icon;
   const thumb = shape

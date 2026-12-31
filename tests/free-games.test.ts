@@ -10,7 +10,7 @@ const { checkClaimed, closeGifts, loadFreeGames, tellGifts } = await import('../
 const { loadOwnedGames } = await import('../src/js/owned.js');
 const { clearLog, readLog } = await import('../src/js/notif-log.js');
 const { getNotifItems } = await import('../src/js/notif-page.js');
-const { getGlobalSettings } = await import('../src/js/settings-global.js');
+const { getSettingsPages } = await import('../src/js/settings-global.js');
 const { cursorTarget } = await import('../src/js/cursor.js');
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -273,7 +273,7 @@ test('Console : l’icône est dans la barre, avec son nombre', async () => {
 
 test('éteint : rien n’est demandé, l’icône s’en va ; allumé au départ', async () => {
   await load();
-  const row = getGlobalSettings().flatMap((c) => c.rows).find((r) => r.id === 'free_games')!;
+  const row = getSettingsPages().flatMap((c) => c.rows).find((r) => r.id === 'free_games')!;
   assert.equal(row.value, true);
   calls.length = 0;
   row.set!(false as never);

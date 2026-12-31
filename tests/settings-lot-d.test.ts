@@ -44,7 +44,7 @@ beforeEach(() => {
 
 test('1. Icônes SVG : chaque catégorie des Réglages globaux, d’un jeu et du profil a son icône', () => {
   const globalCats = getGlobalSettings();
-  assert.equal(globalCats.length, 7);
+  assert.equal(globalCats.length, 8);
   for (const cat of globalCats) {
     assert.match(categoryIcon(cat), /<svg[\s\S]*stroke-width="1\.85"/, `icône manquante : ${cat.label}`);
   }
@@ -61,7 +61,7 @@ test('1. Icônes SVG : chaque catégorie des Réglages globaux, d’un jeu et du
 
   openSettings('global');
   const rendered = $$('#settingsCategories .set-category');
-  assert.equal(rendered.length, 7);
+  assert.equal(rendered.length, 8);
   assert.ok(rendered.every((el) => el.querySelector('svg')), 'chaque bouton catégorie affiche son SVG');
 });
 
@@ -119,7 +119,7 @@ test('4. Couleur d’accent : thème, 10 couleurs, sur mesure (teinte), contrast
   openSettings('global', 'accent');
   await pad('confirm');
   assert.equal($$('#settingsPickerBody .pick-option').length, 12);
-  assert.match($('#settingsPickerBody .set-note')!.textContent!, /Couleur d’accent adaptée au jeu/);
+  assert.match($('#settingsPickerBody .set-note')!.textContent!, /Prendre la couleur du jeu/);
 
   // Choisir la première couleur (Rubis)
   await pad('right', 'confirm');
@@ -202,12 +202,12 @@ test('6. Style du cadre : prefs.frame -> dataset.frame avec 3 choix et aperçu e
 });
 
 test('7 & 8. Nouvelles lignes, conditions d’affichage, aides honnêtes, groupes titrés et absence de doublons', () => {
-  const cats = getGlobalSettings();
-  const tvRows = cats[0].rows;
-  const padRows = cats[2].rows;
-  const appRows = cats[3].rows;
-  const notifRows = getSettingsPages().find((p) => p.id === 'notifications')!.rows;
-  const layoutRows = getSettingsPages().find((p) => p.id === 'layout')!.rows;
+  const rowsOf = (icon: string) => getGlobalSettings().find((c) => c.icon === icon)?.rows || [];
+  const pageOf = (id: string) => getSettingsPages().find((p) => p.id === id)!.rows;
+  const tvRows = rowsOf('tv');
+  const appRows = rowsOf('appearance');
+  const homeRows = pageOf('home');
+  const bootRows = pageOf('boot');
 
   // Télé et image : tv_on_pad et quiet_windows présents en mode TV avec aides honnêtes
   const tvOnPad = tvRows.find((r) => r.id === 'tv_on_pad');
@@ -217,48 +217,48 @@ test('7 & 8. Nouvelles lignes, conditions d’affichage, aides honnêtes, groupe
   assert.match(quietWin.hint!, /notifications de Windows.*touches rémanentes.*remet tout comme avant/);
 
   // Masqués en Bureau seul et en Console portable
+  const anywhere = () => [...getGlobalSettings(), ...getSettingsPages()].flatMap((c) => c.rows);
   state.globalProfile.desktop_only = true;
-  assert.equal(getGlobalSettings()[0].rows.some((r) => r.id === 'tv_on_pad' || r.id === 'quiet_windows'), false);
+  assert.equal(anywhere().some((r) => r.id === 'tv_on_pad' || r.id === 'quiet_windows'), false);
   state.globalProfile.desktop_only = false;
   state.globalProfile.handheld_mode = true;
-  assert.equal(getGlobalSettings()[0].rows.some((r) => r.id === 'tv_on_pad' || r.id === 'quiet_windows'), false);
+  assert.equal(anywhere().some((r) => r.id === 'tv_on_pad' || r.id === 'quiet_windows'), false);
   state.globalProfile.handheld_mode = false;
 
   // guide_hold_switcher : uniquement avec une manette PlayStation
-  assert.ok(padRows.some((r) => r.id === 'guide_hold_switcher'));
+  assert.ok(rowsOf('pad').some((r) => r.id === 'guide_hold_switcher'));
   state.detectedPadBrand = 'xbox';
-  assert.equal(getGlobalSettings()[2].rows.some((r) => r.id === 'guide_hold_switcher'), false);
+  assert.equal(rowsOf('pad').some((r) => r.id === 'guide_hold_switcher'), false);
   state.detectedPadBrand = 'playstation';
 
-  // Apparence : groupes titrés et nouvelles lignes (home_info, backdrop captures, boot, boot_sound, boot_replay)
-  const groups = appRows.filter((r) => r.group).map((r) => r.group);
-  assert.equal(groups.length, 4, '4 groupes titrés dans Apparence (Thème, Accueil, Démarrage et veille, Marque)');
+  // Apparence : aucun petit titre, les détails ont leur page (home_info, backdrop captures, boot, boot_sound, boot_replay)
+  assert.deepEqual(appRows.filter((r) => r.group).map((r) => r.group), []);
 
-  const homeInfo = appRows.find((r) => r.id === 'home_info')!;
+  const homeInfo = homeRows.find((r) => r.id === 'home_info')!;
   assert.deepEqual(homeInfo.options!.map((o) => o.value), ['full', 'short', 'none']);
   assert.equal(homeInfo.live, 'left', 'panneau à gauche pour laisser voir la droite de l’accueil');
 
-  const backdrop = appRows.find((r) => r.id === 'backdrop')!;
+  const backdrop = homeRows.find((r) => r.id === 'backdrop')!;
   assert.ok(backdrop.options!.some((o) => o.value === 'captures'));
 
-  const boot = appRows.find((r) => r.id === 'boot')!;
+  const boot = bootRows.find((r) => r.id === 'boot')!;
   assert.deepEqual(boot.options!.map((o) => o.value), ['full', 'short', 'none']);
-  assert.ok(appRows.some((r) => r.id === 'boot_sound'));
-  assert.ok(appRows.some((r) => r.id === 'boot_replay'));
+  assert.ok(bootRows.some((r) => r.id === 'boot_sound'));
+  assert.ok(bootRows.some((r) => r.id === 'boot_replay'));
 
   // Animations réduites : Revoir le démarrage est masqué
   setPref('motion', 'reduced');
-  assert.equal(getGlobalSettings()[3].rows.some((r) => r.id === 'boot_replay'), false);
+  assert.equal(pageOf('boot').some((r) => r.id === 'boot_replay'), false);
   setPref('motion', 'auto');
 
   // Notifications : notify (all / important / none)
-  const notify = notifRows.find((r) => r.id === 'notify');
+  const notify = pageOf('notifications').find((r) => r.id === 'notify');
   assert.ok(notify);
   assert.deepEqual(notify.options!.map((o) => o.value), ['all', 'important', 'none']);
 
-  // Pas de doublon home_look entre Apparence et Rangement
+  // Le style de l'accueil n'est ni avec l'ordre des rangées, ni avec les détails
   assert.ok(appRows.some((r) => r.id === 'home_look'));
-  assert.equal(layoutRows.some((r) => r.id === 'home_look'), false);
+  assert.equal([...pageOf('layout'), ...homeRows].some((r) => r.id === 'home_look'), false);
 });
 
 test('aucune erreur imprévue pendant les essais du Lot D', () => assert.deepEqual(errors, []));

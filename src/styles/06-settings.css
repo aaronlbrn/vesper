@@ -310,6 +310,19 @@ html:not([data-density='tv']) body.handheld-mode .settings-view > .settings-stat
   color: var(--ink-soft);
 }
 
+/* Cette ligne ouvre une page */
+.set-more {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-inline: -0.5rem;
+  color: var(--ink-soft);
+}
+
+.focused-row > .set-more {
+  color: var(--ink);
+}
+
 .set-value > .swatch {
   display: inline-block;
   width: 1.3rem;

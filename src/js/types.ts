@@ -224,6 +224,8 @@ export interface SettingsRow {
   value?: SettingValue;
   options?: SettingsOption[];
   toggle?: boolean;
+  /** Ouvre une autre page : un « › » le dit */
+  page?: boolean;
   danger?: boolean;
   artwork?: ArtworkKind;
   images?: () => PickerImage[];

@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### Changed
+- **Clearer settings**: every setting now has one obvious place, and most categories fit on one screen. "Advanced" is gone: what it held now sits with its subject. "General" has the language, where you play, PC startup and sleep, notifications, accounts, backup and updates; "Help" has the guided tour, the setup assistant and problem reports. What happens when a game starts or ends on the TV is in "TV and picture". Lines that open a page now show an arrow, names are plainer, such as "Frame color" instead of "Outline", and explanations are shorter. In each category, what you change most often comes first. "Nightfall" is now called "Reduce blue light in the evening". None of your choices change.
+
 ## [1.4.0] — Your playtime, your volume and your Rockstar games
 
 ### New

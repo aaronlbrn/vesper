@@ -761,8 +761,8 @@ test('hub d’un jeu : l’étiquette de mise à jour dit l’avancement réel',
 test('réglages Streaming (Moonlight) et passage en mode Streaming', async () => {
   const { getGlobalSettings, getSettingsPages } = await import('../src/js/settings-global.js');
   assert.ok(!getGlobalSettings().some((c) => /Moonlight/.test(`${c.label} ${c.note}`)), 'hors des catégories');
-  const cat = getSettingsPages().find((c) => c.label === 'Streaming (Moonlight)');
-  assert.ok(cat, 'la page Streaming (Moonlight) existe');
+  const cat = getSettingsPages().find((c) => c.label === 'Jouer sur un autre appareil');
+  assert.ok(cat, 'la page du streaming existe');
   assert.ok(cat.rows.some((r) => r.label === 'Écran virtuel'));
   assert.ok(cat.rows.some((r) => r.label === 'Exclure l’écran virtuel du Bureau'));
 
@@ -1303,7 +1303,7 @@ test('Hub jeu : navigation 2D entre rangées et colonnes + détection conflits m
   const { getGlobalSettings } = await import('../src/js/settings-global.js');
   const conflictRow = getGlobalSettings()
     .flatMap((c) => c.rows)
-    .find((r) => r.label.includes('Conflits manette'));
+    .find((r) => r.label === 'Logiciels qui gênent la manette');
   assert.ok(conflictRow && conflictRow.text!.includes('DS4Windows'));
   state.padConflicts = [];
 });

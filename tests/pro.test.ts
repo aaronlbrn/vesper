@@ -90,7 +90,7 @@ test('activer une clé Pro débloque tout hors ligne, et retirer la clé repasse
   assert.ok(calls.some((c) => c.cmd === 'pro_deactivate'));
 });
 
-test('mode gratuit : Accueil Cinéma, « Le soir tombe » et options de lancement renvoient vers Vesper Pro', async () => {
+test('mode gratuit : Accueil Cinéma, « Réduire la lumière bleue le soir » et options de lancement renvoient vers Vesper Pro', async () => {
   setPref('home_look', 'covers');
   setPref('dusk', 'off');
 
@@ -102,7 +102,7 @@ test('mode gratuit : Accueil Cinéma, « Le soir tombe » et options de lancemen
   closeSettings();
   const dusk = getThemeRows().find((r) => r.id === 'dusk')!;
   dusk.set!('21');
-  assert.equal(prefs.dusk, 'off', 'Le soir tombe bloqué sans Pro');
+  assert.equal(prefs.dusk, 'off', 'Réduire la lumière bleue le soir bloqué sans Pro');
   assert.equal(state.settings.page, 'pro');
 
   closeSettings();

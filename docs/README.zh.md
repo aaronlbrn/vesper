@@ -151,7 +151,7 @@ Steam、Epic Games、Xbox、Game Pass 与 Xbox Cloud Gaming、Amazon Luna、GOG�
 
 ## 遇到问题，或有想法？
 
-在 Vesper 中，**设置 → 高级 → 报告问题**会生成一份不含姓名、邮箱和密钥的报告。发送前你可以先查看。
+在 Vesper 中，**设置 → 帮助 → 报告问题**会生成一份不含姓名、邮箱和密钥的报告。发送前你可以先查看。
 
 [报告问题](https://github.com/aaronlbrn/vesper/issues/new?template=probleme.yml) · [提出想法](https://github.com/aaronlbrn/vesper/issues/new?template=idee.yml)
 
@@ -179,7 +179,7 @@ npm run build    # 生成安装程序
 ## 免费版与 Vesper Pro
 
 - **永久免费：** 桌面、电视与掌机模式（支持触控）、所有 PC 商店、模拟器、控制中心、你的星系、游玩时长、成就以及全部无障碍功能。
-- **Vesper Pro（一次性买断，离线验证）：** 影院主页、专属主题与自选壁纸、夜幕降临与小夜灯、无限收藏夹、年度回顾、录屏裁剪、串流模式、单游戏启动选项以及完整导出／导入。
+- **Vesper Pro（一次性买断，离线验证）：** 影院主页、专属主题与自选壁纸、“晚间减少蓝光”与小夜灯、无限收藏夹、年度回顾、录屏裁剪、串流模式、单游戏启动选项以及完整导出／导入。
 
 [隐私政策](../PRIVACY.md) · [安全政策](../SECURITY.md) · [许可证](../LICENSE)
 

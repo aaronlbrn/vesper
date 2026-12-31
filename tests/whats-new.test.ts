@@ -6,7 +6,7 @@ import { calls, dispatchControllerAction, settle, state } from './helpers.js';
 import fr from '../src/locales/fr.js';
 const js = (name: string) => import(new URL(`../src/js/${name}.js`, import.meta.url).href);
 const { WHATS_NEW, checkWhatsNew, newsSince }: typeof import('../src/js/whats-new.js') = await js('whats-new');
-const { getGlobalSettings } = await js('settings-global');
+const { getSettingsPages } = await js('settings-global');
 const $ = (id: string) => document.getElementById(id);
 const gp = () => state.globalProfile;
 const saved = () => calls.filter((c) => c.cmd === 'save_global_profile').map((c) => c.args.profile.last_seen_version);
@@ -56,7 +56,7 @@ test('« Ne plus afficher » coupe le message, et les Réglages le rendent', () 
   checkWhatsNew(NEWS);
   assert.equal(isOpen(), false);
   assert.equal(gp().last_seen_version, '1.10.0', 'rien de vieux en le rallumant');
-  const row = getGlobalSettings().flatMap((c: any) => c.rows || []).find((r: any) => r.label === fr['settings.whats_new']);
+  const row = getSettingsPages().flatMap((c: any) => c.rows || []).find((r: any) => r.label === fr['settings.whats_new']);
   assert.equal(row.value, false);
   row.set(true);
   assert.equal(gp().show_whats_new, true);

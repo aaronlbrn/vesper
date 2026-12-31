@@ -131,7 +131,7 @@ test('réglages : chaque chose à sa place, et un seul assistant', async () => {
   assert.deepEqual(where('Sons de Vesper'), ['Son']);
   assert.deepEqual(where('Discord'), [], 'l’application Discord de Vesper ne se change pas');
   assert.deepEqual(where('Refaire la configuration initiale'), []);
-  assert.deepEqual(where('Refaire l’assistant de premier démarrage'), ['Avancé']);
+  assert.deepEqual(where('Refaire l’assistant de premier démarrage'), ['Aide']);
 
   const sounds = categories.flatMap((c) => c.rows).find((r) => r.label === 'Sons de Vesper');
   sounds!.set!(true);

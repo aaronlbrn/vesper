@@ -185,7 +185,7 @@ test('« Personnaliser » mène aux réglages du thème en place, et à aucun au
   await shopAt('nuit');
   shopAction('west');
   assert.equal(state.shop, null);
-  assert.match($('#settingsRows .focused-row')!.textContent!, /Forme des jaquettes/);
+  assert.match($('#settingsRows .focused-row')!.textContent!, /Style de l’accueil/);
 });
 
 test('essayer montre le thème sur l’accueil sans rien enregistrer, annuler remet tout', async () => {

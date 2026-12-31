@@ -151,7 +151,7 @@ The main ones:
 
 ## A problem, an idea?
 
-In Vesper, **Settings → Advanced → Report a problem** prepares a report with no name, no e-mail and no key. You can read it before sending it.
+In Vesper, **Settings → Help → Report a problem** prepares a report with no name, no e-mail and no key. You can read it before sending it.
 
 [Report a problem](https://github.com/aaronlbrn/vesper/issues/new?template=probleme.yml) · [Suggest an idea](https://github.com/aaronlbrn/vesper/issues/new?template=idee.yml)
 
@@ -179,7 +179,7 @@ The full history is in the [CHANGELOG](CHANGELOG.md).
 ## Free & Vesper Pro
 
 - **Free forever:** Desk, TV and handheld modes (touch included), all PC stores, emulation, Control Center, Your Galaxy, playtime, achievements and all accessibility features.
-- **Vesper Pro (one-time purchase, verified offline):** Cinema home screen, exclusive themes and your own wallpaper, Nightfall & Nightlight, unlimited collections, Year in Review, clip trimming, Streaming mode, per-game launch options and full export/import.
+- **Vesper Pro (one-time purchase, verified offline):** Cinema home screen, exclusive themes and your own wallpaper, "Reduce blue light in the evening" & Nightlight, unlimited collections, Year in Review, clip trimming, Streaming mode, per-game launch options and full export/import.
 
 [Privacy Policy](PRIVACY.md) · [Security Policy](SECURITY.md) · [License](LICENSE)
 

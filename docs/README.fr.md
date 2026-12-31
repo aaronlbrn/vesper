@@ -151,7 +151,7 @@ Les principaux :
 
 ## Un problème, une idée ?
 
-Dans Vesper, **Réglages → Avancé → Signaler un problème** prépare un rapport sans nom, sans e-mail et sans clé. Vous le relisez avant de l'envoyer.
+Dans Vesper, **Réglages → Aide → Signaler un problème** prépare un rapport sans nom, sans e-mail et sans clé. Vous le relisez avant de l'envoyer.
 
 [Signaler un problème](https://github.com/aaronlbrn/vesper/issues/new?template=probleme.yml) · [Proposer une idée](https://github.com/aaronlbrn/vesper/issues/new?template=idee.yml)
 
@@ -179,7 +179,7 @@ L'historique complet est dans le [CHANGELOG](../CHANGELOG.md) (en anglais).
 ## Gratuit & Vesper Pro
 
 - **Gratuit pour toujours :** modes Bureau, Télé et Console portable (tactile inclus), toutes les boutiques PC, émulation, Centre de contrôle, Votre Galaxie, temps de jeu, succès et toute l'accessibilité.
-- **Vesper Pro (achat unique, vérifié hors ligne) :** accueil Cinéma, thèmes exclusifs et votre propre fond d'écran, « Le soir tombe » et Veilleuse, collections illimitées, Bilan de l'année, découpe des clips, mode Streaming, options de lancement par jeu et export/import complet.
+- **Vesper Pro (achat unique, vérifié hors ligne) :** accueil Cinéma, thèmes exclusifs et votre propre fond d'écran, « Réduire la lumière bleue le soir » et Veilleuse, collections illimitées, Bilan de l'année, découpe des clips, mode Streaming, options de lancement par jeu et export/import complet.
 
 [Confidentialité](../PRIVACY.md) · [Sécurité](../SECURITY.md) · [Licence](../LICENSE)
 

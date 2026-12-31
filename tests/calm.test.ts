@@ -200,7 +200,7 @@ test('une notification coupée en deux garde une majuscule sur la seconde ligne'
   assert.deepEqual(errors, []);
 });
 
-/* « Celui-là ! », la Veilleuse et « Le soir tombe » */
+/* « Celui-là ! », la Veilleuse et « Réduire la lumière bleue le soir » */
 
 const { closeGameHub, gameClipsFor } = await js('game-hub');
 const { isSettling, slideList, startNightLight, wakeBy } = await js('idle');
@@ -357,7 +357,7 @@ test('Veilleuse : elle tient jusqu’à l’heure choisie, s’éteint en une mi
   state.globalProfile.menu_sounds = false;
 });
 
-test('« Le soir tombe » : jamais d’office, en une heure, jusqu’à 8 h', async () => {
+test('« Réduire la lumière bleue le soir » : jamais d’office, en une heure, jusqu’à 8 h', async () => {
   const root = document.documentElement;
   const at = (hours: number, minutes = 0) => Math.round(duskLevel(new Date(2026, 11, 25, hours, minutes)) * 100) / 100;
   assert.equal(prefs.dusk, 'off');

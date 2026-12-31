@@ -89,7 +89,7 @@ test('P2 : le fond 16:9 attend decode() avant de masquer l’image précédente'
 });
 
 test('P3 : basculer un interrupteur dans les Réglages garde le même nœud DOM pour animer .switch', async () => {
-  openSettings('global', null, 1); // Apparence (plusieurs toggles)
+  openSettings('global', null, 1); // Télé et image (plusieurs toggles)
   const toggleBtn = [...window.document.querySelectorAll<HTMLElement>('#settingsRows .set-row[role="switch"]')][0];
   assert.ok(toggleBtn, 'au moins un interrupteur présent');
   const rowIdx = Number(toggleBtn.dataset.row);
