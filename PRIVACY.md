@@ -30,7 +30,7 @@ To display artwork, game details, lyrics, and app updates, Vesper makes direct r
 
 These services are never contacted unless you explicitly enter your own credentials or enable them in Settings:
 
-- **SteamGridDB** (`steamgriddb.com`): fetches covers, hero artwork, and title logos using your own API key.
+- **SteamGridDB** (`steamgriddb.com`): fetches covers, hero artwork, and title logos using your own API key. During the first start, "I copied my key" reads the clipboard once: only text that looks like a key is sent to SteamGridDB, to check it.
 - **IGDB / Twitch** (`igdb.com`, `id.twitch.tv`): fetches game details, genres, and release dates using your own Client ID and Secret.
 - **RetroAchievements** (`retroachievements.org`): reads your achievements for emulated games using your own username and API key.
 - **OpenXBL** (`xbl.io`): reads your Xbox achievements using your own API key. OpenXBL is an independent service, not run by Microsoft.

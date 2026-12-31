@@ -6,6 +6,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### New
 - **Your Rockstar games in the "To install" tab**: games the Rockstar Games Launcher has already installed on this PC, such as Red Dead Redemption 2, now show there with their cover, and "Rockstar Games" is one of the stores you can filter by. "Install" opens the launcher, where you start the installation. Rockstar keeps the rest of your library to itself: a game you never installed on this PC does not show. Games bought on Steam or Epic stay with their store.
+- **The first start invites you to add beautiful artwork**: a new step explains what a free SteamGridDB key brings, which is missing covers, game logos and the choice of your own pictures. It opens the right page, with the controller as a mouse. Copy your key there, come back, and Vesper takes it from the clipboard and checks it with SteamGridDB: nothing to type. You can skip it and add a key later in Settings → Advanced → Going Further.
 - **A countdown before the PC shuts down or restarts**: "Shut Down PC" and "Restart PC" in the Control Center now show five seconds on screen, during which you can cancel or go right away. It replaces the question; with a game open, or over the desktop, Vesper still asks first.
 - **A volume for sound effects**: a new bar in Settings → Sound makes the sounds of the menus, startup and achievements louder or quieter, apart from the ambient music. Each step plays at the new volume. At zero, the effects are silent and the music goes on.
 

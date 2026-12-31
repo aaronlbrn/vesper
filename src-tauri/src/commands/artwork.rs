@@ -2,37 +2,54 @@
 
 use crate::*;
 
-#[tauri::command]
-pub(crate) fn save_steamgriddb_key(
-    api_key: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<PersistedState, String> {
-    let trimmed = api_key.trim().to_string();
+/// Keeps the key, or forgets it when empty, and looks for the pictures it brings.
+fn keep_sgdb_key(key: &str, app: AppHandle) -> Result<PersistedState, String> {
+    let state = app.state::<AppState>();
+    let key = Some(key.trim().to_string()).filter(|k| !k.is_empty());
     let updated = {
         let mut guard = state
             .persisted
             .lock()
             .map_err(|_| "State lock poisoned".to_string())?;
-        guard.global_profile.steamgriddb_api_key = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.clone())
-        };
+        guard.global_profile.steamgriddb_api_key = key.clone();
         save_state(&guard)?;
         guard.redacted_for_frontend()
     };
 
-    if !trimmed.is_empty() {
-        covers::spawn_artwork_refresh(
-            app,
-            Arc::clone(&state.library),
-            Some(trimmed),
-            true,
-        );
+    if key.is_some() {
+        covers::spawn_artwork_refresh(app.clone(), Arc::clone(&state.library), key, true);
     }
 
     Ok(updated)
+}
+
+#[tauri::command]
+pub(crate) fn save_steamgriddb_key(api_key: String, app: AppHandle) -> Result<PersistedState, String> {
+    keep_sgdb_key(&api_key, app)
+}
+
+/// The key is created on their page, outside Vesper.
+#[tauri::command(async)]
+pub(crate) fn open_steamgriddb_page(with_pad: bool, app: AppHandle) -> Result<(), String> {
+    stores::open_uri(covers::SGDB_KEY_PAGE)?;
+    if with_pad {
+        let _ = pointer::set_active(&app, true);
+    }
+    Ok(())
+}
+
+/// The key just copied from their page: too long to type with a controller.
+#[tauri::command]
+pub(crate) async fn paste_steamgriddb_key(app: AppHandle) -> Result<PersistedState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let copied = clipboard::text().unwrap_or_default();
+        let key = covers::sgdb_key_in(&copied)
+            .ok_or_else(|| tr!("Aucune clé copiée. Sur la page de SteamGridDB, copiez votre clé, puis revenez ici."))?;
+        covers::check_sgdb_key(key)?;
+        keep_sgdb_key(key, app)
+    })
+    .await
+    .map_err(crate::lang::technical)?
 }
 
 #[tauri::command]

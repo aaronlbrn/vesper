@@ -56,8 +56,10 @@ test('premier démarrage : après le son, gauche et droite règlent la musique, 
   await pad('confirm');
   assert.equal(state.setupStep, 'capture');
   await pad('confirm');
+  assert.equal(state.setupStep, 'artwork');
+  await pad('left', 'confirm'); // « Plus tard »
   assert.equal(state.setupStep, 'power');
-  await pad('cancel', 'cancel');
+  await pad('cancel', 'cancel', 'cancel');
   assert.equal(state.setupStep, 'music', 'retour en arrière');
 });
 
@@ -67,6 +69,8 @@ test('premier démarrage : sans musique à entendre, rien à régler', async () 
   await pad('confirm', 'confirm');
   assert.equal(state.setupStep, 'capture');
   await pad('confirm');
+  assert.equal(state.setupStep, 'artwork');
+  await pad('left', 'confirm'); // « Plus tard »
   assert.equal(state.setupStep, 'power');
 });
 
@@ -81,6 +85,8 @@ test('premier démarrage : sans télé non plus, la musique se règle, et le mes
   await pad('confirm');
   assert.equal(state.setupStep, 'capture');
   await pad('confirm');
+  assert.equal(state.setupStep, 'artwork');
+  await pad('left', 'confirm'); // « Plus tard »
   assert.equal(state.setupStep, 'power');
   assert.equal(state.setupToast, toast);
 });

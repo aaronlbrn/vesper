@@ -19,6 +19,7 @@ import { t, tCount } from './i18n.js';
 import { loopStep } from './navigation.js';
 import { canOpenOnTv, loadSignIn, openSignIn, powerOnMode, setPowerOnMode } from './power-on.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
+import { artworkChoices, artworkQuestion, needsArtworkKey } from './setup-artwork.js';
 import { comfortChoices, comfortQuestion, isComfortStep, nudgeComfort } from './setup-comfort.js';
 import { awaitPad, isPadStep, needsPad, padChoices, padQuestion } from './setup-pad.js';
 import { hasTauri, state } from './state.js';
@@ -29,7 +30,7 @@ import type { SetupChoice, SetupQuestion, UsageMode } from './types.js';
 import type { DisplayInfo, Step } from './backend-types.js';
 
 /* Le départ : Vesper demande sur quoi l'on joue, attend la manette si aucune n'est là, puis, pour la télé, la trouve, demande avant d'y passer, puis si l'image et le son arrivent,
-   laisse régler les bords de l'image, la taille du texte, la musique d'ambiance et les gestes d'un clip ou d'une capture, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
+   laisse régler les bords de l'image, la taille du texte, la musique d'ambiance et les gestes d'un clip ou d'une capture, invite à créer une clé SteamGridDB, puis propose de s'ouvrir à l'allumage du PC. « Régler moi-même » mène aux étapes détaillées */
 
 let lastSetupStep: string | null = null;
 let setupDirection = 0;
@@ -267,6 +268,18 @@ const changeGesture = (kind: 'clip' | 'image') =>
     if (state.setupOpen) renderSetupWizard();
   });
 
+/* Les images des jeux */
+
+/** Une clé déjà là : rien à demander */
+function askArtwork(toast: string | null = null) {
+  if (!needsArtworkKey()) {
+    askPower(toast);
+    return;
+  }
+  state.setupToast = toast;
+  goTo('artwork');
+}
+
 /* L'allumage */
 
 /** Rien ne change sans un « Oui » : au premier démarrage, c'est « Pas maintenant » qui est choisi */
@@ -363,11 +376,12 @@ function guidedChoices() {
   if (state.setupStep === 'music') return [{ title: t('tour.next'), apply: () => askCapture(state.setupToast) }];
   if (state.setupStep === 'capture') {
     return [
-      { title: t('tour.next'), apply: () => askPower(state.setupToast) },
+      { title: t('tour.next'), apply: () => askArtwork(state.setupToast) },
       { title: t('setup.capture.clip'), apply: () => changeGesture('clip') },
       { title: t('setup.capture.image'), apply: () => changeGesture('image') }
     ];
   }
+  if (state.setupStep === 'artwork') return artworkChoices(() => askPower(state.setupToast));
   if (state.setupStep === 'power') {
     return [
       { title: t('common.yes'), apply: () => answerPower(true) },
@@ -381,7 +395,7 @@ function guidedChoices() {
   ];
 }
 
-const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'edges', 'reading', 'music', 'capture', 'power'].includes(state.setupStep);
+const isGuided = () => ['pad', 'pair', 'tv', 'switch', 'sound', 'edges', 'reading', 'music', 'capture', 'artwork', 'power'].includes(state.setupStep);
 
 export function closeSetupWizard() {
   state.setupOpen = false;
@@ -627,6 +641,7 @@ function question(): SetupQuestion {
       sub: state.globalProfile.clips_enabled ? 'setup.capture.sub' : 'setup.capture.sub_off'
     };
   }
+  if (state.setupStep === 'artwork') return artworkQuestion();
   if (state.setupStep === 'power') {
     return { icon: POWER_ICON, look: 'is-power', heading: 'setup.power.heading', sub: canOpenOnTv() ? 'setup.power.sub_tv' : 'setup.power.sub' };
   }

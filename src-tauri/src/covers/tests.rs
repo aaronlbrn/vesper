@@ -903,3 +903,45 @@ fn real_artwork() {
         fs::write(out, serde_json::to_string(&library).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn only_what_looks_like_a_key_is_taken_from_the_clipboard() {
+    let key = "0123456789abcdef0123456789abcdef";
+    assert_eq!(sgdb_key_in(key), Some(key));
+    assert_eq!(sgdb_key_in(&format!("  {key}\r\n")), Some(key));
+    // Whatever else was copied never leaves the PC
+    for other in ["", "hunter2", "https://www.steamgriddb.com/profile/preferences/api", "my key is 0123456789abcdef0123456789abcdef"] {
+        assert_eq!(sgdb_key_in(other), None, "{other}");
+    }
+    assert_eq!(sgdb_key_in(&"a".repeat(65)), None);
+}
+
+#[test]
+fn a_key_is_kept_only_if_steamgriddb_accepts_it() {
+    let answer = |status: &'static str| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).unwrap();
+            let _ = stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        });
+        let checked = check_sgdb_key_at(&base, "abc123");
+        assert!(server.join().unwrap().contains("authorization: bearer abc123"));
+        checked
+    };
+    assert_eq!(answer("200 OK"), Ok(()));
+    let refused = answer("401 Unauthorized").unwrap_err();
+    let away = answer("503 Service Unavailable").unwrap_err();
+    assert_ne!(refused, away, "a site that is down does not make the key wrong");
+}
+
+#[test]
+#[ignore = "asks the real site, with a key that does not exist"]
+fn real_steamgriddb_refuses_a_wrong_key() {
+    let answer = check_sgdb_key("0123456789abcdef0123456789abcdef").unwrap_err();
+    println!("{answer}");
+    assert!(answer.contains("reconna") || answer.contains("recognize"), "{answer}");
+}

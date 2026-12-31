@@ -12,6 +12,7 @@ pub mod autostart;
 pub mod bluetooth;
 mod bluetooth_le;
 mod capture_gesture;
+mod clipboard;
 pub mod clips;
 pub mod commands;
 pub mod covers;
@@ -62,8 +63,8 @@ mod processes;
 pub mod running_game;
 pub mod report;
 pub mod rest;
-pub mod secrets;
 mod roblox;
+pub mod secrets;
 pub mod settings;
 mod site_icon;
 mod share_button;
@@ -1431,6 +1432,8 @@ pub fn run() {
             commands::system::install_app_update,
             commands::tv::save_global_profile,
             commands::artwork::save_steamgriddb_key,
+            commands::artwork::open_steamgriddb_page,
+            commands::artwork::paste_steamgriddb_key,
             commands::artwork::list_sgdb_artworks,
             commands::artwork::apply_sgdb_artwork,
             commands::artwork::pick_local_artwork,

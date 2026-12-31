@@ -439,6 +439,32 @@ fn pick_best_epic_wide_image(images: &[RawEpicKeyImage]) -> Option<String> {
 
 /* ---------- Shared HTTP 429 rate limiting ---------- */
 
+/// Where a SteamGridDB account gets its key.
+pub const SGDB_KEY_PAGE: &str = "https://www.steamgriddb.com/profile/preferences/api";
+
+/// The key in what was copied. Anything else, such as a password, is not sent to the site.
+pub fn sgdb_key_in(copied: &str) -> Option<&str> {
+    let key = copied.trim();
+    ((32..=64).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(key)
+}
+
+/// Asks SteamGridDB whether it knows this key.
+pub fn check_sgdb_key(key: &str) -> Result<(), String> {
+    check_sgdb_key_at(SGDB_API_BASE, key)
+}
+
+fn check_sgdb_key_at(base: &str, key: &str) -> Result<(), String> {
+    let answer = build_download_agent()
+        .get(format!("{base}/search/autocomplete/portal"))
+        .header("Authorization", format!("Bearer {key}"))
+        .call();
+    match answer.map(|resp| resp.status().as_u16()) {
+        Ok(200..=299) => Ok(()),
+        Ok(401) => Err(tr!("SteamGridDB ne reconnaît pas cette clé. Copiez-la de nouveau en entier.")),
+        _ => Err(tr!("SteamGridDB ne répond pas. Réessayez plus tard.")),
+    }
+}
+
 /// Lists available SteamGridDB vertical covers, backgrounds and title logos for manual artwork switching.
 pub fn list_sgdb_artworks_for_game(
     api_key: &str,

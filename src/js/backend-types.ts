@@ -1182,6 +1182,7 @@ export interface Commands {
   open_pcgamingwiki: { args: { title: string }; result: null };
   open_report_page: { args: undefined; result: null };
   open_sign_in: { args: { step: Step }; result: null };
+  open_steamgriddb_page: { args: { withPad: boolean }; result: null };
   open_store_downloads: { args: { store: string }; result: null };
   over_game_state: { args: { shown: boolean }; result: null };
   overlay_ready: { args: undefined; result: OverlayNotification[] };
@@ -1193,6 +1194,7 @@ export interface Commands {
   pad_levels: { args: undefined; result: PadLevel[] };
   pad_test: { args: { on: boolean; gesture?: boolean | null }; result: null };
   pad_turn_off: { args: undefined; result: number };
+  paste_steamgriddb_key: { args: undefined; result: PersistedState };
   pc_has_slept: { args: undefined; result: boolean };
   pick_cover_image: { args: undefined; result: string | null };
   pick_emulator: { args: undefined; result: FoundEmulator | null };

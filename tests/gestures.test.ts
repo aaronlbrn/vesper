@@ -239,6 +239,6 @@ test('premier démarrage : les deux gestes sont montrés, et se changent sur pla
   assert.match(body(), /Pavé tactile · Ctrl \+ Alt \+ C/);
   await press('up', 'confirm');
   await settle();
-  assert.equal(state.setupStep, 'power');
+  assert.equal(state.setupStep, 'artwork');
   state.globalProfile.setup_completed = true;
 });
