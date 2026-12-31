@@ -1,3 +1,4 @@
+use crate::player_code::Code;
 use crate::themes::Look;
 use crate::{logs, secrets};
 use serde::{Deserialize, Serialize};
@@ -598,6 +599,8 @@ pub struct Player {
     pub favorite_game_ids: Vec<String>,
     pub collections: Vec<Collection>,
     pub layout: Layout,
+    /// Asked before opening this profile
+    pub code: Code,
 }
 
 const MAX_PLAYERS: usize = 8;
@@ -789,6 +792,7 @@ impl PersistedState {
             .chain(std::iter::once(&mut self.xbox_account.api_key))
             .chain(std::iter::once(&mut self.ea_account.session))
             .chain(std::iter::once(&mut self.igdb.client_secret))
+            .chain(self.players.iter_mut().map(|p| &mut p.code.digits))
             .filter(|key| !key.is_empty())
     }
 
@@ -820,6 +824,7 @@ impl PersistedState {
         out.xbox_account = out.xbox_account.redacted();
         out.ea_account = out.ea_account.redacted();
         out.igdb = out.igdb.redacted();
+        out.players.iter_mut().for_each(|p| p.code.redact());
         out.page.clear(); // the page already has it
         out
     }
@@ -848,7 +853,7 @@ impl PersistedState {
             None if full => {
                 return Err(tr!("Vesper garde {count} joueurs au plus.", count = MAX_PLAYERS));
             }
-            None => self.players.push(Player { name, color, look, favorite_game_ids: Vec::new(), collections: Vec::new(), layout: Layout::default(), ..player }),
+            None => self.players.push(Player { name, color, look, favorite_game_ids: Vec::new(), collections: Vec::new(), layout: Layout::default(), code: Code::default(), ..player }),
         }
         Ok(())
     }

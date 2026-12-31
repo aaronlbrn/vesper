@@ -137,6 +137,23 @@ export interface ClipsPlace {
   instead: string;
 }
 
+/** player_code.rs */
+export interface Code {
+  digits: string;
+  wrong: number;
+  wait_until: number;
+  drops_at: number;
+}
+
+/** player_code.rs */
+export interface CodeAnswer {
+  open: boolean;
+  left: number;
+  wait: number;
+  kept: boolean;
+  settings: PersistedState | null;
+}
+
 /** settings.rs */
 export interface Collection {
   id: string;
@@ -870,6 +887,7 @@ export interface Player {
   favorite_game_ids: string[];
   collections: Collection[];
   layout: Layout;
+  code: Code;
 }
 
 /** spotify.rs */
@@ -1179,6 +1197,7 @@ export interface Commands {
   emulation_search: { args: undefined; result: LibrarySettingsUpdate };
   export_settings: { args: { page: Page; password: string; day: string }; result: boolean };
   forget_moments: { args: undefined; result: null };
+  forget_player_code: { args: undefined; result: PersistedState };
   free_games: { args: undefined; result: FreeGame[] };
   game_achievements: { args: { key: string }; result: Achievement[] };
   game_disk_size: { args: { gameId: string }; result: number };
@@ -1229,6 +1248,7 @@ export interface Commands {
   open_media_apps: { args: undefined; result: string[] };
   open_own_launcher: { args: { gameId: string }; result: null };
   open_pcgamingwiki: { args: { title: string }; result: null };
+  open_player: { args: { id: string; code: string }; result: CodeAnswer };
   open_report_page: { args: undefined; result: null };
   open_sign_in: { args: { step: Step }; result: null };
   open_steamgriddb_page: { args: { withPad: boolean }; result: null };
@@ -1303,6 +1323,7 @@ export interface Commands {
   set_game_hidden: { args: { gameId: string; hidden: boolean }; result: LibrarySettingsUpdate };
   set_game_title: { args: { gameId: string; title: string }; result: LibrarySettingsUpdate };
   set_opens_at_once: { args: { enabled: boolean }; result: null };
+  set_player_code: { args: { id: string; current: string; code: string }; result: CodeAnswer };
   set_pointer: { args: { on: boolean }; result: boolean };
   set_power_timer: { args: { action: string; until: string; minutes?: number | null; warning: Warning }; result: null };
   show_launcher: { args: undefined; result: boolean };
@@ -1354,6 +1375,7 @@ export interface BackendEvents {
   'vesper://overlay-notify': OverlayNotification;
   'vesper://pad': PadEventPayload;
   'vesper://pad-state': PadState;
+  'vesper://pc-woke': null;
   'vesper://played': null;
   'vesper://pointer': PointerEventPayload;
   'vesper://power-timer': PowerTimer | null;

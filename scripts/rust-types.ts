@@ -26,6 +26,7 @@ const EVENTS: Record<string, string> = {
   'vesper://overlay-notify': 'overlay::OverlayNotification',
   'vesper://pad': 'PadEventPayload',
   'vesper://pad-state': 'PadState',
+  'vesper://pc-woke': '()',
   'vesper://played': '()',
   'vesper://pointer': 'PointerEventPayload',
   'vesper://power-timer': 'Option<power_timer::PowerTimer>',

@@ -48,6 +48,7 @@ windows = { version = "0.62", features = [
   "Graphics_DirectX",
   "Graphics_DirectX_Direct3D11",
   "Media_Control",
+  "Security_Credentials_UI",
   "Storage_Streams",
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_Bluetooth",

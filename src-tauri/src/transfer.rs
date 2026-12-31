@@ -61,6 +61,8 @@ impl Keys {
     fn take_from(settings: &mut PersistedState) -> Self {
         // Opens the whole EA account: not written in a file, even locked
         settings.ea_account = Default::default();
+        // Four digits are quickly found in a file: the codes of the profiles stay on this PC
+        settings.players.iter_mut().for_each(|p| p.code = Default::default());
         Self {
             steamgriddb: settings.global_profile.steamgriddb_api_key.take().unwrap_or_default(),
             retroachievements: std::mem::take(&mut settings.retro_account.api_key),
@@ -87,6 +89,11 @@ impl Keys {
             settings.xbox_account = here.xbox_account.clone();
         }
         settings.ea_account = here.ea_account.clone();
+        for player in &mut settings.players {
+            if let Some(known) = here.players.iter().find(|p| p.id == player.id) {
+                player.code = known.code.clone();
+            }
+        }
         settings.igdb.client_secret = self.igdb;
         if settings.igdb.client_secret.is_empty() && here.igdb.is_complete() {
             settings.igdb = here.igdb.clone();
@@ -644,6 +651,23 @@ mod tests {
         let keys = Keys::take_from(&mut settings);
         keys.put_in(&mut settings, &here);
         assert_eq!(settings.ea_account, here.ea_account);
+    }
+
+    #[test]
+    fn the_codes_of_the_profiles_never_travel() {
+        let coded = |digits: &str| {
+            let code = crate::player_code::Code { digits: digits.into(), ..Default::default() };
+            let player = Player { id: OWNER.into(), name: "A".into(), code, ..Default::default() };
+            PersistedState { players: vec![player], ..Default::default() }
+        };
+        let text = export(&coded("8642"), Page::new(), Vec::new(), "secret", 5).unwrap();
+        assert!(!text.contains("8642"));
+        let forged = text.replace("\"digits\": \"\"", "\"digits\": \"9753\"");
+        assert_ne!(forged, text);
+        for here in ["1234", ""] {
+            let new = read(&forged).unwrap().settings_for(&coded(here), "", true, &[], |_| true).unwrap();
+            assert_eq!(new.players[0].code.digits, here);
+        }
     }
 
     #[test]

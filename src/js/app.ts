@@ -30,6 +30,7 @@ import { loadOwnedGames } from './owned.js';
 import { loadPassGames } from './game-pass.js';
 import { loadFreeGames } from './free-games.js';
 import { loadLunaGames } from './luna.js';
+import { lockPlayer } from './player-lock.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
 import { loadThemes } from './look.js';
@@ -65,6 +66,7 @@ export function applyBootstrap(payload: BootstrapPayload | null) {
     state.hiddenGameIds = payload.settings.hidden_game_ids || [];
     state.watchedFolders = payload.settings.watched_folders || [];
     applyPlayers(payload.settings);
+    lockPlayer({ choose: state.players.length > 1 });
     importLocalGameMeta(payload.settings);
     state.igdb = payload.settings.igdb || state.igdb;
     state.retroAccount = payload.settings.retro_account || state.retroAccount;
@@ -195,7 +197,7 @@ let polling = false;
 export async function startLibrary() {
   if (!(await loadLibrary())) return;
   afterBoot(() => {
-    if (state.players.length > 1 && !state.overGame && !state.launching && !state.setupOpen && !state.tour.open) openWho();
+    if (state.players.length > 1 && !state.locked && !state.overGame && !state.launching && !state.setupOpen && !state.tour.open) openWho();
   });
   afterBoot(announceImport);
   refreshMusic();

@@ -12,6 +12,7 @@ import { openGameHub } from './game-hub.js';
 import { getVisibleGames } from './games.js';
 import { closeFilterDrawer, stopBackdropVideo } from './home.js';
 import { getIntlLocale, t } from './i18n.js';
+import { lockAfterSleep, onceOpen } from './player-lock.js';
 import { dropIdleSleep, powerTimerText, startIdleSleep } from './power-timer.js';
 import { prefersReducedMotion, prefs } from './prefs.js';
 import { closeQuickMenu, offerResumeAfterSleep } from './quick-menu.js';
@@ -288,11 +289,14 @@ function placeClock(clock: HTMLElement) {
 
 /** La page s'est arrêtée entre deux passages : le PC a dormi, ou Vesper se reposait derrière un jeu. Quelqu'un est là */
 export async function tickIdle(now = Date.now()) {
+  const seenAt = tickedAt;
   const stopped = now - tickedAt > STOPPED_MS;
   tickedAt = now;
   if (!stopped) return checkIdle(now);
   wakeUp();
-  if (await invokeBackend('pc_has_slept').catch(() => false)) offerResumeAfterSleep();
+  if (!(await invokeBackend('pc_has_slept').catch(() => false))) return;
+  lockAfterSleep(seenAt);
+  onceOpen(offerResumeAfterSleep);
 }
 
 /** Une heure pleine repart quand le moteur refuse : la musique ou la vidéo vient peut-être de finir */

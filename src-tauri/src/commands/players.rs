@@ -1,6 +1,7 @@
 //! Players of this PC, and what they write about their games.
 
 use crate::*;
+use crate::player_code::CodeAnswer;
 use std::collections::HashMap;
 
 fn change(
@@ -37,7 +38,60 @@ pub(crate) fn save_player(player: settings::Player, state: State<'_, AppState>) 
 
 #[tauri::command]
 pub(crate) fn switch_player(id: String, state: State<'_, AppState>) -> Result<PersistedState, String> {
-    change(&state, |s| s.switch_player(&id))
+    change(&state, |s| {
+        if id != s.active_player() && s.is_player_locked(&id, now()) {
+            return Err(tr!("Ce profil est protégé par un code."));
+        }
+        s.switch_player(&id)
+    })
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Wrong codes are saved too: opening Vesper again does not shorten the wait.
+fn answer(
+    state: &AppState,
+    run: impl FnOnce(&mut PersistedState) -> Result<CodeAnswer, String>,
+) -> Result<CodeAnswer, String> {
+    let mut answer = CodeAnswer::default();
+    let settings = change(state, |s| {
+        answer = run(s)?;
+        Ok(())
+    })?;
+    Ok(CodeAnswer { settings: answer.open.then_some(settings), ..answer })
+}
+
+#[tauri::command]
+pub(crate) fn open_player(id: String, code: String, state: State<'_, AppState>) -> Result<CodeAnswer, String> {
+    answer(&state, |s| s.open_player(&id, &code, now()))
+}
+
+/// `code` empty: removes it.
+#[tauri::command]
+pub(crate) fn set_player_code(
+    id: String,
+    current: String,
+    code: String,
+    state: State<'_, AppState>,
+) -> Result<CodeAnswer, String> {
+    answer(&state, |s| s.set_player_code(&id, &current, &code, now()))
+}
+
+/// The owner forgot their code: Windows says whether it is them. Without a PIN on this PC, the code leaves in a day.
+#[tauri::command]
+pub(crate) async fn forget_player_code(app: AppHandle) -> Result<PersistedState, String> {
+    let window = app.get_webview_window("tv").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+    let proven = tauri::async_runtime::spawn_blocking(move || {
+        player_code::ask_windows(window, &tr!("Retirer le code de votre profil Vesper"))
+    })
+    .await
+    .map_err(lang::technical)??;
+    change(&app.state::<AppState>(), |s| match proven {
+        Some(false) => Ok(()),
+        _ => s.forget_owner_code(proven == Some(true), now()),
+    })
 }
 
 #[tauri::command]
