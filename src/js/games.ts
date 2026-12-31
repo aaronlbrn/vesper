@@ -15,6 +15,7 @@ import { filteredLunaGames, getLunaGames, onLunaTab } from './luna.js';
 import { chosenOwnedStore, getMissingGames, onOwnedTab, storeNames } from './owned.js';
 import { OWNER, state } from './state.js';
 import { filteredCloudGames, getCloudGames, onCloudTab } from './xcloud.js';
+import { filteredGfnGames, onGfnTab } from './gfn.js';
 import type { Game, GameItem, HomeRow, MissingGame, SeeAllItem, VisibleItem } from './types.js';
 
 /** Une rangée avant d'être coupée à la bonne longueur. `total` : ce qu'elle cache */
@@ -244,6 +245,7 @@ export function resetLibraryFilters() {
   state.passFilters = { show: '', genre: '' };
   state.lunaFilters = { show: '' };
   state.cloudFilters = { show: '' };
+  state.gfnFilters = { show: '' };
   state.selectedIndex = 0;
 }
 
@@ -295,7 +297,7 @@ function matchesLibraryFilters(game: Game) {
 
 // Une recherche a son propre ordre ; nouveautés et derniers jours du Game Pass sont par date
 export const isSortedByName = () =>
-  !getSearchWords().length && (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab() || onLunaTab() || onCloudTab());
+  !getSearchWords().length && (onPassTab() ? !state.passFilters.show : state.librarySort === 'name' || onOwnedTab() || onLunaTab() || onCloudTab() || onGfnTab());
 
 function sortLibrary(list: Game[]) {
   if (state.librarySort === 'name') return list.slice().sort(byTitle);
@@ -307,7 +309,7 @@ function sortLibrary(list: Game[]) {
 export const isIconCover = (game: Pick<Game, 'cover_data_url' | 'cover_missing'>) => Boolean(game.cover_missing && game.cover_data_url);
 
 // 'game' : installé ; 'owned' : à installer ; 'pass' : dans le catalogue du Game Pass ; 'luna' : sur Amazon Luna ;
-// 'xcloud' : sur Xbox Cloud Gaming
+// 'xcloud' : sur Xbox Cloud Gaming ; 'gfn' : sur GeForce NOW
 const itemOf = (kind: GameItem['kind'], game: Game) => ({
   kind,
   game,
@@ -328,6 +330,8 @@ export function getVisibleItems(): VisibleItem[] {
   if (onPassTab()) return searchGames(filteredPassGames(), words).map((g) => itemOf('pass', g));
   if (onLunaTab()) return searchGames(filteredLunaGames(), words).map((g) => itemOf('luna', g));
   if (onCloudTab()) return searchGames(filteredCloudGames(), words).map((g) => itemOf('xcloud', g));
+  // Dans « Tous », ces jeux sont déjà là : installés, ou à installer
+  if (onGfnTab()) return searchGames(filteredGfnGames(), words).map((g) => itemOf('gfn', g));
   let list = visible;
   let seeAll: SeeAllItem | null = null;
   let kind: GameItem['kind'] = 'game';

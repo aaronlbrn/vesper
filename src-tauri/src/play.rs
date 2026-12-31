@@ -446,9 +446,9 @@ pub fn follow(app: &AppHandle, game_id: String, title: String, target: WatchTarg
     });
 }
 
-/// Played in a page, not on this PC.
+/// Played in a page or in an app, not on this PC.
 pub fn is_streamed(game_id: &str) -> bool {
-    [crate::luna::PREFIX, crate::xcloud::PREFIX].iter().any(|prefix| game_id.starts_with(prefix))
+    [crate::luna::PREFIX, crate::xcloud::PREFIX, crate::gfn::PREFIX].iter().any(|prefix| game_id.starts_with(prefix))
 }
 
 /// Each page of a streamed game is its own window: one closed then opened again at once is a new game, not the one that just ended.
@@ -499,6 +499,9 @@ fn play(app: &AppHandle, game_id: &str, title: &str, target: &WatchTarget, conso
     let mut gone_since: Option<Instant> = None;
     loop {
         thread::sleep(POLL);
+        if crate::commands::stream::is_replaced(game_id, target) {
+            break;
+        }
         let pids = watch_game_pids(target);
         let elapsed = last_look.elapsed();
         last_look = Instant::now();

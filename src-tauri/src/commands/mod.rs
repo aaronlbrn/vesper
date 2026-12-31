@@ -9,6 +9,7 @@ pub mod players;
 pub mod emulation;
 pub mod game;
 pub mod library;
+pub mod gfn;
 pub mod luna;
 pub mod media_apps;
 pub mod music;

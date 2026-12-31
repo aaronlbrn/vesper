@@ -49,7 +49,8 @@ import {
 } from './library.js';
 import { getPassGames, onPassTab, PASS_TAB, passBadge, passGenres, passLine, passNotice } from './game-pass.js';
 import { getLunaGames, isLunaRunning, LUNA_TAB, lunaLine, onLunaTab } from './luna.js';
-import { CLOUD_TAB, cloudCopy, cloudLine, getCloudGames, isCloudRunning, onCloudTab } from './xcloud.js';
+import { getGfnGames, GFN_TAB, gfnLine, isGfnRunning, onGfnTab, onlineCopy } from './gfn.js';
+import { CLOUD_TAB, cloudLine, getCloudGames, isCloudRunning, onCloudTab } from './xcloud.js';
 import { momentHtml, momentOf, openMoment } from './moments.js';
 import { loopStep, nextCardIndex, nextInMosaic } from './navigation.js';
 import { chooseMediaApp, launchMediaApp, loadMediaApps, mediaHints, moveMediaSelection, renderMediaStage } from './media-apps.js';
@@ -62,7 +63,7 @@ import { isNew } from './arrivals.js';
 import { hasTauri, state } from './state.js';
 import { applyDensity, areVesperSoundsMuted } from './theme.js';
 import { decorateUpdates, renderHeroUpdate } from './updates.js';
-import type { Game, GameItem, HomeRow, LibraryFilters, MissingGame, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
+import type { CloudEntry, Game, GameItem, HomeRow, LibraryFilters, MissingGame, PadHint, SeeAllItem, SettingValue, SettingsOption, VisibleItem } from './types.js';
 import type { Commands } from './backend-types.js';
 import type { HomeLook } from './home-looks.js';
 
@@ -482,6 +483,7 @@ export function getStoreFilters() {
   const pass = getPassGames().length;
   const cloud = getCloudGames().length;
   const luna = getLunaGames().length;
+  const gfn = getGfnGames().length;
   return [
     { id: 'all', label: t('home.filter_all_count', { count: groupMinecraft(visible).length }) },
     { id: 'favorites', label: t('home.filter_favorites_count', { count: favorites }) },
@@ -491,7 +493,8 @@ export function getStoreFilters() {
     ...(missing ? [{ id: OWNED_TAB, label: t('owned.tab_count', { count: missing }) }] : []),
     ...(pass ? [{ id: PASS_TAB, label: t('pass.tab', { count: pass }) }] : []),
     ...(cloud ? [{ id: CLOUD_TAB, label: `Xbox Cloud Gaming (${cloud})` }] : []),
-    ...(luna ? [{ id: LUNA_TAB, label: `Amazon Luna (${luna})` }] : [])
+    ...(luna ? [{ id: LUNA_TAB, label: `Amazon Luna (${luna})` }] : []),
+    ...(gfn ? [{ id: GFN_TAB, label: `GeForce NOW (${gfn})` }] : [])
   ];
 }
 
@@ -649,7 +652,8 @@ function viewKey() {
     state.passFilters.show,
     state.passFilters.genre,
     state.lunaFilters.show,
-    state.cloudFilters.show
+    state.cloudFilters.show,
+    state.gfnFilters.show
   ].join('|');
 }
 
@@ -1005,7 +1009,7 @@ function emptyState(): EmptyState {
       ]
     };
   }
-  if (state.screen === 'library' && (onPassTab() || onLunaTab() || onCloudTab() || hasActiveLibraryFilters())) {
+  if (state.screen === 'library' && (onPassTab() || onLunaTab() || onCloudTab() || onGfnTab() || hasActiveLibraryFilters())) {
     return {
       title: t('home.empty.filters_title'),
       actions: [{ label: t('home.empty.clear_filters'), run: clearLibraryFilters }]
@@ -1214,6 +1218,7 @@ export function editMomentNote() {
 export function isChosenOpen() {
   const current = getVisibleItems()[state.selectedIndex];
   if (current && current.kind === 'luna') return isLunaRunning(current.game);
+  if (current && current.kind === 'gfn') return isGfnRunning(current.game);
   return Boolean(current && current.kind === 'game' && isRunning(current.game));
 }
 
@@ -1237,13 +1242,22 @@ function renderFavoriteButton({ id }: Game) {
   if (label) label.textContent = t('hero.favorite');
 }
 
-/** Un jeu du Game Pass que la formule laisse aussi jouer en ligne */
-const inCloud = (item: VisibleItem | null | undefined) => Boolean(item && item.kind === 'pass' && cloudCopy(item.game));
+/** Luna, Xbox Cloud Gaming et GeForce NOW : ni Fiche ni options, mais un favori */
+const STREAMED = {
+  luna: { mark: 'Luna', aria: 'luna.card_aria', line: (g: CloudEntry) => lunaLine(g), running: (g: Game) => isLunaRunning(g) },
+  xcloud: { mark: 'Xbox Cloud', aria: 'xcloud.card_aria', line: (g: CloudEntry) => cloudLine(g), running: (g: Game) => isCloudRunning(g) },
+  gfn: { mark: 'GeForce NOW', aria: 'gfn.card_aria', line: (g: CloudEntry) => gfnLine(g), running: (g: Game) => isGfnRunning(g) }
+};
+type StreamedItem = Extract<GameItem, { kind: keyof typeof STREAMED }>;
+const isStreamed = (item: VisibleItem | null | undefined): item is StreamedItem => Boolean(item && item.kind in STREAMED);
+const streamedLine = (item: StreamedItem) => STREAMED[item.kind].line(item.game);
 
 function renderHero(current: VisibleItem | undefined) {
   document.getElementById('btnCloseGame')!.hidden = !isChosenOpen();
   renderHeroNote(current!);
-  document.getElementById('btnPlayCloud')!.hidden = !inCloud(current);
+  const online = onlineCopy(current);
+  document.getElementById('btnPlayCloud')!.hidden = !online;
+  if (online) document.getElementById('btnPlayCloudLabel')!.textContent = online.label;
   const logo = (document.getElementById('heroLogo') as HTMLImageElement | null);
   const title = document.getElementById('heroTitle');
   const store = document.getElementById('heroStore');
@@ -1282,14 +1296,14 @@ function renderHero(current: VisibleItem | undefined) {
     renderDetailsPeek();
     return;
   }
-  if (current!.kind === 'luna' || current!.kind === 'xcloud') {
-    const { game } = current!;
-    const running = current!.kind === 'luna' ? isLunaRunning(game) : isCloudRunning(game);
+  if (isStreamed(current)) {
+    const { game } = current;
+    const running = STREAMED[current.kind].running(game);
     logo!.hidden = true;
     logo!.removeAttribute('src');
     title!.hidden = false;
     title!.textContent = game.title;
-    store!.textContent = current!.kind === 'luna' ? lunaLine(current!.game) : cloudLine(current!.game);
+    store!.textContent = streamedLine(current);
     document.getElementById('heroOverrideTag')!.hidden = true;
     const starting = Boolean(state.launching && state.launching.app && state.launching.app.id === game.id);
     document.getElementById('btnPlayLabel')!.textContent = t(starting ? 'home.play_starting' : running ? 'home.play_resume' : 'hero.play');
@@ -1375,7 +1389,8 @@ export function renderStageHints() {
   } else if (library) {
     const current = getVisibleItems()[state.selectedIndex];
     const owned = Boolean(current && current.kind !== 'game');
-    const streamed = Boolean(current && (current.kind === 'luna' || current.kind === 'xcloud')); // ni Fiche ni options, mais un favori
+    const streamed = isStreamed(current);
+    const online = onlineCopy(current);
     // À la manette, les boutons du jeu ne sont écrits qu'ici ; ailleurs, ils sont juste au-dessus
     const alone = state.usingPad && !state.batchMode;
     const play = state.batchMode ? t('home.hint.select') : escapeHtml(document.getElementById('btnPlayLabel')!.textContent);
@@ -1384,7 +1399,7 @@ export function renderStageHints() {
       ...(alone && (!owned || streamed) ? [['west', t(isChosenOpen() ? 'common.close' : 'hero.favorite')]] : []),
       ...(owned ? [] : [['view', t('hero.hub')]]),
       ...(alone && !owned ? [['north', t('hero.options')]] : []),
-      ...(alone && inCloud(current) ? [['north', t('xcloud.play')]] : []),
+      ...(alone && online ? [['north', escapeHtml(online.label)]] : []),
       ...(isSortedByName() ? [['rs', t('home.hint.az_jump')]] : []),
       search,
       ...filters,
@@ -1412,7 +1427,8 @@ function lookHints(): PadHint[] {
   if (state.zone === 'dock') return [['confirm', escapeHtml(dockLabel())], ['cancel', t('settings.back')]];
   const chosen = getVisibleItems()[state.selectedIndex];
   const game = chosen.kind === 'game';
-  const cloud: PadHint[] = inCloud(chosen) ? [['north', t('xcloud.play')]] : [];
+  const online = onlineCopy(chosen);
+  const cloud: PadHint[] = online ? [['north', escapeHtml(online.label)]] : [];
   if (homeLook() === 'minimal') {
     return [...(game ? [['north', t('hero.options')], ['dpad_down', t('hero.hub')]] as PadHint[] : cloud), ['dpad_up', t('home.hint.menu')]];
   }
@@ -1450,8 +1466,7 @@ export function refreshGameFacts() {
   const current = items[state.selectedIndex];
   if (!renderedCards || !current) return;
   if (current.kind === 'game') document.getElementById('heroStore')!.textContent = storeLine(current.game);
-  else if (current.kind === 'luna') document.getElementById('heroStore')!.textContent = lunaLine(current.game);
-  else if (current.kind === 'xcloud') document.getElementById('heroStore')!.textContent = cloudLine(current.game);
+  else if (isStreamed(current)) document.getElementById('heroStore')!.textContent = streamedLine(current);
   renderHeroNote(current);
   renderHeroDetails();
   renderCards(document.getElementById('gameRail')!, items);
@@ -1459,7 +1474,7 @@ export function refreshGameFacts() {
 
 function renderHeroDetails() {
   const current = getVisibleItems()[state.selectedIndex];
-  const game = current && (current.kind === 'game' || current.kind === 'pass' || current.kind === 'luna' || current.kind === 'xcloud') ? current.game : null;
+  const game = current && (current.kind === 'game' || current.kind === 'pass' || isStreamed(current)) ? current.game : null;
   const info = prefs.home_info;
   const el = document.getElementById('heroDetails')!;
   el.dataset.info = info;
@@ -1782,10 +1797,10 @@ function cardHtml(item: VisibleItem, idx: number) {
     return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t('pass.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge is-kept">${escapeHtml(mark)}</span></span>`}</button>`;
   }
   const star = favoriteStar(item.game);
-  if (item.kind === 'luna' || item.kind === 'xcloud') {
-    const luna = item.kind === 'luna';
-    const mark = onLunaTab() || onCloudTab() ? (item.game.installed ? t('luna.installed') : '') : luna ? 'Luna' : 'Xbox Cloud';
-    return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t(luna ? 'luna.card_aria' : 'xcloud.card_aria', { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge is-kept">${escapeHtml(mark)}</span></span>`}${star}</button>`;
+  if (isStreamed(item)) {
+    const { mark: service, aria } = STREAMED[item.kind];
+    const mark = onLunaTab() || onCloudTab() || onGfnTab() ? (item.game.installed ? t('luna.installed') : '') : service;
+    return `<button type="button" class="poster ${fallback ? 'is-fallback' : ''}"${fallbackStyle} data-idx="${idx}" role="option" aria-selected="false" tabindex="-1" aria-label="${escapeHtml(t(aria, { title: name }))}">${picture}${mark && `<span class="poster-marks"><span class="poster-badge is-kept">${escapeHtml(mark)}</span></span>`}${star}</button>`;
   }
   const marks = posterBadgesHtml(item.game);
   const minecraft = !fallback && minecraftVersion(item.game);
@@ -1850,7 +1865,7 @@ function renderLibraryTools(items: VisibleItem[]) {
     el.hidden = true;
     return;
   }
-  const f: Partial<LibraryFilters> = onOwnedTab() || onPassTab() || onLunaTab() || onCloudTab() ? {} : state.libraryFilters || {};
+  const f: Partial<LibraryFilters> = onOwnedTab() || onPassTab() || onLunaTab() || onCloudTab() || onGfnTab() ? {} : state.libraryFilters || {};
   const durLabels: Record<string, string> = durationFilterLabels();
   const ctrlLabels: Record<string, string> = controllerFilterLabels();
   const chips: { key: string; label: string }[] = [];
@@ -1863,6 +1878,7 @@ function renderLibraryTools(items: VisibleItem[]) {
   }
   if (onLunaTab() && state.lunaFilters.show) chips.push({ key: 'luna-show', label: t('luna.show_favorites') });
   if (onCloudTab() && state.cloudFilters.show) chips.push({ key: 'cloud-show', label: t('luna.show_favorites') });
+  if (onGfnTab() && state.gfnFilters.show) chips.push({ key: 'gfn-show', label: t('luna.show_favorites') });
   if (f.status) {
     const st = GAME_STATUSES.find((s) => s.id === f.status);
     chips.push({ key: 'status', label: t('home.chip.status', { value: st ? st.label : f.status }) });
@@ -2023,7 +2039,7 @@ function passFilterRows(): FilterRow[] {
   ];
 }
 
-/** Luna et Xbox Cloud Gaming */
+/** Luna, Xbox Cloud Gaming et GeForce NOW */
 function streamedFilterRows(filters: { show: string }): FilterRow[] {
   return [
     {
@@ -2057,6 +2073,7 @@ function getFilterDrawerRows(): FilterRow[] {
   if (onPassTab()) return passFilterRows();
   if (onLunaTab()) return streamedFilterRows(state.lunaFilters);
   if (onCloudTab()) return streamedFilterRows(state.cloudFilters);
+  if (onGfnTab()) return streamedFilterRows(state.gfnFilters);
   const f = state.libraryFilters || {};
   const genres = getAvailableGenres();
   const filter = (id: keyof LibraryFilters, label: string, options: SettingsOption[]) => ({

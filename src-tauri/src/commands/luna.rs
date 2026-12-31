@@ -1,6 +1,6 @@
 //! Amazon Luna: its games, and the page they are played in.
 
-use crate::commands::stream::{self, Stream};
+use crate::commands::stream::{self, Place, Stream};
 use crate::*;
 
 #[tauri::command]
@@ -17,14 +17,13 @@ pub(crate) async fn launch_luna_game(game_id: String, close_running: bool, app: 
 
 fn page_of(game_id: String) -> Result<Stream, String> {
     let game = luna::find(&game_id).ok_or_else(|| tr!("Jeu introuvable."))?;
+    let url = luna::page_url(&game).ok_or_else(|| tr!("Ce jeu ne peut pas être ouvert depuis Vesper."))?;
     Ok(Stream {
-        url: luna::page_url(&game).ok_or_else(|| tr!("Ce jeu ne peut pas être ouvert depuis Vesper."))?,
         game_id,
         title: game.title,
         service: "Amazon Luna",
         mark: "Luna",
-        profile: "luna",
-        pages: luna::PAGES,
+        place: Place::Page { profile: "luna", url, pages: luna::PAGES },
         sign_in_help: tr!("Pour vous connecter à Amazon : bouton PS ou Guide, puis Manette, puis la souris."),
     })
 }

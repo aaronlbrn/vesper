@@ -29,6 +29,7 @@ import { loadPowerTimer } from './power-timer.js';
 import { loadOwnedGames } from './owned.js';
 import { loadPassGames } from './game-pass.js';
 import { loadFreeGames } from './free-games.js';
+import { loadGfnGames } from './gfn.js';
 import { loadLunaGames } from './luna.js';
 import { applyPlayers, openWho } from './players.js';
 import { applyTheme, syncSoundsMuted } from './theme.js';
@@ -208,6 +209,7 @@ export async function startLibrary() {
   loadThemes();
   afterBoot(loadPassGames);
   afterBoot(loadLunaGames);
+  afterBoot(loadGfnGames);
   afterBoot(() => void loadFreeGames());
   fillDurations();
   if (!polling) {
@@ -219,6 +221,7 @@ export async function startLibrary() {
     // Vesper reste souvent ouvert plusieurs jours. Le moteur ne relit les listes que deux fois par jour
     setInterval(loadPassGames, 6 * 3600000);
     setInterval(loadLunaGames, 6 * 3600000);
+    setInterval(loadGfnGames, 6 * 3600000);
     // Un cadeau commence et finit à heure fixe : le moteur sait quand relire
     setInterval(() => void loadFreeGames(), 10 * 60000);
   }

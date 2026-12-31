@@ -30,6 +30,7 @@ import { renderStage } from './home.js';
 import { openAddGame, openLibraryModal, rescanAllStores } from './library.js';
 import { loadPassGames, PASS_NAMES } from './game-pass.js';
 import { loadFreeGames } from './free-games.js';
+import { loadGfnGames } from './gfn.js';
 import { loadLunaGames } from './luna.js';
 import { loadCloudGames, planHasCloud } from './xcloud.js';
 import { forgetMoments } from './moments.js';
@@ -287,6 +288,21 @@ function lunaRow(): SettingsRow {
   };
 }
 
+/** Seulement avec l'application de NVIDIA */
+function gfnRow(): SettingsRow[] {
+  if (!state.gfnInstalled) return [];
+  const row = setting('show_gfn', { id: 'gfn', label: 'GeForce NOW', hint: t('settings.gfn_hint'), toggle: true });
+  return [
+    {
+      ...row,
+      set: (on: boolean) => {
+        row.set!(on);
+        loadGfnGames(true);
+      }
+    }
+  ];
+}
+
 /** Seulement avec une formule qui le permet */
 function cloudRow(): SettingsRow[] {
   if (!planHasCloud()) return [];
@@ -353,6 +369,7 @@ function gamesRows(): SettingsRow[] {
     gamePassRow(),
     ...cloudRow(),
     lunaRow(),
+    ...gfnRow(),
     {
       ...moments,
       set: (on: boolean) => {

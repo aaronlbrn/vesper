@@ -63,7 +63,7 @@ When you leave, every monitor and every desktop setting goes back to its place. 
 
 ### All your games in one library
 
-Steam, Epic Games, Xbox, Game Pass and Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, your emulators, and the games you add by hand. Netflix, YouTube, Plex and others have their own page too, where you can **add your own sites** and hide what you don't use.
+Steam, Epic Games, Xbox, Game Pass and Xbox Cloud Gaming, GeForce NOW, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, your emulators, and the games you add by hand. Netflix, YouTube, Plex and others have their own page too, where you can **add your own sites** and hide what you don't use.
 
 ![The library: cover art from every store](docs/images/library.jpg)
 

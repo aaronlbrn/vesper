@@ -4,6 +4,9 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+### New
+- **GeForce NOW**: the games you own that GeForce NOW can start get their own tab in the library, installed or not, with search and favorites. Off by default, in Settings → Games and storage, where it shows once the GeForce NOW app is on this PC. Games you have not installed yet get "Play on GeForce NOW" next to "Install", and installed ones have it in their options. The game opens in the NVIDIA app and is followed like any other: launch screen, PS button, playtime and TV mode. You need an NVIDIA account, and you sign in in the app. Steam, Epic Games, GOG, Xbox, Ubisoft, EA and Battle.net games are recognized.
+
 ## [1.4.0] — Your playtime, your volume and your Rockstar games
 
 ### New

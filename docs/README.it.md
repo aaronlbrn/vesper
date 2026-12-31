@@ -63,7 +63,7 @@ Quando esci, ogni schermo e ogni impostazione del Desktop torna al suo posto. E 
 
 ### Tutti i tuoi giochi in una sola libreria
 
-Steam, Epic Games, Xbox, Game Pass e Xbox Cloud Gaming, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, i tuoi emulatori e i giochi che aggiungi a mano. Anche Netflix, YouTube, Plex e altri hanno la loro pagina, dove puoi **aggiungere i tuoi siti** e nascondere quello che non usi.
+Steam, Epic Games, Xbox, Game Pass e Xbox Cloud Gaming, GeForce NOW, Amazon Luna, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, i tuoi emulatori e i giochi che aggiungi a mano. Anche Netflix, YouTube, Plex e altri hanno la loro pagina, dove puoi **aggiungere i tuoi siti** e nascondere quello che non usi.
 
 ![La libreria: le copertine di tutti i negozi](images/library.jpg)
 
