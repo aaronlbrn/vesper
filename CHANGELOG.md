@@ -4,6 +4,8 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ## [Unreleased]
 
+## [1.4.0] — Your playtime, your volume and your Rockstar games
+
 ### New
 - **Your Rockstar games in the "To install" tab**: games the Rockstar Games Launcher has already installed on this PC, such as Red Dead Redemption 2, now show there with their cover, and "Rockstar Games" is one of the stores you can filter by. "Install" opens the launcher, where you start the installation. Rockstar keeps the rest of your library to itself: a game you never installed on this PC does not show. Games bought on Steam or Epic stay with their store.
 - **The first start invites you to add beautiful artwork**: a new step explains what a free SteamGridDB key brings, which is missing covers, game logos and the choice of your own pictures. It opens the right page, with the controller as a mouse. Copy your key there, come back, and Vesper takes it from the clipboard and checks it with SteamGridDB: nothing to type. You can skip it and add a key later in Settings → Advanced → Going Further.
@@ -13,7 +15,7 @@ This project follows semantic versioning ([SemVer](https://semver.org/)).
 
 ### Changed
 - **On-screen keyboard: L2 / LT now switches to capitals and R2 / RT to symbols**, while L1 / R1 (LB / RB) move the cursor. They have traded places. Over a media app, L2 / R2 no longer change the volume while the keyboard is open.
-- **Even lighter in the background**: while you play, or while Vesper waits near the clock, it now reads a PlayStation controller about 25 times per second instead of several hundred, and no longer keeps searching for Xbox controllers that are not there. The PS button answers as before, and a short press is never missed. An Xbox controller you turn on may take up to two seconds to be seen.
+- **Even lighter in the background**: while you play, or while Vesper waits near the clock, it now reads a PlayStation controller about 25 times per second instead of several hundred, and no longer keeps searching for Xbox controllers that are not there. The PS button answers as before. An Xbox controller you turn on may take up to two seconds to be seen.
 
 ### Fixed
 - **Every media app you left open can be closed from the Control Center**: opening Stremio after YouTube TV, for example, made Vesper forget the first one, which stayed open with no way to close it. The switcher now has a "Close" line with the name of each media app still open, even behind a game.
