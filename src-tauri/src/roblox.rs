@@ -67,7 +67,7 @@ mod tests {
         fs::write(&settings, content(false)).unwrap();
         fs::write(&studio, content(false)).unwrap();
 
-        assert_eq!(settings_files(&folder), [settings.clone()]);
+        assert_eq!(settings_files(&folder), std::slice::from_ref(&settings));
         assert!(set_full_screen(&settings).unwrap());
         assert_eq!(fs::read_to_string(&settings).unwrap(), content(true));
         // Already as it should be: the file is left alone
