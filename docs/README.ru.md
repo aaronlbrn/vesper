@@ -27,7 +27,7 @@
 ![Без телеметрии](https://img.shields.io/badge/%D1%82%D0%B5%D0%BB%D0%B5%D0%BC%D0%B5%D1%82%D1%80%D0%B8%D1%8F-%D0%BD%D0%B5%D1%82-ff6a3d?style=flat-square)
 [![Присоединиться к серверу Vesper в Discord](https://img.shields.io/badge/Discord-%D0%9F%D1%80%D0%B8%D1%81%D0%BE%D0%B5%D0%B4%D0%B8%D0%BD%D0%B8%D1%82%D1%8C%D1%81%D1%8F-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
-[Что умеет Vesper](#что-умеет-vesper) · [Установка](#установка) · [Сочетания клавиш](#сочетания-клавиш) · [Конфиденциальность](#конфиденциальность) · [Что нового (на английском)](../CHANGELOG.md)
+[**playvesper.app**](https://playvesper.app) · [Что умеет Vesper](#что-умеет-vesper) · [Установка](#установка) · [Сочетания клавиш](#сочетания-клавиш) · [Конфиденциальность](#конфиденциальность) · [Что нового (на английском)](../CHANGELOG.md)
 
 </div>
 

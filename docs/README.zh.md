@@ -27,7 +27,7 @@
 ![无遥测](https://img.shields.io/badge/%E9%81%A5%E6%B5%8B-%E6%97%A0-ff6a3d?style=flat-square)
 [![加入 Vesper 的 Discord 服务器](https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E6%9C%8D%E5%8A%A1%E5%99%A8-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
-[Vesper 能做什么](#vesper-能做什么) · [安装](#安装) · [快捷键](#快捷键) · [隐私](#隐私) · [更新内容（英文）](../CHANGELOG.md)
+[**playvesper.app**](https://playvesper.app) · [Vesper 能做什么](#vesper-能做什么) · [安装](#安装) · [快捷键](#快捷键) · [隐私](#隐私) · [更新内容（英文）](../CHANGELOG.md)
 
 </div>
 

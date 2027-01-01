@@ -27,7 +27,7 @@ En la pantalla de tu escritorio o en la tele del salón: tú eliges.
 ![Sin telemetría](https://img.shields.io/badge/telemetr%C3%ADa-ninguna-ff6a3d?style=flat-square)
 [![Unirse al servidor de Discord de Vesper](https://img.shields.io/badge/Discord-Unirse%20al%20servidor-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
-[Qué hace Vesper](#qué-hace-vesper) · [Instalación](#instalación) · [Atajos](#atajos) · [Privacidad](#privacidad) · [Novedades (en inglés)](../CHANGELOG.md)
+[**playvesper.app**](https://playvesper.app) · [Qué hace Vesper](#qué-hace-vesper) · [Instalación](#instalación) · [Atajos](#atajos) · [Privacidad](#privacidad) · [Novedades (en inglés)](../CHANGELOG.md)
 
 </div>
 

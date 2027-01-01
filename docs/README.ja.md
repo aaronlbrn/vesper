@@ -27,7 +27,7 @@
 ![テレメトリなし](https://img.shields.io/badge/%E3%83%86%E3%83%AC%E3%83%A1%E3%83%88%E3%83%AA-%E3%81%AA%E3%81%97-ff6a3d?style=flat-square)
 [![Vesper の Discord サーバーに参加](https://img.shields.io/badge/Discord-%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC%E3%81%AB%E5%8F%82%E5%8A%A0-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
-[Vesper でできること](#vesper-でできること) · [インストール](#インストール) · [ショートカット](#ショートカット) · [プライバシー](#プライバシー) · [更新内容（英語）](../CHANGELOG.md)
+[**playvesper.app**](https://playvesper.app) · [Vesper でできること](#vesper-でできること) · [インストール](#インストール) · [ショートカット](#ショートカット) · [プライバシー](#プライバシー) · [更新内容（英語）](../CHANGELOG.md)
 
 </div>
 

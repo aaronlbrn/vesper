@@ -27,7 +27,7 @@ Auf dem Monitor am Schreibtisch oder auf dem Fernseher im Wohnzimmer: Du entsche
 ![Keine Telemetrie](https://img.shields.io/badge/Telemetrie-keine-ff6a3d?style=flat-square)
 [![Dem Discord-Server von Vesper beitreten](https://img.shields.io/badge/Discord-Server%20beitreten-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/B9BWJZh6dk)
 
-[Was Vesper kann](#was-vesper-kann) · [Installation](#installation) · [Tastenkürzel](#tastenkürzel) · [Datenschutz](#datenschutz) · [Neuigkeiten (auf Englisch)](../CHANGELOG.md)
+[**playvesper.app**](https://playvesper.app) · [Was Vesper kann](#was-vesper-kann) · [Installation](#installation) · [Tastenkürzel](#tastenkürzel) · [Datenschutz](#datenschutz) · [Neuigkeiten (auf Englisch)](../CHANGELOG.md)
 
 </div>
 
